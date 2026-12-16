@@ -48,7 +48,9 @@ export type TopologyValidationCode =
   | 'E_COLMADO_EXIT_INCOMPATIBLE'
   | 'E_UNREACHABLE_FROM_ENTRY'
   | 'E_NO_RETURN_TO_TOWN_MAP'
-  | 'E_INVALID_OVERLAY_PAIR';
+  | 'E_INVALID_OVERLAY_PAIR'
+  | 'E_ROOM_KEY_MISMATCH'
+  | 'E_DUPLICATE_ENTITY_ID';
 
 export interface TopologyValidationIssue {
   readonly code: TopologyValidationCode;

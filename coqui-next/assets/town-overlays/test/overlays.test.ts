@@ -508,4 +508,136 @@ describe('Town doorway overlays & active topology validation', () => {
     const appliedOnly = applyTownDoorwayOverlays(filterActiveTownRooms(pack.rooms));
     expect(appliedOnly).toEqual(active.rooms);
   });
+
+  it('rejects room key vs embedded room.id mismatches and prevents borrowing reachability or duplicating buildingReports', async () => {
+    const pack = await loadCanonicalPack('es');
+    const prepared = prepareActiveTownTopology(pack.layout, pack.rooms);
+    const parkPath = getRoom(prepared.rooms, 'park_path');
+
+    const roomsWithOrphan = Object.fromEntries([
+      ...Object.entries(prepared.rooms),
+      ['orphan', { ...parkPath, doorways: [] }],
+    ]);
+
+    const result = validateActiveTownTopology(prepared.layout, roomsWithOrphan, {
+      signs: pack.signs,
+    });
+    expect(result.ok).toBe(false);
+    expect(
+      result.issues.some(
+        (i) => i.code === 'E_ROOM_KEY_MISMATCH' && i.roomId === 'orphan' && i.targetId === 'park_path',
+      ),
+    ).toBe(true);
+    expect(
+      result.issues.some(
+        (i) => i.code === 'E_DUPLICATE_ENTITY_ID' && i.roomId === 'orphan' && i.targetId === 'park_path',
+      ),
+    ).toBe(true);
+    expect(
+      result.issues.some(
+        (i) => i.code === 'E_UNREACHABLE_FROM_ENTRY' && i.roomId === 'orphan',
+      ),
+    ).toBe(true);
+    expect(
+      result.issues.some(
+        (i) => i.code === 'E_NO_RETURN_TO_TOWN_MAP' && i.roomId === 'orphan',
+      ),
+    ).toBe(true);
+
+    const townParkReport = result.summary.buildingReports['town_park'];
+    expect(townParkReport).toBeDefined();
+    expect(townParkReport?.reachableRoomIds.filter((id) => id === 'park_path')).toHaveLength(1);
+    expect(townParkReport?.reachableRoomIds).toEqual(['park_path', 'park_grounds']);
+    expect(townParkReport?.unreachableRoomIds).toEqual(['orphan']);
+    expect(townParkReport?.trappedRoomIds).toEqual(['orphan']);
+  });
+
+  it('preserves __proto__ room keys across filterActiveTownRooms, applyTownDoorwayOverlays, and prepareActiveTownTopology', async () => {
+    const pack = await loadCanonicalPack('es');
+    const parkPath = getRoom(pack.rooms, 'park_path');
+    const protoRoom: TownRoomLayout = {
+      ...parkPath,
+      id: '__proto__',
+      buildingId: 'town_park',
+      doorways: [],
+    };
+    const roomsWithProto = Object.fromEntries([
+      ...Object.entries(pack.rooms),
+      ['__proto__', protoRoom],
+    ]);
+
+    const filtered = filterActiveTownRooms(roomsWithProto);
+    expect(Object.hasOwn(filtered, '__proto__')).toBe(true);
+
+    const overlaid = applyTownDoorwayOverlays(filtered);
+    expect(Object.hasOwn(overlaid, '__proto__')).toBe(true);
+
+    const prepared = prepareActiveTownTopology(pack.layout, roomsWithProto);
+    expect(Object.hasOwn(prepared.rooms, '__proto__')).toBe(true);
+
+    const result = validateActiveTownTopology(prepared.layout, prepared.rooms, {
+      signs: pack.signs,
+    });
+    expect(result.ok).toBe(false);
+    expect(
+      result.issues.some(
+        (i) => i.code === 'E_UNREACHABLE_FROM_ENTRY' && i.roomId === '__proto__',
+      ),
+    ).toBe(true);
+    expect(
+      result.issues.some(
+        (i) => i.code === 'E_NO_RETURN_TO_TOWN_MAP' && i.roomId === '__proto__',
+      ),
+    ).toBe(true);
+  });
+
+  it('reports E_DUPLICATE_ENTITY_ID when layout contains duplicate building, node, or street IDs', async () => {
+    const pack = await loadCanonicalPack('es');
+    const prepared = prepareActiveTownTopology(pack.layout, pack.rooms);
+    const firstNode = prepared.layout.nodes[0];
+    const firstBuilding = prepared.layout.buildings[0];
+    const firstStreet = prepared.layout.streets[0];
+    if (firstNode === undefined || firstBuilding === undefined || firstStreet === undefined) {
+      throw new Error('Expected non-empty layout nodes, buildings, and streets in es pack.');
+    }
+
+    const dupNodeResult = validateActiveTownTopology(
+      {
+        ...prepared.layout,
+        nodes: [...prepared.layout.nodes, firstNode],
+      },
+      prepared.rooms,
+    );
+    expect(
+      dupNodeResult.issues.some(
+        (i) => i.code === 'E_DUPLICATE_ENTITY_ID' && i.targetId === firstNode.id,
+      ),
+    ).toBe(true);
+
+    const dupBuildingResult = validateActiveTownTopology(
+      {
+        ...prepared.layout,
+        buildings: [...prepared.layout.buildings, firstBuilding],
+      },
+      prepared.rooms,
+    );
+    expect(
+      dupBuildingResult.issues.some(
+        (i) => i.code === 'E_DUPLICATE_ENTITY_ID' && i.buildingId === firstBuilding.id,
+      ),
+    ).toBe(true);
+
+    const dupStreetResult = validateActiveTownTopology(
+      {
+        ...prepared.layout,
+        streets: [...prepared.layout.streets, firstStreet],
+      },
+      prepared.rooms,
+    );
+    expect(
+      dupStreetResult.issues.some(
+        (i) => i.code === 'E_DUPLICATE_ENTITY_ID' && i.targetId === firstStreet.id,
+      ),
+    ).toBe(true);
+  });
 });

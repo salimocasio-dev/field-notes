@@ -28,14 +28,12 @@ interface Rect2D {
   readonly h: number;
 }
 
-const OPPOSITE_CARDINAL_DIRECTIONS: Readonly<
-  Partial<Record<TownDoorwayDirection, TownDoorwayDirection>>
-> = {
-  north: 'south',
-  south: 'north',
-  east: 'west',
-  west: 'east',
-};
+const OPPOSITE_CARDINAL_DIRECTIONS = new Map<TownDoorwayDirection, TownDoorwayDirection>([
+  ['north', 'south'],
+  ['south', 'north'],
+  ['east', 'west'],
+  ['west', 'east'],
+]);
 
 function makeIssue(
   code: TopologyValidationCode,
@@ -216,7 +214,7 @@ export function validateDoorwayOverlaySet(
       );
     }
 
-    const expectedOpposite = OPPOSITE_CARDINAL_DIRECTIONS[pair.from.doorway.direction];
+    const expectedOpposite = OPPOSITE_CARDINAL_DIRECTIONS.get(pair.from.doorway.direction);
     if (expectedOpposite === undefined || pair.to.doorway.direction !== expectedOpposite) {
       issues.push(
         makeIssue(
@@ -455,9 +453,76 @@ export function validateActiveTownTopology(
   const requireColmado = options?.requireColmadoDoorCompatibility !== false;
   const signs = options?.signs;
 
-  const roomMap = new Map<string, TownRoomLayout>(Object.entries(rooms));
-  const nodeIds = new Set<string>(layout.nodes.map((node) => node.id));
-  const buildingIds = new Set<string>(layout.buildings.map((building) => building.id));
+  const roomEntries = Object.entries(rooms);
+  const roomMap = new Map<string, TownRoomLayout>(roomEntries);
+  const nodeIds = new Set<string>();
+  const buildingIds = new Set<string>();
+  const streetIds = new Set<string>();
+
+  for (const node of layout.nodes) {
+    if (nodeIds.has(node.id)) {
+      issues.push(
+        makeIssue(
+          'E_DUPLICATE_ENTITY_ID',
+          `Duplicate node id "${node.id}" in active layout.`,
+          { targetId: node.id },
+        ),
+      );
+    } else {
+      nodeIds.add(node.id);
+    }
+  }
+
+  for (const building of layout.buildings) {
+    if (buildingIds.has(building.id)) {
+      issues.push(
+        makeIssue(
+          'E_DUPLICATE_ENTITY_ID',
+          `Duplicate building id "${building.id}" in active layout.`,
+          { buildingId: building.id },
+        ),
+      );
+    } else {
+      buildingIds.add(building.id);
+    }
+  }
+
+  for (const street of layout.streets) {
+    if (streetIds.has(street.id)) {
+      issues.push(
+        makeIssue(
+          'E_DUPLICATE_ENTITY_ID',
+          `Duplicate street id "${street.id}" in active layout.`,
+          { targetId: street.id },
+        ),
+      );
+    } else {
+      streetIds.add(street.id);
+    }
+  }
+
+  const seenEmbeddedRoomIds = new Set<string>();
+  for (const [roomKey, room] of roomEntries) {
+    if (roomKey !== room.id) {
+      issues.push(
+        makeIssue(
+          'E_ROOM_KEY_MISMATCH',
+          `Room record key "${roomKey}" does not match embedded room.id "${room.id}".`,
+          { buildingId: room.buildingId, roomId: roomKey, targetId: room.id },
+        ),
+      );
+    }
+    if (seenEmbeddedRoomIds.has(room.id)) {
+      issues.push(
+        makeIssue(
+          'E_DUPLICATE_ENTITY_ID',
+          `Duplicate embedded room.id "${room.id}" found at room key "${roomKey}".`,
+          { buildingId: room.buildingId, roomId: roomKey, targetId: room.id },
+        ),
+      );
+    }
+    seenEmbeddedRoomIds.add(room.id);
+  }
 
   // 1. Retired fort check
   for (const building of layout.buildings) {
@@ -497,13 +562,17 @@ export function validateActiveTownTopology(
       );
     }
   }
-  for (const room of roomMap.values()) {
-    if (isRetiredTownRoom(room.id) || isRetiredTownBuilding(room.buildingId)) {
+  for (const [roomKey, room] of roomMap) {
+    if (
+      isRetiredTownRoom(roomKey) ||
+      isRetiredTownRoom(room.id) ||
+      isRetiredTownBuilding(room.buildingId)
+    ) {
       issues.push(
         makeIssue(
           'E_RETIRED_FORT_PRESENT',
-          `Retired fort room "${room.id}" is still present in active rooms.`,
-          { buildingId: room.buildingId, roomId: room.id },
+          `Retired fort room "${roomKey}" is still present in active rooms.`,
+          { buildingId: room.buildingId, roomId: roomKey },
         ),
       );
     }
@@ -512,10 +581,10 @@ export function validateActiveTownTopology(
         issues.push(
           makeIssue(
             'E_RETIRED_FORT_PRESENT',
-            `Doorway "${doorway.id}" in room "${room.id}" targets retired room "${doorway.targetRoomId}".`,
+            `Doorway "${doorway.id}" in room "${roomKey}" targets retired room "${doorway.targetRoomId}".`,
             {
               buildingId: room.buildingId,
-              roomId: room.id,
+              roomId: roomKey,
               doorwayId: doorway.id,
               targetId: doorway.targetRoomId,
             },
@@ -595,7 +664,11 @@ export function validateActiveTownTopology(
   // 3. Entry room checks & 4. Unknown building checks
   for (const building of layout.buildings) {
     const entryRoom = roomMap.get(building.entryRoomId);
-    if (entryRoom === undefined || entryRoom.buildingId !== building.id) {
+    if (
+      entryRoom === undefined ||
+      entryRoom.id !== building.entryRoomId ||
+      entryRoom.buildingId !== building.id
+    ) {
       issues.push(
         makeIssue(
           'E_MISSING_ENTRY_ROOM',
@@ -606,13 +679,13 @@ export function validateActiveTownTopology(
     }
   }
 
-  for (const room of roomMap.values()) {
+  for (const [roomKey, room] of roomMap) {
     if (!buildingIds.has(room.buildingId)) {
       issues.push(
         makeIssue(
           'E_UNKNOWN_BUILDING',
-          `Room "${room.id}" references unknown building "${room.buildingId}".`,
-          { buildingId: room.buildingId, roomId: room.id },
+          `Room "${roomKey}" references unknown building "${room.buildingId}".`,
+          { buildingId: room.buildingId, roomId: roomKey },
         ),
       );
     }
@@ -625,7 +698,7 @@ export function validateActiveTownTopology(
   const reverseSameBuildingAdj = new Map<string, string[]>();
   const mapExitRoomIds: string[] = [];
 
-  for (const room of roomMap.values()) {
+  for (const [roomKey, room] of roomMap) {
     const seenIds = new Set<string>();
     let hasMapExit = false;
 
@@ -638,8 +711,8 @@ export function validateActiveTownTopology(
         issues.push(
           makeIssue(
             'E_DUPLICATE_DOORWAY_ID',
-            `Room "${room.id}" has duplicate doorway id "${doorway.id}".`,
-            { buildingId: room.buildingId, roomId: room.id, doorwayId: doorway.id },
+            `Room "${roomKey}" has duplicate doorway id "${doorway.id}".`,
+            { buildingId: room.buildingId, roomId: roomKey, doorwayId: doorway.id },
           ),
         );
       } else {
@@ -650,8 +723,8 @@ export function validateActiveTownTopology(
         issues.push(
           makeIssue(
             'E_DOORWAY_OUT_OF_BOUNDS',
-            `Doorway "${doorway.id}" in room "${room.id}" is outside room bounds (${String(room.sizeW)}x${String(room.sizeH)}).`,
-            { buildingId: room.buildingId, roomId: room.id, doorwayId: doorway.id },
+            `Doorway "${doorway.id}" in room "${roomKey}" is outside room bounds (${String(room.sizeW)}x${String(room.sizeH)}).`,
+            { buildingId: room.buildingId, roomId: roomKey, doorwayId: doorway.id },
           ),
         );
       }
@@ -662,10 +735,10 @@ export function validateActiveTownTopology(
           issues.push(
             makeIssue(
               'E_DOORWAY_RECT_OVERLAP',
-              `Doorway "${doorway.id}" overlaps doorway "${other.id}" in room "${room.id}".`,
+              `Doorway "${doorway.id}" overlaps doorway "${other.id}" in room "${roomKey}".`,
               {
                 buildingId: room.buildingId,
-                roomId: room.id,
+                roomId: roomKey,
                 doorwayId: doorway.id,
                 targetId: other.id,
               },
@@ -678,10 +751,10 @@ export function validateActiveTownTopology(
         issues.push(
           makeIssue(
             'E_MISSING_DOORWAY_SIGN',
-            `Doorway "${doorway.id}" in room "${room.id}" references missing sign "${doorway.labelKey}".`,
+            `Doorway "${doorway.id}" in room "${roomKey}" references missing sign "${doorway.labelKey}".`,
             {
               buildingId: room.buildingId,
-              roomId: room.id,
+              roomId: roomKey,
               doorwayId: doorway.id,
               targetId: doorway.labelKey,
             },
@@ -696,10 +769,10 @@ export function validateActiveTownTopology(
           issues.push(
             makeIssue(
               'E_INVALID_DOORWAY_TARGET',
-              `townMap doorway "${doorway.id}" in room "${room.id}" must not specify targetRoomId.`,
+              `townMap doorway "${doorway.id}" in room "${roomKey}" must not specify targetRoomId.`,
               {
                 buildingId: room.buildingId,
-                roomId: room.id,
+                roomId: roomKey,
                 doorwayId: doorway.id,
                 targetId: doorway.targetRoomId,
               },
@@ -708,18 +781,24 @@ export function validateActiveTownTopology(
         }
       } else {
         roomEdgeCount += 1;
+        const targetRoomId = doorway.targetRoomId;
         const targetRoom =
-          doorway.targetRoomId === null ? undefined : roomMap.get(doorway.targetRoomId);
-        if (doorway.targetRoomId === null || doorway.targetRoomId === room.id || targetRoom === undefined) {
+          targetRoomId === null ? undefined : roomMap.get(targetRoomId);
+        if (
+          targetRoomId === null ||
+          targetRoomId === roomKey ||
+          targetRoom === undefined ||
+          targetRoom.id !== targetRoomId
+        ) {
           issues.push(
             makeIssue(
               'E_INVALID_DOORWAY_TARGET',
-              `Room doorway "${doorway.id}" in room "${room.id}" has invalid targetRoomId "${String(doorway.targetRoomId)}".`,
+              `Room doorway "${doorway.id}" in room "${roomKey}" has invalid targetRoomId "${String(targetRoomId)}".`,
               {
                 buildingId: room.buildingId,
-                roomId: room.id,
+                roomId: roomKey,
                 doorwayId: doorway.id,
-                targetId: doorway.targetRoomId,
+                targetId: targetRoomId,
               },
             ),
           );
@@ -728,36 +807,36 @@ export function validateActiveTownTopology(
             issues.push(
               makeIssue(
                 'E_CROSS_BUILDING_DOORWAY',
-                `Doorway "${doorway.id}" in room "${room.id}" (${room.buildingId}) crosses into room "${targetRoom.id}" (${targetRoom.buildingId}).`,
+                `Doorway "${doorway.id}" in room "${roomKey}" (${room.buildingId}) crosses into room "${targetRoomId}" (${targetRoom.buildingId}).`,
                 {
                   buildingId: room.buildingId,
-                  roomId: room.id,
+                  roomId: roomKey,
                   doorwayId: doorway.id,
-                  targetId: targetRoom.id,
+                  targetId: targetRoomId,
                 },
               ),
             );
           } else {
-            const callers = reverseSameBuildingAdj.get(targetRoom.id) ?? [];
-            callers.push(room.id);
-            reverseSameBuildingAdj.set(targetRoom.id, callers);
+            const callers = reverseSameBuildingAdj.get(targetRoomId) ?? [];
+            callers.push(roomKey);
+            reverseSameBuildingAdj.set(targetRoomId, callers);
           }
 
           if (requireReciprocal) {
             const hasBack = targetRoom.doorways.some(
               (candidate) =>
-                candidate.targetKind === 'room' && candidate.targetRoomId === room.id,
+                candidate.targetKind === 'room' && candidate.targetRoomId === roomKey,
             );
             if (!hasBack) {
               issues.push(
                 makeIssue(
                   'E_NON_RECIPROCAL_DOORWAY',
-                  `Room "${room.id}" links to "${targetRoom.id}" via "${doorway.id}" without a reciprocal doorway back.`,
+                  `Room "${roomKey}" links to "${targetRoomId}" via "${doorway.id}" without a reciprocal doorway back.`,
                   {
                     buildingId: room.buildingId,
-                    roomId: room.id,
+                    roomId: roomKey,
                     doorwayId: doorway.id,
-                    targetId: targetRoom.id,
+                    targetId: targetRoomId,
                   },
                 ),
               );
@@ -768,7 +847,7 @@ export function validateActiveTownTopology(
     }
 
     if (hasMapExit) {
-      mapExitRoomIds.push(room.id);
+      mapExitRoomIds.push(roomKey);
     }
   }
 
@@ -787,7 +866,7 @@ export function validateActiveTownTopology(
             'colmado_interior must keep doorway "door_to_town_map" with targetKind "townMap" and direction "exit".',
             {
               buildingId: colmado.buildingId,
-              roomId: colmado.id,
+              roomId: 'colmado_interior',
               doorwayId: 'door_to_town_map',
             },
           ),
@@ -797,36 +876,42 @@ export function validateActiveTownTopology(
   }
 
   // 13-14. Building interior reachability & return-to-map checks
-  const roomsByBuilding = new Map<string, TownRoomLayout[]>();
-  for (const room of roomMap.values()) {
+  const roomsByBuilding = new Map<string, string[]>();
+  for (const [roomKey, room] of roomMap) {
     const list = roomsByBuilding.get(room.buildingId) ?? [];
-    list.push(room);
+    list.push(roomKey);
     roomsByBuilding.set(room.buildingId, list);
   }
 
   const returningRooms = bfsReachable(
     mapExitRoomIds,
-    (roomId) => reverseSameBuildingAdj.get(roomId) ?? [],
+    (roomKey) => reverseSameBuildingAdj.get(roomKey) ?? [],
   );
 
-  const buildingReports: Record<string, BuildingTopologyReport> = {};
+  const buildingReportEntries: [string, BuildingTopologyReport][] = [];
 
   for (const building of layout.buildings) {
-    const buildingRooms = roomsByBuilding.get(building.id) ?? [];
-    const roomIds = buildingRooms.map((r) => r.id);
+    const roomIds = roomsByBuilding.get(building.id) ?? [];
     const entryRoom = roomMap.get(building.entryRoomId);
-    const canStartFromEntry = entryRoom !== undefined && entryRoom.buildingId === building.id;
+    const canStartFromEntry =
+      entryRoom !== undefined &&
+      entryRoom.id === building.entryRoomId &&
+      entryRoom.buildingId === building.id;
 
     const reachableSet = canStartFromEntry
-      ? bfsReachable([building.entryRoomId], (roomId) => {
-          const current = roomMap.get(roomId);
+      ? bfsReachable([building.entryRoomId], (roomKey) => {
+          const current = roomMap.get(roomKey);
           if (current === undefined) return [];
           const nextIds: string[] = [];
           for (const doorway of current.doorways) {
             if (doorway.targetKind === 'room' && doorway.targetRoomId !== null) {
               const target = roomMap.get(doorway.targetRoomId);
-              if (target !== undefined && target.buildingId === building.id) {
-                nextIds.push(target.id);
+              if (
+                target !== undefined &&
+                target.id === doorway.targetRoomId &&
+                target.buildingId === building.id
+              ) {
+                nextIds.push(doorway.targetRoomId);
               }
             }
           }
@@ -863,24 +948,30 @@ export function validateActiveTownTopology(
       );
     }
 
-    buildingReports[building.id] = {
-      buildingId: building.id,
-      entryRoomId: building.entryRoomId,
-      roomIds,
-      reachableRoomIds,
-      unreachableRoomIds,
-      roomsReturningToMap,
-      trappedRoomIds,
-    };
+    buildingReportEntries.push([
+      building.id,
+      {
+        buildingId: building.id,
+        entryRoomId: building.entryRoomId,
+        roomIds,
+        reachableRoomIds,
+        unreachableRoomIds,
+        roomsReturningToMap,
+        trappedRoomIds,
+      },
+    ]);
   }
 
-  for (const room of roomMap.values()) {
-    if (!buildingIds.has(room.buildingId) && !returningRooms.has(room.id)) {
+  const buildingReports: Readonly<Record<string, BuildingTopologyReport>> =
+    Object.fromEntries(buildingReportEntries);
+
+  for (const [roomKey, room] of roomMap) {
+    if (!buildingIds.has(room.buildingId) && !returningRooms.has(roomKey)) {
       issues.push(
         makeIssue(
           'E_NO_RETURN_TO_TOWN_MAP',
-          `Room "${room.id}" has no path back to the town map.`,
-          { buildingId: room.buildingId, roomId: room.id },
+          `Room "${roomKey}" has no path back to the town map.`,
+          { buildingId: room.buildingId, roomId: roomKey },
         ),
       );
     }

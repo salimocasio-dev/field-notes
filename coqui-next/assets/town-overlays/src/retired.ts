@@ -55,11 +55,15 @@ export function filterActiveTownLayout(layout: TownLayout): TownLayout {
 export function filterActiveTownRooms(
   rooms: Readonly<Record<string, TownRoomLayout>>,
 ): Readonly<Record<string, TownRoomLayout>> {
-  const filtered: Record<string, TownRoomLayout> = {};
+  const entries: [string, TownRoomLayout][] = [];
   for (const [key, room] of Object.entries(rooms)) {
-    if (!isRetiredTownRoom(room.id) && !isRetiredTownBuilding(room.buildingId)) {
-      filtered[key] = room;
+    if (
+      !isRetiredTownRoom(key) &&
+      !isRetiredTownRoom(room.id) &&
+      !isRetiredTownBuilding(room.buildingId)
+    ) {
+      entries.push([key, room]);
     }
   }
-  return filtered;
+  return Object.fromEntries(entries);
 }

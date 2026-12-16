@@ -95,11 +95,9 @@ export function applyTownDoorwayOverlays(
   rooms: Readonly<Record<string, TownRoomLayout>>,
   overlays: TownDoorwayOverlaySet = TOWN_DOORWAY_OVERLAYS,
 ): Readonly<Record<string, TownRoomLayout>> {
-  const result: Record<string, TownRoomLayout> = {};
-  for (const [key, room] of Object.entries(rooms)) {
-    result[key] = applyDoorwayOverlaysToRoom(room, overlays);
-  }
-  return result;
+  return Object.fromEntries(
+    Object.entries(rooms).map(([key, room]) => [key, applyDoorwayOverlaysToRoom(room, overlays)]),
+  );
 }
 
 /**
@@ -115,17 +113,21 @@ export function prepareActiveTownTopology(
     .filter((building) => isRetiredTownBuilding(building.id))
     .map((building) => building.id);
 
-  const excludedRoomIds = Object.values(rooms)
-    .filter((room) => isRetiredTownRoom(room.id) || isRetiredTownBuilding(room.buildingId))
-    .map((room) => room.id);
+  const excludedRoomIds = Object.entries(rooms)
+    .filter(
+      ([key, room]) =>
+        isRetiredTownRoom(key) || isRetiredTownRoom(room.id) || isRetiredTownBuilding(room.buildingId),
+    )
+    .map(([key]) => key);
 
   const activeLayout = filterActiveTownLayout(layout);
   const activeRooms = filterActiveTownRooms(rooms);
   const overlaidRooms = applyTownDoorwayOverlays(activeRooms, overlays);
+  const overlaidRoomMap = new Map<string, TownRoomLayout>(Object.entries(overlaidRooms));
 
   let appliedOverlayCount = 0;
   for (const [roomId, activeRoom] of Object.entries(activeRooms)) {
-    const overlaidRoom = Object.hasOwn(overlaidRooms, roomId) ? overlaidRooms[roomId] : undefined;
+    const overlaidRoom = overlaidRoomMap.get(roomId);
     if (overlaidRoom !== undefined) {
       appliedOverlayCount += overlaidRoom.doorways.length - activeRoom.doorways.length;
     }
