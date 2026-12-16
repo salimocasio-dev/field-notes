@@ -76,6 +76,7 @@ class Workspace:
     root: str
     package_kind: str
     package_roots: tuple[str, ...]
+    unguarded_roots: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -155,6 +156,7 @@ class BranchResolution:
     conformance_extensions: tuple[str, ...] = ()
     error: str | None = None
     required_changed_paths: tuple[str, ...] = ()
+    required_label: str | None = None
 
     @property
     def all_allowed_patterns(self) -> tuple[str, ...]:
@@ -221,7 +223,8 @@ def _parse_workspaces(raw: object, errors: list[str]) -> dict[str, Workspace]:
             errors.append(f"workspaces.{name}.package_kind must be a non-empty string")
             continue
         roots = tuple(_as_str_list(item.get("package_roots"), f"workspaces.{name}.package_roots", errors, allow_empty=False))
-        out[name] = Workspace(name, root, kind, roots)
+        unguarded = tuple(_as_str_list(item.get("unguarded_roots", []), f"workspaces.{name}.unguarded_roots", errors))
+        out[name] = Workspace(name, root, kind, roots, unguarded)
     return out
 
 
@@ -272,7 +275,9 @@ def parse_lane_map(data: object, *, source_path: Path | None = None) -> tuple[La
     package_root_prefixes: tuple[str, ...] = (package_root_prefix,)
     raw_prefixes = data.get("package_root_prefixes")
     if raw_prefixes is not None:
-        package_root_prefixes = tuple(_as_str_list(raw_prefixes, "package_root_prefixes", errors))
+        package_root_prefixes = tuple(
+            _as_str_list(raw_prefixes, "package_root_prefixes", errors, allow_empty=False)
+        )
     workspaces = _parse_workspaces(data.get("workspaces", {}), errors)
     lockfile_rules = _parse_lockfile_rules(data.get("lockfile_rules", {}), errors)
 
@@ -702,6 +707,22 @@ def validate_lane_map(lane_map: LaneMap) -> list[str]:
                     )
                     break
 
+    for lid, lane in lane_map.lanes.items():
+        for gp in lane.generated_paths:
+            if validate_pattern(gp) is not None:
+                continue
+            for other_id, other in lane_map.lanes.items():
+                if other_id == lid or other_id in ancestors_cache[lid] or lid in ancestors_cache[other_id]:
+                    continue
+                for op in other.paths:
+                    witness = patterns_overlap(gp, op) if validate_pattern(op) is None else None
+                    if witness is not None:
+                        errors.append(
+                            f"generated_paths {gp!r} of lane {lid!r} overlap lane {other_id!r} path {op!r} "
+                            f"(both match {witness!r})"
+                        )
+                        break
+
     errors.extend(_validate_workspaces(lane_map))
     return errors
 
@@ -744,8 +765,18 @@ def _validate_workspaces(lane_map: LaneMap) -> list[str]:
                 errors.append(f"workspaces.{ws.name}.package_roots {pat!r} must not contain '**'")
             if not pat.startswith(ws.root):
                 errors.append(f"workspaces.{ws.name}.package_roots {pat!r} must start with root {ws.root!r}")
+            if pat not in ws.unguarded_roots and not any(pat.startswith(pre) for pre in prefixes):
+                errors.append(
+                    f"workspaces.{ws.name}.package_roots {pat!r} is not covered by any package_root_prefixes "
+                    "entry (add the prefix or list the root in unguarded_roots)"
+                )
+        for ug in ws.unguarded_roots:
+            if ug not in ws.package_roots:
+                errors.append(f"workspaces.{ws.name}.unguarded_roots {ug!r} is not in package_roots")
 
     for lane in lane_map.lanes.values():
+        if lane.kind == "ts_package" and len(lane.paths) != 1:
+            errors.append(f"lane {lane.id!r} of kind 'ts_package' must have exactly one path")
         for ws in wss.values():
             if lane.kind != ws.package_kind:
                 continue
@@ -762,16 +793,27 @@ def _validate_workspaces(lane_map: LaneMap) -> list[str]:
             errors.append(f"{where}.owner_lane references unknown lane {rule.owner_lane!r}")
         if rule.workspace not in wss:
             errors.append(f"{where}.workspace references unknown workspace {rule.workspace!r}")
+        if rule.manifest_name in (".", "..") or "/" in rule.manifest_name or "*" in rule.manifest_name:
+            errors.append(f"{where}.manifest_name {rule.manifest_name!r} must be a literal file name")
         err = validate_pattern(rule.lockfile)
         if err is not None or "*" in rule.lockfile:
             errors.append(f"{where}.lockfile {rule.lockfile!r} must be a literal file path")
             continue
         if rule.owner_lane in lane_map.lanes:
-            holders = [lid for lid, ln in lane_map.lanes.items() if any(match_pattern(p, rule.lockfile) for p in ln.paths)]
-            if holders != [rule.owner_lane]:
+            lf = rule.lockfile
+            holders = [lid for lid, ln in lane_map.lanes.items() if any(match_pattern(p, lf) for p in ln.paths)]
+            extra = [f"lane {lid} generated_paths" for lid, ln in lane_map.lanes.items()
+                     if any(match_pattern(p, lf) for p in ln.generated_paths)]
+            if any(match_pattern(p, lf) for p in lane_map.shared_paths):
+                extra.append("shared_paths")
+            if any(match_pattern(p, lf) for r in lane_map.sanctioned_multi_package.values() for p in r.extra_paths):
+                extra.append("sanctioned extra_paths")
+            if any(match_pattern(p, lf) for p in lane_map.branch_rules.contracts_conformance_paths):
+                extra.append("contracts_conformance_paths")
+            if holders != [rule.owner_lane] or extra:
                 errors.append(
-                    f"lockfile {rule.lockfile!r} must be exclusively owned by lane {rule.owner_lane!r} "
-                    f"(matched by: {', '.join(holders) or 'no lane'})"
+                    f"lockfile {lf!r} must be exclusively owned by lane {rule.owner_lane!r} "
+                    f"(matched by: {', '.join(holders + extra) or 'no lane'})"
                 )
     return errors
 
@@ -1050,6 +1092,8 @@ def resolve_branch(lane_map: LaneMap, branch: str) -> BranchResolution:
         if pairing is not None:
             rule, pkg_lane, pair_err = pairing
             pkg_paths = lane_map.lanes[pkg_lane].paths if pkg_lane else ()
+            if pair_err is None and not _DIGITS_RE.match(rest):
+                pair_err = f"atomic dependency branch id {rest!r} must be a story number"
             if pair_err is None and (len(pkg_paths) != 1 or not pkg_paths[0].endswith("/**")):
                 pair_err = f"atomic dependency lane {pkg_lane!r} must have a single '<dir>/**' path"
             if pair_err is not None:
@@ -1062,6 +1106,7 @@ def resolve_branch(lane_map: LaneMap, branch: str) -> BranchResolution:
                 allowed_paths=(rule.lockfile, f"{pkg_dir}/{rule.manifest_name}"),
                 shared_paths=lane_map.shared_paths,
                 required_changed_paths=(rule.lockfile,),
+                required_label=rule.requires_label,
             )
 
         all_pkgs: set[str] = set()
@@ -1189,6 +1234,7 @@ def check_changed_files(
     *,
     block_packages_on_unrestricted: bool = False,
     file_stats: dict[str, ChangedFileStat] | None = None,
+    labels: Iterable[str] | None = None,
 ) -> list[tuple[str | None, str]]:
     """Check changed file paths against a BranchResolution.
 
@@ -1304,6 +1350,14 @@ def check_changed_files(
                                 f"exceeding max {resolution.conformance_max_changed_lines}",
                             )
                         )
+        if resolution.required_label is not None and resolution.required_label not in set(labels or ()):
+            violations.append(
+                (
+                    None,
+                    f"atomic dependency branch '{resolution.branch}' requires the verified PR label "
+                    f"'{resolution.required_label}'; CI must pass PR labels to check_lanes.py",
+                )
+            )
         missing = [p for p in resolution.required_changed_paths if p not in files]
         for path in missing:
             violations.append(

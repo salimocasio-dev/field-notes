@@ -246,7 +246,7 @@ def pick_wave(lane_map, agent, ready, held, limit=None, only=None, skip=()):
     return wave, left_out
 
 
-def render_prompt(agent, issue, branch, planner=None):
+def render_prompt(agent, issue, branch, planner=None, lane_map=None):
     text = (PROMPTS_DIR / f"ticket-{agent}.txt").read_text()
     values = {
         "planner": planner or RUNNERS[agent]["planner"],
@@ -257,6 +257,14 @@ def render_prompt(agent, issue, branch, planner=None):
     }
     for key, value in values.items():
         text = text.replace("{" + key + "}", value)
+    lane_map = lane_map or board.load_lanes()
+    held = sorted(set(board.lane_ids_of(issue)) & board.lane_lib.no_auto_merge_lanes(lane_map))
+    if held:
+        text = text.rstrip("\n") + (
+            f"\n\nNO AUTO-MERGE: lane(s) {', '.join(held)} are marked no_auto_merge in tools/lanes.json. "
+            "Never run `gh pr merge` for this story. Once CI and the cross-company review pass on HEAD, "
+            "stop at Status WAITING ON MERGE so Salim merges.\n"
+        )
     return text
 
 
@@ -525,7 +533,7 @@ def main(argv):
             story_agent, runner = choose_runner(issue, agent)
             tag = runner_tag(issue, agent)
             print(f"\n{'=' * 72}\n#{issue['number']}  ->  new {story_agent} thread{tag}\n{'=' * 72}")
-            print(render_prompt(story_agent, issue, branch, runner["planner"]))
+            print(render_prompt(story_agent, issue, branch, runner["planner"], lane_map))
 
     if not wave:
         return

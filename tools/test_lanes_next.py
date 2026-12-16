@@ -150,6 +150,42 @@ class PrefixAndWorkspaceValidation(unittest.TestCase):
     def test_child_lane_overlap_is_not_ambiguous(self) -> None:
         self.assertEqual(load_errors(real_data()), [])  # feature_library.reader has a parent
 
+    def test_empty_or_incomplete_prefixes_rejected(self) -> None:
+        self.assert_rejected(lambda d: d.update(package_root_prefixes=[]), "non-empty")
+        self.assert_rejected(
+            lambda d: d["package_root_prefixes"].remove("coqui-next/packages/"),
+            "is not covered by any package_root_prefixes",
+        )
+        self.assert_rejected(
+            lambda d: d["workspaces"]["flutter"].update(unguarded_roots=["coqui/nope"]), "is not in package_roots"
+        )
+        self.assert_rejected(lambda d: d["workspaces"]["flutter"].pop("unguarded_roots"), "coqui/app")
+
+    def test_lockfile_exclusivity_across_every_permission(self) -> None:
+        self.assert_rejected(lambda d: d["lockfile_rules"]["pnpm"].update(manifest_name="**"), "literal file name")
+        self.assert_rejected(lambda d: d["lockfile_rules"]["pnpm"].update(manifest_name="a/b.json"), "literal file name")
+        self.assert_rejected(lambda d: d["lockfile_rules"]["pnpm"].update(manifest_name=".."), "literal file name")
+        self.assert_rejected(lambda d: d["shared_paths"].append(LOCKFILE), "exclusively owned")
+
+        def gen(d: dict) -> None:
+            d["generated_path_groups"]["g"] = [LOCKFILE]
+            d["lanes"]["next-ui"]["generated_group"] = "g"
+        self.assert_rejected(gen, "exclusively owned")
+
+        def extra(d: dict) -> None:
+            d["sanctioned_multi_package"]["platform_app"]["extra_paths"] = [LOCKFILE]
+        self.assert_rejected(extra, "exclusively owned")
+
+    def test_ts_package_single_path_and_generated_overlap(self) -> None:
+        self.assert_rejected(
+            lambda d: d["lanes"]["next-ui"]["paths"].append("coqui-next/packages/core/extra/**"), "exactly one path"
+        )
+
+        def gen(d: dict) -> None:
+            d["generated_path_groups"]["g"] = ["coqui-next/assets/town-scenes/out/**"]
+            d["lanes"]["next-asset-pipeline"]["generated_group"] = "g"
+        self.assert_rejected(gen, "overlap lane 'next-town-scenes'")
+
     def test_lockfile_rules(self) -> None:
         self.assert_rejected(lambda d: d["lockfile_rules"]["pnpm"].update(owner_lane="nope"), "unknown lane")
         self.assert_rejected(lambda d: d["lockfile_rules"]["pnpm"].update(workspace="nope"), "unknown workspace")
@@ -199,9 +235,14 @@ class BranchTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.lm = lanes.load_lane_map(TOOLS_DIR / "lanes.json", validate=True)
 
-    def check(self, branch: str, files: list[str], block: bool = True) -> list[str]:
+    def check(self, branch: str, files: list[str], block: bool = True, labels=None) -> list[str]:
         res = lanes.resolve_branch(self.lm, branch)
-        return [msg for _p, msg in lanes.check_changed_files(self.lm, res, files, block_packages_on_unrestricted=block)]
+        return [
+            msg
+            for _p, msg in lanes.check_changed_files(
+                self.lm, res, files, block_packages_on_unrestricted=block, labels=labels
+            )
+        ]
 
     def test_single_next_lane(self) -> None:
         ui = "coqui-next/packages/core/ui/src/a.ts"
@@ -229,12 +270,75 @@ class BranchTests(unittest.TestCase):
         self.assertEqual(res.allowed_paths, (LOCKFILE, "coqui-next/packages/core/ui/package.json"))
         self.assertEqual(res.required_changed_paths, (LOCKFILE,))
         manifest = "coqui-next/packages/core/ui/package.json"
-        self.assertEqual(self.check(branch, [LOCKFILE, manifest]), [])
-        self.assertEqual(self.check(branch, [LOCKFILE, manifest, "coqui/requests/x.md"]), [])
-        self.assertTrue(self.check(branch, [LOCKFILE, manifest, "coqui-next/packages/core/ui/src/index.ts"]))
-        no_lock = self.check(branch, [manifest])
+        ok = ["multi-package-ok"]
+        self.assertEqual(res.required_label, "multi-package-ok")
+        self.assertEqual(self.check(branch, [LOCKFILE, manifest], labels=ok), [])
+        self.assertEqual(self.check(branch, [LOCKFILE, manifest, "coqui/requests/x.md"], labels=ok), [])
+        self.assertTrue(self.check(branch, [LOCKFILE, manifest, "coqui-next/packages/core/ui/src/index.ts"], labels=ok))
+        no_lock = self.check(branch, [manifest], labels=ok)
         self.assertTrue(any("must change coqui-next/pnpm-lock.yaml" in m for m in no_lock), no_lock)
-        self.assertTrue(self.check(branch, [LOCKFILE, manifest, "coqui-next/package.json"]))
+        self.assertTrue(self.check(branch, [LOCKFILE, manifest, "coqui-next/package.json"], labels=ok))
+
+    def test_atomic_dependency_fails_closed_without_verified_label(self) -> None:
+        branch = "lane/next-ui+next-workspace/712"
+        files = [LOCKFILE, "coqui-next/packages/core/ui/package.json"]
+        for labels in (None, [], ["other"]):
+            msgs = self.check(branch, files, labels=labels)
+            self.assertEqual(len(msgs), 1, msgs)
+            self.assertIn("requires the verified PR label 'multi-package-ok'", msgs[0])
+            self.assertIn("check_lanes.py", msgs[0])
+        self.assertEqual(self.check(branch, files, labels=["multi-package-ok"]), [])
+
+    def test_atomic_dependency_branch_id_must_be_numeric(self) -> None:
+        res = lanes.resolve_branch(self.lm, "lane/next-ui+next-workspace/oops")
+        self.assertIn("must be a story number", res.error)
+
+    def test_workspace_lane_rejects_root_source(self) -> None:
+        self.assertTrue(self.check("lane/next-workspace/1574", ["coqui-next/main.ts"]))
+        self.assertTrue(self.check("lane/next-workspace/1574", [LOCKFILE, "coqui-next/main.ts"]))
+        self.assertTrue(self.check("lane/next-town-scenes/1588", ["coqui-next/assets/manifests/x.json"]))
+
+    def test_story_declared_paths_accept_sample_files(self) -> None:
+        """Each story's own path, written out here independent of lanes.json."""
+        core, feat = "coqui-next/packages/core/", "coqui-next/packages/features/"
+        table = [
+            (1575, "next-guardrails", ["coqui-next/tools/guardrails"]),
+            (1577, "next-parity", ["coqui-next/tools/parity"]),
+            (1578, "next-contracts", [core + "contracts"]),
+            (1579, "next-ui", [core + "ui"]),
+            (1580, "next-wiring", [core + "wiring"]),
+            (1581, "next-testing", [core + "testing"]),
+            (1582, "next-progress", [core + "progress"]),
+            (1583, "next-content", [core + "content"]),
+            (1584, "next-platform", [core + "platform"]),
+            (1586, "next-world", [core + "world"]),
+            (1587, "next-asset-pipeline",
+             ["coqui-next/tools/asset-pipeline", "coqui-next/assets/manifests", "coqui-next/assets/notices"]),
+            (1588, "next-town-scenes", ["coqui-next/assets/town-scenes"]),
+            (1589, "next-town-overlays", ["coqui-next/assets/town-overlays"]),
+            (1590, "next-town-stage", ["coqui-next/packages/rendering/town-stage"]),
+            (1591, "next-visual-qa", ["coqui-next/e2e/town-visual-qa"]),
+            (1593, "next-app", ["coqui-next/apps/coqui"]),
+            (1594, "next-feature-words", [feat + "words"]),
+            (1595, "next-feature-review", [feat + "review"]),
+            (1596, "next-feature-check", [feat + "check"]),
+            (1597, "next-feature-library", [feat + "library"]),
+            (1599, "next-feature-video", [feat + "video"]),
+            (1600, "next-feature-profile", [feat + "profile"]),
+            (1601, "next-feature-town", [feat + "town"]),
+            (1602, "next-feature-speaking", [feat + "speaking"]),
+            (1598, "next-caption-proxy", ["coqui-next/services/caption-proxy"]),
+            (1604, "next-call-relay", ["coqui-next/services/call-relay"]),
+            (1606, "next-content-tools", ["coqui-next/tools/content-verification"]),
+            (1609, "next-e2e", ["coqui-next/e2e/acceptance"]),
+        ]
+        for n, lane, dirs in table:
+            for d in dirs:
+                with self.subTest(story=n, lane=lane, dir=d):
+                    self.assertEqual(self.check(f"lane/{lane}/{n}", [f"{d}/src/index.ts"]), [])
+        for f in ("package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml", "tsconfig.base.json", "eslint.config.mjs"):
+            with self.subTest(story=1574, file=f):
+                self.assertEqual(self.check("lane/next-workspace/1574", [f"coqui-next/{f}"]), [])
 
     def test_owner_pairing_must_be_exactly_one_package_lane(self) -> None:
         for branch in ("lane/next-workspace+next-ui+next-wiring/1", "lane/docs+next-workspace/1"):

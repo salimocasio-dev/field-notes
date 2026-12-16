@@ -94,6 +94,39 @@ class ChooseAgent(unittest.TestCase):
         self.assertEqual(agent, "codex")
         self.assertEqual(launch.choose_runner(story(8, ["next-ui"], agent="gemini"), "optimal")[0], "gemini")
 
+    def test_no_auto_merge_paragraph_in_every_agent_prompt(self):
+        lane_map = board.load_lanes()
+        for lane in ("next-contracts", "next-release", "next-retirement", "coqui_contracts", "github"):
+            issue = story(1, [lane])
+            for agent in launch.RUNNERS:
+                text = launch.render_prompt(agent, issue, "b", lane_map=lane_map)
+                self.assertIn(f"NO AUTO-MERGE: lane(s) {lane} are marked no_auto_merge in tools/lanes.json.", text)
+                self.assertIn("Never run `gh pr merge` for this story.", text)
+                self.assertIn("stop at Status WAITING ON MERGE so Salim merges.", text)
+            text = launch.render_prompt("codex", issue, "b")  # default lane map, as in a live --agent codex run
+            self.assertIn("NO AUTO-MERGE", text)
+        for agent in launch.RUNNERS:
+            self.assertNotIn("NO AUTO-MERGE", launch.render_prompt(agent, story(2, ["next-ui"]), "b", lane_map=lane_map))
+
+    @patch.object(launch.subprocess, "run", side_effect=AssertionError("unexpected subprocess"))
+    @patch.object(launch, "resolve_codex_provider", side_effect=AssertionError("unexpected settings discovery"))
+    def test_prompt_preview_carries_no_auto_merge_even_under_agent_override(self, _d, _r):
+        saved = (board.load_lanes, board.held_issues_from_github, board.open_issues)
+        lanes_ = board.load_lanes()
+        board.load_lanes = lambda: lanes_
+        board.held_issues_from_github = lambda: []
+        board.open_issues = lambda q: [story(1, ["next-contracts"]), story(2, ["next-ui"])]
+        try:
+            for mode in ("codex", "optimal"):
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf):
+                    launch.main(["--agent", mode, "--prompts"])
+                out = buf.getvalue()
+                self.assertEqual(out.count("NO AUTO-MERGE"), 1, mode)
+                self.assertIn("NO AUTO-MERGE: lane(s) next-contracts", out)
+        finally:
+            board.load_lanes, board.held_issues_from_github, board.open_issues = saved
+
     def test_merge_note_marks_no_auto_merge_lanes(self):
         lane_map = board.load_lanes()
         for lane in ("coqui_contracts", "github", "next-contracts", "next-release", "next-retirement"):
