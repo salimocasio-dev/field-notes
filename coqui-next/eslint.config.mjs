@@ -20,8 +20,8 @@ const DYNAMIC_MESSAGE =
 const htmlTokens = (name) => [
   `Identifier[name='${name}']`,
   `JSXIdentifier[name='${name}']`,
-  `Literal[value=/${name}/]`,
-  `TemplateElement[value.raw=/${name}/]`,
+  `Literal[value=/^${name}$/]`,
+  `TemplateElement[value.raw=/^${name}$/]`,
 ];
 const HTML_SYNTAX = [...htmlTokens(DANGEROUS), ...htmlTokens(HTML_KEY)].map(
   (selector) => ({ selector, message: HTML_MESSAGE }),
@@ -59,10 +59,15 @@ const importBoundaries = {
 
     const check = (node, spec) => {
       const report = (message) => context.report({ node, message });
+      const BYPASS =
+        "Imports through node_modules or by absolute path are banned; import the package by its @coqui name.";
+      if (/^(\/|[A-Za-z]:[\\/]|\\\\|file:)/.test(spec)) return report(BYPASS);
       if (spec.startsWith(".")) {
         const target = path.posix.normalize(
           path.posix.join(path.posix.dirname(rel), spec.split("\\").join("/")),
         );
+        if ([...spec.split(/[\\/]/), ...target.split("/")].includes("node_modules"))
+          return report(BYPASS);
         if (target === ".." || target.startsWith("../"))
           return report("Relative import escapes coqui-next/.");
         const to = packageRoot(target);
@@ -72,7 +77,7 @@ const importBoundaries = {
           );
         return undefined;
       }
-      if (spec === "@react-three" || spec.startsWith("@react-three/") || spec === "react-three-fiber")
+      if (spec === "@react-three" || spec.startsWith("@react-three/") || spec === "react-three-fiber" || spec.startsWith("react-three-fiber/"))
         report(R3F_MESSAGE);
       if (/^@coqui\/[^/]+\/./.test(spec)) report(DEEP_MESSAGE);
       if ((isFeature || isCoreOrRendering) && (/^@coqui\/feature-/.test(spec) || spec === "@coqui/app"))
@@ -110,27 +115,41 @@ const importBoundaries = {
           (c.type === "MemberExpression" &&
             c.object.type === "Identifier" &&
             c.object.name === "module" &&
-            !c.computed &&
-            c.property.type === "Identifier" &&
-            c.property.name === "require");
+            (c.computed
+              ? staticValue(c.property) === "require"
+              : c.property.type === "Identifier" && c.property.name === "require"));
         if (isRequire) visit(n, n.arguments[0], true);
+        // Vite's import.meta.glob(pattern | [patterns]): each static pattern is checked like a specifier.
+        const isGlob =
+          c.type === "MemberExpression" &&
+          c.object.type === "MetaProperty" &&
+          !c.computed &&
+          c.property.type === "Identifier" &&
+          c.property.name === "glob";
+        if (isGlob) {
+          const arg = n.arguments[0];
+          const list = arg?.type === "ArrayExpression" ? arg.elements : [arg];
+          for (const el of list) {
+            const v = staticValue(el);
+            if (v === null) context.report({ node: n, message: DYNAMIC_MESSAGE });
+            else check(n, v.replace(/^!/, ""));
+          }
+        }
       },
     };
   },
 };
 
+const OUTPUTS = "{dist,build,coverage,.vite,playwright-report,test-results}";
 const ALL_FILES = ["**/*.{js,mjs,cjs,jsx,ts,mts,cts,tsx}"];
 
 export default defineConfig(
   {
     ignores: [
       "**/node_modules/**",
-      "**/dist/**",
-      "**/build/**",
-      "**/coverage/**",
-      "**/.vite/**",
-      "**/playwright-report/**",
-      "**/test-results/**",
+      // Build outputs, only at package roots (never swallow a source folder named build/ or dist/).
+      `packages/*/*/${OUTPUTS}/**`,
+      `{apps,assets,services,tools,e2e}/*/${OUTPUTS}/**`,
       "apps/coqui/android/**",
       "apps/coqui/ios/**",
     ],
