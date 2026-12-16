@@ -22,7 +22,7 @@ const BASE_PATHS = [
 const BASE_PATTERNS = [
   { group: ["@react-three/*", "react-three-fiber"], message: R3F_MESSAGE },
   { regex: "^@coqui/[^/]+/.+", message: DEEP_MESSAGE },
-  { regex: "^(\\.\\./)+[^./][^/]*/src(/|$)", message: SRC_MESSAGE },
+  { regex: "^(\\.\\./)+([^./][^/]*/)+src(/|$)", message: SRC_MESSAGE },
   {
     regex: "^(\\.\\./){2,}(packages|apps|services|tools|assets|e2e)(/|$)",
     message: CROSS_MESSAGE,
