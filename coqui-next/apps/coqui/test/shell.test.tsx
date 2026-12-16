@@ -13,8 +13,13 @@ import { createRunController } from '../src/start/controller.ts';
 import { fakeHost } from './fake-host.ts';
 
 const close: (() => void)[] = [];
+/** What React and the app reported: a test that means to cause some takes them out. */
+const errors: unknown[][] = [];
 
 beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation((...said) => {
+    errors.push(said);
+  });
   window.history.replaceState(null, '', '#/town');
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(393);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(852);
@@ -23,6 +28,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   for (const stop of close.splice(0)) stop();
+  expect(errors.splice(0)).toEqual([]);
 });
 
 const settle = () =>
@@ -161,6 +167,45 @@ describe('shell', () => {
   });
 });
 
+describe('a pack asked for in the address', () => {
+  const inFrench = async (controller: ReturnType<typeof createRunController>) => {
+    await vi.waitFor(async () => {
+      await settle();
+      const state = controller.get();
+      expect(state.phase === 'ready' && state.run.services.language.code).toBe('fr');
+      expect(screen.getByRole('tablist')).toBeTruthy();
+    });
+    expect(window.location.hash).toBe('#/town');
+  };
+
+  it('is chosen on a cold start', async () => {
+    window.history.replaceState(null, '', '#/town?pack=fr');
+    const { controller } = await open();
+    await inFrench(controller);
+  });
+
+  it('is chosen when the address changes on the Town', async () => {
+    const { controller } = await open();
+    act(() => {
+      window.location.hash = '#/town?pack=fr';
+    });
+    await inFrench(controller);
+  });
+
+  it('is left alone, and taken out of the address, when unknown', async () => {
+    const { controller } = await open();
+    act(() => {
+      window.location.hash = '#/town?pack=xx';
+    });
+    await vi.waitFor(async () => {
+      await settle();
+      expect(window.location.hash).toBe('#/town');
+    });
+    const state = controller.get();
+    expect(state.phase === 'ready' && state.number).toBe(1);
+  });
+});
+
 describe('modules', () => {
   const owns = (tabName: string) => (route: AppRoute) =>
     route.type === 'tabRoute' && route.tab === tabName;
@@ -179,7 +224,6 @@ describe('modules', () => {
 
   it('keeps a failing part inside its own screen', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     let loads = 0;
     const words: AppModule = {
       id: 'words',
@@ -206,6 +250,9 @@ describe('modules', () => {
     expect(screen.getByRole('alert')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Back to Town' })).toBeTruthy();
     expect(screen.getByRole('tablist')).toBeTruthy();
+    // The failures this test causes, and nothing else.
+    const caused = (said: unknown[]) => said.some((one) => /offline|broken screen/.test(String(one)));
+    expect(errors.splice(0).filter((said) => !caused(said))).toEqual([]);
   });
 
   it('refuses two owners of one address', () => {

@@ -136,14 +136,14 @@ export function TownHome({ run, assets, shown, foreground }: TownHomeProps) {
   return (
     <div className="coqui-town" data-shown={shown ? 'true' : 'false'}>
       <div
-        key={attempt}
+        key={`mount-${String(attempt)}`}
         ref={setMount}
         className="coqui-stage"
         data-testid="town-stage"
       />
       {!failed && mount !== null && viewport !== null ? (
         <Stage
-          key={attempt}
+          key={`stage-${String(attempt)}`}
           run={run}
           assets={assets}
           active={shown && foreground}

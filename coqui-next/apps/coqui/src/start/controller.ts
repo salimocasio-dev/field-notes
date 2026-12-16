@@ -16,7 +16,7 @@ export interface RunController {
   readonly start: () => void;
   /** Tries again after a load that failed. */
   readonly retry: () => void;
-  /** Ends the run and begins a cold one. */
+  /** Ends the run and begins a cold one; one asked for during a start follows it. */
   readonly restart: () => void;
 }
 
@@ -35,6 +35,9 @@ export function createRunController(host: Host, options: RunControllerOptions): 
   let intents: IntentInbox | null = null;
   let started = false;
   let number = 0;
+  // The run being started has already asked for another one.
+  let again = false;
+  const askedAgain = (): boolean => again;
 
   const set = (next: RunState): void => {
     state = next;
@@ -43,11 +46,13 @@ export function createRunController(host: Host, options: RunControllerOptions): 
 
   const begin = async (): Promise<void> => {
     set({ phase: 'loading' });
+    again = false;
     intents ??= createIntentInbox(host.lifecycle, { launchRepeats: host.appInfo.isIos });
     try {
       const run = await start(host, { navigator: options.navigator, intents, restart });
       number += 1;
       set({ phase: 'ready', run, number });
+      if (askedAgain()) restart();
     } catch (error) {
       console.error('the app could not start', error);
       set({ phase: 'failed' });
@@ -55,6 +60,7 @@ export function createRunController(host: Host, options: RunControllerOptions): 
   };
 
   function restart(): void {
+    if (state.phase === 'loading') again = true;
     if (state.phase !== 'ready') return;
     const { run } = state;
     set({ phase: 'loading' });

@@ -182,19 +182,20 @@ describe('writes during an erase', () => {
     expect(ownKeys(memory)).toEqual([]);
   });
 
-  it('go through when it fails, and the run carries on', async () => {
+  // What is stored no longer matches what the run holds: it starts again from storage.
+  it('are dropped when it fails part way, and the run starts again', async () => {
     const { run, restart, held, erased, memory } = await erasing();
     const refused = expect(erased).rejects.toMatchObject({ name: 'BackupFileError' });
     await held.reached;
     play(run, 'perro');
     held.fail();
     await refused;
+    expect(restart).toHaveBeenCalledOnce();
+    play(run, 'gato');
     await run.flush();
-    expect(restart).not.toHaveBeenCalled();
-    expect(memory.getItem(saveKey)).toBe(encodeSave(run.engine.exportSave()));
-    expect(memory.getItem(wordsKey)).toContain('perro');
-    expect(memory.getItem('coqui.app.note')).toBe('perro');
     await run.dispose();
+    await settle();
+    expect([...memory.values.values()].join()).not.toMatch(/perro|gato/);
   });
 });
 

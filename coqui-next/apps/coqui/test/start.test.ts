@@ -31,8 +31,12 @@ const contents = (memory: MemoryStorage) => new Map(memory.values);
 describe('start', () => {
   it('builds every service on the one book store', async () => {
     const { host, books } = fakeHost();
+    const written = vi.spyOn(books, 'writeBook');
     const run = await startCoqui(host, options());
-    expect(run.services.bookFileStore).toBe(books);
+    // Behind the run's gate, but the very object `ProgressStorage` holds.
+    await run.services.bookFileStore.writeBook('one', 'text');
+    expect(written).toHaveBeenCalledWith('one', 'text');
+    expect(written.mock.contexts[0]).toBe(books);
     expect(run.services.language.code).toBe('es');
     expect(run.services.townEngine).toBe(run.engine);
     expect(run.services.townStageFactory).toBe(host.stageFactory);

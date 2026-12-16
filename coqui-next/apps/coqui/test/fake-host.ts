@@ -107,10 +107,89 @@ export const fakeNavigator: AppNavigator = {
   back: () => undefined,
 };
 
-export function fakeHost(seed: { readonly storage?: MemoryStorage } = {}) {
-  const memory = seed.storage ?? new MemoryStorage();
+type StorageListener = (key: string | null) => void;
+
+/** One tab's view of the browser's storage: the other tabs hear what it changes. */
+class TabStorage implements Storage {
+  constructor(
+    private readonly memory: MemoryStorage,
+    private readonly changed: (key: string | null) => void,
+  ) {}
+
+  get length(): number {
+    return this.memory.length;
+  }
+
+  key(index: number): string | null {
+    return this.memory.key(index);
+  }
+
+  getItem(key: string): string | null {
+    return this.memory.getItem(key);
+  }
+
+  setItem(key: string, value: string): void {
+    const before = this.memory.getItem(key);
+    this.memory.setItem(key, value);
+    if (before !== value) this.changed(key);
+  }
+
+  removeItem(key: string): void {
+    const before = this.memory.getItem(key);
+    this.memory.removeItem(key);
+    if (before !== null) this.changed(key);
+  }
+
+  clear(): void {
+    this.memory.clear();
+    this.changed(null);
+  }
+}
+
+/**
+ * One browser: its tabs share the storage, the books and the restore journal. As in a browser, a
+ * tab hears of another's change later: here, when `deliver` is called.
+ */
+export function fakeBrowser(memory = new MemoryStorage()) {
   const books = new MemoryBooks();
   const journal = createMemoryRestoreJournal();
+  const tabs = new Set<Set<StorageListener>>();
+  let waiting: (() => void)[] = [];
+  return {
+    memory,
+    books,
+    journal,
+    /** Hands every waiting storage event to the tabs that did not make the change. */
+    deliver(): void {
+      const events = waiting;
+      waiting = [];
+      for (const event of events) event();
+    },
+    open() {
+      const listeners = new Set<StorageListener>();
+      tabs.add(listeners);
+      const storage = new TabStorage(memory, (key) => {
+        waiting.push(() => {
+          for (const tab of tabs) {
+            if (tab !== listeners) for (const listener of tab) listener(key);
+          }
+        });
+      });
+      return { storage, listeners };
+    },
+  };
+}
+
+export type FakeBrowser = ReturnType<typeof fakeBrowser>;
+
+export function fakeHost(
+  seed: { readonly storage?: MemoryStorage; readonly browser?: FakeBrowser } = {},
+) {
+  // A tab of a browser, or else a phone.
+  const tab = seed.browser?.open();
+  const memory = seed.browser?.memory ?? seed.storage ?? new MemoryStorage();
+  const books = seed.browser?.books ?? new MemoryBooks();
+  const journal = seed.browser?.journal ?? createMemoryRestoreJournal();
   const lifecycle = fakeLifecycle();
   const audioDispose = vi.fn();
   const audioOptions: AudioCoordinatorOptions[] = [];
@@ -118,10 +197,10 @@ export function fakeHost(seed: { readonly storage?: MemoryStorage } = {}) {
   const host: Host = {
     appInfo: {
       build: 'test',
-      isWeb: false,
+      isWeb: tab !== undefined,
       isIos: false,
-      isAndroid: true,
-      installed: true,
+      isAndroid: tab === undefined,
+      installed: tab === undefined,
       callsAllowed: false,
     },
     lifecycle,
@@ -133,7 +212,13 @@ export function fakeHost(seed: { readonly storage?: MemoryStorage } = {}) {
     readText: readRepo,
     stageFactory: new FakeTownStageFactory<HTMLElement>(),
     stageAssets: (assetId) => `models/${assetId}.glb`,
-    openStorage: () => Promise.resolve(openWebStorage(memory)),
+    openStorage: () => Promise.resolve(openWebStorage(tab?.storage ?? memory)),
+    onOtherTabChange: (listener) => {
+      tab?.listeners.add(listener);
+      return () => {
+        tab?.listeners.delete(listener);
+      };
+    },
     createBooks: () => books,
     createRestoreJournal: () => journal,
     createCredentials: createMemoryCredentialStore,
@@ -148,5 +233,5 @@ export function fakeHost(seed: { readonly storage?: MemoryStorage } = {}) {
       } as unknown as AudioCoordinator;
     },
   };
-  return { host, memory, books, journal, lifecycle, audioDispose, audioOptions };
+  return { host, memory, books, journal, lifecycle, audioDispose, audioOptions, tab };
 }

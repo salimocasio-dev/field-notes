@@ -8,7 +8,13 @@ import {
   type Language,
   type ProgressBackup,
 } from '@coqui/contracts';
-import { ProgressStorage, type AudioCoordinator, type CredentialStore } from '@coqui/platform';
+import {
+  ProgressStorage,
+  RestoreFailedError,
+  type AppLifecycle,
+  type AudioCoordinator,
+  type CredentialStore,
+} from '@coqui/platform';
 import { AppProgressBackup, ProgressStores } from '@coqui/progress';
 import { prepareActiveTownPack } from '@coqui/town-overlays';
 import type { CoquiServices } from '@coqui/wiring';
@@ -26,7 +32,7 @@ import {
   tryNormalizeTownPackCode,
   type TownPackCode,
 } from './town-packs.ts';
-import { createWriteGate } from './write-gate.ts';
+import { createWriteGate, type WriteGate } from './write-gate.ts';
 
 /** The services the app builds that are not yet part of `CoquiServices`. */
 export interface ExtraServices {
@@ -47,14 +53,14 @@ export interface CoquiRun {
   readonly shellNames: ShellNames;
   /** Writes everything that is being held back. Does nothing after `dispose`. */
   flush(): Promise<void>;
-  /** Ends the run. Nothing of it writes afterwards. */
+  /** Ends the run. Nothing of it writes afterwards, whatever still holds it. */
   dispose(): Promise<void>;
 }
 
 export interface StartOptions {
   readonly navigator: AppNavigator;
   readonly intents: IntentInbox;
-  /** Progress was replaced or erased under this run: start again from nothing. */
+  /** What this run holds is no longer what is stored: start again from nothing. */
   restart(): void;
 }
 
@@ -87,15 +93,59 @@ async function loadCourse(
 /** Takes back one thing a start had already made. */
 type Undo = () => void | Promise<void>;
 
+/** One run's requests to be started again: one is passed on, and none once the run is ending. */
+function restartRequests(lifecycle: AppLifecycle, restart: () => void) {
+  let over = false;
+  let wanted = false;
+  const now = (): void => {
+    if (over) return;
+    over = true;
+    restart();
+  };
+  const ifShown = (): void => {
+    if (wanted && lifecycle.current() === 'active') now();
+  };
+  return {
+    now,
+    /** At once when the app is on screen, and otherwise when it next is. */
+    whenShown: (): void => {
+      wanted = true;
+      // Not from inside the write that found out.
+      queueMicrotask(ifShown);
+    },
+    shown: ifShown,
+    end: (): void => {
+      over = true;
+    },
+  };
+}
+
+interface RunParts {
+  readonly gate: WriteGate;
+  readonly restarts: ReturnType<typeof restartRequests>;
+  readonly made: Undo[];
+}
+
 /**
  * Starts one run. A start that fails closes what it had made before it rejects, so that trying
  * again never leaves two live owners of the same storage.
  */
 export async function startCoqui(host: Host, options: StartOptions): Promise<CoquiRun> {
+  const restarts = restartRequests(host.lifecycle, () => {
+    options.restart();
+  });
+  const gate = createWriteGate({
+    sharedWithOtherTabs: host.appInfo.isWeb,
+    onStale: restarts.whenShown,
+  });
   const made: Undo[] = [];
   try {
-    return await assemble(host, options, made);
+    return await assemble(host, options, { gate, restarts, made });
   } catch (error) {
+    restarts.end();
+    // Nothing more is written, and what is being written is done, before anyone tries again.
+    gate.retire();
+    await gate.drained();
     for (const undo of made.reverse()) {
       try {
         await undo();
@@ -107,7 +157,11 @@ export async function startCoqui(host: Host, options: StartOptions): Promise<Coq
   }
 }
 
-async function assemble(host: Host, options: StartOptions, made: Undo[]): Promise<CoquiRun> {
+async function assemble(
+  host: Host,
+  options: StartOptions,
+  { gate, restarts, made }: RunParts,
+): Promise<CoquiRun> {
   const books = host.createBooks();
   const credentials = host.createCredentials();
   const backupSaver = host.createBackupSaver();
@@ -122,8 +176,12 @@ async function assemble(host: Host, options: StartOptions, made: Undo[]): Promis
   // Before anything reads progress: an interrupted restore is undone first.
   await progressStorage.recover();
 
-  // Every write of this run goes through here. Only `ProgressStorage` uses the raw storage.
-  const gate = createWriteGate();
+  // Every write of this run goes through the gate. Only `ProgressStorage` and the backup use the
+  // raw storage and book store.
+  const stopOtherTabs = host.appInfo.isWeb
+    ? host.onOtherTabChange(gate.changedElsewhere)
+    : () => undefined;
+  made.push(stopOtherTabs);
   const stores = new ProgressStores(gate.wrap(storage.progress), host.clock);
   made.push(() => {
     stores.dispose();
@@ -172,28 +230,38 @@ async function assemble(host: Host, options: StartOptions, made: Undo[]): Promis
   made.push(() => {
     audio.dispose();
   });
-  let closed = false;
   const flush = async (): Promise<void> => {
-    if (closed) return;
+    if (gate.retired) return;
     await stores.flush();
     await engine.flushWrites();
     await storage.flush();
   };
   const stopLifecycle = host.lifecycle.onStateChange((state) => {
-    if (state !== 'background') return;
+    if (state !== 'background') {
+      restarts.shown();
+      return;
+    }
     flush().catch((error: unknown) => {
       console.error('could not save when the app left the screen', error);
     });
   });
   made.push(stopLifecycle);
+  // A tab that was hidden when it went stale can be on screen by now.
+  restarts.shown();
   // A new language is a new course, pack and dictionary: the app starts again with them.
   stores.changes.subscribe(() => {
-    if (!closed && stores.currentLanguageCode !== language.code) options.restart();
+    if (stores.currentLanguageCode !== language.code) restarts.now();
   });
-  const replaced = (): void => {
-    // Memory still holds the old progress: it must never be written over the new one.
-    closed = true;
-    options.restart();
+  // After a rollback that was verified the run carries on. After any other failure the package may
+  // be refusing writes, or what is stored is no longer what the run holds.
+  const overProgress = async (work: () => Promise<void>): Promise<void> => {
+    const keepsRun = (error: unknown) => error instanceof RestoreFailedError && error.rolledBack;
+    try {
+      await gate.replacing(work, keepsRun);
+    } catch (error) {
+      if (!keepsRun(error)) restarts.now();
+      throw error;
+    }
   };
   const progressBackup = new AppProgressBackup({
     keys: storage.progress,
@@ -201,11 +269,11 @@ async function assemble(host: Host, options: StartOptions, made: Undo[]): Promis
     build: host.appInfo.build,
     clock: host.clock,
     flush,
-    onRestored: replaced,
-    onErased: replaced,
+    onRestored: restarts.now,
+    onErased: restarts.now,
     storage: {
-      replaceAll: (next) => gate.replacing(() => progressStorage.replaceAll(next)),
-      eraseAll: () => gate.replacing(() => progressStorage.eraseAll()),
+      replaceAll: (next) => overProgress(() => progressStorage.replaceAll(next)),
+      eraseAll: () => overProgress(() => progressStorage.eraseAll()),
     },
   });
 
@@ -230,7 +298,7 @@ async function assemble(host: Host, options: StartOptions, made: Undo[]): Promis
       speechListener: audio.speech,
       phoneVoice: audio.voice,
       externalUrlOpener: host.openExternal,
-      bookFileStore: books,
+      bookFileStore: gate.wrapBooks(books),
       townStageFactory: host.stageFactory,
     },
     extras: {
@@ -243,6 +311,8 @@ async function assemble(host: Host, options: StartOptions, made: Undo[]): Promis
       townPack: pack,
     },
     async dispose() {
+      restarts.end();
+      stopOtherTabs();
       stopLifecycle();
       // A replace or erase that is running holds this run's writes. It needs nothing from the
       // run, so wait for its outcome: the writes are then dropped or written, never held.
@@ -252,7 +322,9 @@ async function assemble(host: Host, options: StartOptions, made: Undo[]): Promis
       } catch (error) {
         console.error('could not save before closing', error);
       }
-      closed = true;
+      // Whatever still holds this run's stores writes nothing from here on.
+      gate.retire();
+      await gate.drained();
       await engine.dispose();
       stores.dispose();
       audio.dispose();

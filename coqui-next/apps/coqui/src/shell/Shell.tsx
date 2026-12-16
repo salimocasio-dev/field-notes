@@ -25,15 +25,20 @@ function tabOf(route: AppRoute): TabId | null {
 }
 
 /** `#/town?pack=…` chooses the language once, then the address is the Town's. */
-function useRequestedPack(run: CoquiRun, router: HashRouter, route: AppRoute): void {
-  useEffect(() => {
-    const raw = requestedPack(window.location.hash);
-    if (raw === null) return;
-    router.navigator.go(HOME_ROUTE);
-    window.history.replaceState(null, '', '#/town');
-    const code = tryNormalizeTownPackCode(raw);
-    if (code !== null) run.extras.progressStores.currentLanguageCode = code;
-  }, [run, router, route]);
+function useRequestedPack(run: CoquiRun, router: HashRouter): void {
+  useEffect(
+    // Every address, not every screen: the pack can change while the Town stays.
+    () =>
+      router.addresses((address) => {
+        const raw = requestedPack(address);
+        if (raw === null) return;
+        router.navigator.go(HOME_ROUTE);
+        window.history.replaceState(null, '', '#/town');
+        const code = tryNormalizeTownPackCode(raw);
+        if (code !== null) run.extras.progressStores.currentLanguageCode = code;
+      }),
+    [run, router],
+  );
 }
 
 export interface ShellProps {
@@ -55,7 +60,7 @@ export function Shell({ run, host, router, modules }: ShellProps) {
   // The Town is made when it first shows, and then kept: it pauses while another screen is up.
   const [visited, setVisited] = useState(town);
   if (town && !visited) setVisited(true);
-  useRequestedPack(run, router, route);
+  useRequestedPack(run, router);
 
   const goHome = () => {
     router.navigator.go(HOME_ROUTE);

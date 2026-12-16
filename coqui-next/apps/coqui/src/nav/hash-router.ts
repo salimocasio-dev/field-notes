@@ -21,6 +21,11 @@ export interface HashRouter {
   /** The route on screen. */
   readonly get: () => AppRoute;
   readonly subscribe: (listener: () => void) => () => void;
+  /**
+   * Hears the address now, and then every address the router handles, also one that names the
+   * route already on screen. Returns the unsubscribe.
+   */
+  readonly addresses: (listener: (address: string) => void) => () => void;
   readonly dispose: () => void;
 }
 
@@ -30,13 +35,16 @@ export function createHashRouter(
   answers: (route: AppRoute) => boolean,
 ): HashRouter {
   const listeners = new Set<() => void>();
+  const heard = new Set<(address: string) => void>();
   let route: AppRoute = HOME_ROUTE;
 
   const sync = (): void => {
     const next = navigator.arrive(routeOf(win.location.hash) ?? HOME_ROUTE);
-    if (sameRoute(next, route)) return;
-    route = next;
-    for (const listener of [...listeners]) listener();
+    if (!sameRoute(next, route)) {
+      route = next;
+      for (const listener of [...listeners]) listener();
+    }
+    for (const listener of [...heard]) listener(win.location.hash);
   };
   const navigator = new ShellNavigator({
     push(address) {
@@ -65,11 +73,19 @@ export function createHashRouter(
         listeners.delete(listener);
       };
     },
+    addresses(listener) {
+      heard.add(listener);
+      listener(win.location.hash);
+      return () => {
+        heard.delete(listener);
+      };
+    },
     dispose() {
       win.removeEventListener('popstate', sync);
       win.removeEventListener('hashchange', sync);
       navigator.dispose();
       listeners.clear();
+      heard.clear();
     },
   };
 }

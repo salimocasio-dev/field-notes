@@ -75,6 +75,16 @@ export function createPlatformHost(): Host {
     }),
     stageAssets: (assetId) => new URL(`models/${assetId}.glb`, base).href,
     openStorage: async () => (native ? openNativeStorage() : openWebStorage()),
+    onOtherTabChange: (listener) => {
+      // Only another tab's changes arrive here, those of `sessionStorage` among them.
+      const heard = (event: StorageEvent) => {
+        if (event.storageArea === window.localStorage) listener(event.key);
+      };
+      window.addEventListener('storage', heard);
+      return () => {
+        window.removeEventListener('storage', heard);
+      };
+    },
     createBooks: () => (native ? createNativeBookFileStore() : createWebBookFileStore()),
     createRestoreJournal: () => (native ? createNativeRestoreJournal() : createWebRestoreJournal()),
     createCredentials: () => (native ? createNativeCredentialStore() : createMemoryCredentialStore()),
