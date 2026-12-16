@@ -9,6 +9,7 @@ import {
   VOICE_TEST_RUN_KEY,
   languageProgressKey,
 } from '@coqui/contracts';
+import type { AppProgressBackupOptions } from '../src/index';
 import { Books, Keys, backup, snapshot } from './fakes';
 
 const valid = {
@@ -21,6 +22,35 @@ const valid = {
 };
 const file = (overrides: Readonly<Record<string, unknown>> = {}) =>
   JSON.stringify({ ...valid, ...overrides });
+
+function deferredWrite() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((accept) => {
+    resolve = accept;
+  });
+  return { promise, resolve };
+}
+
+function watchDirectStores() {
+  const keys = new Keys({ 'coqui.old': 'old' });
+  const books = new Books({ old: 'old book' });
+  const calls = [
+    vi.spyOn(keys, 'keys'),
+    vi.spyOn(keys, 'read'),
+    vi.spyOn(keys, 'write'),
+    vi.spyOn(keys, 'delete'),
+    vi.spyOn(books, 'bookIds'),
+    vi.spyOn(books, 'readBook'),
+    vi.spyOn(books, 'writeBook'),
+    vi.spyOn(books, 'deleteBook'),
+  ];
+  return { keys, books, calls };
+}
+
+const storageOperations = [
+  ['restore', 'replaceAll'],
+  ['eraseAll', 'eraseAll'],
+] as const;
 
 test('make flushes before reading, keeps sorted raw values and skips diagnostics and the legacy copy', async () => {
   const keys = new Keys({
@@ -104,6 +134,128 @@ test.each([
   await expect(codec.restore(raw)).rejects.toMatchObject({ reason });
   expect(flush).not.toHaveBeenCalled();
   expect(keys.keys()).toEqual(['coqui.keep']);
+});
+
+test.each(storageOperations)('%s awaits flush and the storage write before notifying', async (operation, method) => {
+  type Storage = NonNullable<AppProgressBackupOptions['storage']>;
+  const pendingFlush = deferredWrite();
+  const pendingWrite = deferredWrite();
+  const flush = vi.fn(() => pendingFlush.promise);
+  const storage = {
+    replaceAll: vi.fn<Storage['replaceAll']>(() => pendingWrite.promise),
+    eraseAll: vi.fn(() => pendingWrite.promise),
+  };
+  const onRestored = vi.fn();
+  const onErased = vi.fn();
+  const { keys, books, calls } = watchDirectStores();
+  const codec = backup({ keys, books, flush, storage, onRestored, onErased });
+  const payload = { keys: { 'coqui.key': ' raw ' }, books: { ['__proto__']: 'raw\nbook' } };
+
+  const result = codec[operation](file(payload));
+  expect(flush).toHaveBeenCalledTimes(1);
+  expect(storage[method]).not.toHaveBeenCalled();
+  pendingFlush.resolve();
+  await pendingFlush.promise;
+
+  if (method === 'replaceAll') {
+    expect(storage.replaceAll).toHaveBeenCalledExactlyOnceWith(payload);
+    expect(Object.hasOwn(storage.replaceAll.mock.calls[0]?.[0].books ?? {}, '__proto__')).toBe(true);
+    expect(storage.eraseAll).not.toHaveBeenCalled();
+  } else {
+    expect(storage.eraseAll).toHaveBeenCalledExactlyOnceWith();
+    expect(storage.replaceAll).not.toHaveBeenCalled();
+  }
+  expect(storage[method].mock.contexts[0]).toBe(storage);
+  expect(onRestored).not.toHaveBeenCalled();
+  expect(onErased).not.toHaveBeenCalled();
+  pendingWrite.resolve();
+  await result;
+
+  expect(onRestored).toHaveBeenCalledTimes(operation === 'restore' ? 1 : 0);
+  expect(onErased).toHaveBeenCalledTimes(operation === 'eraseAll' ? 1 : 0);
+  for (const call of calls) expect(call).not.toHaveBeenCalled();
+});
+
+test('invalid restore stops before flush, storage, and callbacks', async () => {
+  const flush = vi.fn(() => Promise.resolve());
+  const storage = { replaceAll: vi.fn(), eraseAll: vi.fn() };
+  const onRestored = vi.fn();
+  const onErased = vi.fn();
+  const { keys, books, calls } = watchDirectStores();
+  const codec = backup({ keys, books, flush, storage, onRestored, onErased });
+
+  await expect(codec.restore(file({ books: { '': 'invalid' } }))).rejects.toMatchObject({
+    reason: 'damaged',
+  });
+  for (const call of [flush, storage.replaceAll, storage.eraseAll, onRestored, onErased, ...calls]) {
+    expect(call).not.toHaveBeenCalled();
+  }
+});
+
+test.each(storageOperations)('%s maps thrown and rejected storage writes without callbacks or direct writes', async (operation, method) => {
+  const error = new Error('storage failed');
+  const storage = {
+    replaceAll: vi.fn(() => Promise.resolve()),
+    eraseAll: vi.fn(() => Promise.resolve()),
+  };
+  const onRestored = vi.fn();
+  const onErased = vi.fn();
+  const { keys, books, calls } = watchDirectStores();
+  const codec = backup({ keys, books, storage, onRestored, onErased });
+  storage[method].mockImplementationOnce(() => {
+    throw error;
+  });
+  storage[method].mockRejectedValueOnce(error);
+
+  const expected = { reason: 'writeFailed', detail: String(error) };
+  const thrown = codec[operation](file());
+  await expect(thrown).rejects.toBeInstanceOf(BackupFileError);
+  await expect(thrown).rejects.toMatchObject(expected);
+  const rejected = codec[operation](file());
+  await expect(rejected).rejects.toBeInstanceOf(BackupFileError);
+  await expect(rejected).rejects.toMatchObject(expected);
+  expect(storage[method]).toHaveBeenCalledTimes(2);
+  for (const call of [onRestored, onErased, ...calls]) expect(call).not.toHaveBeenCalled();
+});
+
+test.each(storageOperations)('%s propagates a flush rejection before storage runs', async (operation) => {
+  const error = new Error('flush failed');
+  const storage = { replaceAll: vi.fn(), eraseAll: vi.fn() };
+  const onRestored = vi.fn();
+  const onErased = vi.fn();
+  const { keys, books, calls } = watchDirectStores();
+  const codec = backup({
+    keys,
+    books,
+    storage,
+    onRestored,
+    onErased,
+    flush: () => Promise.reject(error),
+  });
+
+  await expect(codec[operation](file())).rejects.toBe(error);
+  for (const call of [storage.replaceAll, storage.eraseAll, onRestored, onErased, ...calls]) {
+    expect(call).not.toHaveBeenCalled();
+  }
+});
+
+test('restore and erase use the direct stores when storage is omitted', async () => {
+  const keys = new Keys({ 'coqui.old': 'old', [VOICE_TEST_RUN_KEY]: 'private', other: 'retain' });
+  const books = new Books({ old: 'old book' });
+  const onRestored = vi.fn();
+  const onErased = vi.fn();
+  const codec = backup({ keys, books, onRestored, onErased });
+
+  await codec.restore(file({ keys: { 'coqui.new': 'new' }, books: { new: 'new book' } }));
+  expect(snapshot(keys, books)).toEqual({
+    keys: { 'coqui.new': 'new', [VOICE_TEST_RUN_KEY]: 'private', other: 'retain' },
+    books: { new: 'new book' },
+  });
+  expect(onRestored).toHaveBeenCalledTimes(1);
+
+  await codec.eraseAll();
+  expect(snapshot(keys, books)).toEqual({ keys: { other: 'retain' }, books: {} });
+  expect(onErased).toHaveBeenCalledTimes(1);
 });
 
 test('restore detects missing key readback and rolls back old books, values and legacy Spanish before retry', async () => {
