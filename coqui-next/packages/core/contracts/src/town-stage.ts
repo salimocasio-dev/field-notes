@@ -1,0 +1,299 @@
+/**
+ * The TownStage contract: the renderer-agnostic seam between the Town's logic and
+ * whatever draws it. No DOM and no renderer types appear here.
+ *
+ * - The stage renders state and reports taps.
+ * - It never renders words, bubbles or any text: the HUD does, so translation
+ *   protection and word-tap meanings stay in the DOM.
+ * - It never grades and never writes progress.
+ * - Every command gets exactly one `completed` or `rejected` event with its
+ *   `requestId`.
+ * - After `dispose()` every command is rejected with `disposed`.
+ *
+ * @module
+ */
+import type { CharacterAppearance } from './town/entities';
+import type { TownPoint, TownTimeBlock } from './town/enums';
+
+/** The version of this contract carried by every snapshot. */
+export const TOWN_STAGE_CONTRACT_VERSION = 1 as const;
+
+/** Something on the stage that can be tapped, faced, focused or pulsed. */
+export type TownStageTarget =
+  | { readonly kind: 'actor'; readonly id: string }
+  | { readonly kind: 'item'; readonly id: string }
+  | { readonly kind: 'doorway'; readonly id: string }
+  | { readonly kind: 'point'; readonly point: TownPoint };
+
+/** The animations every actor supports. */
+export const TOWN_STAGE_ANIMATIONS = ['idle', 'walk', 'talk', 'wave'] as const;
+/** One of `TOWN_STAGE_ANIMATIONS`. */
+export type TownStageAnimation = (typeof TOWN_STAGE_ANIMATIONS)[number];
+
+/** How one actor should look now. */
+export interface TownStageActorView {
+  /** Unique among the snapshot's actors. */
+  readonly id: string;
+  /** At most one actor is the player. */
+  readonly kind: 'player' | 'npc';
+  /** Where the actor stands on the room floor. */
+  readonly position: TownPoint;
+  /** Radians, counter-clockwise from +x on the room floor plane. */
+  readonly heading: number;
+  /** The animation playing now. */
+  readonly animation: TownStageAnimation;
+  /** The player's look; null for npcs. */
+  readonly appearance: CharacterAppearance | null;
+}
+
+/** How one item should look now. */
+export interface TownStageItemView {
+  /** Unique among the snapshot's items. */
+  readonly id: string;
+  /** Null is the scene's authored spot. */
+  readonly position: TownPoint | null;
+  /** `highlighted` is the asked-for thing, which glows. */
+  readonly state: 'normal' | 'highlighted' | 'hidden';
+}
+
+/** How one doorway should look now. */
+export interface TownStageDoorwayView {
+  /** Unique among the snapshot's doorways. */
+  readonly id: string;
+  /** Whether the doorway is drawn open. */
+  readonly open: boolean;
+  /** Whether the doorway is marked as the place to go. */
+  readonly highlighted: boolean;
+}
+
+/** What the camera does. */
+export type TownStageCamera =
+  | { readonly mode: 'follow'; readonly actorId: string }
+  | { readonly mode: 'focus'; readonly target: TownStageTarget }
+  | { readonly mode: 'overview' };
+
+/** The whole state of the stage; `apply` replaces the previous one. */
+export interface TownStageSnapshot {
+  /** Always `TOWN_STAGE_CONTRACT_VERSION`. */
+  readonly version: typeof TOWN_STAGE_CONTRACT_VERSION;
+  /** The authored scene to draw; never empty. */
+  readonly sceneId: string;
+  /** The building the scene is in. */
+  readonly buildingId: string;
+  /** The room, or null when the scene is not a room. */
+  readonly roomId: string | null;
+  /** The Town's time of day. */
+  readonly timeBlock: TownTimeBlock;
+  /** Everyone on stage. */
+  readonly actors: readonly TownStageActorView[];
+  /** Items whose look or place differs from the scene, or can be targeted. */
+  readonly items: readonly TownStageItemView[];
+  /** The doorways. */
+  readonly doorways: readonly TownStageDoorwayView[];
+  /** What the camera does. */
+  readonly camera: TownStageCamera;
+  /** Honour the learner's reduced-motion preference. */
+  readonly reducedMotion: boolean;
+}
+
+/** One action for the stage to carry out; each gets exactly one reply event. */
+export type TownStageCommand =
+  | {
+      readonly type: 'walkTo';
+      readonly requestId: string;
+      readonly actorId: string;
+      readonly to: TownPoint;
+    }
+  | {
+      readonly type: 'turnTo';
+      readonly requestId: string;
+      readonly actorId: string;
+      readonly target: TownStageTarget;
+    }
+  | {
+      readonly type: 'focusCamera';
+      readonly requestId: string;
+      readonly target: TownStageTarget;
+    }
+  | {
+      readonly type: 'playAnimation';
+      readonly requestId: string;
+      readonly actorId: string;
+      readonly animation: TownStageAnimation;
+    }
+  /** Tap feedback: shows what was touched. */
+  | { readonly type: 'pulse'; readonly requestId: string; readonly target: TownStageTarget };
+
+/** Why a command was not carried out. */
+export const TOWN_STAGE_REJECT_REASONS = [
+  'unknownActor',
+  'unknownTarget',
+  'unreachable',
+  'disposed',
+] as const;
+/** One of `TOWN_STAGE_REJECT_REASONS`. */
+export type TownStageRejectReason = (typeof TOWN_STAGE_REJECT_REASONS)[number];
+
+/** Failures the stage itself reports. */
+export const TOWN_STAGE_ERROR_CODES = [
+  'webglUnavailable',
+  'sceneMissing',
+  'assetLoadFailed',
+] as const;
+/** One of `TOWN_STAGE_ERROR_CODES`. */
+export type TownStageErrorCode = (typeof TOWN_STAGE_ERROR_CODES)[number];
+
+/** What the stage reports back. */
+export type TownStageEvent =
+  /** The scene is drawn and can take taps. */
+  | { readonly type: 'ready'; readonly sceneId: string }
+  /** The learner touched something; `point` is where on the floor. */
+  | { readonly type: 'tap'; readonly target: TownStageTarget; readonly point: TownPoint }
+  /** The command with this id finished. */
+  | { readonly type: 'completed'; readonly requestId: string }
+  /** The command with this id was not carried out. */
+  | {
+      readonly type: 'rejected';
+      readonly requestId: string;
+      readonly reason: TownStageRejectReason;
+    }
+  /** The drawing surface was lost. */
+  | { readonly type: 'contextLost' }
+  /** The drawing surface came back. */
+  | { readonly type: 'contextRestored' }
+  /** `detail` is for logs, never for the learner. */
+  | { readonly type: 'error'; readonly code: TownStageErrorCode; readonly detail: string };
+
+/** The drawing area in CSS pixels and the screen's pixel density. */
+export interface TownStageViewport {
+  /** CSS pixels. */
+  readonly width: number;
+  /** CSS pixels. */
+  readonly height: number;
+  /** The screen's device pixel ratio. */
+  readonly devicePixelRatio: number;
+}
+
+/** The rendering budget. */
+export interface TownStageQuality {
+  /** The highest pixel ratio drawn. */
+  readonly maxPixelRatio: number;
+  /** Whether shadows are drawn. */
+  readonly shadows: boolean;
+  /** Whether float environment maps are used. */
+  readonly floatEnvironmentMaps: boolean;
+}
+
+/** The budget for phones. */
+export const MOBILE_TOWN_STAGE_QUALITY: TownStageQuality = Object.freeze({
+  maxPixelRatio: 1.5,
+  shadows: false,
+  floatEnvironmentMaps: false,
+});
+
+/** Turns an asset id into the address to load it from. */
+export type TownStageAssetResolver = (assetId: string) => string;
+
+/** What a stage is created with. */
+export interface TownStageOptions {
+  /** The first state to draw. */
+  readonly initial: TownStageSnapshot;
+  /** The drawing area. */
+  readonly viewport: TownStageViewport;
+  /** The rendering budget. */
+  readonly quality: TownStageQuality;
+  /** Where assets are loaded from. */
+  readonly assets: TownStageAssetResolver;
+}
+
+/** A live stage. */
+export interface TownStage {
+  /** Replaces the drawn state. */
+  apply(snapshot: TownStageSnapshot): void;
+  /** Starts a command; exactly one `completed` or `rejected` event follows. */
+  send(command: TownStageCommand): void;
+  /** Listens for events; returns the function that stops listening. */
+  subscribe(listener: (event: TownStageEvent) => void): () => void;
+  /** Follows a change of size or pixel density. */
+  resize(viewport: TownStageViewport): void;
+  /** Pauses drawing while inactive. */
+  setActive(active: boolean): void;
+  /** Frees everything; later commands are rejected with `disposed`. */
+  dispose(): void;
+}
+
+/** Creates stages on a mount point whose type the renderer chooses. */
+export interface TownStageFactory<TMount> {
+  /** Creates a stage on `mount`. */
+  create(mount: TMount, options: TownStageOptions): Promise<TownStage>;
+}
+
+/** The pixel ratio to draw at: the screen's, within 1 and the budget. */
+export function townStagePixelRatio(
+  viewport: TownStageViewport,
+  quality: TownStageQuality,
+): number {
+  const ratio = viewport.devicePixelRatio;
+  if (!Number.isFinite(ratio) || ratio <= 0) return 1;
+  return Math.min(Math.max(ratio, 1), Math.max(1, quality.maxPixelRatio));
+}
+
+function finitePoint(point: TownPoint): boolean {
+  return Number.isFinite(point.x) && Number.isFinite(point.y);
+}
+
+function uniqueIds(
+  what: string,
+  views: readonly { readonly id: string }[],
+  problems: string[],
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const { id } of views) {
+    if (ids.has(id)) problems.push(`duplicate ${what} id "${id}"`);
+    ids.add(id);
+  }
+  return ids;
+}
+
+/** Every problem that makes a snapshot undrawable; empty when it is valid. */
+export function validateTownStageSnapshot(snapshot: TownStageSnapshot): readonly string[] {
+  const problems: string[] = [];
+  const version: number = snapshot.version;
+  if (version !== TOWN_STAGE_CONTRACT_VERSION) {
+    problems.push(`unsupported version ${String(version)}`);
+  }
+  if (snapshot.sceneId === '') problems.push('empty sceneId');
+  const actors = uniqueIds('actor', snapshot.actors, problems);
+  const items = uniqueIds('item', snapshot.items, problems);
+  const doorways = uniqueIds('doorway', snapshot.doorways, problems);
+  if (snapshot.actors.filter((actor) => actor.kind === 'player').length > 1) {
+    problems.push('more than one player actor');
+  }
+  for (const actor of snapshot.actors) {
+    if (!finitePoint(actor.position)) problems.push(`actor "${actor.id}" position is not finite`);
+    if (!Number.isFinite(actor.heading)) {
+      problems.push(`actor "${actor.id}" heading is not finite`);
+    }
+  }
+  for (const item of snapshot.items) {
+    if (item.position !== null && !finitePoint(item.position)) {
+      problems.push(`item "${item.id}" position is not finite`);
+    }
+  }
+  const { camera } = snapshot;
+  if (camera.mode === 'follow' && !actors.has(camera.actorId)) {
+    problems.push(`camera follows missing actor "${camera.actorId}"`);
+  }
+  if (camera.mode === 'focus') {
+    const { target } = camera;
+    if (target.kind === 'point') {
+      if (!finitePoint(target.point)) problems.push('camera focus point is not finite');
+    } else {
+      const known = { actor: actors, item: items, doorway: doorways }[target.kind];
+      if (!known.has(target.id)) {
+        problems.push(`camera focuses missing ${target.kind} "${target.id}"`);
+      }
+    }
+  }
+  return problems;
+}
