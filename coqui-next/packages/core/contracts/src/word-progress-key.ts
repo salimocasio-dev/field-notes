@@ -1,14 +1,15 @@
 import { hasMethods, UnsupportedCapabilityError } from './capability';
+import { dartToLowerCase } from './dart-lowercase';
 import type { ProgressStore } from './progress-store';
 import { collapseWhitespace } from './text';
 
 // word_progress_key.dart: wordProgressKey
 /**
  * The saved name of a word: trimmed, inner whitespace runs collapsed, lower case.
- * Accents and punctuation stay as written.
+ * Accents and punctuation stay as written. Lower case is the Dart VM's.
  */
 export function wordProgressKey(word: string): string {
-  return collapseWhitespace(word).toLowerCase();
+  return dartToLowerCase(collapseWhitespace(word));
 }
 
 // word_progress_key.dart: WordKeyMergeStore

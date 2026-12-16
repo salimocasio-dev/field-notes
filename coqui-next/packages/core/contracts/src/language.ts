@@ -1,4 +1,5 @@
 import { UnsupportedCapabilityError } from './capability';
+import { dartToLowerCase } from './dart-lowercase';
 import { normalizeLatin } from './latin-rules';
 import { dartTrim } from './text';
 
@@ -144,8 +145,7 @@ function unsupportedScript(language: Language): UnsupportedCapabilityError {
 // Strips tashkeel and tatweel, folds the alef variants to bare alef, keeps ta marbuta,
 // ha, alef maksura and ya distinct, and never converts between digit sets.
 function normalizeArabic(value: string | null): string {
-  const out = (value ?? '')
-    .toLowerCase()
+  const out = dartToLowerCase(value ?? '')
     .replace(/[ؐ-ًؚ-ٰٟۖ-ۭـ]/g, '')
     .replace(/[آأإٱ]/g, 'ا')
     .replace(/[^\p{L}\p{N}]+/gu, ' ');

@@ -1,6 +1,7 @@
 // coqui_progress/lib/src/palabras_word_records.dart: the pure word-key merge and alias
 // folding rules over a plain JSON words map. The input map and records are never
 // mutated, and fields these rules do not know are kept.
+import { dartToLowerCase } from './dart-lowercase';
 import { isRecord, own } from './json';
 import { jsToNumber, jsTruthy } from './js-values';
 import { SKILLS, type Skill } from './progress-records';
@@ -344,7 +345,7 @@ export function foldWordAliasRecords(
     if (key === '' || !isRecord(value)) continue;
     const saved = own(value, 'w');
     if (typeof saved !== 'string' || dartTrim(saved) === '') continue;
-    if (!addedKeys.has(key) && (!includeCaseDuplicates || spelled.toLowerCase() !== key)) {
+    if (!addedKeys.has(key) && (!includeCaseDuplicates || dartToLowerCase(spelled) !== key)) {
       continue;
     }
     const group = groups.get(key) ?? new Map<string, StoredRecord>();

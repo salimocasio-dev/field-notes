@@ -42,7 +42,7 @@ export interface TownStageActorView {
   readonly heading: number;
   /** The animation playing now. */
   readonly animation: TownStageAnimation;
-  /** The player's look; null for npcs. */
+  /** The player's look: set for the player, null for npcs. */
   readonly appearance: CharacterAppearance | null;
 }
 
@@ -228,14 +228,20 @@ export interface TownStageFactory<TMount> {
   create(mount: TMount, options: TownStageOptions): Promise<TownStage>;
 }
 
-/** The pixel ratio to draw at: the screen's, within 1 and the budget. */
+/**
+ * The pixel ratio to draw at: the screen's, within 1 and the budget. A screen ratio or a
+ * budget (`maxPixelRatio`) that is not a finite number above 0 counts as 1, so the result
+ * is always finite and in [1, max(1, budget)].
+ */
 export function townStagePixelRatio(
   viewport: TownStageViewport,
   quality: TownStageQuality,
 ): number {
   const ratio = viewport.devicePixelRatio;
   if (!Number.isFinite(ratio) || ratio <= 0) return 1;
-  return Math.min(Math.max(ratio, 1), Math.max(1, quality.maxPixelRatio));
+  const max = quality.maxPixelRatio;
+  const budget = Number.isFinite(max) && max > 0 ? max : 1;
+  return Math.min(Math.max(ratio, 1), Math.max(1, budget));
 }
 
 function finitePoint(point: TownPoint): boolean {
@@ -255,7 +261,18 @@ function uniqueIds(
   return ids;
 }
 
-/** Every problem that makes a snapshot undrawable; empty when it is valid. */
+/**
+ * Every problem that makes a snapshot undrawable; empty when it is valid. The problems:
+ *
+ * - an unsupported version;
+ * - an empty `sceneId`;
+ * - two actors, two items or two doorways with one id;
+ * - more than one player actor;
+ * - a player actor without an appearance, or an npc actor with one;
+ * - an actor position or heading, or an item position, that is not finite;
+ * - a camera that follows a missing actor, or focuses a missing actor, item or doorway
+ *   or a point that is not finite.
+ */
 export function validateTownStageSnapshot(snapshot: TownStageSnapshot): readonly string[] {
   const problems: string[] = [];
   const version: number = snapshot.version;
@@ -270,6 +287,12 @@ export function validateTownStageSnapshot(snapshot: TownStageSnapshot): readonly
     problems.push('more than one player actor');
   }
   for (const actor of snapshot.actors) {
+    if (actor.kind === 'player' && actor.appearance === null) {
+      problems.push(`player actor "${actor.id}" has no appearance`);
+    }
+    if (actor.kind === 'npc' && actor.appearance !== null) {
+      problems.push(`npc actor "${actor.id}" has an appearance`);
+    }
     if (!finitePoint(actor.position)) problems.push(`actor "${actor.id}" position is not finite`);
     if (!Number.isFinite(actor.heading)) {
       problems.push(`actor "${actor.id}" heading is not finite`);

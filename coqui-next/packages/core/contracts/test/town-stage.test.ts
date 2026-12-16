@@ -5,6 +5,7 @@ import {
   TOWN_STAGE_CONTRACT_VERSION,
   TOWN_STAGE_ERROR_CODES,
   TOWN_STAGE_REJECT_REASONS,
+  makeCharacterAppearance,
   type TownStageActorView,
   townStagePixelRatio,
   type TownStageSnapshot,
@@ -17,9 +18,15 @@ const player: TownStageActorView = {
   position: { x: 1, y: 2 },
   heading: 0,
   animation: 'idle',
-  appearance: null,
+  appearance: makeCharacterAppearance({
+    bodyId: 'body_1',
+    skinToneId: 'skin_1',
+    hairId: 'hair_1',
+    hairColorId: 'hair_brown',
+    accentColorId: 'accent_1',
+  }),
 };
-const npc: TownStageActorView = { ...player, id: 'mama', kind: 'npc' };
+const npc: TownStageActorView = { ...player, id: 'mama', kind: 'npc', appearance: null };
 
 const valid: TownStageSnapshot = {
   version: TOWN_STAGE_CONTRACT_VERSION,
@@ -67,6 +74,12 @@ test.each<[number, number, number]>([
   [-2, 1.5, 1],
   [Number.NaN, 1.5, 1],
   [Number.POSITIVE_INFINITY, 1.5, 1],
+  // A budget that is not a finite number above 0 counts as 1.
+  [2, Number.NaN, 1],
+  [2, Number.POSITIVE_INFINITY, 1],
+  [2, Number.NEGATIVE_INFINITY, 1],
+  [2, 0, 1],
+  [2, -1, 1],
 ])('screen ratio %d under a budget of %d draws at %d', (screen, budget, expected) => {
   expect(
     townStagePixelRatio(
@@ -110,6 +123,16 @@ describe('validateTownStageSnapshot', () => {
       'two players',
       { actors: [player, { ...player, id: 'other' }] },
       'more than one player actor',
+    ],
+    [
+      'a player with no look',
+      { actors: [{ ...player, appearance: null }, npc] },
+      'player actor "me" has no appearance',
+    ],
+    [
+      'an npc with a player look',
+      { actors: [player, { ...npc, appearance: player.appearance }] },
+      'npc actor "mama" has an appearance',
     ],
     [
       'an actor nowhere',

@@ -24,6 +24,9 @@ const samples: readonly (readonly [string, string])[] = [
   ['  ¿CÓMO ESTÁS?  ', '¿cómo estás?'],
   ['', ''],
   ['   ', ''],
+  // As the Dart VM writes them: a plain i for dotted İ, no final sigma.
+  ['İstanbul', 'istanbul'],
+  ['ΟΣ', 'οσ'],
 ];
 
 function item(id: string, lemma: string): TownItem {

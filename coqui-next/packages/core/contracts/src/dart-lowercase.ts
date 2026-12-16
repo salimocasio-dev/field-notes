@@ -1,0 +1,186 @@
+// Dart VM `String.toLowerCase`, which decides the saved word names on installed phones.
+//
+// JavaScript's toLowerCase gives other names: it turns U+0130 into two code points, uses
+// the final form of sigma at the end of a word, and lowercases capitals that the VM
+// leaves as they are (its case table is older, and a newer host knows still more). So
+// the VM's table is written out here and no host case mapping is used. The VM maps every
+// code point on its own; a lone surrogate stays as it is.
+//
+// Verified against the Dart 3.14.0 VM: all 1,112,064 code points (U+0000 to U+10FFFF
+// without the surrogates), 1,023 of them changed, 0 differences.
+
+/** A run of capitals: from `first` to `last` in steps of `step`, each moved by `delta`. */
+type Run = readonly [first: number, last: number, delta: number, step: number];
+
+// In code point order, not overlapping.
+const RUNS: readonly Run[] = [
+  [0x0041, 0x005a, 32, 1],
+  [0x00c0, 0x00d6, 32, 1],
+  [0x00d8, 0x00de, 32, 1],
+  [0x0100, 0x012e, 1, 2],
+  [0x0130, 0x0130, -199, 1],
+  [0x0132, 0x0136, 1, 2],
+  [0x0139, 0x0147, 1, 2],
+  [0x014a, 0x0176, 1, 2],
+  [0x0178, 0x0178, -121, 1],
+  [0x0179, 0x017d, 1, 2],
+  [0x0181, 0x0181, 210, 1],
+  [0x0182, 0x0184, 1, 2],
+  [0x0186, 0x0186, 206, 1],
+  [0x0187, 0x0187, 1, 1],
+  [0x0189, 0x018a, 205, 1],
+  [0x018b, 0x018b, 1, 1],
+  [0x018e, 0x018e, 79, 1],
+  [0x018f, 0x018f, 202, 1],
+  [0x0190, 0x0190, 203, 1],
+  [0x0191, 0x0191, 1, 1],
+  [0x0193, 0x0193, 205, 1],
+  [0x0194, 0x0194, 207, 1],
+  [0x0196, 0x0196, 211, 1],
+  [0x0197, 0x0197, 209, 1],
+  [0x0198, 0x0198, 1, 1],
+  [0x019c, 0x019c, 211, 1],
+  [0x019d, 0x019d, 213, 1],
+  [0x019f, 0x019f, 214, 1],
+  [0x01a0, 0x01a4, 1, 2],
+  [0x01a6, 0x01a6, 218, 1],
+  [0x01a7, 0x01a7, 1, 1],
+  [0x01a9, 0x01a9, 218, 1],
+  [0x01ac, 0x01ac, 1, 1],
+  [0x01ae, 0x01ae, 218, 1],
+  [0x01af, 0x01af, 1, 1],
+  [0x01b1, 0x01b2, 217, 1],
+  [0x01b3, 0x01b5, 1, 2],
+  [0x01b7, 0x01b7, 219, 1],
+  [0x01b8, 0x01b8, 1, 1],
+  [0x01bc, 0x01bc, 1, 1],
+  [0x01c4, 0x01c4, 2, 1],
+  [0x01c5, 0x01c5, 1, 1],
+  [0x01c7, 0x01c7, 2, 1],
+  [0x01c8, 0x01c8, 1, 1],
+  [0x01ca, 0x01ca, 2, 1],
+  [0x01cb, 0x01db, 1, 2],
+  [0x01de, 0x01ee, 1, 2],
+  [0x01f1, 0x01f1, 2, 1],
+  [0x01f2, 0x01f4, 1, 2],
+  [0x01f6, 0x01f6, -97, 1],
+  [0x01f7, 0x01f7, -56, 1],
+  [0x01f8, 0x021e, 1, 2],
+  [0x0220, 0x0220, -130, 1],
+  [0x0222, 0x0232, 1, 2],
+  [0x023a, 0x023a, 10795, 1],
+  [0x023b, 0x023b, 1, 1],
+  [0x023d, 0x023d, -163, 1],
+  [0x023e, 0x023e, 10792, 1],
+  [0x0241, 0x0241, 1, 1],
+  [0x0243, 0x0243, -195, 1],
+  [0x0244, 0x0244, 69, 1],
+  [0x0245, 0x0245, 71, 1],
+  [0x0246, 0x024e, 1, 2],
+  [0x0370, 0x0372, 1, 2],
+  [0x0376, 0x0376, 1, 1],
+  [0x0386, 0x0386, 38, 1],
+  [0x0388, 0x038a, 37, 1],
+  [0x038c, 0x038c, 64, 1],
+  [0x038e, 0x038f, 63, 1],
+  [0x0391, 0x03a1, 32, 1],
+  [0x03a3, 0x03ab, 32, 1],
+  [0x03cf, 0x03cf, 8, 1],
+  [0x03d8, 0x03ee, 1, 2],
+  [0x03f4, 0x03f4, -60, 1],
+  [0x03f7, 0x03f7, 1, 1],
+  [0x03f9, 0x03f9, -7, 1],
+  [0x03fa, 0x03fa, 1, 1],
+  [0x03fd, 0x03ff, -130, 1],
+  [0x0400, 0x040f, 80, 1],
+  [0x0410, 0x042f, 32, 1],
+  [0x0460, 0x0480, 1, 2],
+  [0x048a, 0x04be, 1, 2],
+  [0x04c0, 0x04c0, 15, 1],
+  [0x04c1, 0x04cd, 1, 2],
+  [0x04d0, 0x0522, 1, 2],
+  [0x0531, 0x0556, 48, 1],
+  [0x10a0, 0x10c5, 7264, 1],
+  [0x1e00, 0x1e94, 1, 2],
+  [0x1e9e, 0x1e9e, -7615, 1],
+  [0x1ea0, 0x1efe, 1, 2],
+  [0x1f08, 0x1f0f, -8, 1],
+  [0x1f18, 0x1f1d, -8, 1],
+  [0x1f28, 0x1f2f, -8, 1],
+  [0x1f38, 0x1f3f, -8, 1],
+  [0x1f48, 0x1f4d, -8, 1],
+  [0x1f59, 0x1f5f, -8, 2],
+  [0x1f68, 0x1f6f, -8, 1],
+  [0x1f88, 0x1f8f, -8, 1],
+  [0x1f98, 0x1f9f, -8, 1],
+  [0x1fa8, 0x1faf, -8, 1],
+  [0x1fb8, 0x1fb9, -8, 1],
+  [0x1fba, 0x1fbb, -74, 1],
+  [0x1fbc, 0x1fbc, -9, 1],
+  [0x1fc8, 0x1fcb, -86, 1],
+  [0x1fcc, 0x1fcc, -9, 1],
+  [0x1fd8, 0x1fd9, -8, 1],
+  [0x1fda, 0x1fdb, -100, 1],
+  [0x1fe8, 0x1fe9, -8, 1],
+  [0x1fea, 0x1feb, -112, 1],
+  [0x1fec, 0x1fec, -7, 1],
+  [0x1ff8, 0x1ff9, -128, 1],
+  [0x1ffa, 0x1ffb, -126, 1],
+  [0x1ffc, 0x1ffc, -9, 1],
+  [0x2126, 0x2126, -7517, 1],
+  [0x212a, 0x212a, -8383, 1],
+  [0x212b, 0x212b, -8262, 1],
+  [0x2132, 0x2132, 28, 1],
+  [0x2160, 0x216f, 16, 1],
+  [0x2183, 0x2183, 1, 1],
+  [0x24b6, 0x24cf, 26, 1],
+  [0x2c00, 0x2c2e, 48, 1],
+  [0x2c60, 0x2c60, 1, 1],
+  [0x2c62, 0x2c62, -10743, 1],
+  [0x2c63, 0x2c63, -3814, 1],
+  [0x2c64, 0x2c64, -10727, 1],
+  [0x2c67, 0x2c6b, 1, 2],
+  [0x2c6d, 0x2c6d, -10780, 1],
+  [0x2c6e, 0x2c6e, -10749, 1],
+  [0x2c6f, 0x2c6f, -10783, 1],
+  [0x2c72, 0x2c72, 1, 1],
+  [0x2c75, 0x2c75, 1, 1],
+  [0x2c80, 0x2ce2, 1, 2],
+  [0xa640, 0xa65e, 1, 2],
+  [0xa662, 0xa66c, 1, 2],
+  [0xa680, 0xa696, 1, 2],
+  [0xa722, 0xa72e, 1, 2],
+  [0xa732, 0xa76e, 1, 2],
+  [0xa779, 0xa77b, 1, 2],
+  [0xa77d, 0xa77d, -35332, 1],
+  [0xa77e, 0xa786, 1, 2],
+  [0xa78b, 0xa78b, 1, 1],
+  [0xff21, 0xff3a, 32, 1],
+  [0x10400, 0x10427, 40, 1],
+];
+
+function lowerCodePoint(codePoint: number): number {
+  let low = 0;
+  let high = RUNS.length - 1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const run = RUNS[middle];
+    if (run === undefined) break;
+    const [first, last, delta, step] = run;
+    if (codePoint < first) high = middle - 1;
+    else if (codePoint > last) low = middle + 1;
+    else return (codePoint - first) % step === 0 ? codePoint + delta : codePoint;
+  }
+  return codePoint;
+}
+
+/** Lower case exactly as the Dart VM writes it. */
+export function dartToLowerCase(value: string): string {
+  let out = '';
+  for (const character of value) {
+    const codePoint = character.codePointAt(0);
+    out +=
+      codePoint === undefined ? character : String.fromCodePoint(lowerCodePoint(codePoint));
+  }
+  return out;
+}

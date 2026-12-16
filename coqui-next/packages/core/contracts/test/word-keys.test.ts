@@ -30,6 +30,29 @@ function record(words: Words, key: string): Record<string, unknown> {
   return words[key] as Record<string, unknown>;
 }
 
+describe('the Dart VM lower case', () => {
+  test('dotted İ folds onto the plain spelling on load', () => {
+    const words = {
+      İstanbul: { w: 'İstanbul', oida: 2 },
+      istanbul: { w: 'istanbul', oida: 3 },
+    };
+    const options = { includeCaseDuplicates: true };
+    expect(foldWordAliasRecords(deepFreeze(words), new Set(['istanbul']), options)).toEqual({
+      changed: true,
+      words: { istanbul: { w: 'istanbul', oida: 5, primera: 0 } },
+    });
+  });
+
+  test('a capital sigma key is its own case duplicate', () => {
+    const words = { ΟΣ: { w: 'ΟΣ', oida: 2 }, οσ: { w: 'οσ', oida: 3 } };
+    const options = { includeCaseDuplicates: true };
+    expect(foldWordAliasRecords(deepFreeze(words), new Set(), options)).toEqual({
+      changed: true,
+      words: { οσ: { w: 'οσ', oida: 5, primera: 0 } },
+    });
+  });
+});
+
 describe('mergeWordKeyRecords', () => {
   test('moves an id-only record and uses both names exactly', () => {
     const source = {
