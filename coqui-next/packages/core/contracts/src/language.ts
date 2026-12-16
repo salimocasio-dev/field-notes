@@ -1,5 +1,6 @@
 import { UnsupportedCapabilityError } from './capability';
 import { dartToLowerCase } from './dart-lowercase';
+import { isDartLetterMarkOrNumber, isDartLetterOrNumber } from './dart-unicode-classes';
 import { normalizeLatin } from './latin-rules';
 import { dartTrim } from './text';
 
@@ -141,15 +142,40 @@ function unsupportedScript(language: Language): UnsupportedCapabilityError {
   );
 }
 
+// What Dart's allMatches gives for a `[...]+` class in unicode mode: the runs of code
+// points that are in it, at their UTF-16 offsets.
+function wordRuns(value: string, inWord: (codePoint: number) => boolean): WordToken[] {
+  const tokens: WordToken[] = [];
+  let start = -1;
+  let at = 0;
+  const close = (): void => {
+    if (start >= 0) tokens.push({ text: value.slice(start, at), start, end: at });
+    start = -1;
+  };
+  for (const character of value) {
+    const codePoint = character.codePointAt(0);
+    if (codePoint !== undefined && inWord(codePoint)) {
+      if (start < 0) start = at;
+    } else {
+      close();
+    }
+    at += character.length;
+  }
+  close();
+  return tokens;
+}
+
 // language.dart: _normalizeArabic. Not yet reviewed by a native Arabic speaker.
 // Strips tashkeel and tatweel, folds the alef variants to bare alef, keeps ta marbuta,
 // ha, alef maksura and ya distinct, and never converts between digit sets.
 function normalizeArabic(value: string | null): string {
+  // The two classes are explicit code points, so they match Dart's on every host.
   const out = dartToLowerCase(value ?? '')
     .replace(/[ؐ-ًؚ-ٰٟۖ-ۭـ]/g, '')
-    .replace(/[آأإٱ]/g, 'ا')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ');
-  return ` ${dartTrim(out)} `;
+    .replace(/[آأإٱ]/g, 'ا');
+  // Dart: everything that is not a letter or number becomes one space, then trim.
+  const words = wordRuns(out, isDartLetterOrNumber).map((token) => token.text);
+  return ` ${words.join(' ')} `;
 }
 
 // language.dart: Language.normalize
@@ -163,13 +189,9 @@ export function normalizeForLanguage(language: Language, value: string | null): 
 // language.dart: Language.tokens
 /** Splits `value` into words as written. `Latn` and `Arab` only. */
 export function languageTokens(language: Language, value: string): WordToken[] {
-  let pattern: RegExp;
-  if (language.script === 'Latn') pattern = /[\p{L}\p{N}]+/gu;
-  else if (language.script === 'Arab') pattern = /[\p{L}\p{M}\p{N}]+/gu;
+  let inWord: (codePoint: number) => boolean;
+  if (language.script === 'Latn') inWord = isDartLetterOrNumber;
+  else if (language.script === 'Arab') inWord = isDartLetterMarkOrNumber;
   else throw unsupportedScript(language);
-  return Array.from(value.matchAll(pattern), (match) => ({
-    text: match[0],
-    start: match.index,
-    end: match.index + match[0].length,
-  }));
+  return wordRuns(value, inWord);
 }

@@ -1,6 +1,9 @@
 // Internal string helpers that keep Dart's behaviour.
 
 // Dart's String.trim removes U+0085 as well as everything JavaScript's trim removes.
+// Checked over every code point against the Dart 3.14.0 VM: this class is exactly what
+// String.trim removes, and `\s` is exactly the VM's RegExp `\s` (U+0085 not in it). So
+// the classes below, and the `\s` and `\d` in platform.ts and storage-keys.ts, stay.
 const DART_SPACE = /[\s\u0085]/;
 
 /** Dart `String.trim`. */

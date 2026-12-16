@@ -291,7 +291,8 @@ export function supportsLevelProgress(
 const CEFR_RESULT_LEVELS: readonly string[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
 const A2_RANK = 1;
 
-// progress.dart: _normalizeCefr
+// progress.dart: _normalizeCefr. toUpperCase differs from the Dart VM's on some letters,
+// but over every code point none of those can make or break one of the six levels.
 function normalizeCefr(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const upper = dartTrim(value).toUpperCase();

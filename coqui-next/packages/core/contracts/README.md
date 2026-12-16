@@ -14,7 +14,7 @@ surface.
 | Area | Files |
 | --- | --- |
 | Platform seams | `platform.ts`, `audio.ts`, `speech.ts`, `phone-voice.ts`, `external-url.ts`, `subscribable.ts`, `time.ts` |
-| Text rules | `normalize.ts`, `latin-rules.ts`, `normalize-table.ts`, `language.ts`, `dart-lowercase.ts` |
+| Text rules | `normalize.ts`, `latin-rules.ts`, `normalize-table.ts`, `language.ts`, `dart-lowercase.ts`, `dart-unicode-classes.ts` |
 | Words and progress | `word-progress-key.ts`, `word-keys.ts`, `added-words.ts`, `progress-records.ts`, `progress-store.ts` |
 | Saved data | `storage-keys.ts`, `backup.ts`, `backup-envelope.ts`, `backup-books.ts`, `book-store.ts` |
 | Course and app | `course.ts`, `dictionary.ts`, `entitlements.ts`, `routes.ts` |

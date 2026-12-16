@@ -222,11 +222,13 @@ function historyOrder(value: unknown): number {
   return Number.isFinite(number) ? number : Number.NEGATIVE_INFINITY;
 }
 
+// Dart's num.compareTo, which puts -0.0 before 0.0.
 function compareHistory(left: unknown, right: unknown): number {
   const from = historyOrder(left);
   const to = historyOrder(right);
-  if (from === to) return 0;
-  return from < to ? -1 : 1;
+  if (from < to) return -1;
+  if (from > to) return 1;
+  return Number(Object.is(to, -0)) - Number(Object.is(from, -0));
 }
 
 // palabras_word_records.dart: _mergeAliasSkill
@@ -261,7 +263,8 @@ function mergeAliasSkill(
     const successes = own(candidate, 'aciertos');
     if (Array.isArray(successes)) {
       history ??= [];
-      history.push(...(successes as readonly unknown[]));
+      // One at a time: spreading a long history into one call overflows the stack.
+      for (const success of successes as readonly unknown[]) history.push(success);
     }
   }
   if (best === null) return null;

@@ -30,6 +30,35 @@ function record(words: Words, key: string): Record<string, unknown> {
   return words[key] as Record<string, unknown>;
 }
 
+// Expected results come from the real Dart code (palabras_word_records.dart) on the VM.
+describe('merged success histories', () => {
+  const fold = (history: readonly unknown[]): unknown => {
+    const words = { A: { w: 'A', ear: { aciertos: history } }, a: { w: 'a' } };
+    const result = foldWordAliasRecords(deepFreeze(words), new Set(['a']));
+    return (record(result.words, 'a')['ear'] as Record<string, unknown>)['aciertos'];
+  };
+
+  test.each<[string, unknown[], unknown[]]>([
+    ['a written "-0" goes before 0', [0, '-0'], ['-0', 0]],
+    ['and stays there', ['-0', 0], ['-0', 0]],
+    ['a saved -0.0 goes before 0', [0, JSON.parse('-0.0')], [-0, 0]],
+    [
+      'equal zeros keep their order',
+      [0, '-0.0', -1, '-0', JSON.parse('0.0')],
+      [-1, '-0.0', '-0', 0, 0],
+    ],
+  ])('%s', (_, history, expected) => {
+    // toEqual tells -0 from 0.
+    expect(fold(history)).toEqual(expected);
+  });
+
+  test('a history of 200,000 entries is kept whole', () => {
+    const history = fold(new Array<number>(200000).fill(1)) as unknown[];
+    expect(history).toHaveLength(200000);
+    expect(history.every((entry) => entry === 1)).toBe(true);
+  });
+});
+
 describe('the Dart VM lower case', () => {
   test('dotted İ folds onto the plain spelling on load', () => {
     const words = {
