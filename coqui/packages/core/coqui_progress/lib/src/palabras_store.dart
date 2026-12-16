@@ -32,6 +32,7 @@ class PalabrasStore
         LanguageProgressStore,
         FlushableProgressStore,
         TownProgressStore,
+        SkillPlacementProgressStore,
         LevelProgressStore,
         CheckProgressStore,
         AddedWordsProgressStore,
@@ -383,6 +384,25 @@ class PalabrasStore
       maxDays: maxDays,
     );
     _finishPresume(t, stories, log, cefr);
+  }
+
+  @override
+  List<String> presumeSkillSpread(
+    Skill skill,
+    List<String> words, {
+    required Rng rng,
+    required int minDays,
+    required int maxDays,
+  }) {
+    final placed = _scheduler.presumeSkillSpread(
+      skill,
+      words,
+      rng: rng,
+      minDays: minDays,
+      maxDays: maxDays,
+    );
+    if (placed.isNotEmpty) _save();
+    return List<String>.unmodifiable(placed);
   }
 
   void _finishPresume(

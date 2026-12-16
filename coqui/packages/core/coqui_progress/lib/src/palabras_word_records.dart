@@ -62,13 +62,13 @@ class PalabrasWordRecords {
   Object? scheduledWord(String word) => raw[_scheduleKey(word)];
 
   // palabras.js: rec. It does not save.
-  Map<String, dynamic> ensureWord(String word) {
+  Map<String, dynamic> ensureWord(String word, {int? at}) {
     final w = _scheduleKey(word);
     final p = raw;
     if (!jsTruthy(p[w])) {
       p[w] = <String, dynamic>{
         'w': w,
-        'primera': _clock.nowMs(),
+        'primera': at ?? _clock.nowMs(),
         'oida': 0,
         'ear': newSkill(),
         'mouth': newSkill(),
