@@ -369,3 +369,114 @@ test('resumes the last speaking answer in a real DELE sitting and opens A2 on a 
   press(copy.startLearning);
   expect(hosted.navigator.go).toHaveBeenCalledWith({ type: 'tabRoute', tab: 'map' });
 });
+
+
+async function pendingPlacement() {
+  const hosted = host();
+  const paper = paperFor(levelForm, 'speaking');
+  const item = paper.tasks[0]?.items[0];
+  if (item === undefined) throw new Error('Missing first speaking item.');
+  hosted.progress.saveSkillCheckInProgress({
+    skill: 'speaking', testId: levelForm.id, taskIndex: 0, itemIndex: 1, elapsedSeconds: 0,
+    answers: { _check_speaking_step: 1 }, startedAtMs: 0, updatedAtMs: 0,
+  });
+  hosted.speechListener.outcomes.push('pending');
+  const view = await mount(hosted, levelRoute);
+  press('Continue speaking');
+  await flush();
+  const turn = hosted.speechListener.calls.at(-1);
+  if (turn === undefined) throw new Error('No placement capture.');
+  return { hosted, item, turn, view };
+}
+
+test('saves the final placement words and confidence before advancing after the answer timer', async () => {
+  vi.useFakeTimers();
+  const { hosted, item, turn } = await pendingPlacement();
+  await tick(hosted, turn.options.limitMs);
+  expect(screen.getByText(copy.savingSpeech)).toBeTruthy();
+  expect(hosted.progress.skillCheckInProgress('speaking')?.itemIndex).toBe(1);
+  await tick(hosted, 2100);
+  const transcript = 'Mi casa está cerca de la plaza.';
+  turn.finish(heard(transcript));
+  await flush();
+  const checkpoint = hosted.progress.skillCheckInProgress('speaking');
+  expect(checkpoint?.answers[item.id]).toBe(transcript);
+  expect(fields(checkpoint?.answers['_check_speaking_confidences'])[item.id]).toBe(0.9);
+  expect(checkpoint?.itemIndex).toBe(2);
+  expect(hosted.speechListener.calls).toHaveLength(1);
+});
+
+test('bounds a stalled response and ignores speech after the grace period', async () => {
+  vi.useFakeTimers();
+  const { hosted, item, turn } = await pendingPlacement();
+  await tick(hosted, turn.options.limitMs);
+  await tick(hosted, 3001);
+  expect((await turn.result).error).toBe('aborted');
+  turn.finish(heard('Demasiado tarde.'));
+  await flush();
+  const checkpoint = hosted.progress.skillCheckInProgress('speaking');
+  expect(checkpoint?.answers[item.id]).toBeUndefined();
+  expect(checkpoint?.itemIndex).toBe(2);
+});
+
+test('leaving during the final wait still cancels the turn and prevents advancing', async () => {
+  vi.useFakeTimers();
+  const { hosted, item, turn, view } = await pendingPlacement();
+  await tick(hosted, turn.options.limitMs);
+  view.unmount();
+  turn.finish(heard('Esta respuesta ya no cuenta.'));
+  await flush();
+  const checkpoint = hosted.progress.skillCheckInProgress('speaking');
+  expect(checkpoint?.answers[item.id]).toBeUndefined();
+  expect(checkpoint?.itemIndex).toBe(1);
+  expect((await turn.result).error).toBe('aborted');
+});
+
+test.each(['answer', 'paper'] as const)('collects the last DELE turn once before the %s timeout advances', async (deadline) => {
+  vi.useFakeTimers();
+  const hosted = host();
+  const store = new CheckStore(hosted.progress, hosted.keyValueStore, 'es');
+  const paper = paperFor(examForm, 'speaking');
+  const task = paper.tasks[0];
+  const item = task?.items[0];
+  const words = item?.answerKey.sampleAnswers[0];
+  if (task?.responseSeconds === undefined || item === undefined || words === undefined) throw new Error('Missing DELE speaking item.');
+  const duration = 4000;
+  const paperElapsed = deadline === 'paper' ? paper.timeLimitSeconds * 1000 - duration : 0;
+  const start = hosted.clock.nowMs() - paperElapsed;
+  let session = freshExam(examForm, start);
+  for (const skill of ['reading', 'listening', 'writing'] as const) {
+    session = withExamPaper(session, skill, { ...examPaper(session, skill), startedAtMs: start, finishedAtMs: start });
+  }
+  session = withExamPaper(session, 'speaking', {
+    ...examPaper(session, 'speaking'), startedAtMs: start, elapsedMs: paperElapsed,
+    spentMs: { [item.id]: task.responseSeconds * 1000 - duration },
+  });
+  store.saveExamSession(session);
+  hosted.speechListener.outcomes.push('pending', 'pending');
+  await mount(hosted, stageRoute);
+  press('Continue speaking');
+  await flush();
+  const turn = hosted.speechListener.calls.at(-1);
+  if (turn === undefined) throw new Error('No DELE capture.');
+  expect(turn.options.limitMs).toBe(duration);
+  // Let earlier interval callbacks run before the assessment clock reaches the deadline.
+  await tick(hosted, duration - 1);
+  await tick(hosted, 1);
+  await tick(hosted, 1800);
+  expect(hosted.speechListener.calls).toHaveLength(1);
+  expect(hosted.progress.stageExamResults).toHaveLength(0);
+  turn.finish(heard(words));
+  await flush();
+  if (deadline === 'paper') {
+    expect(hosted.progress.stageExamResults).toHaveLength(1);
+    expect(hosted.progress.stageExamResults[0]?.speaking.points).toBeGreaterThan(0);
+    expect(hosted.speechListener.calls).toHaveLength(1);
+  } else {
+    const saved = store.examSession(examForm.id);
+    if (saved === null) throw new Error('Expected the sitting to continue.');
+    expect(examPaper(saved, 'speaking').answers[item.id]).toBe(words);
+    expect(examPaper(saved, 'speaking').taskIndex).toBe(1);
+    expect(hosted.speechListener.calls).toHaveLength(2);
+  }
+});

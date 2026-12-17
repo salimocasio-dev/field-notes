@@ -3,8 +3,8 @@ import { CardChoices, Choice, CourseText, Outline, PassageView, Primary, TimerLa
 import { examShownPassage } from './exam-scoring.ts';
 import { fillTalkChoices, prepElapsed } from './exam-session.ts';
 import { assessmentTiming, fatalSpeechErrors, unlockAudio } from './media.ts';
-import { mapNumbers, mapStrings, scoredItems, string, type CheckItem, type CheckPassage, type CheckTask } from './models.ts';
-import { confidencesKey, speakingChoicesKey } from './objective.ts';
+import { mapStrings, scoredItems, string, type CheckItem, type CheckPassage, type CheckTask } from './models.ts';
+import { speakingChoicesKey } from './objective.ts';
 import { asksForCard, selectedCard } from './open-scoring.ts';
 import type { PaperContext } from './paper-context.ts';
 import { remainingMs } from './run.ts';
@@ -95,23 +95,19 @@ function PlacementRecord({ item, task, selected, ctx, next }: {
   const saved = ctx.run.state;
   const transcript = string(saved.answers[item.id]);
   const choice = item.options.find(({ id }) => id === selected);
-  const left = Math.max(0, started + (task.responseSeconds ?? 30) * 1000 - ctx.run.services.clock.nowMs());
+  const left = Math.min(remainingMs(ctx.run),
+    Math.max(0, started + (task.responseSeconds ?? 30) * 1000 - ctx.run.services.clock.nowMs()));
 
   function record() {
-    const turn = media.begin(ctx.live);
+    if (!ctx.live()) return;
+    const turn = media.begin(ctx.active);
     setStarted(ctx.run.services.clock.nowMs());
     setStatus('listening');
-    void turn.listen(ctx.language.recognitionLocale, Math.min((task.responseSeconds ?? 30) * 1000, remainingMs(ctx.run))).then((result) => {
-      if (!turn.live() || result === null) return;
+    const limit = Math.min((task.responseSeconds ?? 30) * 1000, remainingMs(ctx.run));
+    void ctx.speech.listen(turn, item.id, limit).then((result) => {
+      if (!turn.live() || !ctx.live() || result === null) return;
       if (result.error !== null && fatalSpeechErrors.has(result.error)) { ctx.micFailed(); return; }
-      const heard = result.alternatives[0]?.trim() ?? '';
-      if (heard === '') { setStatus('silent'); return; }
-      const answers = ctx.run.state.answers;
-      const confidence = mapNumbers(answers[confidencesKey]);
-      ctx.change({ answers: {
-        ...answers, [item.id]: heard,
-        [confidencesKey]: result.confidence === null ? confidence : { ...confidence, [item.id]: result.confidence },
-      } });
+      if ((result.alternatives[0]?.trim() ?? '') === '') { setStatus('silent'); return; }
       setStatus('heard');
     });
   }
@@ -121,7 +117,12 @@ function PlacementRecord({ item, task, selected, ctx, next }: {
     return () => { active = false; media.stop(); };
   }, [item.id]);
   useEffect(() => {
-    if (left === 0 && ctx.live()) { media.stop(); next(); }
+    if (left !== 0 || !ctx.live()) return;
+    let current = true;
+    void ctx.speech.finish().then(() => {
+      if (current && ctx.live()) { media.stop(); next(); }
+    });
+    return () => { current = false; };
   }, [left]);
 
   return (
@@ -130,10 +131,10 @@ function PlacementRecord({ item, task, selected, ctx, next }: {
       {item.clipId === undefined ? <CourseText as="p" course={ctx.language}>{item.prompt}</CourseText> : null}
       {choice?.text === undefined ? null : <CourseText as="p" course={ctx.language}>{choice.text}</CourseText>}
       <TimerLabel label={copy.speakTime} ms={left} />
-      <p role="status">{status === 'listening' ? copy.micListening : status === 'silent' ? copy.noSpeech : copy.heard}</p>
+      <p role="status">{left === 0 ? copy.savingSpeech : status === 'listening' ? copy.micListening : status === 'silent' ? copy.noSpeech : copy.heard}</p>
       {transcript === '' ? null : <CourseText as="p" course={ctx.language}>{transcript}</CourseText>}
-      {status === 'silent' ? <Outline label={copy.retryMic} onPress={record} /> : null}
-      <Primary label={copy.doneSpeaking} onPress={() => { media.stop(); next(); }} />
+      {status === 'silent' && left > 0 ? <Outline label={copy.retryMic} onPress={record} /> : null}
+      <Primary label={copy.doneSpeaking} onPress={left === 0 ? undefined : () => { media.stop(); next(); }} />
     </section>
   );
 }
@@ -264,7 +265,8 @@ function ExamAnswer({ item, task, index, ctx, next }: {
   const elapsed = phase === 'listening' ? Math.min(limit, Math.max(base, captureStart.base + run.services.clock.nowMs() - captureStart.at)) : base;
 
   function capture() {
-    const turn = media.begin(ctx.live);
+    if (!ctx.live()) return;
+    const turn = media.begin(ctx.active);
     const begin = run.services.clock.nowMs();
     const original = run.state.spentMs?.[item.id] ?? 0;
     setCaptureStart({ at: begin, base: original });
@@ -273,22 +275,20 @@ function ExamAnswer({ item, task, index, ctx, next }: {
       let silentTurns = 0;
       let quiet = 0;
       let otherErrors = 0;
-      while (turn.live()) {
+      while (turn.live() && ctx.live()) {
         const started = run.services.clock.nowMs();
         const used = Math.max(run.state.spentMs?.[item.id] ?? 0, original + started - begin);
         const room = Math.min(limit - used, remainingMs(run));
         if (room <= 0) return;
-        const result = await turn.listen(ctx.language.recognitionLocale, Math.min(room, assessmentTiming.examTurn));
-        if (!turn.live() || result === null) return;
+        const result = await ctx.speech.listen(turn, item.id, Math.min(room, assessmentTiming.examTurn), room);
+        if (!turn.live() || !ctx.live() || result === null) return;
         const now = run.services.clock.nowMs();
         const latest = run.state;
         const heard = result.alternatives[0]?.trim() ?? '';
         const previous = string(latest.answers[item.id]);
         const time = Math.min(limit, Math.max(used, original + now - begin));
-        ctx.change({
-          spentMs: { ...latest.spentMs, [item.id]: time },
-          ...(heard === '' ? {} : { answers: withAnswer(latest.answers, item.id, `${previous} ${heard}`.trim()) }),
-        });
+        ctx.change({ spentMs: { ...latest.spentMs, [item.id]: time } });
+        if (time >= limit) return;
         if (heard === '') {
           silentTurns++;
           quiet += Math.max(0, now - started);
@@ -348,12 +348,15 @@ function ExamAnswer({ item, task, index, ctx, next }: {
     if (elapsed > (run.state.spentMs?.[item.id] ?? 0)) {
       ctx.change({ spentMs: { ...run.state.spentMs, [item.id]: elapsed } });
     }
-    if (elapsed >= limit) {
-      media.stop();
-      next();
-    }
+    if (elapsed < limit) return;
+    let current = true;
+    void ctx.speech.finish().then(() => {
+      if (current && ctx.live()) { media.stop(); next(); }
+    });
+    return () => { current = false; };
   }, [elapsed, limit, phase]);
 
+  const expired = elapsed >= limit || remainingMs(run) === 0;
   const points = asksForCard(task) ? (saved.options[task.id] ?? []).flatMap((point) => {
     const text = card?.points[point];
     return text === undefined ? [] : [text];
@@ -367,15 +370,15 @@ function ExamAnswer({ item, task, index, ctx, next }: {
       {saved.notes === undefined || saved.notes === '' ? null : <div><h3>{copy.prepNotes}</h3><CourseText as="p" course={ctx.language}>{saved.notes}</CourseText></div>}
       <TimerLabel label={copy.speakTime} ms={Math.max(0, limit - elapsed)} />
       <p role="status">{phase === 'playing' ? copy.samplePlaying : phase === 'failed' ? copy.audioFailed :
-        phase === 'listening' ? copy.micListening : ''}</p>
+        expired ? copy.savingSpeech : phase === 'listening' ? copy.micListening : ''}</p>
       {hasText ? <CourseText as="p" course={ctx.language}>{string(saved.answers[item.id])}</CourseText> : null}
-      {clip !== undefined && !hasText && plays < 2 && phase !== 'playing' ? <Outline label={phase === 'failed' ? copy.audioRetry : copy.playAgain}
+      {clip !== undefined && !hasText && plays < 2 && !expired && phase !== 'playing' ? <Outline label={phase === 'failed' ? copy.audioRetry : copy.playAgain}
         onPress={() => {
           ctx.change({ spentMs: { ...run.state.spentMs, [item.id]: elapsed } });
           prompt(unlockAudio(ctx.media.clipPlayer));
         }} /> : null}
       {phase === 'failed' ? <Outline label={copy.record} onPress={capture} /> : null}
-      <Primary label={copy.doneSpeaking} onPress={phase === 'playing' ? undefined : () => {
+      <Primary label={copy.doneSpeaking} onPress={phase === 'playing' || expired ? undefined : () => {
         media.stop();
         ctx.change({ spentMs: { ...run.state.spentMs, [item.id]: elapsed } });
         next();

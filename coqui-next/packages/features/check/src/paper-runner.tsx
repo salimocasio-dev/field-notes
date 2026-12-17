@@ -1,3 +1,4 @@
+import { SpeechFinalizer } from './speech-finalizer.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Key } from 'react';
 import { CheckFrame, Confirm, Primary, TimerLabel, type Confirmation, type PictureResolver } from './components.tsx';
@@ -38,6 +39,19 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
   const [, refresh] = useState(0);
   const mounted = useRef(false);
   const closed = useRef(false);
+  const [speech] = useState(() => new SpeechFinalizer(run));
+  const timingOut = useRef(false);
+
+  function active() {
+    return mounted.current && !closed.current;
+  }
+  function endByTime() {
+    if (!active() || timingOut.current) return;
+    if (!speaking) { finishPaper(true); return; }
+    timingOut.current = true;
+    render();
+    void speech.finish().then(() => { finishPaper(true); });
+  }
 
   const render = () => { refresh((n) => n + 1); };
   function finishPaper(timedOut: boolean, stoppedEarly = false) {
@@ -52,7 +66,7 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
     }
   }
   function live(): boolean {
-    if (!mounted.current || closed.current) return false;
+    if (!active() || timingOut.current) return false;
     run.tick();
     return run.state.startedAtMs === undefined || remainingMs(run) > 0;
   }
@@ -69,7 +83,7 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
     if (phase === 'run') {
       run.start();
       run.tick();
-      if (!live()) finishPaper(true);
+      if (!live()) endByTime();
       else render();
     }
   }, [phase, run]);
@@ -78,7 +92,7 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
     if (phase !== 'run' && !(run.mode === 'exam' && run.resumed)) return;
     const timer = setInterval(() => {
       if (live()) render();
-      else finishPaper(true);
+      else endByTime();
     }, assessmentTiming.tick);
     return () => { clearInterval(timer); };
   }, [phase, run]);
@@ -117,7 +131,7 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
   }
 
   const ctx: PaperContext = {
-    run, language: run.services.language, media, picture, audioReady, live,
+    run, language: run.services.language, media, picture, audioReady, active, live, speech,
     change: (patch) => {
       if (!live()) return false;
       run.update(patch);

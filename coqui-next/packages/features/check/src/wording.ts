@@ -74,6 +74,7 @@ export const copy = {
   checkingMic: 'Checking microphone…',
   micUnavailable: 'The microphone is unavailable. Check your permissions and try again.',
   micListening: 'Listening…',
+  savingSpeech: 'Finishing your answer…',
   micHeard: 'Your microphone is working.',
   noSpeech: 'No speech was heard.',
   startSpeaking: 'Start speaking',

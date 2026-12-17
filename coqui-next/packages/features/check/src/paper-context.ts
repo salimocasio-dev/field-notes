@@ -1,3 +1,4 @@
+import type { SpeechFinalizer } from './speech-finalizer.ts';
 import type { Language } from '@coqui/contracts';
 import type { Confirmation, PictureResolver } from './components.tsx';
 import type { ExamPaperSession } from './exam-session.ts';
@@ -10,6 +11,8 @@ export interface PaperContext {
   readonly media: MediaServices;
   readonly picture: PictureResolver;
   readonly audioReady: Promise<boolean> | undefined;
+  readonly speech: SpeechFinalizer;
+  readonly active: () => boolean;
   readonly live: () => boolean;
   readonly change: (patch: Partial<ExamPaperSession>) => boolean;
   readonly finish: () => void;
