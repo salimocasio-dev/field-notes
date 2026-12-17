@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import {
   WIRE_ALLOWED_KEYWORDS,
+  createSpatialRoomSchema,
+  createWorldIdSchemas,
   WIRE_STRIPPED_KEYWORDS,
   toStrictWireJsonSchema,
   type WireSchemaResult,
@@ -210,7 +212,7 @@ describe('the wire helper refuses what the providers refuse', () => {
     const result = toStrictWireJsonSchema(z.strictObject(shape));
     expect(result.ok).toBe(true);
     if (result.ok)
-      expect(result.stats).toEqual({
+      expect(result.stats).toMatchObject({
         unionProperties: 16,
         nullableProperties: 16,
         enumValues: 0,
@@ -224,5 +226,79 @@ describe('the wire helper refuses what the providers refuse', () => {
       budgets: { maxNullableProperties: 2, maxUnionProperties: 100 },
     });
     expect(rulesOf(result)).toEqual(['budget.nullableProperties']);
+  });
+
+  test('a literal list is typed, counted as a union, and over budget at 17 fields', () => {
+    const shape: Record<string, z.ZodType> = {};
+    for (let i = 0; i < 17; i += 1) shape[`f${String(i)}`] = z.literal(['a', 'b', null]);
+    const result = toStrictWireJsonSchema(z.strictObject(shape));
+    expect(rulesOf(result)).toEqual(['budget.unionProperties']);
+    const one = toStrictWireJsonSchema(z.strictObject({ f: z.literal(['a', 'b', null]) }));
+    expect(one.ok).toBe(true);
+    if (one.ok) {
+      expect(one.schema['properties']).toEqual({
+        f: { type: ['string', 'null'], enum: ['a', 'b', null] },
+      });
+      expect(one.stats.nullableProperties).toBe(1);
+    }
+  });
+
+  test('a node with no type is refused', () => {
+    const result = toStrictWireJsonSchema(z.strictObject({ a: z.unknown() }));
+    expect(rulesOf(result)).toContain('type.missing');
+  });
+
+  test('a union keeps one branch when the others are empty enums', () => {
+    const empty = z.enum([] as unknown as [string, ...string[]]);
+    const result = toStrictWireJsonSchema(z.strictObject({ a: z.union([empty, z.null()]) }));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.schema['properties']).toEqual({ a: { anyOf: [{ type: 'null' }] } });
+    }
+  });
+
+  test('the reviewer probe is over the total character budget', () => {
+    const make = (prefix: string, count: number): string[] =>
+      Array.from({ length: count }, (_, i) => `${prefix}${String(i)}`.padEnd(128, 'x'));
+    const manifest = {
+      rooms: make('room', 240),
+      npcs: make('npc', 230),
+      props: make('prop', 230),
+      doors: make('door', 50),
+      audioClips: [],
+      vocab: [],
+    };
+    const result = toStrictWireJsonSchema(createSpatialRoomSchema(createWorldIdSchemas(manifest)));
+    expect(rulesOf(result)).toContain('budget.totalChars');
+  });
+
+  test('5,001 properties are over budget', () => {
+    const shape: Record<string, z.ZodType> = {};
+    for (let i = 0; i < 5001; i += 1) shape[`p${String(i)}`] = z.string();
+    expect(rulesOf(toStrictWireJsonSchema(z.strictObject(shape)))).toEqual(['budget.properties']);
+  });
+
+  test('12 nested objects are over the nesting budget, 10 are not', () => {
+    const nest = (levels: number): z.ZodType => {
+      let schema: z.ZodType = z.strictObject({ leaf: z.string() });
+      for (let i = 1; i < levels; i += 1) schema = z.strictObject({ child: schema });
+      return schema;
+    };
+    expect(rulesOf(toStrictWireJsonSchema(nest(12)))).toEqual(['budget.nestingDepth']);
+    const ten = toStrictWireJsonSchema(nest(10));
+    expect(ten.ok).toBe(true);
+    if (ten.ok) expect(ten.stats.maxNestingDepth).toBe(10);
+  });
+
+  test('the fixture schemas are inside every budget', () => {
+    for (const schema of [questSchema, roomSchema]) {
+      const result = toStrictWireJsonSchema(schema);
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.stats.totalChars).toBeLessThanOrEqual(120000);
+        expect(result.stats.properties).toBeLessThanOrEqual(5000);
+        expect(result.stats.maxNestingDepth).toBeLessThanOrEqual(10);
+      }
+    }
   });
 });

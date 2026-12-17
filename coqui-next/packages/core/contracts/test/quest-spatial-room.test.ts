@@ -87,6 +87,15 @@ describe('a spatial room', () => {
   });
 
   test.each([
+    'rooms/kitchen\u0000.json',
+    'https://example.org/a.json',
+    'file:///a.json',
+    './a.json',
+    'a//b.json',
+    'a/../b.json',
+    'a/b/',
+    'C:\\a.json',
+    'my room/a.json',
     '/navmeshes/kitchen.json',
     '../kitchen.json',
     'a/../kitchen.json',
@@ -95,6 +104,12 @@ describe('a spatial room', () => {
     'navmeshes/kitchen',
   ])('the navmesh path %s fails', (path) => {
     expect(paths(withValue(validRoom(), ['navmesh', 'path'], path))).toEqual([['navmesh', 'path']]);
+  });
+
+  test('a plain relative path passes', () => {
+    expect(
+      paths(withValue(validRoom(), ['navmesh', 'path'], 'rooms/kitchen.navmesh.json')),
+    ).toEqual([]);
   });
 
   test('another navmesh format fails', () => {

@@ -17,10 +17,14 @@ const Vec3Schema = z.strictObject({
 });
 const PlanePointSchema = z.strictObject({ x: z.number(), z: z.number() });
 
-// A relative POSIX path to a .json file: no leading slash, no backslash, no `..` segment.
+// A relative POSIX path to a .json file: one or more `/`-separated segments of letters, digits,
+// `_`, `.` and `-`; no `.` or `..` segment, no empty segment, no scheme, drive or backslash.
+const NAVMESH_SEGMENT = /^[A-Za-z0-9_.-]+$/;
 function isRelativeJsonPath(path: string): boolean {
-  if (!path.endsWith('.json') || path.startsWith('/') || path.includes('\\')) return false;
-  return !path.split('/').includes('..');
+  if (!path.endsWith('.json')) return false;
+  return path
+    .split('/')
+    .every((segment) => segment !== '.' && segment !== '..' && NAVMESH_SEGMENT.test(segment));
 }
 
 export function createSpatialRoomSchema<I extends WorldIdSchemas>(worldIds: I) {
@@ -148,7 +152,7 @@ function checkRoomRules(room: RoomRuleView, ctx: z.RefinementCtx): void {
   if (!isRelativeJsonPath(room.navmesh.path)) {
     fail(
       ['navmesh', 'path'],
-      'must be a relative POSIX path ending in .json, without a leading slash, a backslash or a .. segment',
+      'must be a relative POSIX path ending in .json, made of letters, digits, _ . - and / only, without empty, . or .. segments',
     );
   }
 }

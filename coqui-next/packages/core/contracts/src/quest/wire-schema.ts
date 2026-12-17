@@ -11,6 +11,9 @@ export const WIRE_MAX_NULLABLE_PROPERTIES = 24;
 export const WIRE_MAX_ENUM_VALUES = 1000;
 export const WIRE_LARGE_ENUM_THRESHOLD = 250;
 export const WIRE_MAX_LARGE_ENUM_CHARS = 15000;
+export const WIRE_MAX_TOTAL_CHARS = 120000;
+export const WIRE_MAX_PROPERTIES = 5000;
+export const WIRE_MAX_NESTING_DEPTH = 10;
 
 export interface WireSchemaBudgets {
   readonly maxUnionProperties: number;
@@ -18,6 +21,9 @@ export interface WireSchemaBudgets {
   readonly maxEnumValues: number;
   readonly largeEnumThreshold: number;
   readonly maxLargeEnumChars: number;
+  readonly maxTotalChars: number;
+  readonly maxProperties: number;
+  readonly maxNestingDepth: number;
 }
 
 export const DEFAULT_WIRE_BUDGETS: WireSchemaBudgets = {
@@ -26,6 +32,9 @@ export const DEFAULT_WIRE_BUDGETS: WireSchemaBudgets = {
   maxEnumValues: WIRE_MAX_ENUM_VALUES,
   largeEnumThreshold: WIRE_LARGE_ENUM_THRESHOLD,
   maxLargeEnumChars: WIRE_MAX_LARGE_ENUM_CHARS,
+  maxTotalChars: WIRE_MAX_TOTAL_CHARS,
+  maxProperties: WIRE_MAX_PROPERTIES,
+  maxNestingDepth: WIRE_MAX_NESTING_DEPTH,
 };
 
 export interface WireSchemaOptions {
@@ -36,6 +45,9 @@ export interface WireSchemaStats {
   readonly unionProperties: number;
   readonly nullableProperties: number;
   readonly enumValues: number;
+  readonly totalChars: number;
+  readonly properties: number;
+  readonly maxNestingDepth: number;
 }
 
 export interface WireSchemaIssue {
@@ -142,17 +154,20 @@ export function toStrictWireJsonSchema(
     report('', 'root.type', 'the root must have type "object"');
   }
 
-  let unionProperties = 0;
-  let nullableProperties = 0;
-  let enumValues = 0;
-
-  // Returns a cleaned copy of a schema node; the emitted schema is never changed in place.
-  const walk = (input: unknown, path: string, isProperty: boolean): Json => {
+  // Phase 1: a cleaned copy of a schema node, with unsatisfiable parts pruned. `dead` is the path
+  // of the first empty-enum leaf that makes the node unsatisfiable, or null. A union branch that
+  // is dead is dropped; any other dead node makes its parent dead, up to the root.
+  interface Cleaned {
+    readonly node: Json;
+    readonly dead: string | null;
+  }
+  const clean = (input: unknown, path: string): Cleaned => {
     if (!isRecord(input)) {
       report(path, 'keyword.unsupported', 'a boolean or non-object schema is not allowed');
-      return {};
+      return { node: {}, dead: null };
     }
     const node: Json = {};
+    let dead: string | null = null;
     for (const [key, value] of Object.entries(input)) {
       if (WIRE_STRIPPED_KEYWORDS.includes(key)) continue;
       if (key === 'oneOf' && Array.isArray(value)) {
@@ -161,9 +176,9 @@ export function toStrictWireJsonSchema(
         else report(path, 'oneOf', 'has both oneOf and anyOf');
         continue;
       }
-      // Zod emits `{ not: {} }` for an enum with no values; on the wire that is an empty enum.
+      // Zod emits `{ not: {} }` for an enum with no values: nothing can satisfy it.
       if (key === 'not' && isRecord(value) && Object.keys(value).length === 0) {
-        node['enum'] = [];
+        dead = path;
         continue;
       }
       if (!WIRE_ALLOWED_KEYWORDS.includes(key)) {
@@ -171,27 +186,29 @@ export function toStrictWireJsonSchema(
       }
       node[key] = value;
     }
+    if (Array.isArray(node['enum']) && node['enum'].length === 0) dead = path;
 
-    if (isProperty && isUnion(node)) {
-      unionProperties += 1;
-      if (admitsNull(node)) nullableProperties += 1;
-    }
-
-    const values = node['enum'];
-    if (Array.isArray(values)) {
-      enumValues += values.length;
-      if (values.length > budgets.largeEnumThreshold) {
-        const chars = values.reduce<number>(
-          (sum, value) => sum + (typeof value === 'string' ? value.length : 0),
-          0,
-        );
-        if (chars > budgets.maxLargeEnumChars) {
-          report(
-            path,
-            'budget.largeEnumChars',
-            `an enum of ${String(values.length)} values has ${String(chars)} characters; the limit is ${String(budgets.maxLargeEnumChars)}`,
-          );
+    // Every node is typed: infer the type of a bare enum or const from its values.
+    if (node['type'] === undefined && node['anyOf'] === undefined && dead === null) {
+      const values: unknown[] | undefined = Array.isArray(node['enum'])
+        ? node['enum']
+        : 'const' in node
+          ? [node['const']]
+          : undefined;
+      const kinds: string[] = [];
+      let typeable = values !== undefined;
+      for (const value of values ?? []) {
+        const kind = value === null ? 'null' : typeof value;
+        if (kind === 'string' || kind === 'number' || kind === 'boolean' || kind === 'null') {
+          if (!kinds.includes(kind)) kinds.push(kind);
+        } else {
+          typeable = false;
         }
+      }
+      if (typeable && kinds.length > 0) {
+        node['type'] = kinds.length === 1 ? kinds[0] : kinds;
+      } else {
+        report(path, 'type.missing', 'every schema node needs a type');
       }
     }
 
@@ -215,47 +232,129 @@ export function toStrictWireJsonSchema(
     if (isRecord(properties)) {
       const cleaned: Json = {};
       for (const [key, child] of Object.entries(properties)) {
-        cleaned[key] = walk(child, `${path}/properties/${key}`, true);
+        const result = clean(child, `${path}/properties/${key}`);
+        cleaned[key] = result.node;
+        dead ??= result.dead;
       }
       node['properties'] = cleaned;
     }
-    if (node['items'] !== undefined) node['items'] = walk(node['items'], `${path}/items`, true);
+    if (node['items'] !== undefined) {
+      const result = clean(node['items'], `${path}/items`);
+      node['items'] = result.node;
+      dead ??= result.dead;
+    }
     const branches = node['anyOf'];
     if (Array.isArray(branches)) {
-      node['anyOf'] = branches.map((branch, index) =>
-        walk(branch, `${path}/anyOf/${String(index)}`, false),
-      );
+      const kept: Json[] = [];
+      let firstDead: string | null = null;
+      branches.forEach((branch, index) => {
+        const result = clean(branch, `${path}/anyOf/${String(index)}`);
+        if (result.dead === null) kept.push(result.node);
+        else firstDead ??= result.dead;
+      });
+      node['anyOf'] = kept;
+      // A union with no branch left is unsatisfiable; one branch left stays as a one-branch anyOf.
+      if (kept.length === 0 && branches.length > 0) dead ??= firstDead;
     }
-    return node;
+    return { node, dead };
   };
-  const wire = walk(emitted, '', false);
+  const cleanedRoot = clean(emitted, '');
+  if (cleanedRoot.dead !== null) {
+    report(
+      cleanedRoot.dead,
+      'enum.empty',
+      'an enum with no values cannot be satisfied and no union branch can be pruned',
+    );
+  }
+  const wire = cleanedRoot.node;
 
-  if (unionProperties > budgets.maxUnionProperties) {
-    report(
-      '',
-      'budget.unionProperties',
-      `${String(unionProperties)} union-typed properties; the limit is ${String(budgets.maxUnionProperties)}`,
-    );
-  }
-  if (nullableProperties > budgets.maxNullableProperties) {
-    report(
-      '',
-      'budget.nullableProperties',
-      `${String(nullableProperties)} nullable properties; the limit is ${String(budgets.maxNullableProperties)}`,
-    );
-  }
-  if (enumValues > budgets.maxEnumValues) {
-    report(
-      '',
-      'budget.enumValues',
-      `${String(enumValues)} enum values; the limit is ${String(budgets.maxEnumValues)}`,
-    );
-  }
+  // Phase 2: count the budgets on the pruned schema only.
+  let unionProperties = 0;
+  let nullableProperties = 0;
+  let enumValues = 0;
+  let totalChars = 0;
+  let propertyCount = 0;
+  let maxNestingDepth = 0;
+  const measure = (node: Json, path: string, isProperty: boolean, objectDepth: number): void => {
+    if (isProperty && isUnion(node)) {
+      unionProperties += 1;
+      if (admitsNull(node)) nullableProperties += 1;
+    }
+    const sizeOf = (value: unknown): number =>
+      typeof value === 'string' ? value.length : JSON.stringify(value).length;
+    const values = node['enum'];
+    if (Array.isArray(values)) {
+      enumValues += values.length;
+      let chars = 0;
+      for (const value of values) chars += sizeOf(value);
+      totalChars += chars;
+      if (values.length > budgets.largeEnumThreshold && chars > budgets.maxLargeEnumChars) {
+        report(
+          path,
+          'budget.largeEnumChars',
+          `an enum of ${String(values.length)} values has ${String(chars)} characters; the limit is ${String(budgets.maxLargeEnumChars)}`,
+        );
+      }
+    }
+    if ('const' in node) totalChars += sizeOf(node['const']);
+    let depth = objectDepth;
+    const props = node['properties'];
+    if (isRecord(props)) {
+      depth = objectDepth + 1;
+      maxNestingDepth = Math.max(maxNestingDepth, depth);
+      for (const [key, child] of Object.entries(props)) {
+        propertyCount += 1;
+        totalChars += key.length;
+        if (isRecord(child)) measure(child, `${path}/properties/${key}`, true, depth);
+      }
+    } else if (node['type'] === 'object') {
+      depth = objectDepth + 1;
+      maxNestingDepth = Math.max(maxNestingDepth, depth);
+    }
+    const items = node['items'];
+    if (isRecord(items)) measure(items, `${path}/items`, true, depth);
+    const branches = node['anyOf'];
+    if (Array.isArray(branches)) {
+      branches.forEach((branch, index) => {
+        if (isRecord(branch)) measure(branch, `${path}/anyOf/${String(index)}`, false, depth);
+      });
+    }
+  };
+  if (cleanedRoot.dead === null) measure(wire, '', false, 0);
+
+  const over = (rule: string, label: string, count: number, limit: number): void => {
+    if (count > limit) {
+      report('', rule, `${String(count)} ${label}; the limit is ${String(limit)}`);
+    }
+  };
+  over(
+    'budget.unionProperties',
+    'union-typed properties',
+    unionProperties,
+    budgets.maxUnionProperties,
+  );
+  over(
+    'budget.nullableProperties',
+    'nullable properties',
+    nullableProperties,
+    budgets.maxNullableProperties,
+  );
+  over('budget.enumValues', 'enum values', enumValues, budgets.maxEnumValues);
+  over('budget.totalChars', 'characters in names and values', totalChars, budgets.maxTotalChars);
+  over('budget.properties', 'object properties', propertyCount, budgets.maxProperties);
+  over('budget.nestingDepth', 'levels of object nesting', maxNestingDepth, budgets.maxNestingDepth);
 
   if (issues.length > 0) return { ok: false, issues };
   return {
     ok: true,
     schema: wire,
-    stats: { unionProperties, nullableProperties, enumValues },
+    stats: {
+      unionProperties,
+      nullableProperties,
+      enumValues,
+      totalChars,
+      properties: propertyCount,
+      maxNestingDepth,
+    },
   };
 }

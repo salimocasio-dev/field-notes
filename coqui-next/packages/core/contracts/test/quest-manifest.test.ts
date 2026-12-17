@@ -2,6 +2,8 @@ import { describe, expect, expectTypeOf, test } from 'vitest';
 import {
   WorldManifestSchema,
   WorldIdFormatSchema,
+  createDeclarativeQuestSchema,
+  createSpatialRoomSchema,
   createWorldIdSchemas,
   describeIssues,
   scopeWorldManifest,
@@ -90,14 +92,45 @@ describe('createWorldIdSchemas', () => {
     >();
   });
 
-  test('an empty list gives an enum that rejects every value, with a valid wire schema', () => {
+  test('an empty list gives an enum that rejects every value', () => {
     const noDoors = createWorldIdSchemas({ ...FIXTURE_MANIFEST, doors: [] });
     expect(noDoors.DoorIdSchema.safeParse('kitchenToPorch').success).toBe(false);
     expect(noDoors.DoorIdSchema.safeParse('').success).toBe(false);
+  });
+
+  test('an empty enum on the wire is refused where it cannot be pruned', () => {
+    const noDoors = createWorldIdSchemas({ ...FIXTURE_MANIFEST, doors: [] });
     const result = toStrictWireJsonSchema(z.strictObject({ door: noDoors.DoorIdSchema }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.issues.map((issue) => [issue.path, issue.rule])).toEqual([
+        ['/properties/door', 'enum.empty'],
+      ]);
+    }
+  });
+
+  test('a quest with no doors prunes the door branches and has no empty enum', () => {
+    const noDoors = createWorldIdSchemas({ ...FIXTURE_MANIFEST, doors: [] });
+    const result = toStrictWireJsonSchema(createDeclarativeQuestSchema(noDoors));
     expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.schema['properties']).toEqual({ door: { enum: [] } });
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    const text = JSON.stringify(result.schema);
+    expect(text).not.toContain('"enum":[]');
+    expect(text).not.toContain('useDoor');
+    expect(text).not.toContain('doorUnlocked');
+    expect(text).not.toContain('unlockDoor');
+    expect(text).not.toContain('lockDoor');
+    expect(text).toContain('talkTo');
+  });
+
+  test('a spatial room with no doors is refused at the door id', () => {
+    const noDoors = createWorldIdSchemas({ ...FIXTURE_MANIFEST, doors: [] });
+    const result = toStrictWireJsonSchema(createSpatialRoomSchema(noDoors));
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.issues.map((issue) => [issue.path, issue.rule])).toEqual([
+        ['/properties/doors/items/properties/doorId', 'enum.empty'],
+      ]);
     }
   });
 });
