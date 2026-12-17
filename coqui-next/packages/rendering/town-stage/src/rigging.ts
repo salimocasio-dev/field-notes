@@ -4,6 +4,13 @@ import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { createContactShadowMaterial, type DisposableRegistry } from './materials.ts';
 import { resolveGarmentColor, resolveHairColor, resolveSkinToneColor } from './palette.ts';
+import {
+  buildIdleClip,
+  computeParentSpaceAxis,
+  IDLE_CLIP_DURATION,
+  type RestTransform,
+  selectBodyClips,
+} from './rigging-clips.ts';
 import { mergeColoredParts } from './sculpts.ts';
 import { getUserData, isBone, isMesh } from './types.ts';
 
@@ -104,16 +111,8 @@ export const DEFAULT_HAIR_FIT: HairFit = {
   zShiftRatio: -0.02,
 };
 
-const IDLE_CLIP_DURATION = 2.8;
-const IDLE_KEYFRAME_COUNT = 13;
 const WALK_CROSSFADE_IN_SEC = 0.18;
 const WALK_CROSSFADE_OUT_SEC = 0.22;
-
-interface RestTransform {
-  readonly pos: THREE.Vector3;
-  readonly quat: THREE.Quaternion;
-  readonly scale: THREE.Vector3;
-}
 
 export interface FallbackLimbRefs {
   readonly torso: THREE.Group;
@@ -186,25 +185,6 @@ function findBone(root: THREE.Object3D, candidateNames: readonly string[]): THRE
   return fallback;
 }
 
-function computeParentSpaceAxis(
-  rootWorldQuat: THREE.Quaternion,
-  bone: THREE.Object3D | null,
-  x: number,
-  y: number,
-  z: number,
-): THREE.Vector3 | null {
-  if (!bone) return null;
-  const parentInv = new THREE.Quaternion();
-  if (bone.parent) {
-    bone.parent.getWorldQuaternion(parentInv);
-    parentInv.invert();
-  }
-  return new THREE.Vector3(x, y, z)
-    .applyQuaternion(rootWorldQuat)
-    .applyQuaternion(parentInv)
-    .normalize();
-}
-
 function measureRestHipHalfWidth(
   bodyClone: THREE.Object3D,
   hipsBone: THREE.Bone | null,
@@ -264,202 +244,6 @@ function measureLowestVertexY(bodyClone: THREE.Object3D): number {
     }
   });
   return minY;
-}
-
-function findRelaxedArmQuat(
-  nodeName: string,
-  relaxedArmQuats: ReadonlyMap<string, THREE.Quaternion>,
-): THREE.Quaternion | undefined {
-  const exact = relaxedArmQuats.get(nodeName);
-  if (exact) return exact;
-  const slashIdx = nodeName.lastIndexOf('/');
-  if (slashIdx >= 0) {
-    return relaxedArmQuats.get(nodeName.slice(slashIdx + 1));
-  }
-  return undefined;
-}
-
-function buildIdleClip(
-  walkClip: THREE.AnimationClip,
-  cloned: THREE.Object3D,
-  restTransforms: ReadonlyMap<string, RestTransform>,
-  relaxedArmQuats: ReadonlyMap<string, THREE.Quaternion>,
-  rootWorldQuat: THREE.Quaternion,
-): THREE.AnimationClip {
-  const times: number[] = [];
-  for (let k = 0; k < IDLE_KEYFRAME_COUNT; k += 1) {
-    times.push((k / (IDLE_KEYFRAME_COUNT - 1)) * IDLE_CLIP_DURATION);
-  }
-  const constTimes = [0, IDLE_CLIP_DURATION];
-  const tracks: THREE.KeyframeTrack[] = [];
-  const coveredTracks = new Set<string>();
-  const coveredQuaternionBones = new Set<string>();
-  const tmpDelta = new THREE.Quaternion();
-  const tmpQuat = new THREE.Quaternion();
-
-  const axisFor = (name: string, shortName: string, x: number, y: number, z: number): THREE.Vector3 | null =>
-    computeParentSpaceAxis(
-      rootWorldQuat,
-      cloned.getObjectByName(shortName) ?? cloned.getObjectByName(name) ?? null,
-      x,
-      y,
-      z,
-    );
-
-  const addTrackForProperty = (nodeName: string, prop: string): void => {
-    const fullName = `${nodeName}.${prop}`;
-    if (coveredTracks.has(fullName)) return;
-    const slashIdx = nodeName.lastIndexOf('/');
-    const shortName = slashIdx >= 0 ? nodeName.slice(slashIdx + 1) : nodeName;
-    const rest =
-      restTransforms.get(nodeName) ?? (slashIdx >= 0 ? restTransforms.get(shortName) : undefined);
-    if (!rest) return;
-    coveredTracks.add(fullName);
-
-    if (prop === 'scale') {
-      tracks.push(
-        new THREE.VectorKeyframeTrack(fullName, constTimes, [
-          rest.scale.x,
-          rest.scale.y,
-          rest.scale.z,
-          rest.scale.x,
-          rest.scale.y,
-          rest.scale.z,
-        ]),
-      );
-      return;
-    }
-
-    if (prop === 'position') {
-      tracks.push(
-        new THREE.VectorKeyframeTrack(fullName, constTimes, [
-          rest.pos.x,
-          rest.pos.y,
-          rest.pos.z,
-          rest.pos.x,
-          rest.pos.y,
-          rest.pos.z,
-        ]),
-      );
-      return;
-    }
-
-    if (prop === 'quaternion') {
-      coveredQuaternionBones.add(shortName);
-      const baseQuat = findRelaxedArmQuat(nodeName, relaxedArmQuats) ?? rest.quat;
-      const lower = shortName.toLowerCase();
-      const lockGrounded =
-        lower.includes('upleg') ||
-        lower.includes('leg') ||
-        lower.includes('foot') ||
-        lower.includes('toebase') ||
-        lower.includes('hips');
-      if (lockGrounded) {
-        tracks.push(
-          new THREE.QuaternionKeyframeTrack(fullName, constTimes, [
-            baseQuat.x,
-            baseQuat.y,
-            baseQuat.z,
-            baseQuat.w,
-            baseQuat.x,
-            baseQuat.y,
-            baseQuat.z,
-            baseQuat.w,
-          ]),
-        );
-        return;
-      }
-
-      const pitchAxis = axisFor(nodeName, shortName, 1, 0, 0);
-      const yawAxis = axisFor(nodeName, shortName, 0, 1, 0);
-      const rollAxis = axisFor(nodeName, shortName, 0, 0, 1);
-      const values: number[] = [];
-
-      for (const time of times) {
-        const phase = (time / IDLE_CLIP_DURATION) * Math.PI * 2;
-        const breath = Math.sin(phase);
-        const sway = Math.cos(phase);
-        tmpQuat.copy(baseQuat);
-
-        if (shortName === 'Spine02') {
-          if (rollAxis) {
-            tmpDelta.setFromAxisAngle(rollAxis, breath * 0.012);
-            tmpQuat.premultiply(tmpDelta);
-          }
-        } else if (shortName === 'Spine01') {
-          if (pitchAxis) {
-            tmpDelta.setFromAxisAngle(pitchAxis, breath * 0.018);
-            tmpQuat.premultiply(tmpDelta);
-          }
-        } else if (shortName === 'Spine') {
-          if (pitchAxis) {
-            tmpDelta.setFromAxisAngle(pitchAxis, breath * 0.016);
-            tmpQuat.premultiply(tmpDelta);
-          }
-          if (rollAxis) {
-            tmpDelta.setFromAxisAngle(rollAxis, breath * 0.008);
-            tmpQuat.premultiply(tmpDelta);
-          }
-        } else if (shortName === 'LeftShoulder' || shortName === 'RightShoulder') {
-          if (rollAxis) {
-            const sign = shortName === 'LeftShoulder' ? -1 : 1;
-            tmpDelta.setFromAxisAngle(rollAxis, sign * breath * 0.014);
-            tmpQuat.premultiply(tmpDelta);
-          }
-        } else if (
-          shortName === 'LeftArm' ||
-          shortName === 'RightArm' ||
-          shortName === 'mixamorigLeftArm' ||
-          shortName === 'mixamorigRightArm'
-        ) {
-          if (rollAxis) {
-            const sign = shortName.includes('Left') ? -1 : 1;
-            tmpDelta.setFromAxisAngle(rollAxis, sign * breath * 0.018);
-            tmpQuat.premultiply(tmpDelta);
-          }
-        } else if (
-          shortName === 'LeftForeArm' ||
-          shortName === 'RightForeArm' ||
-          shortName === 'mixamorigLeftForeArm' ||
-          shortName === 'mixamorigRightForeArm'
-        ) {
-          if (pitchAxis) {
-            tmpDelta.setFromAxisAngle(pitchAxis, -breath * 0.012);
-            tmpQuat.premultiply(tmpDelta);
-          }
-        } else if (shortName === 'neck') {
-          if (pitchAxis) {
-            tmpDelta.setFromAxisAngle(pitchAxis, -breath * 0.009);
-            tmpQuat.premultiply(tmpDelta);
-          }
-        } else if (shortName === 'Head' || shortName === 'mixamorigHead') {
-          if (yawAxis) {
-            tmpDelta.setFromAxisAngle(yawAxis, sway * 0.008);
-            tmpQuat.premultiply(tmpDelta);
-          }
-        }
-
-        values.push(tmpQuat.x, tmpQuat.y, tmpQuat.z, tmpQuat.w);
-      }
-      tracks.push(new THREE.QuaternionKeyframeTrack(fullName, times, values));
-    }
-  };
-
-  for (const track of walkClip.tracks) {
-    const dotIdx = track.name.lastIndexOf('.');
-    if (dotIdx <= 0) continue;
-    const nodeName = track.name.slice(0, dotIdx);
-    const prop = track.name.slice(dotIdx + 1);
-    addTrackForProperty(nodeName, prop);
-  }
-
-  for (const boneName of relaxedArmQuats.keys()) {
-    if (!coveredQuaternionBones.has(boneName)) {
-      addTrackForProperty(boneName, 'quaternion');
-    }
-  }
-
-  return new THREE.AnimationClip('idle_standing', IDLE_CLIP_DURATION, tracks);
 }
 
 const _ikShoulder = new THREE.Vector3();
@@ -910,34 +694,35 @@ export function buildRiggedCharacter(
     relaxedArmQuats.set(rightForeArmBone.name, baseRightForeArmQuat);
   }
 
+  const { idleClip: authoredIdleClip, walkClip } = selectBodyClips(bodyGltf.animations);
+  const idleClip =
+    authoredIdleClip ??
+    (walkClip
+      ? buildIdleClip(walkClip, cloned, restTransforms, relaxedArmQuats, rootWorldQuat)
+      : null);
+
   const mixer = new THREE.AnimationMixer(cloned);
   let idleAction: THREE.AnimationAction | null = null;
   let walkAction: THREE.AnimationAction | null = null;
 
-  if (bodyGltf.animations.length > 0) {
-    const walkClip = bodyGltf.animations[0];
-    if (walkClip) {
-      const idleClip = buildIdleClip(
-        walkClip,
-        cloned,
-        restTransforms,
-        relaxedArmQuats,
-        rootWorldQuat,
-      );
-      idleAction = mixer.clipAction(idleClip);
-      idleAction.setLoop(THREE.LoopRepeat, Infinity);
-      idleAction.enabled = true;
-      idleAction.setEffectiveWeight(1.0);
-      idleAction.play();
+  if (idleClip) {
+    idleAction = mixer.clipAction(idleClip);
+    idleAction.setLoop(THREE.LoopRepeat, Infinity);
+    idleAction.enabled = true;
+    idleAction.setEffectiveWeight(1.0);
+    idleAction.play();
+  }
 
-      walkAction = mixer.clipAction(walkClip);
-      walkAction.setLoop(THREE.LoopRepeat, Infinity);
-      walkAction.enabled = true;
-      walkAction.setEffectiveWeight(0.0);
-      walkAction.play();
+  if (walkClip) {
+    walkAction = mixer.clipAction(walkClip);
+    walkAction.setLoop(THREE.LoopRepeat, Infinity);
+    walkAction.enabled = true;
+    walkAction.setEffectiveWeight(0.0);
+    walkAction.play();
+  }
 
-      mixer.update(0);
-    }
+  if (idleAction || walkAction) {
+    mixer.update(0);
   }
 
   const idleRestQuats = new Map<THREE.Bone, THREE.Quaternion>();
@@ -1374,22 +1159,24 @@ export function updateCharacterAnimation(
     char.idlePhaseApplied = true;
   }
 
-  if (isWalking && !char.wasWalking && char.walkWeight <= 0.02 && char.walkAction) {
-    char.walkAction.time = 0;
+  const walkAction = char.walkAction;
+  const canWalk = isWalking && walkAction !== null;
+  if (isWalking && walkAction && !char.wasWalking && char.walkWeight <= 0.02) {
+    walkAction.time = 0;
   }
-  char.wasWalking = isWalking;
+  char.wasWalking = canWalk;
 
-  char.walkWeight = isWalking
+  char.walkWeight = canWalk
     ? Math.min(1, char.walkWeight + dt / WALK_CROSSFADE_IN_SEC)
     : Math.max(0, char.walkWeight - dt / WALK_CROSSFADE_OUT_SEC);
 
   if (char.idleAction) {
     char.idleAction.enabled = true;
-    char.idleAction.setEffectiveWeight(1 - char.walkWeight);
+    char.idleAction.setEffectiveWeight(walkAction ? 1 - char.walkWeight : 1);
   }
-  if (char.walkAction) {
-    char.walkAction.enabled = true;
-    char.walkAction.setEffectiveWeight(char.walkWeight);
+  if (walkAction) {
+    walkAction.enabled = true;
+    walkAction.setEffectiveWeight(char.walkWeight);
   }
   char.mixer?.update(dt);
 

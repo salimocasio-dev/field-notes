@@ -16,6 +16,7 @@ import {
   DisposableRegistry,
   findPath,
   HITBOX_LAYER,
+  resetCharacterToIdle,
   runDisconnectedBarrierCheck,
   snapPointToWalkable,
   updateCharacterAnimation,
@@ -30,7 +31,19 @@ import {
   makeTestSnapshot,
 } from './helpers.ts';
 
-function makeSkeletonBodyGltf(): GLTF {
+function makeNamedClip(name: string, boneName: string, angleZ: number, duration = 1.0): THREE.AnimationClip {
+  const half = angleZ / 2;
+  const sinH = Math.sin(half);
+  const cosH = Math.cos(half);
+  const track = new THREE.QuaternionKeyframeTrack(
+    `${boneName}.quaternion`,
+    [0, duration * 0.5, duration],
+    [0, 0, sinH, cosH, 0, 0, sinH * 0.5, Math.sqrt(1 - sinH * sinH * 0.25), 0, 0, sinH, cosH],
+  );
+  return new THREE.AnimationClip(name, duration, [track]);
+}
+
+function makeSkeletonBodyGltf(animations?: readonly THREE.AnimationClip[]): GLTF {
   const root = new THREE.Group();
   const hips = new THREE.Bone();
   hips.name = 'Hips';
@@ -45,6 +58,21 @@ function makeSkeletonBodyGltf(): GLTF {
   head.name = 'Head';
   head.position.set(0, 0.3, 0);
   spine.add(head);
+
+  const leftArm = new THREE.Bone();
+  leftArm.name = 'LeftArm';
+  leftArm.position.set(0.2, 0.2, 0);
+  spine.add(leftArm);
+
+  const leftForeArm = new THREE.Bone();
+  leftForeArm.name = 'LeftForeArm';
+  leftForeArm.position.set(0.18, -0.1, 0);
+  leftArm.add(leftForeArm);
+
+  const leftHand = new THREE.Bone();
+  leftHand.name = 'LeftHand';
+  leftHand.position.set(0.15, -0.1, 0);
+  leftForeArm.add(leftHand);
 
   const rightArm = new THREE.Bone();
   rightArm.name = 'RightArm';
@@ -82,12 +110,12 @@ function makeSkeletonBodyGltf(): GLTF {
     [0, 0.5, 1.0],
     [0, 0, 0, 1, 0.2, 0, 0, 0.98, 0, 0, 0, 1],
   );
-  const walkClip = new THREE.AnimationClip('walk', 1.0, [walkTrack]);
+  const defaultWalkClip = new THREE.AnimationClip('walk', 1.0, [walkTrack]);
 
   return {
     scene: root,
     scenes: [root],
-    animations: [walkClip],
+    animations: animations ? [...animations] : [defaultWalkClip],
     cameras: [],
     asset: { version: '2.0' },
     userData: {},
@@ -381,6 +409,185 @@ describe('Raycast picking, A* pathfinding, rigging, and zero-React check', () =>
       }
     });
     expect(markerVisualMeshes).toBe(0);
+
+    reg.disposeAll();
+  });
+
+  it('uses the action before an exporter layer on starter rigs without walking on gestures', () => {
+    const registry = new DisposableRegistry();
+    const rigFor = (name: string) => buildRiggedCharacter(
+      makeSkeletonBodyGltf([makeNamedClip(name, 'RightArm', 0.4)]),
+      null, 'hair_short_messy', null, registry,
+    );
+    const starter = rigFor('Armature|walking_man|baselayer');
+    expect(starter.walkAction?.getClip().name).toBe('Armature|walking_man|baselayer');
+    expect(starter.idleAction?.getClip().name).toBe('idle_standing');
+    expect(rigFor('Walking').walkAction?.getClip().name).toBe('Walking');
+    expect(rigFor('Armature|Idle|Layer0').walkAction).toBeNull();
+    expect(rigFor('Armature|Wave|Layer0').walkAction).toBeNull();
+    expect(rigFor('Armature|Talk|baselayer').walkAction).toBeNull();
+    registry.disposeAll();
+  });
+
+  it('selects authored Idle and Walk by normalized name regardless of order, preserves legacy single walk, handles missing walk/no clips, and keeps actor mixers & cached GLTF isolated', () => {
+    const reg = new DisposableRegistry();
+
+    const propGltf = {
+      scene: new THREE.Group(),
+      scenes: [],
+      animations: [],
+      cameras: [],
+      asset: { version: '2.0' },
+      userData: {},
+    } as unknown as GLTF;
+    propGltf.scene.add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.2, 0.1), new THREE.MeshStandardMaterial()));
+
+    // 1. Multi-clip [Idle, Walk, Wave, Talk] & reversed [Walk, Idle] with normalized names
+    const authoredIdle = makeNamedClip('  Idle  ', 'Spine', 0.04, 2.0);
+    const authoredWalk = makeNamedClip('Armature|Walking', 'RightArm', 0.45, 1.0);
+    const waveGesture = makeNamedClip('Wave', 'RightArm', 1.2, 1.0);
+    const talkGesture = makeNamedClip('Talk', 'Head', 0.3, 1.0);
+
+    const idleFirstGltf = makeSkeletonBodyGltf([authoredIdle, authoredWalk, waveGesture, talkGesture]);
+    const walkFirstGltf = makeSkeletonBodyGltf([authoredWalk, waveGesture, authoredIdle]);
+
+    const rigIdleFirst = buildRiggedCharacter(idleFirstGltf, null, 'hair_short_messy', null, reg);
+    const rigWalkFirst = buildRiggedCharacter(walkFirstGltf, null, 'hair_short_messy', null, reg);
+
+    expect(rigIdleFirst.idleAction?.getClip()).toBe(authoredIdle);
+    expect(rigIdleFirst.walkAction?.getClip()).toBe(authoredWalk);
+    expect(rigWalkFirst.idleAction?.getClip()).toBe(authoredIdle);
+    expect(rigWalkFirst.walkAction?.getClip()).toBe(authoredWalk);
+    expect(rigIdleFirst.idleAction?.getEffectiveWeight()).toBe(1);
+    expect(rigIdleFirst.walkAction?.getEffectiveWeight()).toBe(0);
+
+    // Crossfades, wave/talk overlays, hand props, head-look, and reducedMotion on authored-idle rig
+    let t = 0;
+    for (let i = 0; i < 14; i += 1) {
+      t += 0.02;
+      updateCharacterAnimation(rigIdleFirst, 0.02, t, 'walk', 0, false);
+    }
+    expect(rigIdleFirst.walkWeight).toBeGreaterThan(0.9);
+    expect(rigIdleFirst.walkAction?.getEffectiveWeight()).toBeGreaterThan(0.9);
+    expect(rigIdleFirst.idleAction?.getEffectiveWeight()).toBeLessThan(0.1);
+
+    for (let i = 0; i < 16; i += 1) {
+      t += 0.02;
+      updateCharacterAnimation(rigIdleFirst, 0.02, t, 'idle', 0, false);
+    }
+    expect(rigIdleFirst.walkWeight).toBe(0);
+    expect(rigIdleFirst.idleAction?.getEffectiveWeight()).toBe(1);
+
+    updateCharacterAnimation(rigIdleFirst, 0.05, t + 0.05, 'wave', 0, false);
+    expect(rigIdleFirst.waveBlend).toBeGreaterThan(0);
+    updateCharacterAnimation(rigIdleFirst, 0.05, t + 0.1, 'talk', 0, false);
+    expect(rigIdleFirst.talkBlend).toBeGreaterThan(0);
+    updateNpcHeadLook(rigIdleFirst, new THREE.Vector3(1, 0, 1), 0.1, false);
+    attachHandProp(rigIdleFirst, propGltf, 0.22);
+    expect(rigIdleFirst.heldPropGroup).not.toBeNull();
+    clearHandProp(rigIdleFirst);
+    expect(rigIdleFirst.heldPropGroup).toBeNull();
+
+    updateCharacterAnimation(rigIdleFirst, 0.05, t + 0.15, 'walk', 0, false);
+    updateCharacterAnimation(rigIdleFirst, 0.05, t + 0.2, 'idle', 0, true);
+    expect(rigIdleFirst.walkWeight).toBe(0);
+    expect(rigIdleFirst.idleAction?.getEffectiveWeight()).toBe(1);
+
+    // 2. Per-actor mixer independence & cached GLTF immutability
+    const sharedSource = makeSkeletonBodyGltf([authoredIdle, authoredWalk, waveGesture]);
+    const origClipRefs = [...sharedSource.animations];
+    const origClipNames = sharedSource.animations.map((clip) => clip.name);
+    const origRightArmQuat = sharedSource.scene.getObjectByName('RightArm')?.quaternion.clone();
+
+    const actorA = buildRiggedCharacter(sharedSource, null, 'hair_short_messy', null, reg);
+    const actorB = buildRiggedCharacter(sharedSource, null, 'hair_short_messy', null, reg);
+    expect(actorA.mixer).not.toBe(actorB.mixer);
+    expect(actorA.idleAction).not.toBe(actorB.idleAction);
+    expect(actorA.walkAction).not.toBe(actorB.walkAction);
+
+    for (let i = 0; i < 14; i += 1) {
+      updateCharacterAnimation(actorA, 0.02, 0.02 * (i + 1), 'walk', 0, false);
+      updateCharacterAnimation(actorB, 0.02, 0.02 * (i + 1), 'idle', 0.4, false);
+    }
+    expect(actorA.walkWeight).toBeGreaterThan(0.9);
+    expect(actorB.walkWeight).toBe(0);
+    expect(actorB.idleAction?.getEffectiveWeight()).toBe(1);
+    expect(actorA.rightArmBone?.quaternion.equals(actorB.rightArmBone?.quaternion ?? new THREE.Quaternion())).toBe(
+      false,
+    );
+
+    expect(sharedSource.animations).toEqual(origClipRefs);
+    expect(sharedSource.animations.map((clip) => clip.name)).toEqual(origClipNames);
+    if (origRightArmQuat) {
+      expect(sharedSource.scene.getObjectByName('RightArm')?.quaternion.equals(origRightArmQuat)).toBe(true);
+    }
+
+    // 3. Legacy single walking clip fallback retains synthesized idle_standing (named walk & generic mixamo.com)
+    const legacyNamedGltf = makeSkeletonBodyGltf([makeNamedClip('walk', 'RightArm', 0.4, 1.0)]);
+    const legacyNamedRig = buildRiggedCharacter(legacyNamedGltf, null, 'hair_short_messy', null, reg);
+    expect(legacyNamedRig.walkAction?.getClip().name).toBe('walk');
+    expect(legacyNamedRig.idleAction?.getClip().name).toBe('idle_standing');
+
+    const legacyMixamoClip = makeNamedClip('Armature|mixamo.com|Layer0', 'RightArm', 0.4, 1.0);
+    const legacyMixamoGltf = makeSkeletonBodyGltf([legacyMixamoClip]);
+    const legacyMixamoRig = buildRiggedCharacter(legacyMixamoGltf, null, 'hair_short_messy', null, reg);
+    expect(legacyMixamoRig.walkAction?.getClip()).toBe(legacyMixamoClip);
+    expect(legacyMixamoRig.idleAction?.getClip().name).toBe('idle_standing');
+
+    // 4. Idle-only and gesture-with-idle rigs never treat Idle or unrelated gestures as walk, and keep idle weighted
+    const idleOnlyClip = makeNamedClip('Idle', 'Spine', 0.05, 2.0);
+    const idleOnlyRig = buildRiggedCharacter(makeSkeletonBodyGltf([idleOnlyClip]), null, 'hair_short_messy', null, reg);
+    expect(idleOnlyRig.idleAction?.getClip()).toBe(idleOnlyClip);
+    expect(idleOnlyRig.walkAction).toBeNull();
+
+    const gestureBeforeIdleRig = buildRiggedCharacter(
+      makeSkeletonBodyGltf([waveGesture, idleOnlyClip]),
+      null,
+      'hair_short_messy',
+      null,
+      reg,
+    );
+    expect(gestureBeforeIdleRig.idleAction?.getClip()).toBe(idleOnlyClip);
+    expect(gestureBeforeIdleRig.walkAction).toBeNull();
+
+    for (let i = 0; i < 12; i += 1) {
+      updateCharacterAnimation(gestureBeforeIdleRig, 0.05, 0.05 * (i + 1), 'walk', 0, false);
+    }
+    expect(gestureBeforeIdleRig.walkWeight).toBe(0);
+    expect(gestureBeforeIdleRig.idleAction?.getEffectiveWeight()).toBe(1);
+
+    // 5. Unrelated gesture(s) without Idle or Walk never become walk or idle
+    const gestureOnlyRig = buildRiggedCharacter(makeSkeletonBodyGltf([waveGesture]), null, 'hair_short_messy', null, reg);
+    expect(gestureOnlyRig.idleAction).toBeNull();
+    expect(gestureOnlyRig.walkAction).toBeNull();
+    updateCharacterAnimation(gestureOnlyRig, 0.05, 0.1, 'walk', 0, false);
+    expect(gestureOnlyRig.walkWeight).toBe(0);
+
+    const multiGestureRig = buildRiggedCharacter(
+      makeSkeletonBodyGltf([waveGesture, talkGesture]),
+      null,
+      'hair_short_messy',
+      null,
+      reg,
+    );
+    expect(multiGestureRig.idleAction).toBeNull();
+    expect(multiGestureRig.walkAction).toBeNull();
+
+    // 6. No clips at all
+    const noClipsRig = buildRiggedCharacter(makeSkeletonBodyGltf([]), null, 'hair_short_messy', null, reg);
+    expect(noClipsRig.idleAction).toBeNull();
+    expect(noClipsRig.walkAction).toBeNull();
+    updateCharacterAnimation(noClipsRig, 0.05, 0.05, 'idle', 0, false);
+    updateCharacterAnimation(noClipsRig, 0.05, 0.1, 'walk', 0, false);
+    updateCharacterAnimation(noClipsRig, 0.05, 0.15, 'wave', 0, false);
+    updateCharacterAnimation(noClipsRig, 0.05, 0.2, 'talk', 0, false);
+    updateNpcHeadLook(noClipsRig, new THREE.Vector3(1, 0, 1), 0.1, false);
+    attachHandProp(noClipsRig, propGltf, 0.22);
+    expect(noClipsRig.heldPropGroup).not.toBeNull();
+    clearHandProp(noClipsRig);
+    resetCharacterToIdle(noClipsRig);
+    updateCharacterAnimation(noClipsRig, 0.05, 0.25, 'idle', 0, true);
+    expect(noClipsRig.walkWeight).toBe(0);
 
     reg.disposeAll();
   });
