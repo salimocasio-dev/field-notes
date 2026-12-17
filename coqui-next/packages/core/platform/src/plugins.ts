@@ -1,6 +1,14 @@
-// The five native plugins of this package (Kotlin `dev.salimocasio.coqui.platform`,
+// The six native plugins of this package (Kotlin `dev.salimocasio.coqui.platform`,
 // Swift target `CoquiPlatform`). Everything else reaches native code through these.
 import { registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import type {
+  YouTubePlayerBounds,
+  YouTubePlayerErrorEvent,
+  YouTubePlayerMetadataEvent,
+  YouTubePlayerMountOptions,
+  YouTubePlayerStateChangeEvent,
+  YouTubePlayerWebResourceErrorEvent,
+} from './youtube-player';
 
 /** `CoquiStorage`: preferences, book files and the restore journal. */
 export interface NativeStoragePlugin {
@@ -75,8 +83,44 @@ export interface NativeLifecyclePlugin {
 /** `CoquiBackupFile`: saving the learner's backup file. */
 export interface NativeBackupFilePlugin {
   save(options: { fileName: string; text: string }): Promise<{ readonly location?: string | null }>;
+  /** Saves UTF-8 text under the exact name; Android's picker is given the MIME essence. */
+  saveText(options: {
+    fileName: string;
+    mimeType: string;
+    text: string;
+  }): Promise<{ readonly location?: string | null }>;
   /** Deletes the staged copies no save is using; `remaining` names the ones still there. */
   purgeStaging(): Promise<{ readonly remaining: readonly string[] }>;
+}
+
+/** `CoquiYouTubePlayer`: an isolated child web view with no channel from the page to native. */
+export interface NativeYouTubePlayerPlugin {
+  mount(options: YouTubePlayerMountOptions): Promise<void>;
+  updateBounds(options: { playerId: string; bounds: YouTubePlayerBounds }): Promise<void>;
+  play(options: { playerId: string }): Promise<void>;
+  pause(options: { playerId: string }): Promise<void>;
+  seekTo(options: { playerId: string; seconds: number }): Promise<void>;
+  setRate(options: { playerId: string; rate: number }): Promise<void>;
+  loadVideo(options: { playerId: string; videoId: string; embedUrl: string }): Promise<void>;
+  getCurrentTime(options: { playerId: string }): Promise<{ readonly seconds: number }>;
+  destroy(options: { playerId: string }): Promise<void>;
+  destroyAll(): Promise<void>;
+  addListener(
+    eventName: 'stateChange',
+    listener: (event: YouTubePlayerStateChangeEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'metadata',
+    listener: (event: YouTubePlayerMetadataEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'error',
+    listener: (event: YouTubePlayerErrorEvent) => void,
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: 'webResourceError',
+    listener: (event: YouTubePlayerWebResourceErrorEvent) => void,
+  ): Promise<PluginListenerHandle>;
 }
 
 export const nativeStoragePlugin = registerPlugin<NativeStoragePlugin>('CoquiStorage');
@@ -84,3 +128,5 @@ export const nativeCredentialsPlugin = registerPlugin<NativeCredentialsPlugin>('
 export const nativeWebPagePlugin = registerPlugin<NativeWebPagePlugin>('CoquiWebPage');
 export const nativeLifecyclePlugin = registerPlugin<NativeLifecyclePlugin>('CoquiLifecycle');
 export const nativeBackupFilePlugin = registerPlugin<NativeBackupFilePlugin>('CoquiBackupFile');
+export const nativeYouTubePlayerPlugin =
+  registerPlugin<NativeYouTubePlayerPlugin>('CoquiYouTubePlayer');

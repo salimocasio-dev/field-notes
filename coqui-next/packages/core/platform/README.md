@@ -1,8 +1,9 @@
 # @coqui/platform
 
 The one place that touches the phone and the browser: storage, book files, secrets, web page
-fetching, backup files, the app's lifecycle, and audio, speech and the microphone. TypeScript in
-`src/`, eight Capacitor 8 plugins in `ios/` (SPM only) and `android/`.
+fetching, backup and dictionary files, the isolated YouTube player, the app's lifecycle, and audio,
+speech and the microphone. TypeScript in `src/`, nine Capacitor 8 plugins in `ios/` (SPM only) and
+`android/`.
 
 ## What it exposes
 
@@ -13,6 +14,8 @@ fetching, backup files, the app's lifecycle, and audio, speech and the microphon
 | Restore journal | `createWebRestoreJournal()` | `createNativeRestoreJournal()` |
 | Snapshot, restore, start over | `new ProgressStorage({ storage, books, journal })` | same, plus `backupStaging` |
 | Backup file | `createWebBackupFileSaver()` | `createNativeBackupFileSaver()` |
+| Text files (dictionary export) | `createWebTextFileSaver()` | `createNativeTextFileSaver()` |
+| YouTube player | none (the feature uses its sandboxed iframe) | `createNativeYouTubePlayerBridge()` |
 | Secrets | `createMemoryCredentialStore()` | `createNativeCredentialStore()` |
 | Web pages | none (the browser cannot) | `createNativeWebPageFetcher()` |
 | HTTP for `@coqui/caption-proxy` | none | `createNativeHttpGet()` |
@@ -179,17 +182,59 @@ own origin, never a CDN. This package holds only its path (`libsampleratePath(ap
 URL) and its hash (`LIBSAMPLERATE_WORKLET_GIT_BLOB`), not its bytes. The call itself is not in this
 package yet.
 
+## Isolated YouTube player
+
+`CoquiYouTubePlayer` shows a YouTube embed in a native child web view laid over the app's web view.
+`createNativeYouTubePlayerBridge()` has the shape `@coqui/feature-video` takes as its isolated
+bridge; `isAvailable()` is false on the web.
+
+- **No channel from the page to native code.** The child is made from a fresh configuration (never
+  the Capacitor bridge's), with no JavaScript interface, script message handler or web message
+  listener. Native writes the host page itself from a constant template (TypeScript never sends
+  HTML or script) and learns the player state only by polling `window.coquiYT.snapshot()` every
+  250 ms. It sanitises what it reads and emits `stateChange`, `metadata` and `error` on change.
+- **Identity.** The host page loads with the https app origin as its base URL
+  (`COQUI_YOUTUBE_APP_ORIGIN`), so YouTube sees an https document and Referer and does not answer
+  Error 153. `capacitor://`, `file://`, `localhost` and IP origins are refused.
+- **Storage.** iOS uses a non-persistent data store. Android's WebView shares the process cookie
+  store with the app's own web view; that is a known limit.
+- **Permissions.** Microphone, camera and geolocation are always denied.
+- **Navigation.** The main frame never moves after the first load; sub frames may load https only.
+  A new window, or a main-frame link, to `youtube.com`, `www.youtube.com`, `m.youtube.com` or
+  `youtu.be` opens in the system browser; anything else is dropped. Fullscreen is not offered.
+- **`webResourceError`.** `isForMainFrame` is true for the main frame, for the player document
+  (`https://<embed host>/embed/...`) and, on Android, for an HTTP status of 400 or more on either.
+  Every other subresource error is sent with `isForMainFrame: false` and is not fatal. A web content
+  process that ends is a main-frame error.
+- **Ready timeout.** If YouTube's player is not ready 15 s after the page loads, the page raises an
+  `error` with code -1.
+- At most four players; a fifth `mount` rejects `BUSY`. An unknown player id rejects `NOT_MOUNTED`.
+  Native checks every argument again and rejects `BAD_ARGUMENT`.
+
+## Typed text files
+
+`createNativeTextFileSaver()` and `createWebTextFileSaver()` save the dictionary export under its
+exact file name and MIME type (`es-en.tsv` as `text/tab-separated-values;charset=utf-8`,
+`NOTICE.md` as `text/markdown;charset=utf-8`). Only `text/*` and `application/json` with UTF-8 are
+accepted, and file names are plain (no path, no leading dot, no control characters, 255 units at
+most). Android gives the system picker the MIME essence; iOS writes into Documents like a backup.
+
 ## What the app host must wire
 
 - Android: `android:launchMode="singleTop"` on the main activity, so later intents arrive as events.
-- Register the eight plugins: `CoquiStorage`, `CoquiCredentials`, `CoquiWebPage`, `CoquiLifecycle`,
-  `CoquiBackupFile`, `CoquiSpeech`, `CoquiVoice`, `CoquiAudioSession` (Android `registerPlugin` in
+- Register the nine plugins: `CoquiStorage`, `CoquiCredentials`, `CoquiWebPage`, `CoquiLifecycle`,
+  `CoquiBackupFile`, `CoquiSpeech`, `CoquiVoice`, `CoquiAudioSession`, `CoquiYouTubePlayer` (Android `registerPlugin` in
   `MainActivity` if they are not found automatically; iOS add the `CoquiPlatform` SPM product).
 - iOS: `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` in `Info.plist`.
   Without them the app is killed at the first permission request.
 - Serve `libsamplerate.worklet.js` at `assets/elevenlabs/libsamplerate.worklet.js` under the app's
   web root, byte-identical to the file in
   `coqui/packages/core/coqui_platform/assets/elevenlabs/` (`LIBSAMPLERATE_WORKLET_GIT_BLOB`).
+- Call `createNativeYouTubePlayerBridge().destroyAll()` once at start-up, so a reloaded page never
+  leaves an overlay behind.
+- Give `createNativeYouTubePlayerBridge()` to `@coqui/feature-video` as its `isolatedYouTubeBridge`
+  service and `createNativeTextFileSaver()` to `@coqui/feature-profile` as its
+  `dictionaryFileSaver` (wiring is the app host's work).
 - iOS: `UIFileSharingEnabled` and `LSSupportsOpeningDocumentsInPlace`, so saved backups show in the
   Files app.
 - `http://` pages need cleartext traffic allowed on Android and an App Transport Security exception

@@ -65,8 +65,26 @@ class CoquiBackupFilePlugin : Plugin() {
             call.reject("save needs fileName and text", "BAD_ARGUMENT")
             return
         }
+        startSave(call, fileName, text, "application/json", "json")
+    }
+
+    /** Saves UTF-8 text under the exact name; the picker is given the MIME essence. */
+    @PluginMethod
+    fun saveText(call: PluginCall) {
+        val fileName = call.getString("fileName")
+        val mimeType = call.getString("mimeType")
+        val text = call.getString("text")
+        val essence = mimeType?.let { TextMime.essence(it) }
+        if (fileName == null || !TextMime.isPlainFileName(fileName) || essence == null || text == null) {
+            call.reject("saveText needs a plain fileName, a UTF-8 text mimeType and text", "BAD_ARGUMENT")
+            return
+        }
+        startSave(call, fileName, text, essence, "txt")
+    }
+
+    private fun startSave(call: PluginCall, fileName: String, text: String, mimeEssence: String, extension: String) {
         // Its own name, so no other save can overwrite or delete it.
-        val marker = "${UUID.randomUUID()}.json"
+        val marker = "${UUID.randomUUID()}.$extension"
         if (!activeFile.compareAndSet(null, marker)) {
             call.reject("A backup file is already being saved", "BUSY")
             return
@@ -79,7 +97,7 @@ class CoquiBackupFilePlugin : Plugin() {
             call.data.put(PENDING_NAME, marker)
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/json")
+                .setType(mimeEssence)
                 .putExtra(Intent.EXTRA_TITLE, fileName)
             startActivityForResult(call, intent, "saveResult")
         } catch (e: Exception) {
