@@ -12,6 +12,10 @@ import { TownWorldEngine } from '@coqui/world';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  LocalFamilyHouseRunner,
+  resolveShopCatalogIds,
+} from '../src/engine-bridge.ts';
+import {
   CaptionAndTurnDock,
   readQuietMode,
   TOWN_WORDING,
@@ -177,22 +181,154 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     });
     unmount();
 
-    // 4. Shop catalog populates on wrapped engine
+    // 4. Shop catalog populates on wrapped engine using authoritative world.dailyState.shopStock without rerolling
     const shopSave = makeAdultTownSave({
       currentBuildingId: 'grocery_store',
       currentRoomId: 'grocery_interior',
     });
     const shopEnv = createTownTestEnv({ pack, initialSave: shopSave, a1Done: true });
+    const expectedStock = shopEnv.townEngine.dailyState.shopStock['grocery_store'] ?? [];
+    expect(expectedStock.length).toBeGreaterThan(0);
     const wrappedShop = new WrappedAppTownEngine(shopEnv.townEngine, shopSave);
+    expect(resolveShopCatalogIds(wrappedShop, wrappedShop.exportSave(), wrappedShop.state)).toEqual(
+      expectedStock,
+    );
+    // Repeated reads across snapshot updates must stay identical (never reroll)
+    wrappedShop.dispatch({ type: 'setQuietMode', enabled: true });
+    wrappedShop.dispatch({ type: 'setQuietMode', enabled: false });
+    expect(resolveShopCatalogIds(wrappedShop, wrappedShop.exportSave(), wrappedShop.state)).toEqual(
+      expectedStock,
+    );
     renderWithCoqui(
       { ...shopEnv.services, townEngine: wrappedShop },
       <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
     );
     fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.shopItemsButton }));
     expect(screen.queryByText(TOWN_WORDING.shopEmpty)).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: TOWN_WORDING.buyAction }).length).toBeGreaterThan(
-      0,
+    expect(screen.getAllByRole('button', { name: TOWN_WORDING.buyAction }).length).toBe(
+      expectedStock.length,
     );
+  });
+
+  it('reconstructs pending beats for older Family House saves and preserves check/spoken learning outcomes on wrapped TownEngine', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const legacySave = makeKidTownSave({
+      currentBuildingId: 'family_house',
+      currentRoomId: 'family_house_kitchen',
+      worldFlags: {
+        characterCreated: true,
+        lifeStage: 'a1_kid',
+        movedOut: false,
+        a1Stage: 'a1_1',
+        'quest.family_house': {
+          questNumber: 9,
+          scriptState: { scriptVersion: 4, step: 'q9HungryChoice' },
+        },
+      },
+    });
+    const env = createTownTestEnv({ pack, initialSave: legacySave });
+    const wrapped = new WrappedAppTownEngine(env.townEngine, legacySave);
+    const runner = new LocalFamilyHouseRunner();
+    const deps = {
+      engine: wrapped,
+      pack,
+      progress: env.progressStore,
+      store: env.townSpaceStore,
+      clock: env.host.clock,
+      rng: env.services.rng,
+    };
+
+    // Older q9HungryChoice save (no headlessPhase/headlessBeats) reconstructs pending prompt beats instead of stalling.
+    const initialView = runner.view(deps);
+    expect(initialView?.step).toBe('q9HungryChoice');
+    expect(initialView?.playback).not.toBeNull();
+    while (runner.view(deps)?.playback !== null) {
+      const view = runner.view(deps);
+      if (view === null || view.playback === null) break;
+      expect(
+        runner.apply(deps, view.cue, {
+          kind: 'played',
+          lineKey: view.playback.lineKey,
+          clipId: view.playback.clipId,
+        }),
+      ).toBe(true);
+    }
+    const turnView = runner.view(deps);
+    expect(turnView?.choices).toEqual(['yes', 'no']);
+    if (turnView !== null) {
+      expect(runner.apply(deps, turnView.cue, { kind: 'choice', option: 'yes' })).toBe(true);
+    }
+    expect(runner.view(deps)?.step).toBe('q9TakeGuineo');
+
+    // Fallback runner also preserves result.check ear assessments and taughtLedger on due words.
+    const windowItem = pack.items['item_window'];
+    expect(windowItem).toBeDefined();
+    if (windowItem !== undefined) {
+      const windowKey = townItemProgressKey(windowItem);
+      const checkEnv = createTownTestEnv({
+        pack,
+        seedProgress: (progress) => {
+          progress.markMet(windowKey);
+        },
+      });
+      const checkSave = makeKidTownSave({
+        currentBuildingId: 'family_house',
+        currentRoomId: 'family_house_front',
+        worldFlags: {
+          characterCreated: true,
+          lifeStage: 'a1_kid',
+          movedOut: false,
+          a1Stage: 'a1_1',
+          'quest.family_house': {
+            questNumber: 7,
+            scriptState: { scriptVersion: 4, step: 'q7CheckVentana' },
+            taughtLedger: { [windowKey]: { quest: 1, atMs: checkEnv.host.clock.nowMs() } },
+          },
+        },
+      });
+      checkEnv.townEngine.loadSave(checkSave);
+      const wrappedCheck = new WrappedAppTownEngine(checkEnv.townEngine, checkSave);
+      const checkRunner = new LocalFamilyHouseRunner();
+      const checkDeps = {
+        engine: wrappedCheck,
+        pack,
+        progress: checkEnv.progressStore,
+        store: checkEnv.townSpaceStore,
+        clock: checkEnv.host.clock,
+        rng: checkEnv.services.rng,
+      };
+      const drainCheckPlayback = (): void => {
+        while (checkRunner.view(checkDeps)?.playback !== null) {
+          const view = checkRunner.view(checkDeps);
+          if (view === null || view.playback === null) break;
+          checkRunner.apply(checkDeps, view.cue, {
+            kind: 'played',
+            lineKey: view.playback.lineKey,
+            clipId: view.playback.clipId,
+          });
+        }
+      };
+      drainCheckPlayback();
+      const wrongView = checkRunner.view(checkDeps);
+      if (wrongView !== null) {
+        checkRunner.apply(checkDeps, wrongView.cue, { kind: 'door', id: 'door_to_living' });
+      }
+      drainCheckPlayback();
+      const shutterView = checkRunner.view(checkDeps);
+      if (shutterView !== null) {
+        checkRunner.apply(checkDeps, shutterView.cue, { kind: 'prop', id: 'porch_shutters' });
+      }
+      drainCheckPlayback();
+      expect(checkRunner.view(checkDeps)?.step).toBe('q7CloseWindow');
+      expect(checkEnv.progressStore.word(windowKey)?.ear).toMatchObject({
+        n: 1,
+        bien: 0,
+        fallos: 1,
+      });
+      expect(wrappedCheck.exportSave().worldFlags['quest.family_house']).toMatchObject({
+        taughtLedger: { [windowKey]: { quest: 7, atMs: checkEnv.host.clock.nowMs() } },
+      });
+    }
   });
 
   it('keeps audio playing in quiet mode, shows Quiet toggle only beside mic on speaking turns, and never persists quiet mode on mic-unavailable', async () => {

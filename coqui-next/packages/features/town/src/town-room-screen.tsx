@@ -722,8 +722,8 @@ export function TownRoomScreen({
   );
 
   const shopCatalogIds = useMemo(
-    () => resolveShopCatalogIds(engine, pack, snapshot, rng),
-    [engine, pack, rng, snapshot],
+    () => resolveShopCatalogIds(engine, saved, snapshot),
+    [engine, saved, snapshot],
   );
 
   const hasA1DueReview = useMemo(() => {
