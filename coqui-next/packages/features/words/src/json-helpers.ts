@@ -38,6 +38,11 @@ export function jsonMap(value: unknown): Readonly<Record<string, unknown>> {
   return value === null || value === undefined ? {} : requireRecord(value, 'value');
 }
 
+export function readProperty(target: object, key: string): unknown {
+  if (!(key in target)) return undefined;
+  return (target as Readonly<Record<string, unknown>>)[key];
+}
+
 export function ownProperty(target: object, key: string): unknown {
   if (!Object.hasOwn(target, key)) return undefined;
   return (target as Readonly<Record<string, unknown>>)[key];

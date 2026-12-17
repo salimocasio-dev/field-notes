@@ -18,7 +18,7 @@ import {
   jsonMap,
   jsonStrings,
   optionalString,
-  ownProperty,
+  readProperty,
   requireArray,
   requireRecord,
   requireString,
@@ -581,15 +581,23 @@ export class RepasoServing {
   }
 }
 
+const parsedRepasoCache = new WeakMap<object, RepasoData | null>();
+
 export function repasoDataFromCatalog(course: CourseCatalog): RepasoData | null {
-  const raw = ownProperty(course, 'repaso');
+  const raw = readProperty(course, 'repaso');
   if (raw == null) return null;
   if (raw instanceof RepasoData) return raw;
+  if (typeof raw !== 'object') return null;
+  const cached = parsedRepasoCache.get(raw);
+  if (cached !== undefined) return cached;
+  let parsed: RepasoData | null;
   try {
-    return parseRepasoData(raw);
+    parsed = parseRepasoData(raw);
   } catch {
-    return null;
+    parsed = null;
   }
+  parsedRepasoCache.set(raw, parsed);
+  return parsed;
 }
 
 export function repasoServingFromCatalog(

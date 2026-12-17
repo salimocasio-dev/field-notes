@@ -229,6 +229,86 @@ export class TestCourseCatalog implements CourseCatalog, LanguageCatalog {
   }
 }
 
+export class RawGetterCourseCatalog implements CourseCatalog, LanguageCatalog {
+  private readonly inner: TestCourseCatalog;
+  private readonly rawRepasoValue: unknown;
+  private readonly rawPicturesValue: unknown;
+
+  constructor(options: {
+    readonly inner: TestCourseCatalog;
+    readonly rawRepaso: unknown;
+    readonly rawWordPictureIndex: unknown;
+  }) {
+    this.inner = options.inner;
+    this.rawRepasoValue = options.rawRepaso;
+    this.rawPicturesValue = options.rawWordPictureIndex;
+  }
+
+  get repaso(): unknown {
+    return this.rawRepasoValue;
+  }
+
+  get wordPictureIndex(): unknown {
+    return this.rawPicturesValue;
+  }
+
+  get language(): Language {
+    return this.inner.language;
+  }
+
+  get places(): readonly Place[] {
+    return this.inner.places;
+  }
+
+  get pairs(): readonly ReviewPair[] {
+    return this.inner.pairs;
+  }
+
+  get levelItems(): readonly LevelItem[] {
+    return this.inner.levelItems;
+  }
+
+  get goodbyeWords(): readonly string[] {
+    return this.inner.goodbyeWords;
+  }
+
+  load(): Promise<void> {
+    return this.inner.load();
+  }
+
+  meta(id: string): StoryMeta | null {
+    return this.inner.meta(id);
+  }
+
+  story(): Promise<Readonly<Record<string, unknown>>> {
+    return this.inner.story();
+  }
+
+  book(): Promise<Book | null> {
+    return this.inner.book();
+  }
+
+  pairFor(word: string): ReviewPair | null {
+    return this.inner.pairFor(word);
+  }
+
+  callFor(): CallBrief | null {
+    return this.inner.callFor();
+  }
+
+  clip(id: string): ClipInfo | null {
+    return this.inner.clip(id);
+  }
+
+  fixedClip(role: string): string {
+    return this.inner.fixedClip(role);
+  }
+
+  linesWith(word: string, storyIds: Iterable<string>, max = 5): Promise<readonly HeardLine[]> {
+    return this.inner.linesWith(word, storyIds, max);
+  }
+}
+
 export function makePlace(
   id: string,
   n: number,
@@ -343,7 +423,9 @@ export function makeWordPicture(options: {
   };
 }
 
-export class Rig {
+export class Rig<
+  TCourse extends CourseCatalog & LanguageCatalog = TestCourseCatalog,
+> {
   readonly clock: FakeClock;
   readonly kv: FakeKeyValueStore;
   readonly audio: FakeAudioCoordinator;
@@ -351,13 +433,13 @@ export class Rig {
   readonly phoneVoice: FakePhoneVoice;
   readonly haptics: FakeHaptics;
   readonly nav: FakeNavigator;
-  readonly course: TestCourseCatalog;
+  readonly course: TCourse;
   readonly dictionary: WordDictionary;
   readonly progress: PalabrasStore;
 
   constructor(options: {
     readonly clock?: FakeClock;
-    readonly course?: TestCourseCatalog;
+    readonly course?: TCourse;
     readonly clips?: FakeClipPlayer;
     readonly phoneVoice?: FakePhoneVoice;
     readonly dictionary?: WordDictionary;
@@ -370,7 +452,7 @@ export class Rig {
     this.phoneVoice = options.phoneVoice ?? new FakePhoneVoice(this.audio);
     this.haptics = new FakeHaptics();
     this.nav = new FakeNavigator();
-    this.course = options.course ?? new TestCourseCatalog();
+    this.course = options.course ?? (new TestCourseCatalog() as unknown as TCourse);
     this.dictionary = options.dictionary ?? new FakeWordDictionary({ languageCode: this.course.language.code });
     this.progress = new PalabrasStore(this.kv, this.clock, {
       language: this.course.language,
@@ -550,7 +632,10 @@ export class Rig {
   }
 }
 
-export function withProvider(rig: Rig, children: ReactNode) {
+export function withProvider<TCourse extends CourseCatalog & LanguageCatalog>(
+  rig: Rig<TCourse>,
+  children: ReactNode,
+) {
   return <CoquiProvider services={rig.services}>{children}</CoquiProvider>;
 }
 

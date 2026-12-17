@@ -4,7 +4,10 @@ import { describe, expect, it } from 'vitest';
 import {
   buildWordsViewSync,
   RepasoData,
+  repasoDataFromCatalog,
   repasoServingFromCatalog,
+  wordPictureIndexOf,
+  wordPicturePathOf,
   WORDS_WORDING,
 } from '../src/index.ts';
 import {
@@ -12,6 +15,7 @@ import {
   makePlace,
   makeRepasoSentence,
   makeRepasoWord,
+  RawGetterCourseCatalog,
   Rig,
   TestCourseCatalog,
 } from './support.tsx';
@@ -198,5 +202,73 @@ describe('repaso-count & buildWordsViewSync', () => {
     expect(view.listening.buckets.today).toBe(servingCount);
     expect(view.hasReviewDue).toBe(true);
     expect(view.parkedTodayCount).toBe(1);
+  });
+
+  it('reads prototype getters returning raw JSON and caches parsed RepasoData and WordPictureIndex', () => {
+    const rawRepaso: Readonly<Record<string, unknown>> = {
+      v: 1,
+      frases: [
+        {
+          clip: 'c-mesa',
+          cuento: 's1',
+          text: 'Abuela pone la mesa.',
+          tokens: ['abuela', 'pone', 'la', 'mesa'],
+          prohibidas: ['mesa'],
+          oyes: true,
+          arma: false,
+        },
+      ],
+      palabras: [
+        {
+          w: 'mesa',
+          lugar: 'casa',
+          puntua: 'que_oyes',
+          en: 'table',
+          frases: [0],
+        },
+        { w: 'gato', lugar: 'casa', puntua: 'none' },
+        { w: 'perro', lugar: 'casa', puntua: 'none' },
+      ],
+    };
+    const rawPictures: Readonly<Record<string, unknown>> = {
+      v: 1,
+      palabras: [
+        {
+          w: 'mesa',
+          lugar: 'casa',
+          picturable: true,
+          img: 'word_assets/mesa.png',
+        },
+      ],
+    };
+
+    const catalog = new RawGetterCourseCatalog({
+      inner: new TestCourseCatalog({
+        places: [makePlace('casa', 1, 'La casa', ['s1'])],
+      }),
+      rawRepaso,
+      rawWordPictureIndex: rawPictures,
+    });
+    expect(Object.hasOwn(catalog, 'repaso')).toBe(false);
+    expect(Object.hasOwn(catalog, 'wordPictureIndex')).toBe(false);
+    const rig = new Rig({ course: catalog });
+    rig.played('s1');
+    rig.seedWord('mesa', { ear: 1, due: -1 });
+    rig.seedWord('gato', { ear: 1, due: 10 });
+    rig.seedWord('perro', { ear: 1, due: 10 });
+
+    const data1 = repasoDataFromCatalog(catalog);
+    const data2 = repasoDataFromCatalog(catalog);
+    expect(data1).not.toBeNull();
+    expect(data1).toBe(data2);
+    expect(data1?.word('mesa')?.meaning).toBe('table');
+
+    const index1 = wordPictureIndexOf(catalog);
+    const index2 = wordPictureIndexOf(catalog);
+    expect(index1).toBe(index2);
+    expect(wordPicturePathOf(catalog, 'MESA')).toBe('word_assets/mesa.png');
+
+    const serving = repasoServingFromCatalog(catalog, rig.progress);
+    expect(serving?.dueTodayCount(rig.now)).toBe(1);
   });
 });

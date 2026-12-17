@@ -84,6 +84,7 @@ export function AddBoxSheetBody({
   const [, setProgressTick] = useState(0);
 
   const meaningInputRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
   const addingRef = useRef(false);
   const dictReqRef = useRef(0);
   const lastDictKeyRef = useRef<string | null>(null);
@@ -97,8 +98,15 @@ export function AddBoxSheetBody({
   );
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      loop.dispose();
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      loop.closed();
     };
   }, [loop]);
 
@@ -109,38 +117,45 @@ export function AddBoxSheetBody({
   }, [progress]);
 
   const lookup = lookUpWord({ course, progress, clock }, wordText, { asTyped });
+  const lookupKind = lookup.kind;
+  const unknownWord = lookup.kind === 'unknown' ? lookup.word : null;
 
   useEffect(() => {
-    if (lookup.kind !== 'unknown') {
+    if (lookupKind !== 'unknown' || unknownWord === null) {
       dictReqRef.current += 1;
       lastDictKeyRef.current = null;
       if (meaningFromDictRef.current) {
         meaningFromDictRef.current = false;
         setMeaningText('');
       }
-      return undefined;
+      return;
     }
 
-    const key = addedWordKey(lookup.word);
-    if (key === lastDictKeyRef.current) return undefined;
-    lastDictKeyRef.current = key;
+    const dictKey = `${lang.code}:${addedWordKey(unknownWord)}`;
+    if (dictKey === lastDictKeyRef.current) return;
+    lastDictKeyRef.current = dictKey;
     dictReqRef.current += 1;
     if (meaningFromDictRef.current) {
       meaningFromDictRef.current = false;
       setMeaningText('');
     }
-    if (meaningEditedRef.current) return undefined;
+    const isMeaningEdited = (): boolean => meaningEditedRef.current;
+    if (isMeaningEdited()) return;
 
     const dict = dictionaryForCourse(wordDictionary, lang);
-    if (dict === null) return undefined;
+    if (dict === null) return;
 
     const req = dictReqRef.current;
-    const targetWord = lookup.word;
-    const signal = { active: true };
+    const targetWord = unknownWord;
     void (async () => {
       try {
         const results = await dict.lookup(targetWord);
-        if (!signal.active || addingRef.current || req !== dictReqRef.current) {
+        if (
+          !mountedRef.current ||
+          addingRef.current ||
+          req !== dictReqRef.current ||
+          isMeaningEdited()
+        ) {
           return;
         }
         const formatted = formatDictionaryMeanings(targetWord, results);
@@ -151,11 +166,7 @@ export function AddBoxSheetBody({
         // Offline dictionary lookup failures leave the field empty.
       }
     })();
-
-    return () => {
-      signal.active = false;
-    };
-  }, [lookup, wordDictionary, lang]);
+  }, [lookupKind, unknownWord, wordDictionary, lang]);
 
   if (!supportsAddedWords(progress)) return null;
 

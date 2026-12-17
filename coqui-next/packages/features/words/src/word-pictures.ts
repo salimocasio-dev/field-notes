@@ -4,7 +4,7 @@ import {
 } from '@coqui/contracts';
 import {
   optionalString,
-  ownProperty,
+  readProperty,
   requireArray,
   requireRecord,
   requireString,
@@ -103,15 +103,23 @@ export function parseWordPictureIndex(json: unknown): WordPictureIndex {
   return new WordPictureIndex(parsed);
 }
 
+const parsedPictureIndexCache = new WeakMap<object, WordPictureIndex>();
+
 export function wordPictureIndexOf(course: CourseCatalog): WordPictureIndex {
-  const raw = ownProperty(course, 'wordPictureIndex');
+  const raw = readProperty(course, 'wordPictureIndex');
   if (raw == null) return WordPictureIndex.empty;
   if (raw instanceof WordPictureIndex) return raw;
+  if (typeof raw !== 'object') return WordPictureIndex.empty;
+  const cached = parsedPictureIndexCache.get(raw);
+  if (cached !== undefined) return cached;
+  let parsed: WordPictureIndex;
   try {
-    return parseWordPictureIndex(raw);
+    parsed = parseWordPictureIndex(raw);
   } catch {
-    return WordPictureIndex.empty;
+    parsed = WordPictureIndex.empty;
   }
+  parsedPictureIndexCache.set(raw, parsed);
+  return parsed;
 }
 
 export function wordPicturePathOf(course: CourseCatalog, word: string): string | null {

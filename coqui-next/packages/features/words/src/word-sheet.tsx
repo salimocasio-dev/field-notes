@@ -115,11 +115,21 @@ export function WordSheet({
     [clips, haptics, phoneVoice],
   );
 
-  const serving = useMemo(() => new ServingView(course, progress), [course, progress]);
+  const [progressTick, setProgressTick] = useState(0);
+  useEffect(() => {
+    return progress.changes.subscribe(() => {
+      setProgressTick((t) => t + 1);
+    });
+  }, [progress]);
+
+  const serving = useMemo(
+    () => new ServingView(course, progress),
+    [course, progress, progressTick],
+  );
   const added = useMemo(() => {
     if (!supportsAddedWords(progress)) return null;
     return addedWordsOf(progress).find((entry) => entry.word === record.w) ?? progress.addedWord(record.w);
-  }, [progress, record.w]);
+  }, [progress, record.w, progressTick]);
 
   const courseWord = serving.serving?.courseWord(record.w) ?? null;
   const soloClip = soloClipOf(course, courseWord?.solo);
@@ -174,10 +184,15 @@ export function WordSheet({
 
   useEffect(() => {
     return () => {
-      commitMeaning();
-      loop.dispose();
+      loop.closed();
     };
-  }, [commitMeaning, loop]);
+  }, [loop]);
+
+  useEffect(() => {
+    return () => {
+      commitMeaning();
+    };
+  }, [commitMeaning]);
 
   const handleClose = useCallback(() => {
     if (closedRef.current) return;

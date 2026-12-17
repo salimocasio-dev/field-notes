@@ -657,10 +657,20 @@ export function TappableSentenceLine({
     };
   }, [openKey]);
 
+  const singleTargetWord = useMemo(
+    () => wordTokens(targetWord, language).length === 1,
+    [targetWord, language],
+  );
+
   const meaningFor = (seg: SentenceSegment): string | null => {
     const dictMeaning = meaningsByToken.get(seg.text);
     if (dictMeaning !== undefined) return dictMeaning;
-    if (seg.isTarget && targetMeaning !== undefined && targetMeaning !== null) {
+    if (
+      singleTargetWord &&
+      seg.isTarget &&
+      targetMeaning !== undefined &&
+      targetMeaning !== null
+    ) {
       const trimmed = targetMeaning.trim();
       if (trimmed !== '') return trimmed;
     }

@@ -3,15 +3,19 @@ import {
   makeAddedWord,
   type AppRoute,
   type ClipInfo,
+  type DictionaryMeaning,
   type HeardLine,
 } from '@coqui/contracts';
 import { FakeClock } from '@coqui/testing';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  AddBoxSheetBody,
   RepasoData,
   WORDS_WORDING,
   WordPictureIndex,
+  WordSheet,
   WordsScreen,
   WordsTab,
   wordsModule,
@@ -20,18 +24,22 @@ import {
   addedRig,
   ARABIC,
   FakeWordDictionary,
+  GateClips,
   makeClip,
   makePair,
   makePlace,
   makeRepasoSentence,
   makeRepasoWord,
   makeWordPicture,
+  RawGetterCourseCatalog,
   Rig,
   TestCourseCatalog,
   withProvider,
 } from './support.tsx';
 
-function renderWordsTab(rig: Rig) {
+function renderWordsTab<TCourse extends TestCourseCatalog | RawGetterCourseCatalog>(
+  rig: Rig<TCourse>,
+) {
   return render(
     withProvider(
       rig,
@@ -414,5 +422,248 @@ describe('WordsTab & WordsScreen', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('works end-to-end with ContentCatalog-style prototype getters returning raw JSON', async () => {
+    const rawRepaso: Readonly<Record<string, unknown>> = {
+      v: 1,
+      frases: [],
+      palabras: [
+        {
+          w: 'zapato',
+          lugar: 'casa',
+          puntua: 'cual',
+          en: 'shoe',
+          solo: 'solo-zapato',
+          cual: [{ clip: 'p-zapato', text: 'Un zapato.' }],
+        },
+      ],
+    };
+    const rawPictures: Readonly<Record<string, unknown>> = {
+      v: 1,
+      palabras: [
+        {
+          w: 'zapato',
+          lugar: 'casa',
+          picturable: true,
+          img: 'word_assets/zapato.png',
+        },
+      ],
+    };
+
+    const catalog = new RawGetterCourseCatalog({
+      inner: new TestCourseCatalog({
+        places: [makePlace('casa', 1, 'La casa', ['s1'])],
+        pairs: [makePair('zapato')],
+        clips: new Map([['solo-zapato', makeClip('solo-zapato', 'zapato')]]),
+      }),
+      rawRepaso,
+      rawWordPictureIndex: rawPictures,
+    });
+    const rig = new Rig({ course: catalog });
+    rig.seedWord('zapato', { ear: 1, due: -1 });
+
+    renderWordsTab(rig);
+    await screen.findByTestId('word-row:zapato');
+    expect(screen.getByTestId('words-due-count')).toHaveTextContent('1');
+
+    fireEvent.click(screen.getByTestId('word-row:zapato'));
+    const sheet = await screen.findByTestId('word-sheet-body');
+    expect(within(sheet).getByText('shoe')).toBeInTheDocument();
+    expect(within(sheet).getByRole('img', { name: 'zapato' })).toHaveAttribute(
+      'src',
+      'libros/word_assets/zapato.png?v=39',
+    );
+  });
+
+  it('preserves pending offline dictionary lookup across rerenders and progress.changes, while keeping manual edits', async () => {
+    let resolveGato: ((value: readonly DictionaryMeaning[]) => void) | undefined;
+    let resolvePerro: ((value: readonly DictionaryMeaning[]) => void) | undefined;
+    const dict = new FakeWordDictionary({
+      languageCode: 'es',
+      onLookup: (word) =>
+        new Promise<readonly DictionaryMeaning[]>((resolve) => {
+          if (word === 'gato') resolveGato = resolve;
+          else if (word === 'perro') resolvePerro = resolve;
+          else resolve([]);
+        }),
+    });
+
+    const rig = addedRig({ dictionary: dict });
+    const makeEl = () =>
+      withProvider(
+        rig,
+        <AddBoxSheetBody
+          course={rig.course}
+          progress={rig.progress}
+          clock={rig.clock}
+          clips={rig.clips}
+          haptics={rig.haptics}
+          phoneVoice={rig.phoneVoice}
+          wordDictionary={rig.dictionary}
+          close={() => undefined}
+          onAdded={() => undefined}
+          onSee={() => undefined}
+        />,
+      );
+
+    const { rerender } = render(makeEl());
+    const wordInput = await screen.findByTestId('add-word-field');
+    fireEvent.change(wordInput, { target: { value: 'gato' } });
+
+    // Trigger both an unrelated parent rerender and a progress.changes emission while pending.
+    rerender(makeEl());
+    rig.progress.add('goal');
+
+    expect(resolveGato).toBeDefined();
+    resolveGato?.([{ headword: 'gato', meaning: 'cat' }]);
+    await waitFor(() => {
+      expect(screen.getByTestId('add-meaning-field')).toHaveValue('cat');
+    });
+
+    // If learner edits meaning while lookup is still in flight, manual edit wins.
+    fireEvent.change(wordInput, { target: { value: 'perro' } });
+    fireEvent.change(screen.getByTestId('add-meaning-field'), { target: { value: 'puppy' } });
+    resolvePerro?.([{ headword: 'perro', meaning: 'dog' }]);
+    await waitFor(() => {
+      expect(screen.getByTestId('add-meaning-field')).toHaveValue('puppy');
+    });
+  });
+
+  it('plays and stops audio cleanly inside React StrictMode for AddBoxSheetBody and WordSheet', async () => {
+    const clips = new GateClips();
+    const course = new TestCourseCatalog({
+      places: [makePlace('casa', 1, 'La casa', ['s1'])],
+      pairs: [makePair('zapato')],
+      clips: new Map([
+        ['solo-zapato', makeClip('solo-zapato', 'zapato')],
+        ['c-heard', makeClip('c-heard', 'Un zapato.')],
+      ]),
+      heardLines: new Map([
+        [
+          'zapato',
+          [
+            {
+              storyId: 's1',
+              storyTitle: 'La Casa',
+              clipId: 'c-heard',
+              text: 'Un zapato.',
+            },
+          ],
+        ],
+      ]),
+      repaso: new RepasoData(
+        [],
+        [
+          makeRepasoWord({
+            word: 'zapato',
+            meaning: 'shoe',
+            solo: 'solo-zapato',
+            pairLines: [{ clip: 'p-zapato', text: 'Un zapato.', story: null }],
+          }),
+        ],
+      ),
+    });
+    const rig = new Rig({ course, clips });
+    rig.seedWord('zapato', { ear: 1, due: 1 });
+    const zapatoRecord = rig.progress.word('zapato');
+    expect(zapatoRecord).not.toBeNull();
+
+    const { unmount } = render(
+      <StrictMode>
+        {withProvider(
+          rig,
+          <AddBoxSheetBody
+            course={rig.course}
+            progress={rig.progress}
+            clock={rig.clock}
+            clips={rig.clips}
+            haptics={rig.haptics}
+            phoneVoice={rig.phoneVoice}
+            wordDictionary={rig.dictionary}
+            close={() => undefined}
+            onAdded={() => undefined}
+            onSee={() => undefined}
+          />,
+        )}
+      </StrictMode>,
+    );
+
+    fireEvent.change(await screen.findByTestId('add-word-field'), { target: { value: 'zapato' } });
+    const addSpeaker = await screen.findByTestId('speaker:solo-zapato');
+    fireEvent.click(addSpeaker);
+    await waitFor(() => {
+      expect(addSpeaker).toHaveAttribute('aria-label', WORDS_WORDING.stopWord);
+    });
+    fireEvent.click(addSpeaker);
+    expect(addSpeaker).toHaveAttribute('aria-label', WORDS_WORDING.hearWord);
+    unmount();
+
+    if (zapatoRecord !== null) {
+      render(
+        <StrictMode>
+          {withProvider(
+            rig,
+            <WordSheet
+              open
+              onClose={() => undefined}
+              record={zapatoRecord}
+              picturePath={null}
+              lines={[
+                {
+                  storyId: 's1',
+                  storyTitle: 'La Casa',
+                  clipId: 'c-heard',
+                  text: 'Un zapato.',
+                },
+              ]}
+              course={rig.course}
+              progress={rig.progress}
+              clock={rig.clock}
+              clips={rig.clips}
+              haptics={rig.haptics}
+              phoneVoice={rig.phoneVoice}
+              wordDictionary={rig.dictionary}
+            />,
+          )}
+        </StrictMode>,
+      );
+      const lineBtn = await screen.findByTestId('heard-line-play:c-heard');
+      fireEvent.click(lineBtn);
+      await waitFor(() => {
+        expect(clips.playedIds).toContain('c-heard');
+      });
+      clips.finish(true);
+    }
+  });
+
+  it('does not leak phrase meaning onto individual tokens of a multi-word target', async () => {
+    const dict = new FakeWordDictionary({
+      languageCode: 'es',
+      entries: {
+        agua: [{ headword: 'agua', meaning: 'water' }],
+      },
+    });
+    const rig = addedRig({ dictionary: dict });
+    addAddedWord(
+      rig.progress,
+      makeAddedWord({
+        word: 'por favor',
+        meaning: 'please',
+        sentence: 'Agua, por favor.',
+        addedAt: rig.now,
+      }),
+    );
+
+    renderWordsTab(rig);
+    fireEvent.click(await screen.findByTestId('word-row:por favor'));
+    const sheet = await screen.findByTestId('word-sheet-body');
+
+    await waitFor(() => {
+      expect(within(sheet).getByRole('button', { name: 'Agua' })).toBeInTheDocument();
+    });
+    // Neither "por" nor "favor" has a single-word dictionary entry, and "please" must not leak.
+    expect(within(sheet).queryByRole('button', { name: 'por' })).toBeNull();
+    expect(within(sheet).queryByRole('button', { name: 'favor' })).toBeNull();
   });
 });
