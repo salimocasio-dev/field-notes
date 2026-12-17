@@ -40,6 +40,7 @@ export interface Limits {
   readonly maxBodyBytes: number;
   readonly maxAuthMessageChars: number;
   readonly stopConfirmMs: number;
+  readonly confirmTimeoutMs: number;
 }
 
 export const DEFAULT_LIMITS: Limits = Object.freeze({
@@ -61,6 +62,7 @@ export const DEFAULT_LIMITS: Limits = Object.freeze({
   maxBodyBytes: 16_384,
   maxAuthMessageChars: 8192,
   stopConfirmMs: 3_000,
+  confirmTimeoutMs: 10_000,
 });
 
 export const REFUSED_FIELDS: readonly string[] = Object.freeze([

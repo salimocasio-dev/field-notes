@@ -5,7 +5,8 @@ import type { StartedCall } from './call-types.ts';
 import type { RelayContext } from './context.ts';
 import { identifyCaller } from './credentials.ts';
 import type { CallControl, CallSocket, PipelineHandle, TimerHandle } from './ports.ts';
-import type { StartResult } from './quota.ts';
+import type { ConfirmResult, StartResult } from './quota.ts';
+import { observeStop } from './stop-confirm.ts';
 import { hashTicket, redactPath, ticketFromUrl } from './tickets.ts';
 import { utcDay } from './wire.ts';
 
@@ -43,6 +44,12 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
   let handle: PipelineHandle | undefined;
   let turns = 0;
   let confirmedExpiryMs = 0;
+  let confirmedOk = false;
+  let confirmTask: Promise<ConfirmResult | undefined> | undefined;
+  let resolveConfirmed: (value: boolean) => void = () => undefined;
+  const confirmed = new Promise<boolean>((resolve) => {
+    resolveConfirmed = resolve;
+  });
   const controller = new AbortController();
   const timers = new Map<string, TimerHandle>();
 
@@ -64,35 +71,15 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
     return true;
   }
 
+  function disarm(name: string): void {
+    const timer = timers.get(name);
+    if (timer !== undefined) attempt(() => { scheduler.clearTimer(timer); });
+    timers.delete(name);
+  }
+
   function clearTimers(): void {
     for (const timer of timers.values()) attempt(() => { scheduler.clearTimer(timer); });
     timers.clear();
-  }
-
-  function settleAfterStop(promise: Promise<void>, settle: () => void): void {
-    const box: { timer: TimerHandle | undefined; finished: boolean } = { timer: undefined, finished: false };
-    const finish = (ok: boolean): void => {
-      if (box.finished) return;
-      box.finished = true;
-      const timer = box.timer;
-      if (timer !== undefined) attempt(() => { scheduler.clearTimer(timer); });
-      if (ok) settle();
-    };
-    try {
-      box.timer = scheduler.setTimer(limits.stopConfirmMs, () => {
-        finish(false);
-      });
-    } catch {
-      return;
-    }
-    promise.then(
-      () => {
-        finish(true);
-      },
-      () => {
-        finish(false);
-      },
-    );
   }
 
   function teardown(reason: string, code: number, closeSocket: boolean): void {
@@ -107,13 +94,15 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
     attempt(() => {
       controller.abort();
     });
+    attempt(() => {
+      resolveConfirmed(false);
+    });
     const current = handle;
     let stopFailed = false;
-    let stopPromise: Promise<void> | undefined;
+    let stopValue: unknown;
     if (current !== undefined) {
       try {
-        const result: unknown = current.stop(reason);
-        if (result instanceof Promise) stopPromise = result as Promise<void>;
+        stopValue = current.stop(reason);
       } catch {
         stopFailed = true;
       }
@@ -130,12 +119,21 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
     const caller = callerId;
     leaseId = undefined;
     if (id === undefined || caller === undefined || stopFailed) return;
+    const task = confirmTask;
     const settle = (): void => {
-      const done = live ? quota.releaseLease(id, caller) : quota.abortStart(id, caller);
-      done.catch(() => undefined);
+      const done = (charged: boolean): void => {
+        const request = charged ? quota.releaseLease(id, caller) : quota.abortStart(id, caller);
+        request.catch(() => undefined);
+      };
+      if (task === undefined) done(false);
+      else {
+        void task.then((result) => {
+          done(result !== undefined && result.kind === 'ok');
+        });
+      }
     };
-    if (stopPromise === undefined) settle();
-    else settleAfterStop(stopPromise, settle);
+    if (stopValue === undefined) settle();
+    else observeStop(stopValue, scheduler, limits.stopConfirmMs, settle);
   }
 
   function armHardStop(): boolean {
@@ -170,46 +168,55 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
     armRenew();
   }
 
-  function armCallTimers(call: StartedCall): void {
+  function armDeadlines(call: StartedCall): boolean {
     const callMs = call.maxDurationSeconds * 1000;
-    const goodbye = arm('goodbye', callMs, () => {
-      socket.send(JSON.stringify({ type: 'goodbye' }));
-    });
-    if (!goodbye) return;
-    const end = arm('end', callMs + limits.goodbyeSeconds * 1000, () => {
-      teardown('time_limit', 1000, true);
-    });
-    if (end && armHardStop()) armRenew();
+    return (
+      arm('goodbye', callMs, () => {
+        socket.send(JSON.stringify({ type: 'goodbye' }));
+      }) &&
+      arm('end', callMs + limits.goodbyeSeconds * 1000, () => {
+        teardown('time_limit', 1000, true);
+      }) &&
+      armHardStop() &&
+      arm('confirm', limits.confirmTimeoutMs, () => {
+        teardown('unavailable', 1011, true);
+      })
+    );
   }
 
-  async function confirm(call: StartedCall): Promise<void> {
-    const id = leaseId;
-    const caller = callerId;
-    if (id === undefined || caller === undefined) return;
-    let result;
+  async function confirm(): Promise<void> {
+    const task = confirmTask;
+    if (task === undefined) return;
+    const result = await task;
+    if (phase() !== 'live') return;
     try {
-      result = await quota.confirmStart(id, caller);
+      if (result === undefined) {
+        teardown('unavailable', 1011, true);
+        return;
+      }
+      disarm('confirm');
+      if (result.kind === 'lost') {
+        teardown('lease_lost', 1011, true);
+        return;
+      }
+      if (result.kind === 'day_changed' || utcDay(clock.now()) !== result.day) {
+        teardown('day_changed', closeCodeFor('day_changed'), true);
+        return;
+      }
+      confirmedOk = true;
+      resolveConfirmed(true);
+      armRenew();
     } catch {
       teardown('unavailable', 1011, true);
-      return;
     }
-    if (phase() !== 'live') return;
-    if (result.kind === 'lost') {
-      teardown('lease_lost', 1011, true);
-      return;
-    }
-    if (result.kind === 'day_changed' || utcDay(clock.now()) !== result.day) {
-      teardown('day_changed', closeCodeFor('day_changed'), true);
-      return;
-    }
-    armCallTimers(call);
   }
 
   function startPipeline(call: StartedCall): void {
     const control: CallControl = {
       signal: controller.signal,
+      confirmed,
       recordTurn: (): void => {
-        if (phase() === 'ended') return;
+        if (phase() === 'ended' || !confirmedOk) return;
         turns += 1;
         if (turns > limits.maxTurns) teardown('turn_limit', 1000, true);
       },
@@ -242,12 +249,22 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
       return;
     }
     if (phase() === 'ended') return;
-    phaseValue = 'live';
-    const authTimer = timers.get('auth');
-    if (authTimer !== undefined) attempt(() => { scheduler.clearTimer(authTimer); });
-    timers.delete('auth');
-    logger.event({ event: 'call_started', callerId: call.callerId });
-    void confirm(call);
+    try {
+      phaseValue = 'live';
+      disarm('auth');
+      logger.event({ event: 'call_started', callerId: call.callerId });
+      if (!armDeadlines(call)) return;
+      const id = leaseId;
+      const caller = callerId;
+      if (id === undefined || caller === undefined) return;
+      confirmTask = quota.confirmStart(id, caller).then(
+        (result) => result,
+        () => undefined,
+      );
+      void confirm();
+    } catch {
+      teardown('unavailable', 1011, true);
+    }
   }
 
   function stale(result: StartedLease): boolean {
@@ -283,29 +300,33 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
       return;
     }
     leaseId = result.leaseId;
-    if (stale(result)) {
-      teardown('ticket_refused', 4403, true);
-      return;
-    }
-    const { reservation } = result;
-    const spec = catalog.find(reservation.language, reservation.placeId, reservation.callId);
-    if (spec === null) {
+    try {
+      if (stale(result)) {
+        teardown('ticket_refused', 4403, true);
+        return;
+      }
+      const { reservation } = result;
+      const spec = catalog.find(reservation.language, reservation.placeId, reservation.callId);
+      if (spec === null) {
+        teardown('unavailable', 1011, true);
+        return;
+      }
+      confirmedExpiryMs = result.leaseExpiresAtMs;
+      startPipeline({
+        callerId: caller.callerId,
+        appId: appCheck.appId,
+        language: spec.language,
+        placeId: spec.placeId,
+        callId: spec.callId,
+        job: spec.job,
+        opening: spec.opening,
+        wordsOpen: reservation.wordsOpen,
+        wordsHeard: reservation.wordsHeard,
+        maxDurationSeconds: maxDurationSeconds(spec, limits),
+      });
+    } catch {
       teardown('unavailable', 1011, true);
-      return;
     }
-    confirmedExpiryMs = result.leaseExpiresAtMs;
-    startPipeline({
-      callerId: caller.callerId,
-      appId: appCheck.appId,
-      language: spec.language,
-      placeId: spec.placeId,
-      callId: spec.callId,
-      job: spec.job,
-      opening: spec.opening,
-      wordsOpen: reservation.wordsOpen,
-      wordsHeard: reservation.wordsHeard,
-      maxDurationSeconds: maxDurationSeconds(spec, limits),
-    });
   }
 
   const ticket = ticketFromUrl(requestUrl);

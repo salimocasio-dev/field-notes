@@ -65,7 +65,7 @@ void test('an auth timeout while the start transaction is in flight refunds it',
   const r = rig();
   const ticket = await mintTicketFor(r);
   let release: () => void = () => undefined;
-  r.store.core.gate = new Promise<void>((resolve) => {
+  r.store.gate = new Promise<void>((resolve) => {
     release = resolve;
   });
   const socket = new FakeSocket(r.pipeline.events);
@@ -74,7 +74,7 @@ void test('an auth timeout while the start transaction is in flight refunds it',
   await waitFor(() => r.store.core.inFlight > 0, 'transaction started');
   await r.scheduler.advance(5_000);
   assert.deepEqual(socket.closeInfo, { code: 4401, reason: 'auth_timeout' });
-  r.store.core.gate = undefined;
+  r.store.gate = undefined;
   release();
   await waitFor(() => slotCount(r.store) === 0 && r.store.core.inFlight === 0, 'refund');
   assert.deepEqual(charged(r), { caller: 0, global: 0 });

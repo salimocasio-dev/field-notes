@@ -75,6 +75,10 @@ export interface CallControl {
   // Aborted on every teardown, before stop() is called. The pipeline must pass it to
   // every upstream request and stop all work when it aborts.
   readonly signal: AbortSignal;
+  // Resolves true once the call is durably counted, false if the call ends first. It never
+  // rejects. The pipeline must not do any upstream (speech-to-text or text-to-speech) work and
+  // must not count turns until it resolves true; recordTurn() before then is ignored.
+  readonly confirmed: Promise<boolean>;
 }
 
 export interface PipelineHandle {

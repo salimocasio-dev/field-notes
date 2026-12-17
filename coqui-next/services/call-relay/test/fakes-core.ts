@@ -54,7 +54,12 @@ export async function waitFor(
 
 export class FakeClock implements Clock {
   t: number = START_MS;
+  throwNext = false;
   now(): number {
+    if (this.throwNext) {
+      this.throwNext = false;
+      throw new Error('clock failure');
+    }
     return this.t;
   }
 }
@@ -106,7 +111,7 @@ export class FakeScheduler implements Scheduler {
     let quiet = 0;
     while (quiet < 3 && Date.now() < deadline) {
       await tick(1);
-      const busy = this.stores.some((s) => s.core.inFlight > 0 && s.core.gate === undefined);
+      const busy = this.stores.some((s) => s.core.inFlight > 0 && s.gate === undefined);
       const due = this.timers.some((t) => t.at <= this.clock.t);
       quiet = busy || due ? 0 : quiet + 1;
     }
@@ -117,17 +122,17 @@ interface StoreCore {
   data: Map<string, unknown>;
   chain: Promise<unknown>;
   inFlight: number;
-  gate: Promise<void> | undefined;
   onRead: (() => void) | undefined;
   onCommit: ((paths: string[]) => void) | undefined;
 }
 
 export class MemoryStore implements Store {
   offline = false;
+  gate: Promise<void> | undefined;
   transactions = 0;
   readonly core: StoreCore;
   constructor(core?: StoreCore) {
-    this.core = core ?? { data: new Map(), chain: Promise.resolve(), inFlight: 0, gate: undefined, onRead: undefined, onCommit: undefined };
+    this.core = core ?? { data: new Map(), chain: Promise.resolve(), inFlight: 0, onRead: undefined, onCommit: undefined };
   }
   isOffline(): boolean {
     return this.offline;
@@ -141,7 +146,6 @@ export class MemoryStore implements Store {
   }
   runTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     const run = async (): Promise<T> => {
-      if (this.core.gate !== undefined) await this.core.gate;
       if (this.offline) throw new Error('store offline');
       this.transactions += 1;
       const writes = new Map<string, { readonly value?: unknown }>();
@@ -168,12 +172,18 @@ export class MemoryStore implements Store {
       return result;
     };
     this.core.inFlight += 1;
-    const next = this.core.chain.then(run, run);
+    // The gate holds only this handle's transaction; other handles keep using the store.
+    const enter = async (): Promise<T> => {
+      if (this.gate !== undefined) await this.gate;
+      const queued = this.core.chain.then(run, run);
+      this.core.chain = queued.catch(() => undefined);
+      return queued;
+    };
+    const next = enter();
     const done = (): void => {
       this.core.inFlight -= 1;
     };
     next.then(done, done);
-    this.core.chain = next.catch(() => undefined);
     return next;
   }
 }
