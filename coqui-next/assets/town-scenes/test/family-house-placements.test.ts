@@ -162,10 +162,12 @@ function resolveAnchorTargetBox(
     const npc = scene.npcs.find((n) => n.id === anchor.linkedPlacementId);
     if (npc === undefined) throw new Error(`Missing npc "${anchor.linkedPlacementId ?? 'null'}".`);
     const h = npc.npcId === 'hermana' ? 1.3 : 1.68;
+    // Abuela stands behind the 1.2m front window sill; her visible upper body/face sits above y=1.2.
+    const minY = scene.id === 'family_house_front' && npc.id === 'abuela' ? Math.max(npc.position.y, 1.2) : npc.position.y;
     return {
       minX: npc.position.x - 0.24,
       maxX: npc.position.x + 0.24,
-      minY: npc.position.y,
+      minY,
       maxY: npc.position.y + h,
       minZ: npc.position.z - 0.24,
       maxZ: npc.position.z + 0.24,
