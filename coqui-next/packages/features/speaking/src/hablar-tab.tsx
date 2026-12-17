@@ -5,7 +5,6 @@ import {
 } from '@coqui/contracts';
 import {
   CourseText,
-  NocheNextButton,
   NocheOutlineButton,
   NocheScreen,
   typeClass,
@@ -35,6 +34,7 @@ import { callVocabulary } from './call-review.ts';
 import { loadPlaceCallWords, nextConversation } from './hablar-route.ts';
 import {
   AudioDiagnosticsPanel,
+  HablarAction,
   MinutesPill,
   SpeakingDashboard,
   SpeakingGate,
@@ -59,78 +59,16 @@ export interface HablarTabProps {
   readonly shortCallsEnabled?: boolean;
 }
 
-function LockedFooter({ onOpenTown }: { readonly onOpenTown: () => void }) {
-  return (
-    <div className="coqui-speak-footer">
-      <div className="coqui-speak-action">
-        <NocheNextButton label={SPEAK_WORDING.town} onPress={onOpenTown} />
-      </div>
-    </div>
-  );
-}
-
-function EmptyMinutesFooter({
-  refillDate,
-  onReview,
-}: {
-  readonly refillDate: Date;
-  readonly onReview: () => void;
-}) {
-  return (
-    <div className="coqui-speak-footer">
-      <p className={`${typeClass('bodyLarge')} coqui-speak-message`}>
-        {SPEAK_WORDING.noMinutes(refillDate)}
-      </p>
-      <div className="coqui-speak-action">
-        <NocheNextButton
-          label={SPEAK_WORDING.goTo(SPEAK_WORDING.reviewTabLabel)}
-          onPress={onReview}
-        />
-      </div>
-    </div>
-  );
-}
-
-function PlansFooter({ onPlans }: { readonly onPlans: () => void }) {
-  return (
-    <div className="coqui-speak-footer">
-      <p className={`${typeClass('bodyLarge')} coqui-speak-message`}>
-        {SPEAK_WORDING.planCardTitle}
-      </p>
-      <div className="coqui-speak-action">
-        <NocheNextButton label={SPEAK_WORDING.seePlans} onPress={onPlans} />
-      </div>
-    </div>
-  );
-}
-
-function ComingSoonFooter({ message }: { readonly message: string }) {
-  return (
-    <div className="coqui-speak-footer">
-      <p
-        data-testid="speak-coming-soon"
-        className={`${typeClass('bodyLarge')} coqui-speak-message`}
-      >
-        {message}
-      </p>
-    </div>
-  );
-}
-
-function StartCallFooter({
-  partnerName,
-  onCall,
-}: {
-  readonly partnerName: string;
-  readonly onCall: () => void;
-}) {
-  return (
-    <div className="coqui-speak-footer">
-      <div data-testid="speak-call-disc" className="coqui-speak-action">
-        <NocheNextButton label={SPEAK_WORDING.callPartner(partnerName)} onPress={onCall} />
-      </div>
-    </div>
-  );
+interface FooterPlan {
+  /** The line above the action (`bodyLarge`, 600, centered). */
+  readonly message?: string;
+  readonly messageTestId?: string;
+  /** No action: the footer is the message alone. */
+  readonly action?: {
+    readonly text: string;
+    readonly call: boolean;
+    readonly onPress: () => void;
+  };
 }
 
 const EMPTY_COMPLETED_CALL_IDS: ReadonlySet<string> = new Set();
@@ -289,43 +227,57 @@ export function HablarTab(props: HablarTabProps) {
   const sessionAvailable = appInfo.callsAllowed ? callSession.available : false;
   const unavailableLine = callsLater ?? SPEAK_WORDING.callsLaterFor(language.partnerName);
 
-  const renderFooter = () => {
+  const footerPlan = (): FooterPlan => {
     if (!plan.open) {
-      return (
-        <LockedFooter
-          onOpenTown={() => {
+      return {
+        action: {
+          text: SPEAK_WORDING.town,
+          call: false,
+          onPress: () => {
             go({ type: 'tabRoute', tab: 'map' });
-          }}
-        />
-      );
+          },
+        },
+      };
     }
     if (!appInfo.callsAllowed) {
-      return <ComingSoonFooter message={unavailableLine} />;
+      return { message: unavailableLine, messageTestId: 'speak-coming-soon' };
     }
     if (empty) {
-      return (
-        <EmptyMinutesFooter
-          refillDate={meter.now}
-          onReview={() => {
+      return {
+        message: SPEAK_WORDING.noMinutes(meter.now),
+        action: {
+          text: SPEAK_WORDING.goTo(SPEAK_WORDING.reviewTabLabel),
+          call: false,
+          onPress: () => {
             go({ type: 'reviewRoute', practice: false });
-          }}
-        />
-      );
+          },
+        },
+      };
     }
     if (!entitlements.has('calls')) {
-      return (
-        <PlansFooter
-          onPlans={() => {
+      return {
+        message: SPEAK_WORDING.planCardTitle,
+        action: {
+          text: SPEAK_WORDING.seePlans,
+          call: false,
+          onPress: () => {
             go({ type: 'plansRoute' });
-          }}
-        />
-      );
+          },
+        },
+      };
     }
     if (route === null || !sessionAvailable) {
-      return <ComingSoonFooter message={unavailableLine} />;
+      return { message: unavailableLine, messageTestId: 'speak-coming-soon' };
     }
-    return <StartCallFooter partnerName={language.partnerName} onCall={handleCallTap} />;
+    return {
+      action: {
+        text: SPEAK_WORDING.callPartner(language.partnerName),
+        call: true,
+        onPress: handleCallTap,
+      },
+    };
   };
+  const footer = footerPlan();
 
   return (
     <NocheScreen>
@@ -344,7 +296,7 @@ export function HablarTab(props: HablarTabProps) {
           )}
         </header>
 
-        {plan.open ? (
+        {plan.open && (
           <SpeakingDashboard
             plan={plan}
             words={reviewWords}
@@ -354,8 +306,6 @@ export function HablarTab(props: HablarTabProps) {
               go({ type: 'tabRoute', tab: 'words' });
             }}
           />
-        ) : (
-          <SpeakingGate count={plan.speaking.size} partnerName={language.partnerName} />
         )}
 
         {voiceTestLabel !== undefined && (
@@ -372,13 +322,42 @@ export function HablarTab(props: HablarTabProps) {
         )}
 
         {showDiagnostics && (
-          <AudioDiagnosticsPanel
-            diagnosticsOptions={diagnosticsOptions}
-            host={diagnosticsHost}
-          />
+          <div className="coqui-speak-diagnostics">
+            <AudioDiagnosticsPanel
+              diagnosticsOptions={diagnosticsOptions}
+              host={diagnosticsHost}
+            />
+          </div>
         )}
 
-        {renderFooter()}
+        <div
+          data-testid="speak-fill"
+          data-open={plan.open ? 'true' : 'false'}
+          className="coqui-speak-fill"
+        >
+          {!plan.open && (
+            <SpeakingGate count={plan.speaking.size} partnerName={language.partnerName} />
+          )}
+        </div>
+
+        <footer className="coqui-speak-footer">
+          {footer.message !== undefined && (
+            <p
+              data-testid={footer.messageTestId}
+              className={`${typeClass('bodyLarge')} coqui-speak-message coqui-speak-footer__message`}
+            >
+              {footer.message}
+            </p>
+          )}
+          {footer.action !== undefined && (
+            <HablarAction
+              text={footer.action.text}
+              call={footer.action.call}
+              onPress={footer.action.onPress}
+              testId={footer.action.call ? 'speak-call-disc' : undefined}
+            />
+          )}
+        </footer>
       </div>
     </NocheScreen>
   );

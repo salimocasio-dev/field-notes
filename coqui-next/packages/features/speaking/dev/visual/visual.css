@@ -1,0 +1,18 @@
+html,
+body {
+  margin: 0;
+  background: var(--noche-ground);
+}
+
+/* A dev-only outline of the app's tab bar, so the clearance above it can be seen. */
+.visual-ghost-tabs {
+  position: fixed;
+  inset-inline: 16px;
+  inset-block-end: 16px;
+  max-inline-size: 480px;
+  margin-inline: auto;
+  block-size: 64px;
+  border: 1px dashed var(--noche-line);
+  border-radius: 32px;
+  pointer-events: none;
+}
