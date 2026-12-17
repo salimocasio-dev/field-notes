@@ -20,7 +20,9 @@ export function YouTubeThumbnail({
   borderRadius = 8,
   testId,
 }: YouTubeThumbnailProps) {
-  const [failed, setFailed] = useState(false);
+  // A failed load belongs to one video: a new id gets its own try.
+  const [failedId, setFailedId] = useState<string | null>(null);
+  const failed = failedId !== null && failedId === videoId;
   const showImage = videoId !== null && videoId !== '' && !failed;
 
   return (
@@ -41,7 +43,7 @@ export function YouTubeThumbnail({
           data-testid={testId}
           className="coqui-video-thumb-img"
           onError={() => {
-            setFailed(true);
+            setFailedId(videoId);
           }}
         />
       ) : (
