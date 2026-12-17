@@ -150,6 +150,99 @@ function readElementBounds(element: HTMLElement, minSidePx: number): NativePlaye
   };
 }
 
+function boundsEqual(a: NativePlayerBounds | null, b: NativePlayerBounds): boolean {
+  return (
+    a !== null &&
+    a.x === b.x &&
+    a.y === b.y &&
+    a.width === b.width &&
+    a.height === b.height &&
+    a.devicePixelRatio === b.devicePixelRatio
+  );
+}
+
+/**
+ * Explicit fail-safe port used on native iOS/Android when no isolated child
+ * WebView bridge is available. Never falls back to an in-WebView `<iframe>`.
+ */
+export class UnavailableNativeYouTubePort implements VideoPlayerPort {
+  private readonly listeners = new Set<(value: VideoPlayback) => void>();
+  private playback: VideoPlayback = { ...DEFAULT_VIDEO_PLAYBACK, state: 'failed' };
+  private closed = false;
+
+  readonly changes = {
+    subscribe: (listener: (value: VideoPlayback) => void): (() => void) => {
+      this.listeners.add(listener);
+      if (!this.closed) {
+        listener(this.playback);
+      }
+      return () => {
+        this.listeners.delete(listener);
+      };
+    },
+  };
+
+  get state(): VideoPlayback {
+    return this.playback;
+  }
+
+  private emit(next: VideoPlayback): void {
+    this.playback = next;
+    for (const listener of [...this.listeners]) {
+      listener(next);
+    }
+  }
+
+  currentSeconds(): Promise<number> {
+    return Promise.resolve(0);
+  }
+
+  play(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  pause(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  seekTo(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  setRate(rate: number): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    this.emit({ ...this.playback, rate });
+    return Promise.resolve();
+  }
+
+  loadVideo(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    this.emit({ ...DEFAULT_VIDEO_PLAYBACK, state: 'failed', rate: this.playback.rate });
+    return Promise.resolve();
+  }
+
+  view(props: VideoPlayerViewProps): ReactNode {
+    const minSide = Math.max(200, props.minSidePx ?? 200);
+    return createElement('div', {
+      'data-testid': 'video-native-unavailable',
+      className: 'video-native-slot coqui-video-native-slot',
+      style: {
+        width: '100%',
+        minWidth: `${String(minSide)}px`,
+        minHeight: `${String(minSide)}px`,
+        aspectRatio: String(props.aspectRatio),
+      },
+    });
+  }
+
+  close(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    this.closed = true;
+    this.listeners.clear();
+    return Promise.resolve();
+  }
+}
+
 /**
  * `VideoPlayerPort` backed by the isolated, bridge-free native child WebView
  * (`CoquiYouTubePlayer` Capacitor plugin).
@@ -168,6 +261,11 @@ export class IsolatedNativeYouTubePort implements VideoPlayerPort {
   private playback: VideoPlayback = DEFAULT_VIDEO_PLAYBACK;
   private cue: InitialCue;
   private mounted = false;
+  private mountPromise: Promise<void> | null = null;
+  private pendingBounds: NativePlayerBounds | null = null;
+  private lastSentBounds: NativePlayerBounds | null = null;
+  private updatingBounds = false;
+  private pendingRate: number | null = null;
   private closed = false;
   private lastSeconds = 0;
 
@@ -254,28 +352,84 @@ export class IsolatedNativeYouTubePort implements VideoPlayerPort {
 
   async mountAt(bounds: NativePlayerBounds): Promise<void> {
     if (this.closed) return;
-    if (this.mounted) {
-      await this.bridge.updateBounds({ playerId: this.playerId, bounds });
+    if (this.mountPromise !== null) {
+      this.pendingBounds = bounds;
+      await this.mountPromise;
+      return;
+    }
+    if (!this.mounted) {
+      this.mountPromise = this.performMount(bounds);
+      await this.mountPromise;
+      return;
+    }
+    if (!this.updatingBounds && boundsEqual(this.lastSentBounds, bounds)) {
+      return;
+    }
+    this.pendingBounds = bounds;
+    await this.flushPendingBounds();
+  }
+
+  private async performMount(initialBounds: NativePlayerBounds): Promise<void> {
+    this.lastSentBounds = initialBounds;
+    this.pendingBounds = null;
+    try {
+      await this.bridge.mount({
+        playerId: this.playerId,
+        videoId: this.videoId,
+        embedUrl: this.embedUrlFor(this.videoId, this.autoPlay),
+        host: this.host,
+        appOrigin: this.appOrigin,
+        referer: `${this.appOrigin}/`,
+        captionLanguage: this.captionLanguage,
+        autoPlay: this.autoPlay,
+        showControls: true,
+        enableCaption: true,
+        bridgeFree: true,
+        allowCapacitorBridge: false,
+        allowMicrophone: false,
+        allowCamera: false,
+        bounds: initialBounds,
+      });
+    } catch {
+      this.mounted = false;
+      this.pendingBounds = null;
+      this.lastSentBounds = null;
+      this.mountPromise = null;
+      if (!this.closed) {
+        this.cue = 'complete';
+        this.emit({ ...this.playback, state: 'failed' });
+      }
+      return;
+    }
+    this.mountPromise = null;
+    if (this.closed) {
+      await this.bridge.destroy({ playerId: this.playerId }).catch(() => undefined);
       return;
     }
     this.mounted = true;
-    await this.bridge.mount({
-      playerId: this.playerId,
-      videoId: this.videoId,
-      embedUrl: this.embedUrlFor(this.videoId, this.autoPlay),
-      host: this.host,
-      appOrigin: this.appOrigin,
-      referer: `${this.appOrigin}/`,
-      captionLanguage: this.captionLanguage,
-      autoPlay: this.autoPlay,
-      showControls: true,
-      enableCaption: true,
-      bridgeFree: true,
-      allowCapacitorBridge: false,
-      allowMicrophone: false,
-      allowCamera: false,
-      bounds,
-    });
+    if (this.pendingRate !== null) {
+      const rate = this.pendingRate;
+      this.pendingRate = null;
+      await this.bridge.setRate({ playerId: this.playerId, rate }).catch(() => undefined);
+    }
+    await this.flushPendingBounds();
+  }
+
+  private async flushPendingBounds(): Promise<void> {
+    if (this.updatingBounds) return;
+    this.updatingBounds = true;
+    try {
+      while (!this.closed && this.mounted && this.pendingBounds !== null) {
+        const next = this.pendingBounds;
+        this.pendingBounds = null;
+        if (!boundsEqual(this.lastSentBounds, next)) {
+          this.lastSentBounds = next;
+          await this.bridge.updateBounds({ playerId: this.playerId, bounds: next });
+        }
+      }
+    } finally {
+      this.updatingBounds = false;
+    }
   }
 
   async currentSeconds(): Promise<number> {
@@ -314,20 +468,45 @@ export class IsolatedNativeYouTubePort implements VideoPlayerPort {
   async setRate(rate: number): Promise<void> {
     if (this.closed) return;
     this.emit({ ...this.playback, rate });
+    if (!this.mounted) {
+      this.pendingRate = rate;
+      return;
+    }
+    this.pendingRate = null;
     await this.bridge.setRate({ playerId: this.playerId, rate });
   }
 
+  private isOpen(): boolean {
+    return !this.closed;
+  }
+
   async loadVideo(videoId: string): Promise<void> {
-    if (this.closed) return;
+    if (!this.isOpen()) return;
     this.videoId = videoId;
     this.cue = 'complete';
     this.lastSeconds = 0;
-    this.emit({ ...DEFAULT_VIDEO_PLAYBACK, rate: this.playback.rate });
+    const preservedRate = this.playback.rate;
+    this.emit({ ...DEFAULT_VIDEO_PLAYBACK, rate: preservedRate });
+    if (preservedRate !== 1) {
+      this.pendingRate = preservedRate;
+    }
+    if (this.mountPromise !== null) {
+      await this.mountPromise;
+      if (!this.isOpen() || !this.mounted) return;
+    }
+    if (!this.mounted) {
+      return;
+    }
     await this.bridge.loadVideo({
       playerId: this.playerId,
       videoId,
       embedUrl: this.embedUrlFor(videoId, true),
     });
+    if (this.isOpen() && this.pendingRate !== null) {
+      const rate = this.pendingRate;
+      this.pendingRate = null;
+      await this.bridge.setRate({ playerId: this.playerId, rate });
+    }
   }
 
   view(props: VideoPlayerViewProps): ReactNode {
@@ -343,6 +522,8 @@ export class IsolatedNativeYouTubePort implements VideoPlayerPort {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.pendingBounds = null;
+    this.pendingRate = null;
     for (const handle of this.handles.splice(0)) {
       await handle.remove();
     }
@@ -364,19 +545,27 @@ function NativePlayerSlot({
   readonly minSidePx: number;
 }) {
   const slotRef = useRef<HTMLDivElement | null>(null);
+  const lastBoundsRef = useRef<NativePlayerBounds | null>(null);
 
   useEffect(() => {
     const element = slotRef.current;
     if (element === null) return;
+    lastBoundsRef.current = null;
     const sync = (): void => {
-      void port.mountAt(readElementBounds(element, minSidePx)).catch(() => undefined);
+      const next = readElementBounds(element, minSidePx);
+      if (boundsEqual(lastBoundsRef.current, next)) return;
+      lastBoundsRef.current = next;
+      void port.mountAt(next).catch(() => undefined);
     };
     sync();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(sync);
-    observer.observe(element);
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(sync) : null;
+    observer?.observe(element);
+    window.addEventListener('resize', sync);
+    window.addEventListener('scroll', sync, true);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
+      window.removeEventListener('resize', sync);
+      window.removeEventListener('scroll', sync, true);
     };
   }, [port, minSidePx, aspectRatio]);
 

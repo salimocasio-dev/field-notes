@@ -8,8 +8,9 @@ import { NocheScreen, typeClass } from '@coqui/ui';
 import type { CoquiServices } from '@coqui/wiring';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PlayTimeCounter } from '../play-time.ts';
+import type { IsolatedYouTubeWebViewBridge } from '../player/native-webview-port.ts';
 import { DEFAULT_VIDEO_PLAYBACK, type VideoPlayback, type VideoPlayerFactory, type VideoPlayerPort } from '../player/types.ts';
-import { createYouTubePlayerPort } from '../player/youtube-port.ts';
+import { createYouTubePlayerPort, resolveIsolatedYouTubeBridge } from '../player/youtube-port.ts';
 import { PlaylistPlaceStore } from '../playlist-place.ts';
 import {
   ENABLE_PENDING_PERMISSION_PLAYLISTS,
@@ -40,7 +41,8 @@ import { RemoveSubtitlesSheet } from './RemoveSubtitlesSheet.tsx';
 import { TranscriptPanel } from './TranscriptPanel.tsx';
 import {
   MIN_PLAYER_SIDE,
-  VideoLandscapeLayout,
+  VideoLandscapeSidePanel,
+  VideoLandscapeStrip,
   computeSidewaysMetrics,
 } from './VideoLandscapeLayout.tsx';
 import {
@@ -70,6 +72,7 @@ export interface VideoScreenProps {
   readonly videoId: string;
   readonly videoStore?: KeyValueStore | undefined;
   readonly player?: VideoPlayerFactory | undefined;
+  readonly nativeBridge?: IsolatedYouTubeWebViewBridge | undefined;
   readonly playlistId?: string | null | undefined;
   readonly playlists?: readonly Playlist[] | undefined;
   readonly enablePending?: boolean | undefined;
@@ -103,12 +106,16 @@ function useViewportSize(): { readonly width: number; readonly height: number } 
   return size;
 }
 
-function defaultPlayerFactory(services: CoquiServices): VideoPlayerFactory {
+function defaultPlayerFactory(
+  isNative: boolean,
+  nativeBridge: IsolatedYouTubeWebViewBridge | undefined,
+): VideoPlayerFactory {
   return (videoId, opts) =>
     createYouTubePlayerPort(videoId, {
       captionLanguage: opts.captionLanguage,
       autoPlay: opts.autoPlay,
-      isNative: services.appInfo.isIos || services.appInfo.isAndroid,
+      isNative,
+      nativeBridge,
     });
 }
 
@@ -118,6 +125,7 @@ export function VideoScreen(props: VideoScreenProps) {
     videoId,
     videoStore: explicitVideoStore,
     player: playerFactoryProp,
+    nativeBridge: explicitNativeBridge,
     playlistId = null,
     playlists = PLAYLISTS,
     enablePending = ENABLE_PENDING_PERMISSION_PLAYLISTS,
@@ -216,6 +224,18 @@ export function VideoScreen(props: VideoScreenProps) {
       }),
   );
 
+  const [, setTranscriptTick] = useState(0);
+  useEffect(() => {
+    const unsub = transcript.changes.subscribe(() => {
+      setTranscriptTick((prev) => prev + 1);
+    });
+    transcript.reconnect();
+    return () => {
+      unsub();
+      transcript.dispose();
+    };
+  }, [transcript]);
+
   useEffect(() => {
     transcript.configure({
       services,
@@ -239,56 +259,22 @@ export function VideoScreen(props: VideoScreenProps) {
     autoFetchTranscript,
   ]);
 
-  useEffect(() => {
-    return () => {
-      transcript.dispose();
-    };
-  }, [transcript]);
-
-  const [, setTranscriptTick] = useState(0);
-  useEffect(() => {
-    return transcript.changes.subscribe(() => {
-      setTranscriptTick((prev) => prev + 1);
-    });
-  }, [transcript]);
-
-  const playerFactory = useMemo(
-    () => playerFactoryProp ?? defaultPlayerFactory(services),
-    [playerFactoryProp, services],
+  const isNative = services.appInfo.isIos || services.appInfo.isAndroid;
+  const resolvedNativeBridge = useMemo(
+    () => resolveIsolatedYouTubeBridge(services, explicitNativeBridge),
+    [services, explicitNativeBridge],
+  );
+  const effectiveFactory = useMemo(
+    () => playerFactoryProp ?? defaultPlayerFactory(isNative, resolvedNativeBridge),
+    [playerFactoryProp, isNative, resolvedNativeBridge],
   );
 
-  const [playerPort, setPlayerPort] = useState<VideoPlayerPort>(() => {
-    const port = playerFactory(videoId, {
-      captionLanguage: services.language.code,
-      autoPlay: handoffRef.current?.autoPlay ?? false,
-    });
-    if ((handoffRef.current?.rate ?? 1) !== 1) {
-      void port.setRate(handoffRef.current?.rate ?? 1);
-    }
-    return port;
-  });
-
-  const firstVideoIdRef = useRef(videoId);
-  const firstAttemptRef = useRef(playerAttempt);
-  useEffect(() => {
-    if (firstVideoIdRef.current === videoId && firstAttemptRef.current === playerAttempt) {
-      return;
-    }
-    firstVideoIdRef.current = videoId;
-    firstAttemptRef.current = playerAttempt;
-    const rate = playbackRef.current.rate;
-    const nextPort = playerFactory(videoId, {
-      captionLanguage: services.language.code,
-      autoPlay: false,
-    });
-    if (rate !== 1) {
-      void nextPort.setRate(rate);
-    }
-    setPlayerPort((prev) => {
-      void prev.close();
-      return nextPort;
-    });
-  }, [videoId, playerAttempt, playerFactory, services.language.code]);
+  const [activePort, setActivePort] = useState<VideoPlayerPort | null>(null);
+  const playerRef = useRef<VideoPlayerPort | null>(null);
+  const videoIdRef = useRef(videoId);
+  const loadedVideoIdRef = useRef(videoId);
+  const rateRef = useRef(playback.rate);
+  rateRef.current = playback.rate;
 
   useEffect(() => {
     if (resolvedPlaylist !== null && playlistSaveId !== null) {
@@ -299,7 +285,8 @@ export function VideoScreen(props: VideoScreenProps) {
   }, [resolvedPlaylist, playlistSaveId, videoId, places, shelf]);
 
   const recordWatchProgress = useCallback(
-    (completed = false, pb?: VideoPlayback): void => {
+    (completed = false, pb?: VideoPlayback, targetVideoId?: string): void => {
+      const id = targetVideoId ?? videoIdRef.current;
       const current = pb ?? playbackRef.current;
       const durationSec =
         current.durationMs > 0 ? Math.floor(current.durationMs / 1000) : null;
@@ -308,7 +295,7 @@ export function VideoScreen(props: VideoScreenProps) {
       const watchedSec =
         completed && durationSec !== null ? Math.max(posSec, durationSec) : posSec;
       void watchProgress
-        .record(videoId, {
+        .record(id, {
           watchedSeconds: watchedSec,
           durationSeconds: durationSec,
           completed,
@@ -316,18 +303,39 @@ export function VideoScreen(props: VideoScreenProps) {
         })
         .catch(() => undefined);
     },
-    [watchProgress, videoId],
+    [watchProgress],
   );
 
-  const flushMinutesAndProgress = useCallback((): void => {
-    const minutes = playedRef.current.takeMinutes();
-    if (minutes > 0) {
-      addLearningMinutes(services.progressStore, minutes);
-    }
-    recordWatchProgress(false);
-  }, [services.progressStore, recordWatchProgress]);
+  const flushMinutesAndProgress = useCallback(
+    (targetVideoId?: string): void => {
+      const minutes = playedRef.current.takeMinutes();
+      if (minutes > 0) {
+        addLearningMinutes(services.progressStore, minutes);
+      }
+      recordWatchProgress(false, undefined, targetVideoId);
+    },
+    [services.progressStore, recordWatchProgress],
+  );
+
+  const languageCode = services.language.code;
 
   useEffect(() => {
+    const currentVideoId = videoIdRef.current;
+    loadedVideoIdRef.current = currentVideoId;
+    const handoff = handoffRef.current ?? null;
+    const initialAutoPlay =
+      playerAttempt === 0 &&
+      handoff !== null &&
+      handoff.videoId === currentVideoId
+        ? handoff.autoPlay
+        : false;
+    const port = effectiveFactory(currentVideoId, {
+      captionLanguage: languageCode,
+      autoPlay: initialAutoPlay,
+    });
+    playerRef.current = port;
+    setActivePort(port);
+
     const readPosition = async (options?: {
       readonly closing?: boolean | undefined;
       readonly rate?: number | undefined;
@@ -336,7 +344,7 @@ export function VideoScreen(props: VideoScreenProps) {
       const seek = seekCountRef.current;
       let at: number;
       try {
-        at = await playerPort.currentSeconds();
+        at = await port.currentSeconds();
       } catch {
         return;
       }
@@ -373,7 +381,7 @@ export function VideoScreen(props: VideoScreenProps) {
       }
     };
 
-    const unsub = playerPort.changes.subscribe((next) => {
+    const unsub = port.changes.subscribe((next) => {
       const wasState = playbackRef.current.state;
       const wasRate = playbackRef.current.rate;
       const wasTitle = playbackRef.current.title;
@@ -418,7 +426,7 @@ export function VideoScreen(props: VideoScreenProps) {
       }
 
       if (next.state === 'ended' && wasState !== 'ended' && loopRef.current) {
-        void playerPort.seekTo(0).then(() => {
+        void port.seekTo(0).then(() => {
           seekCountRef.current += 1;
           positionRef.current = 0;
           transcript.setPositionSeconds(0);
@@ -430,20 +438,61 @@ export function VideoScreen(props: VideoScreenProps) {
             nowMs: services.clock.nowMs(),
             seek: true,
           });
-          return playerPort.play();
+          return port.play();
         });
       }
       setPlayback(next);
     });
+
+    const initialRate = rateRef.current;
+    if (initialRate !== 1) {
+      void port.setRate(initialRate);
+    }
 
     return () => {
       unsub();
       clearTimers();
       playedRef.current.setPlaying(false);
       flushMinutesAndProgress();
-      void playerPort.close();
+      if (playerRef.current === port) {
+        playerRef.current = null;
+      }
+      setActivePort((prev) => (prev === port ? null : prev));
+      void port.close();
     };
-  }, [playerPort, services.clock, transcript, flushMinutesAndProgress, recordWatchProgress]);
+  }, [
+    playerAttempt,
+    effectiveFactory,
+    languageCode,
+    services.clock,
+    transcript,
+    flushMinutesAndProgress,
+    recordWatchProgress,
+  ]);
+
+  useEffect(() => {
+    if (loadedVideoIdRef.current === videoId) return;
+    const previousVideoId = loadedVideoIdRef.current;
+    playedRef.current.setPlaying(false);
+    flushMinutesAndProgress(previousVideoId);
+    playedRef.current = new PlayTimeCounter(() => services.clock.nowMs());
+    wasPlayingBeforeWordRef.current = false;
+    pendingWordPauseRef.current = false;
+    seekCountRef.current += 1;
+    positionRef.current = 0;
+    transcript.setPositionSeconds(0);
+    loadedVideoIdRef.current = videoId;
+    videoIdRef.current = videoId;
+    const currentRate = rateRef.current;
+    setPlayback({ ...DEFAULT_VIDEO_PLAYBACK, rate: currentRate });
+    const port = playerRef.current;
+    if (port !== null) {
+      void port.loadVideo(videoId);
+      if (currentRate !== 1) {
+        void port.setRate(currentRate);
+      }
+    }
+  }, [videoId, transcript, services.clock, flushMinutesAndProgress]);
 
   const seekFromTranscript = (seconds: number): void => {
     wasPlayingBeforeWordRef.current = false;
@@ -459,15 +508,20 @@ export function VideoScreen(props: VideoScreenProps) {
       nowMs: services.clock.nowMs(),
       seek: true,
     });
-    void playerPort.seekTo(seconds);
+    const port = playerRef.current;
+    if (port !== null) {
+      void port.seekTo(seconds);
+    }
   };
 
   const handleBack5 = async (): Promise<void> => {
+    const port = playerRef.current;
+    if (port === null) return;
     wasPlayingBeforeWordRef.current = false;
     pendingWordPauseRef.current = false;
     let at = positionRef.current;
     try {
-      at = await playerPort.currentSeconds();
+      at = await port.currentSeconds();
     } catch {
       // Keep last known position.
     }
@@ -483,14 +537,17 @@ export function VideoScreen(props: VideoScreenProps) {
       nowMs: services.clock.nowMs(),
       seek: true,
     });
-    await playerPort.seekTo(target);
+    await port.seekTo(target);
   };
 
   const handleNextSpeed = (): void => {
     const idx = VIDEO_SPEEDS.indexOf(playback.rate as (typeof VIDEO_SPEEDS)[number]);
     const nextRate = VIDEO_SPEEDS[(idx + 1) % VIDEO_SPEEDS.length] ?? 1;
     setPlayback((prev) => ({ ...prev, rate: nextRate }));
-    void playerPort.setRate(nextRate);
+    const port = playerRef.current;
+    if (port !== null) {
+      void port.setRate(nextRate);
+    }
   };
 
   const handleToggleSaveVideo = async (): Promise<void> => {
@@ -577,7 +634,10 @@ export function VideoScreen(props: VideoScreenProps) {
     if (playback.state === 'playing' || playback.state === 'buffering') {
       wasPlayingBeforeWordRef.current = true;
       pendingWordPauseRef.current = true;
-      void playerPort.pause();
+      const port = playerRef.current;
+      if (port !== null) {
+        void port.pause();
+      }
     }
     transcript.showCard(card);
   };
@@ -588,18 +648,26 @@ export function VideoScreen(props: VideoScreenProps) {
     pendingWordPauseRef.current = false;
     transcript.closeCard();
     if (resume) {
-      void playerPort.play();
+      const port = playerRef.current;
+      if (port !== null) {
+        void port.play();
+      }
     }
   };
 
   const playOrPauseInLandscape = (): void => {
     wasPlayingBeforeWordRef.current = false;
     pendingWordPauseRef.current = false;
+    const port = playerRef.current;
     if (playback.state === 'playing') {
-      void playerPort.pause();
+      if (port !== null) {
+        void port.pause();
+      }
     } else {
       if (transcript.card !== null) transcript.closeCard();
-      void playerPort.play();
+      if (port !== null) {
+        void port.play();
+      }
     }
   };
 
@@ -608,7 +676,10 @@ export function VideoScreen(props: VideoScreenProps) {
     pendingWordPauseRef.current = false;
     if (transcript.card !== null) transcript.closeCard();
     seekFromTranscript(seconds);
-    void playerPort.play();
+    const port = playerRef.current;
+    if (port !== null) {
+      void port.play();
+    }
   };
 
   const fallbackItem =
@@ -626,170 +697,204 @@ export function VideoScreen(props: VideoScreenProps) {
   const sideways = computeSidewaysMetrics(viewport.width, viewport.height);
   const portraitWidth = Math.min(viewport.width, 720);
   const naturalPlayerHeight = Math.max(MIN_PLAYER_SIDE, (portraitWidth * 9) / 16);
-  const playerBox = (
-    <div
-      data-testid="video-player"
-      className="coqui-video-player-frame"
-      style={
-        sideways !== null
-          ? {
-              width: `${String(sideways.playerWidth)}px`,
-              height: `${String(sideways.playerHeight)}px`,
-            }
-          : {
-              width: '100%',
-              maxWidth: `${String(portraitWidth)}px`,
-              minHeight: `${String(Math.round(naturalPlayerHeight))}px`,
-            }
-      }
-    >
-      {playerPort.view({
-        aspectRatio: sideways !== null ? sideways.playerWidth / sideways.playerHeight : 16 / 9,
-        minSidePx: MIN_PLAYER_SIDE,
-      })}
-    </div>
-  );
+  const canPin = sideways === null && viewport.height - (56 + naturalPlayerHeight) >= 160;
+  const playerView =
+    activePort?.view({
+      aspectRatio: sideways !== null ? sideways.playerWidth / sideways.playerHeight : 16 / 9,
+      minSidePx: MIN_PLAYER_SIDE,
+    }) ?? null;
 
   return (
     <NocheScreen className="coqui-video-lesson-shell">
-      {sideways !== null ? (
-        <VideoLandscapeLayout
-          metrics={sideways}
-          playerBox={playerBox}
-          transcript={transcript}
-          playing={playback.state === 'playing'}
-          failed={playback.state === 'failed'}
-          rate={playback.rate}
-          loop={loop}
-          videoSaved={videoSaved}
-          title={infoTitle}
-          author={infoAuthor}
-          totalMinutes={totalMinutes}
-          playlist={resolvedPlaylist}
-          currentIndex={currentIndex}
-          backSemanticLabel={backSemanticLabel}
-          saveFeedback={saveFeedback}
-          confirmingRemove={confirmingRemove}
-          onBack={() => { services.appNavigator.back(); }}
-          onOpenInYouTube={() => {
-            void handleOpenInYouTube();
-          }}
-          onPlayOrPause={playOrPauseInLandscape}
-          onBack5={() => {
-            void handleBack5();
-          }}
-          onNextSpeed={handleNextSpeed}
-          onToggleLoop={() => {
-            setLoop((prev) => !prev);
-          }}
-          onToggleSaveVideo={() => {
-            void handleToggleSaveVideo();
-          }}
-          onRetry={handleRetryPlayer}
-          onSelectIndex={handleSelectPlaylistIndex}
-          onSelectWord={selectWordInLandscape}
-          onCloseCard={closeWordCard}
-          onReplayLine={replayLineInLandscape}
-          onGenerate={() => {
-            void transcript.generate();
-          }}
-          onRequestRemoveSubtitles={() => {
-            void transcript.requestRemove(confirmRemoveSubtitles);
-          }}
-          onConfirmRemoveSubtitles={() => {
-            finishRemovePrompt(true);
-          }}
-          onCancelRemoveSubtitles={() => {
-            finishRemovePrompt(false);
-          }}
-        />
-      ) : (
-        <div className="coqui-video-page coqui-video-stack">
-          <div className="coqui-video-pinned-header">
+      <div
+        data-testid={sideways !== null ? 'video-landscape' : 'video-portrait'}
+        className={
+          sideways !== null
+            ? 'coqui-video-screen-layout coqui-video-screen-layout--landscape'
+            : 'coqui-video-screen-layout coqui-video-screen-layout--portrait'
+        }
+        style={sideways !== null ? undefined : { maxWidth: `${String(portraitWidth)}px` }}
+      >
+        <div
+          className={
+            sideways !== null
+              ? 'coqui-video-stage-column coqui-video-stage-column--landscape'
+              : canPin
+                ? 'coqui-video-stage-column coqui-video-stage-column--pinned'
+                : 'coqui-video-stage-column'
+          }
+          style={sideways !== null ? { width: `${String(sideways.playerWidth)}px` } : undefined}
+        >
+          {sideways !== null ? null : (
             <VideoScreenHeader
               backLabel={backSemanticLabel}
               onBack={() => { services.appNavigator.back(); }}
             />
-            {playerBox}
-          </div>
-
-          {confirmingRemove && (
-            <div className="coqui-video-remove-overlay">
-              <RemoveSubtitlesSheet
-                onConfirm={() => {
-                  finishRemovePrompt(true);
-                }}
-                onCancel={() => {
-                  finishRemovePrompt(false);
-                }}
-              />
-            </div>
           )}
+          <div
+            key="video-player"
+            data-testid="video-player"
+            className="coqui-video-player-frame"
+            style={
+              sideways !== null
+                ? {
+                    width: `${String(sideways.playerWidth)}px`,
+                    height: `${String(sideways.playerHeight)}px`,
+                  }
+                : {
+                    width: '100%',
+                    maxWidth: `${String(portraitWidth)}px`,
+                    minHeight: `${String(Math.round(naturalPlayerHeight))}px`,
+                  }
+            }
+          >
+            {playerView}
+          </div>
+          {sideways !== null ? (
+            <VideoLandscapeStrip
+              transcript={transcript}
+              onSelectWord={selectWordInLandscape}
+              onReplayLine={replayLineInLandscape}
+              onGenerate={() => {
+                void transcript.generate();
+              }}
+            />
+          ) : null}
+        </div>
 
-          {playback.state === 'failed' && (
-            <VideoPlayerFailedBanner
-              onRetry={handleRetryPlayer}
+        <div
+          data-testid={sideways !== null ? 'video-landscape-panel' : 'video-scroll'}
+          className={
+            sideways !== null
+              ? 'coqui-video-content-column coqui-video-content-column--landscape'
+              : 'coqui-video-content-column coqui-video-content-column--portrait'
+          }
+        >
+          {sideways !== null ? (
+            <VideoLandscapeSidePanel
+              transcript={transcript}
+              playing={playback.state === 'playing'}
+              failed={playback.state === 'failed'}
+              rate={playback.rate}
+              loop={loop}
+              videoSaved={videoSaved}
+              title={infoTitle}
+              author={infoAuthor}
+              totalMinutes={totalMinutes}
+              playlist={resolvedPlaylist}
+              currentIndex={currentIndex}
+              backSemanticLabel={backSemanticLabel}
+              saveFeedback={saveFeedback}
+              confirmingRemove={confirmingRemove}
+              onBack={() => { services.appNavigator.back(); }}
               onOpenInYouTube={() => {
                 void handleOpenInYouTube();
               }}
-            />
-          )}
-
-          <VideoPlaybackControls
-            rate={playback.rate}
-            loop={loop}
-            videoSaved={videoSaved}
-            onBack5={() => {
-              void handleBack5();
-            }}
-            onNextSpeed={handleNextSpeed}
-            onToggleLoop={() => {
-              setLoop((prev) => !prev);
-            }}
-            onToggleSaveVideo={() => {
-              void handleToggleSaveVideo();
-            }}
-          />
-
-          {saveFeedback !== null && (
-            <div
-              role="status"
-              aria-live="polite"
-              data-testid="video-save-status"
-              className={`coqui-video-section ${typeClass('bodySmall')} coqui-video-label`}
-            >
-              {saveFeedback}
-            </div>
-          )}
-
-          <TranscriptPanel
-            controller={transcript}
-            onSeek={seekFromTranscript}
-            confirmRemove={confirmRemoveSubtitles}
-            onCloseCard={closeWordCard}
-          />
-
-          <VideoInfoSection
-            title={infoTitle}
-            author={infoAuthor}
-            totalMinutes={totalMinutes}
-          />
-
-          {resolvedPlaylist !== null && (
-            <VideoQueueSection
-              playlist={resolvedPlaylist}
-              currentIndex={currentIndex}
-              queueOpen={queueOpen}
-              onToggleQueue={() => {
-                setQueueOpen((prev) => !prev);
+              onPlayOrPause={playOrPauseInLandscape}
+              onBack5={() => {
+                void handleBack5();
               }}
+              onNextSpeed={handleNextSpeed}
+              onToggleLoop={() => {
+                setLoop((prev) => !prev);
+              }}
+              onToggleSaveVideo={() => {
+                void handleToggleSaveVideo();
+              }}
+              onRetry={handleRetryPlayer}
               onSelectIndex={handleSelectPlaylistIndex}
+              onCloseCard={closeWordCard}
+              onRequestRemoveSubtitles={() => {
+                void transcript.requestRemove(confirmRemoveSubtitles);
+              }}
+              onConfirmRemoveSubtitles={() => {
+                finishRemovePrompt(true);
+              }}
+              onCancelRemoveSubtitles={() => {
+                finishRemovePrompt(false);
+              }}
             />
-          )}
+          ) : (
+            <>
+              {confirmingRemove && (
+                <div className="coqui-video-remove-overlay">
+                  <RemoveSubtitlesSheet
+                    onConfirm={() => {
+                      finishRemovePrompt(true);
+                    }}
+                    onCancel={() => {
+                      finishRemovePrompt(false);
+                    }}
+                  />
+                </div>
+              )}
 
-          <VideoLegalFooter />
+              {playback.state === 'failed' && (
+                <VideoPlayerFailedBanner
+                  onRetry={handleRetryPlayer}
+                  onOpenInYouTube={() => {
+                    void handleOpenInYouTube();
+                  }}
+                />
+              )}
+
+              <VideoPlaybackControls
+                rate={playback.rate}
+                loop={loop}
+                videoSaved={videoSaved}
+                onBack5={() => {
+                  void handleBack5();
+                }}
+                onNextSpeed={handleNextSpeed}
+                onToggleLoop={() => {
+                  setLoop((prev) => !prev);
+                }}
+                onToggleSaveVideo={() => {
+                  void handleToggleSaveVideo();
+                }}
+              />
+
+              {saveFeedback !== null && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  data-testid="video-save-status"
+                  className={`coqui-video-section ${typeClass('bodySmall')} coqui-video-label`}
+                >
+                  {saveFeedback}
+                </div>
+              )}
+
+              <TranscriptPanel
+                controller={transcript}
+                onSeek={seekFromTranscript}
+                confirmRemove={confirmRemoveSubtitles}
+                onCloseCard={closeWordCard}
+              />
+
+              <VideoInfoSection
+                title={infoTitle}
+                author={infoAuthor}
+                totalMinutes={totalMinutes}
+              />
+
+              {resolvedPlaylist !== null && (
+                <VideoQueueSection
+                  playlist={resolvedPlaylist}
+                  currentIndex={currentIndex}
+                  queueOpen={queueOpen}
+                  onToggleQueue={() => {
+                    setQueueOpen((prev) => !prev);
+                  }}
+                  onSelectIndex={handleSelectPlaylistIndex}
+                />
+              )}
+
+              <VideoLegalFooter />
+            </>
+          )}
         </div>
-      )}
+      </div>
     </NocheScreen>
   );
 }

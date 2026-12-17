@@ -498,7 +498,62 @@
   color: var(--noche-listening);
 }
 
-/* Sideways landscape layout */
+/* Sideways landscape & unified single-tree VideoScreen layout */
+.coqui-video-screen-layout {
+  inline-size: 100%;
+  margin-inline: auto;
+  box-sizing: border-box;
+  background: var(--noche-lesson-ground);
+  color: var(--noche-text);
+}
+
+.coqui-video-screen-layout--portrait {
+  display: flex;
+  flex-direction: column;
+  padding-block-end: 24px;
+}
+
+.coqui-video-screen-layout--landscape {
+  display: flex;
+  flex-direction: row;
+  min-block-size: 100%;
+}
+
+.coqui-video-stage-column {
+  display: flex;
+  flex-direction: column;
+  background: var(--noche-lesson-ground);
+}
+
+.coqui-video-stage-column--pinned {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.coqui-video-stage-column--landscape {
+  flex-shrink: 0;
+}
+
+.coqui-video-content-column {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.coqui-video-content-column--portrait {
+  padding-block-start: 12px;
+}
+
+.coqui-video-content-column--landscape {
+  flex: 1;
+  min-inline-size: 240px;
+  border-inline-start: 1px solid var(--noche-lit-sentence);
+  padding: 8px 16px 12px 12px;
+  justify-content: space-between;
+}
+
 .coqui-video-landscape {
   display: flex;
   inline-size: 100%;

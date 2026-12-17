@@ -21,7 +21,9 @@ import {
   type CoquiServices,
 } from '@coqui/wiring';
 import type { ComponentType } from 'react';
+import type { IsolatedYouTubeWebViewBridge } from './player/native-webview-port.ts';
 import type { VideoPlayerFactory } from './player/types.ts';
+import { resolveIsolatedYouTubeBridge } from './player/youtube-port.ts';
 import { playlistFor } from './playlists/playlist-registry.ts';
 import {
   PERSONAL_USE_TRANSCRIPTS,
@@ -47,6 +49,7 @@ export interface VideoModuleScreenProps {
   readonly captionProxyUrl?: string | undefined;
   readonly personalUseTranscripts?: boolean | undefined;
   readonly playerFactory?: VideoPlayerFactory | undefined;
+  readonly nativeBridge?: IsolatedYouTubeWebViewBridge | undefined;
 }
 
 export interface VideoModuleDescriptor {
@@ -156,6 +159,7 @@ function VideoModuleView({
   captionProxyUrl = CAPTION_PROXY_URL,
   personalUseTranscripts = PERSONAL_USE_TRANSCRIPTS,
   playerFactory,
+  nativeBridge,
 }: VideoModuleScreenProps & { readonly services: CoquiServices }) {
   if (route.type === 'videosRoute') {
     return (
@@ -190,6 +194,7 @@ function VideoModuleView({
   }
   if (route.type === 'videoRoute') {
     const provider = buildCaptionProvider(services, captionProxyUrl, personalUseTranscripts);
+    const resolvedNativeBridge = resolveIsolatedYouTubeBridge(services, nativeBridge);
     return (
       <VideoScreen
         key={`video:${route.videoId}`}
@@ -199,6 +204,7 @@ function VideoModuleView({
         personalUseTranscripts={personalUseTranscripts}
         autoTranscriptProvider={provider}
         player={playerFactory}
+        nativeBridge={resolvedNativeBridge}
         openExternalUrl={services.externalUrlOpener}
       />
     );
@@ -223,6 +229,7 @@ export interface CreateVideoModuleOptions {
   readonly captionProxyUrl?: string | undefined;
   readonly personalUseTranscripts?: boolean | undefined;
   readonly playerFactory?: VideoPlayerFactory | undefined;
+  readonly nativeBridge?: IsolatedYouTubeWebViewBridge | undefined;
 }
 
 export function ownsVideoRoute(route: AppRoute): boolean {
@@ -243,9 +250,12 @@ export function createVideoModule(options?: CreateVideoModuleOptions): VideoModu
       const Screen: ComponentType<VideoModuleScreenProps> = (screenProps) => (
         <VideoModuleScreen
           {...screenProps}
-          captionProxyUrl={options?.captionProxyUrl}
-          personalUseTranscripts={options?.personalUseTranscripts}
-          playerFactory={options?.playerFactory}
+          captionProxyUrl={screenProps.captionProxyUrl ?? options?.captionProxyUrl}
+          personalUseTranscripts={
+            screenProps.personalUseTranscripts ?? options?.personalUseTranscripts
+          }
+          playerFactory={screenProps.playerFactory ?? options?.playerFactory}
+          nativeBridge={screenProps.nativeBridge ?? options?.nativeBridge}
         />
       );
       return Promise.resolve({ Screen });

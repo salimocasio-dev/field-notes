@@ -55,6 +55,9 @@ export class WebYouTubePort implements VideoPlayerPort {
   private cue: InitialCue;
   private currentTimeSeconds = 0;
   private iframeElement: HTMLIFrameElement | null = null;
+  private ready = false;
+  private pendingRate: number | null = null;
+  private pendingVideoId: string | null = null;
   private closed = false;
 
   readonly changes = {
@@ -90,13 +93,34 @@ export class WebYouTubePort implements VideoPlayerPort {
 
   attachIframe(iframe: HTMLIFrameElement | null): void {
     this.iframeElement = iframe;
+    if (iframe === null) {
+      this.ready = false;
+    }
+  }
+
+  private markReady(): void {
+    if (this.ready) return;
+    this.ready = true;
+    if (this.pendingVideoId !== null) {
+      const nextVideo = this.pendingVideoId;
+      this.pendingVideoId = null;
+      this.postCommand('loadVideoById', [nextVideo]);
+    }
+    if (this.pendingRate !== null) {
+      const rate = this.pendingRate;
+      this.pendingRate = null;
+      this.postCommand('setPlaybackRate', [rate]);
+    }
   }
 
   handleMessage(event: MessageEvent): void {
     if (this.closed) return;
     if (event.origin !== this.host) return;
-    const expectedWindow = this.iframeElement?.contentWindow;
-    if (expectedWindow !== undefined && expectedWindow !== null && event.source !== expectedWindow) {
+    if (
+      this.iframeElement === null ||
+      this.iframeElement.contentWindow === null ||
+      event.source !== this.iframeElement.contentWindow
+    ) {
       return;
     }
     let parsed: unknown;
@@ -113,6 +137,7 @@ export class WebYouTubePort implements VideoPlayerPort {
 
     const eventName = readString(parsed['event']);
     if (eventName === 'onReady') {
+      this.markReady();
       return;
     }
     if (eventName === 'onError') {
@@ -123,12 +148,14 @@ export class WebYouTubePort implements VideoPlayerPort {
     if (eventName === 'onStateChange') {
       const code = readFiniteNumber(parsed['info']);
       if (code === undefined) return;
+      this.markReady();
       this.applyPlayerStateCode(code);
       return;
     }
     if (eventName === 'infoDelivery') {
       const info = parsed['info'];
       if (!isRecord(info)) return;
+      this.markReady();
       this.applyInfoDelivery(info);
     }
   }
@@ -273,6 +300,11 @@ export class WebYouTubePort implements VideoPlayerPort {
   setRate(rate: number): Promise<void> {
     if (this.closed) return Promise.resolve();
     this.emit({ ...this.playback, rate });
+    if (!this.ready || this.iframeElement === null) {
+      this.pendingRate = rate;
+      return Promise.resolve();
+    }
+    this.pendingRate = null;
     this.postCommand('setPlaybackRate', [rate]);
     return Promise.resolve();
   }
@@ -282,8 +314,22 @@ export class WebYouTubePort implements VideoPlayerPort {
     this.videoId = videoId;
     this.cue = 'complete';
     this.currentTimeSeconds = 0;
-    this.emit({ ...DEFAULT_VIDEO_PLAYBACK, rate: this.playback.rate });
+    const preservedRate = this.playback.rate;
+    this.emit({ ...DEFAULT_VIDEO_PLAYBACK, rate: preservedRate });
+    if (preservedRate !== 1) {
+      this.pendingRate = preservedRate;
+    }
+    if (!this.ready || this.iframeElement === null) {
+      this.pendingVideoId = videoId;
+      return Promise.resolve();
+    }
+    this.pendingVideoId = null;
     this.postCommand('loadVideoById', [videoId]);
+    if (this.pendingRate !== null) {
+      const rate = this.pendingRate;
+      this.pendingRate = null;
+      this.postCommand('setPlaybackRate', [rate]);
+    }
     return Promise.resolve();
   }
 
@@ -301,6 +347,9 @@ export class WebYouTubePort implements VideoPlayerPort {
   close(): Promise<void> {
     if (this.closed) return Promise.resolve();
     this.closed = true;
+    this.ready = false;
+    this.pendingRate = null;
+    this.pendingVideoId = null;
     this.iframeElement = null;
     this.listeners.clear();
     return Promise.resolve();

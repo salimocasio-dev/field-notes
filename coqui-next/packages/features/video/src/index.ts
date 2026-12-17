@@ -25,6 +25,7 @@ export {
 } from './player/identity.ts';
 export {
   IsolatedNativeYouTubePort,
+  UnavailableNativeYouTubePort,
   isFatalWebResourceError,
   mapYouTubeStateCode,
   type IsolatedNativeYouTubePortOptions,
@@ -49,6 +50,8 @@ export {
 export { WebYouTubePort, type WebYouTubePortOptions } from './player/web-iframe-port.ts';
 export {
   createYouTubePlayerPort,
+  isIsolatedYouTubeWebViewBridge,
+  resolveIsolatedYouTubeBridge,
   type CreateYouTubePlayerPortOptions,
 } from './player/youtube-port.ts';
 
@@ -227,8 +230,12 @@ export {
 export {
   MIN_PLAYER_SIDE,
   VideoLandscapeLayout,
+  VideoLandscapeSidePanel,
+  VideoLandscapeStrip,
   computeSidewaysMetrics,
   type VideoLandscapeLayoutProps,
+  type VideoLandscapeSidePanelProps,
+  type VideoLandscapeStripProps,
   type VideoSidewaysMetrics,
 } from './ui/VideoLandscapeLayout.tsx';
 export { VIDEO_SPEEDS, VideoScreen, type VideoScreenProps } from './ui/VideoScreen.tsx';

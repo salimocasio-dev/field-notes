@@ -276,6 +276,7 @@ export class TranscriptController {
   }
 
   setPositionSeconds(seconds: number): void {
+    if (this.disposed) return;
     this.positionSeconds = seconds;
     const nextIndex = this.indexAt(seconds);
     if (nextIndex === this.currentIndexValue) return;
@@ -284,6 +285,7 @@ export class TranscriptController {
   }
 
   recordPlaybackSample(sample: PlaybackSample): void {
+    if (this.disposed) return;
     this.heardTracker.record(sample);
   }
 
@@ -545,6 +547,13 @@ export class TranscriptController {
       }
       this.notify();
     }
+  }
+
+  reconnect(): void {
+    if (!this.disposed) return;
+    this.disposed = false;
+    this.load();
+    this.notify();
   }
 
   dispose(): void {

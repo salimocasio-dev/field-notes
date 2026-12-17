@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_APP_IDENTITY_ORIGIN,
   PlaylistPlaceStore,
   PlaylistScreen,
   TranscriptStore,
@@ -16,6 +18,7 @@ import {
   type AutoTranscriptProvider,
 } from '../src/index.ts';
 import {
+  FakeIsolatedYouTubeBridge,
   FakeVideoPlayerPort,
   createFakeServices,
   createTestCourseCatalog,
@@ -343,5 +346,154 @@ describe('Video UI screens and VideoModule', () => {
       />,
     );
     expect(screen.getByTestId('playlist-list')).toBeInTheDocument();
+  });
+
+  it('VideoScreen fails safely on native iOS/Android without isolatedYouTubeBridge and renders zero iframes', () => {
+    const { services } = createFakeServices({
+      appInfo: {
+        build: '1',
+        isWeb: false,
+        isIos: true,
+        isAndroid: false,
+        installed: true,
+        callsAllowed: false,
+      },
+    });
+
+    const { container } = render(
+      <VideoScreen
+        services={services}
+        videoId="LtCorVH5ukU"
+        personalUseTranscripts={false}
+      />,
+    );
+
+    expect(screen.getByTestId('video-native-unavailable')).toBeInTheDocument();
+    expect(screen.getByTestId('video-player-failed')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: VIDEO_WORDING.tryAgain })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: VIDEO_WORDING.openInYouTube })).toBeInTheDocument();
+    expect(container.querySelectorAll('iframe')).toHaveLength(0);
+  });
+
+  it('VideoScreen wires services.isolatedYouTubeBridge into IsolatedNativeYouTubePort with strict isolation', async () => {
+    const bridge = new FakeIsolatedYouTubeBridge();
+    const { services } = createFakeServices({
+      appInfo: {
+        build: '1',
+        isWeb: false,
+        isIos: false,
+        isAndroid: true,
+        installed: true,
+        callsAllowed: false,
+      },
+    });
+    const servicesWithBridge = Object.assign({}, services, {
+      isolatedYouTubeBridge: bridge,
+    });
+
+    const { container } = render(
+      <VideoScreen
+        services={servicesWithBridge}
+        videoId="LtCorVH5ukU"
+        personalUseTranscripts={false}
+      />,
+    );
+
+    await Promise.resolve();
+    expect(screen.getByTestId('video-native-slot')).toBeInTheDocument();
+    expect(container.querySelectorAll('iframe')).toHaveLength(0);
+    expect(bridge.mountedOptions).toHaveLength(1);
+    expect(bridge.mountedOptions[0]).toMatchObject({
+      bridgeFree: true,
+      allowCapacitorBridge: false,
+      allowMicrophone: false,
+      allowCamera: false,
+      appOrigin: DEFAULT_APP_IDENTITY_ORIGIN,
+    });
+  });
+
+  it('VideoScreen keeps exact same iframe DOM node mounted across portrait <-> landscape transitions', () => {
+    const { services } = createFakeServices();
+    setViewport(390, 844);
+
+    render(
+      <VideoScreen
+        services={services}
+        videoId="LtCorVH5ukU"
+        personalUseTranscripts={false}
+      />,
+    );
+
+    expect(screen.getByTestId('video-portrait')).toBeInTheDocument();
+    const iframeBefore = screen.getByTitle('YouTube video player');
+
+    setViewport(844, 390);
+    expect(screen.getByTestId('video-landscape')).toBeInTheDocument();
+    expect(screen.getByTitle('YouTube video player')).toBe(iframeBefore);
+
+    setViewport(390, 844);
+    expect(screen.getByTestId('video-portrait')).toBeInTheDocument();
+    expect(screen.getByTitle('YouTube video player')).toBe(iframeBefore);
+  });
+
+  it('VideoScreen and TranscriptController remain live and leak-free under React StrictMode', async () => {
+    const courseCatalog = createTestCourseCatalog({
+      repasoPalabras: [{ w: 'hola', en: 'hello' }],
+    });
+    const { services, progressStore } = createFakeServices({ courseCatalog });
+    const videoStore = createPrefixedKeyValueStore(services.keyValueStore);
+    const transcriptStore = new TranscriptStore(videoStore);
+    await transcriptStore.save(
+      'LtCorVH5ukU',
+      'WEBVTT\n\n00:00.000 --> 00:05.000\nHola ventana.\n',
+    );
+
+    const createdPorts: FakeVideoPlayerPort[] = [];
+
+    render(
+      <StrictMode>
+        <VideoScreen
+          services={services}
+          videoId="LtCorVH5ukU"
+          personalUseTranscripts
+          player={() => {
+            const port = new FakeVideoPlayerPort();
+            createdPorts.push(port);
+            return port;
+          }}
+        />
+      </StrictMode>,
+    );
+
+    expect(createdPorts).toHaveLength(2);
+    const discardedPort = createdPorts[0];
+    const activePort = createdPorts[1];
+    expect(discardedPort?.closed).toBe(true);
+    expect(activePort?.closed).toBe(false);
+
+    // Controls drive the live activePort
+    fireEvent.click(screen.getByTestId('video-speed'));
+    expect(activePort?.calls).toContain('setRate:1.25');
+    expect(screen.getByTestId('video-speed')).toHaveTextContent('1.25×');
+
+    // Playback state changes on activePort update the UI
+    act(() => {
+      activePort?.setPosition(1);
+      activePort?.emit({ state: 'playing' });
+    });
+
+    // TranscriptController loads subtitles, highlights cue, opens card, and saves word to Repaso
+    const wordBtn = await screen.findByTestId('transcript-word-0-1');
+    fireEvent.click(wordBtn);
+    expect(screen.getByTestId('transcript-card-word')).toHaveTextContent('ventana');
+
+    fireEvent.click(screen.getByTestId('transcript-card-keep'));
+    const meaningField = screen.getByTestId('transcript-card-meaning-field');
+    fireEvent.change(meaningField, { target: { value: 'window' } });
+    fireEvent.click(screen.getByTestId('transcript-card-keep'));
+    expect(screen.getByTestId('transcript-card-kept')).toHaveTextContent(
+      VIDEO_WORDING.inRepasoToday,
+    );
+    expect(progressStore.addedWord('ventana')?.meaning).toBe('window');
   });
 });

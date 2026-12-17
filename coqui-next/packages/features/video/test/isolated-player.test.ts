@@ -1,9 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { Fragment, createElement } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_APP_IDENTITY_ORIGIN,
   IsolatedNativeYouTubePort,
+  UnavailableNativeYouTubePort,
   YOUTUBE_NOCOOKIE_HOST,
   YOUTUBE_STANDARD_HOST,
   WebYouTubePort,
@@ -143,7 +144,7 @@ describe('IsolatedNativeYouTubePort', () => {
     await port.close();
   });
 
-  it('selects native bridge only when isNative and bridge.isAvailable() are true', () => {
+  it('selects native bridge when isNative and bridge.isAvailable(), and fails safely without bridge on native', async () => {
     const bridge = new FakeIsolatedYouTubeBridge();
     expect(
       createYouTubePlayerPort('LtCorVH5ukU', {
@@ -154,13 +155,32 @@ describe('IsolatedNativeYouTubePort', () => {
     ).toBeInstanceOf(IsolatedNativeYouTubePort);
 
     bridge.available = false;
-    expect(
-      createYouTubePlayerPort('LtCorVH5ukU', {
-        captionLanguage: 'es',
-        isNative: true,
-        nativeBridge: bridge,
-      }),
-    ).toBeInstanceOf(WebYouTubePort);
+    const unavailableWhenBridgeDisabled = createYouTubePlayerPort('LtCorVH5ukU', {
+      captionLanguage: 'es',
+      isNative: true,
+      nativeBridge: bridge,
+    });
+    expect(unavailableWhenBridgeDisabled).toBeInstanceOf(UnavailableNativeYouTubePort);
+    expect(unavailableWhenBridgeDisabled).not.toBeInstanceOf(WebYouTubePort);
+
+    const unavailableWithoutBridge = createYouTubePlayerPort('LtCorVH5ukU', {
+      captionLanguage: 'es',
+      isNative: true,
+    });
+    expect(unavailableWithoutBridge).toBeInstanceOf(UnavailableNativeYouTubePort);
+    expect(unavailableWithoutBridge).not.toBeInstanceOf(WebYouTubePort);
+
+    const events: VideoPlayback[] = [];
+    unavailableWithoutBridge.changes.subscribe((pb) => events.push(pb));
+    expect(events[0]?.state).toBe('failed');
+    expect(await unavailableWithoutBridge.currentSeconds()).toBe(0);
+
+    const { container } = render(
+      createElement(Fragment, null, unavailableWithoutBridge.view({ aspectRatio: 16 / 9 })),
+    );
+    expect(screen.getByTestId('video-native-unavailable')).toBeInTheDocument();
+    expect(container.querySelectorAll('iframe')).toHaveLength(0);
+    await unavailableWithoutBridge.close();
 
     expect(
       createYouTubePlayerPort('LtCorVH5ukU', {
@@ -170,9 +190,187 @@ describe('IsolatedNativeYouTubePort', () => {
       }),
     ).toBeInstanceOf(WebYouTubePort);
   });
+
+  it('emits failed and resets mounted state when bridge.mount rejects', async () => {
+    const bridge = new FakeIsolatedYouTubeBridge();
+    let shouldReject = true;
+    const originalMount = bridge.mount.bind(bridge);
+    bridge.mount = async (opts) => {
+      if (shouldReject) {
+        throw new Error('Native mount failed');
+      }
+      await originalMount(opts);
+    };
+
+    const port = new IsolatedNativeYouTubePort({
+      videoId: 'LtCorVH5ukU',
+      captionLanguage: 'es',
+      bridge,
+      playerId: 'yt-reject',
+    });
+    const events: VideoPlayback[] = [];
+    port.changes.subscribe((pb) => events.push(pb));
+
+    const bounds = { x: 0, y: 56, width: 390, height: 220, devicePixelRatio: 2 };
+    await port.mountAt(bounds);
+    expect(events.at(-1)?.state).toBe('failed');
+    expect(bridge.updatedBounds).toHaveLength(0);
+
+    // Mounted state was reset so a subsequent mountAt retries mount() rather than updateBounds()
+    shouldReject = false;
+    await port.mountAt(bounds);
+    expect(bridge.mountedOptions).toHaveLength(1);
+    expect(bridge.updatedBounds).toHaveLength(0);
+
+    await port.close();
+  });
+
+  it('serializes updateBounds behind pending mount and syncs scroll/resize position changes', async () => {
+    const bridge = new FakeIsolatedYouTubeBridge();
+    let resolveMount: () => void = () => undefined;
+    const callOrder: string[] = [];
+    bridge.mount = (opts) => {
+      bridge.mountedOptions.push(opts);
+      callOrder.push(`mount:${String(opts.bounds.x)},${String(opts.bounds.y)}`);
+      return new Promise<void>((resolve) => {
+        resolveMount = resolve;
+      });
+    };
+    bridge.updateBounds = (opts) => {
+      bridge.updatedBounds.push(opts);
+      callOrder.push(`updateBounds:${String(opts.bounds.x)},${String(opts.bounds.y)}`);
+      return Promise.resolve();
+    };
+
+    const port = new IsolatedNativeYouTubePort({
+      videoId: 'LtCorVH5ukU',
+      captionLanguage: 'es',
+      bridge,
+      playerId: 'yt-serial',
+    });
+
+    const firstMount = port.mountAt({ x: 0, y: 56, width: 390, height: 220, devicePixelRatio: 2 });
+    const pendingResize = port.mountAt({ x: 10, y: 64, width: 400, height: 225, devicePixelRatio: 2 });
+
+    // updateBounds must NOT run while mount is still pending
+    expect(callOrder).toEqual(['mount:0,56']);
+    expect(bridge.updatedBounds).toHaveLength(0);
+
+    resolveMount();
+    await Promise.all([firstMount, pendingResize]);
+
+    expect(callOrder).toEqual(['mount:0,56', 'updateBounds:10,64']);
+    await port.close();
+
+    // Now test scroll & resize position tracking + deduplication in NativePlayerSlot
+    const slotBridge = new FakeIsolatedYouTubeBridge();
+    const slotPort = new IsolatedNativeYouTubePort({
+      videoId: 'LtCorVH5ukU',
+      captionLanguage: 'es',
+      bridge: slotBridge,
+      playerId: 'yt-slot-scroll',
+    });
+
+    let currentRect = { left: 0, top: 56, width: 390, height: 220 };
+    const { unmount } = render(
+      createElement(Fragment, null, slotPort.view({ aspectRatio: 16 / 9 })),
+    );
+    const slotEl = screen.getByTestId('video-native-slot');
+    slotEl.getBoundingClientRect = () => ({
+      ...currentRect,
+      right: currentRect.left + currentRect.width,
+      bottom: currentRect.top + currentRect.height,
+      x: currentRect.left,
+      y: currentRect.top,
+      toJSON: () => ({}),
+    });
+
+    // Trigger resize with updated coords
+    currentRect = { left: 12, top: 56, width: 390, height: 220 };
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    await Promise.resolve();
+    expect(slotBridge.updatedBounds.at(-1)?.bounds).toMatchObject({ x: 12, y: 56 });
+
+    // Duplicate event with unchanged rect does NOT send another updateBounds
+    const countAfterResize = slotBridge.updatedBounds.length;
+    act(() => {
+      window.dispatchEvent(new Event('scroll'));
+    });
+    await Promise.resolve();
+    expect(slotBridge.updatedBounds).toHaveLength(countAfterResize);
+
+    // Scroll that moves slot top triggers updateBounds
+    currentRect = { left: 12, top: 18, width: 390, height: 220 };
+    act(() => {
+      window.dispatchEvent(new Event('scroll'));
+    });
+    await Promise.resolve();
+    expect(slotBridge.updatedBounds.at(-1)?.bounds).toMatchObject({ x: 12, y: 18 });
+
+    unmount();
+    await slotPort.close();
+  });
 });
 
 describe('WebYouTubePort', () => {
+  it('ignores messages when iframe is unattached and queues setRate until onReady', async () => {
+    const port = new WebYouTubePort({
+      videoId: 'LtCorVH5ukU',
+      captionLanguage: 'es',
+      origin: 'https://coqui.app',
+      playerId: 'web-queue',
+    });
+    const events: VideoPlayback[] = [];
+    port.changes.subscribe((pb) => events.push(pb));
+
+    // Message while iframe is NOT attached must be strictly ignored
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: YOUTUBE_NOCOOKIE_HOST,
+        data: JSON.stringify({ event: 'onStateChange', info: 1 }),
+      }),
+    );
+    expect(events).toHaveLength(0);
+
+    // Queue setRate before iframe mount / onReady
+    await port.setRate(1.25);
+    expect(events.at(-1)?.rate).toBe(1.25);
+
+    render(createElement(Fragment, null, port.view({ aspectRatio: 16 / 9 })));
+    const iframe = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+    const posted: string[] = [];
+    const fakeSource = {
+      postMessage: vi.fn((msg: string) => {
+        posted.push(msg);
+      }),
+    } as unknown as Window;
+    Object.defineProperty(iframe, 'contentWindow', { value: fakeSource, configurable: true });
+
+    // No setPlaybackRate sent before onReady
+    expect(posted.some((m) => m.includes('setPlaybackRate'))).toBe(false);
+
+    // Once onReady arrives from the attached iframe window, queued setPlaybackRate is flushed
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        origin: YOUTUBE_NOCOOKIE_HOST,
+        source: fakeSource,
+        data: JSON.stringify({ event: 'onReady' }),
+      }),
+    );
+
+    const rateMsg = posted.find((m) => m.includes('setPlaybackRate'));
+    expect(rateMsg).toBeDefined();
+    expect(JSON.parse(rateMsg ?? '{}')).toMatchObject({
+      event: 'command',
+      func: 'setPlaybackRate',
+      args: [1.25],
+    });
+
+    await port.close();
+  });
+
   it('renders sandboxed iframe without mic/camera and enforces strict origin + source checks', async () => {
     const port = new WebYouTubePort({
       videoId: 'LtCorVH5ukU',
