@@ -16,7 +16,7 @@ This page describes the target. Most of it is not built yet. Before you rely on 
 
 | Piece | Story | Lane | State on Dec 17, 2026 |
 | --- | --- | --- | --- |
-| Pinned dependencies (catalog + lockfile) | QF01 #1759 | `next-workspace` | not merged — none of the 7 tools are installed yet |
+| Pinned dependencies (catalog + lockfile) | QF01 #1759 | `next-workspace` | not merged — the new Quest Factory packages are not installed yet (Playwright is already a `coqui-next` dependency) |
 | Zod v4 manifest enums + Declarative Quest JSON | QF02 #1761 | `next-contracts` | blocked on #1759 |
 | Mermaid quest flowchart + pedagogy/audio-bijection linter | QF03 #1762 | `next-guardrails` | blocked |
 | This page + `quest-qa-gate` skill | QF04 #1760 | `docs` | this change |
@@ -84,7 +84,7 @@ No browser. Each failure is machine-exact, and the agent feeds it straight back 
   3. Reverse BFS from every completion state gives the co-reachable set `C ⊆ R`. Assert `R \ C = ∅`. Any state in `R \ C` is a proven soft-lock; output the shortest action sequence that reaches it.
   4. Affordance invariant: in every non-terminal reachable state the active objective names a valid target entity and room, the target is spawned and interactable, its anchor is on a walkable navmesh polygon, and an unlocked portal path leads there.
   5. `inkcheck --strict` (no unvisited knots or loose ends) and fast-check `fc.modelRun` (out-of-order taps, mid-quest room exits, save/reload).
-- **Stage 4 — headless bot:** a goal-seeking bot walks the quest on `@coqui/world` with navcat, a seeded PRNG and a virtual clock, budgeted in ticks. Output: the stall point or missing interactable; on a pass, one JSON save snapshot per quest step for Stage 5.
+- **Stage 4 — headless bot:** a goal-seeking bot walks the quest on `@coqui/world` with navcat, a seeded PRNG and a virtual clock, budgeted in ticks. Output: the stall point or missing interactable; on a pass, one QA snapshot per quest step for Stage 5 (a QA snapshot, not the player save: see §5.3 rule 7).
 
 **Cap (an AI's choice, not from the report): 5 repair rounds.** If Loop 1 still fails after the fifth fix, stop, push what you have, and release or escalate with the last failure output. Never weaken a check to get green.
 
@@ -109,7 +109,7 @@ QF12 posts the Mermaid quest flowchart, the contact sheets and the vitest-evals 
 
 Quest drafts come from Claude, Codex/OpenAI and Gemini. The wire schema must sit inside the subset all three accept:
 
-1. **Plain object root.** No top-level `anyOf`, `oneOf` or `z.discriminatedUnion` (OpenAI rejects it). Wrap unions in a property.
+1. **Plain object root, and no `oneOf` at any depth.** No top-level `anyOf`, `oneOf` or `z.discriminatedUnion` (OpenAI rejects it); unions go inside a property. Even there, Zod v4 emits `oneOf` for exclusive unions, `z.discriminatedUnion` included, and OpenAI's strict mode accepts nested `anyOf` but not `oneOf`. After `z.toJSONSchema()`, walk the emitted wire schema at every depth: rewrite each `oneOf` to `anyOf` (branches tagged with a `const` discriminator stay mutually exclusive), or refuse to send it. Keep the discriminated union in the local Zod schema and `.safeParse()` the reply.
 2. **`additionalProperties: false` on every object**, nested ones included (use `z.strictObject` or `.strict()`).
 3. **Every property is required; optional means nullable.** Write `field: z.string().nullable()`, never `.optional()`. The model sends `null` for "absent".
 4. **At most 16 union-typed parameters per request**, counting every nullable field, and **at most 24 optional parameters**. Past these caps Claude answers HTTP 400 "Schema is too complex for compilation". Split large drafts into several calls.
@@ -133,10 +133,10 @@ Quest drafts come from Claude, Codex/OpenAI and Gemini. The wire schema must sit
 1. **No rendering or platform imports.** Never `three`, `@coqui/town-stage`, React, `window`, `document`, `Audio`, or Capacitor. It is a core-layer package; the guardrails (`check:boundaries`) already forbid core packages from importing features or the app.
 2. **No wall clock.** Never `Date.now()`, `new Date()` without an injected time, or `performance.now()`. Time comes only from the injected `Clock` (`@coqui/contracts`), and bots advance a fixed-step virtual clock.
 3. **No unseeded randomness.** Never `Math.random()`. Use the injected `Rng` (`@coqui/contracts`) and the existing helpers (`rngIndex`, `shuffle` in `daily.ts`). Once QF01 pins it, `pure-rand` sits behind the same `Rng` interface.
-4. **Injected persistence.** Save and load only through the injected `ProgressStore`, so the same serialisation runs in Node CI and on the phone.
+4. **Injected persistence, two separate stores.** Learner progress goes only through the injected `ProgressStore`. The Town save goes only through the engine's public `exportSave()` / `loadSave()` boundary; the app writes it to its own Town key-value store (`townStore`). `@coqui/world` never touches a real storage API, and the two records are never merged.
 5. **Stable iteration order.** Tick NPCs and evaluate triggers in canonical (sorted ID or declared) order, never in hash or insertion order that can change between runs.
 6. **Tick budgets, not milliseconds.** Bots and solvers are bounded by simulation ticks or explored states.
-7. **Canonical JSON snapshots.** Full state serialises and restores at any tick (`exportTownSave` / `loadTownSave` in `save.ts`), so Playwright can jump straight to any quest step.
+7. **The player save is not a replay snapshot.** `exportSave()` / `loadSave()` keep durable Town state only: loading clears the active prompt, re-syncs to the injected `Clock`, and keeps no RNG position. That is right for a player's save. But teleporting mid-dialogue with it can lose the prompt and diverge on the next random pick. Stage 4/5 teleport (QF09 #1767, QF10 #1768) needs a separate QA snapshot that also carries transient state (active prompt, dialogue position), virtual time, the RNG state and the matching learner progress. Until that exists, start each Stage 5 step from the quest's start state and replay the golden-path actions under a seeded `Rng` and a fixed `Clock`. Never assume a mid-step `loadSave()` reproduces a run.
 
 ## 6. Until `verify:quest` exists
 

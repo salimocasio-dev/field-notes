@@ -26,10 +26,10 @@ If it is missing, run the checks that do exist (§3) and say in the PR which sta
    - no `three`, `@coqui/town-stage`, React, `window`, `document`, `Audio`, or Capacitor imports;
    - no `Date.now()`, `performance.now()`, or bare `new Date()`; use the injected `Clock`;
    - no `Math.random()`; use the injected `Rng` (`rngIndex` / `shuffle`);
-   - persistence only through the injected `ProgressStore`;
+   - learner progress only through the injected `ProgressStore`; the Town save only through the engine's `exportSave()` / `loadSave()` (the app keeps it in its separate Town store);
    - stable, canonical iteration order;
    - bots and solvers bounded by ticks or states, never milliseconds;
-   - full state round-trips through `exportTownSave` / `loadTownSave`.
+   - `loadSave()` restores a player save, not a replay snapshot: it clears the active prompt, re-syncs the clock and keeps no RNG position. For QA, replay from the quest start under a seeded `Rng` and a fixed `Clock` until the QA snapshot (QF09/QF10) exists.
 5. **Ink only where a conversation branches.** Short 2–6 line exchanges stay in Quest JSON.
 6. **No WASM runtime in the app.** Walking is navcat, taps are three-mesh-bvh, triggers are rbush.
 7. **Never weaken, skip or delete a check to get green.**
@@ -69,6 +69,7 @@ Plus each QF stage command that has merged. Report each one with its numbers in 
 ## 4. Structured LLM output (Zod v4 `z.toJSONSchema()`)
 
 - Plain object root: no top-level `anyOf`, `oneOf` or discriminated union.
+- No `oneOf` at any depth: Zod v4 emits it for exclusive and discriminated unions, and OpenAI strict mode rejects it. Walk the emitted schema and rewrite `oneOf` to `anyOf` (or refuse to send); keep the union in local Zod and `.safeParse()` the reply.
 - `additionalProperties: false` on every object.
 - Every property required; "optional" is `.nullable()`, never `.optional()`.
 - At most 16 union-typed parameters (nullable counts) and 24 optional parameters per request. Split bigger drafts.
