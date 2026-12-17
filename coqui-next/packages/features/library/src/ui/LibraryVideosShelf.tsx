@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 import { CourseText, type CourseLanguage, NocheIcon, typeClass } from "@coqui/ui";
 import type { LibraryVideoCard, LibraryVideoShelfData } from "../video-shelf.ts";
 import { LibraryWording } from "../wording.ts";
@@ -42,6 +42,9 @@ function VideoShelfCard({
     : "";
   const progress = card.progressFraction;
   const thumb = card.thumbnailUrl;
+  // A missing or failed thumbnail is Flutter's `_VideoThumbnailFallback`, never the broken-image glyph.
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const showThumb = thumb !== null && thumb !== "" && !thumbFailed;
   const meta = isVideo
     ? LibraryWording.videoMeta({
         watchedMinutes: card.effectiveWatchedMinutes,
@@ -66,7 +69,7 @@ function VideoShelfCard({
       onClick={onOpen}
     >
       <span className="library-video-thumb" role="img" aria-label={LibraryWording.videoThumbnailSemantic}>
-        {thumb ? (
+        {showThumb ? (
           <img
             className="library-video-image"
             data-testid={`library-video-thumb:${card.id}`}
@@ -75,8 +78,23 @@ function VideoShelfCard({
             loading="lazy"
             width={213}
             height={120}
+            onError={() => {
+              setThumbFailed(true);
+            }}
           />
-        ) : null}
+        ) : (
+          <span
+            className="library-video-fallback"
+            data-testid={`library-video-thumb-fallback:${card.id}`}
+            data-overlay={showPlaylistCount ? "true" : "false"}
+          >
+            {isVideo ? null : (
+              <span className="library-video-play library-video-play--inline">
+                <NocheIcon icon="play" size={16} />
+              </span>
+            )}
+          </span>
+        )}
         {isVideo ? (
           <span className="library-video-play" data-testid={`library-video-play-mark:${card.id}`}>
             <NocheIcon icon="play" size={16} />
@@ -153,7 +171,7 @@ export function LibraryVideosShelf({
             <div className="library-shelf-plank-at-top" aria-hidden="true">
               <ShelfPlank />
             </div>
-            <ShelfScroller height={132} align="start" testId="library-videos-scroll">
+            <ShelfScroller height={132} align="start" grow testId="library-videos-scroll">
               {cards.map((card) => (
                 <VideoShelfCard
                   key={card.id}

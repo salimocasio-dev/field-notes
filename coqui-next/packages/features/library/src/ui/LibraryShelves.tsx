@@ -182,17 +182,20 @@ export function NewStorySlot({
 export function ShelfScroller({
   height,
   align,
+  grow = false,
   testId,
   children,
 }: {
   readonly height: number;
   readonly align: "start" | "end";
+  /** Flutter's `minHeight`: the row is at least `height` and as tall as its cards. */
+  readonly grow?: boolean;
   readonly testId?: string;
   readonly children: ReactNode;
 }): ReactElement {
   const style = { "--library-shelf-height": `${String(height)}px` } as CSSProperties;
   return (
-    <div className="library-shelf-scroll" data-align={align} style={style} data-testid={testId}>
+    <div className="library-shelf-scroll" data-align={align} data-grow={grow ? "true" : undefined} style={style} data-testid={testId}>
       <div className="library-shelf-row">{children}</div>
     </div>
   );

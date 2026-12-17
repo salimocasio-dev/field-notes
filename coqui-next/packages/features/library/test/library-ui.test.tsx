@@ -1041,4 +1041,61 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
     const quiet = await screen.findByTestId("reader-word-bubble");
     expect(quiet).toHaveTextContent(LibraryWording.wordNoRecording);
   });
+
+  it("draws the video title and meta under each card and swaps a failed thumbnail for the panel fallback", async () => {
+    const h = makeHarness();
+    const extras: LibraryExtraServices = {
+      bibliotecaStorage: h.kv,
+      videoShelf: {
+        shelf: {
+          hasSaved: true,
+          cards: [
+            {
+              id: "aBcDeFgHiJk",
+              kind: "video",
+              title: "Un video de cocina",
+              thumbnailVideoId: "aBcDeFgHiJk",
+              openVideoId: "aBcDeFgHiJk",
+              playlistId: null,
+              durationSeconds: 300,
+              watchedSeconds: 60,
+              suggested: false,
+            },
+            {
+              id: "pl1",
+              kind: "playlist",
+              title: "Lista de verbos",
+              thumbnailVideoId: null,
+              openVideoId: "aBcDeFgHiJk",
+              playlistId: "pl1",
+              videoCount: 4,
+              watchedCount: 1,
+              suggested: false,
+            },
+          ],
+        },
+        changes: { subscribe: () => () => undefined },
+      },
+    };
+    render(
+      <CoquiProvider services={h.services}>
+        <LibraryScreen route={{ type: "tabRoute", tab: "library" }} extras={extras} />
+      </CoquiProvider>,
+    );
+    const card = await screen.findByTestId("library-video:aBcDeFgHiJk");
+    expect(card).toHaveTextContent("Un video de cocina");
+    expect(screen.getByTestId("library-video:pl1")).toHaveTextContent("Lista de verbos");
+    expect(card.querySelector(".library-video-meta")?.textContent).not.toBe("");
+
+    // The picture fails (the app's CSP does this today): the panel fallback replaces it.
+    const image = screen.getByTestId("library-video-thumb:aBcDeFgHiJk");
+    expect(screen.queryByTestId("library-video-thumb-fallback:aBcDeFgHiJk")).toBeNull();
+    fireEvent.error(image);
+    expect(screen.queryByTestId("library-video-thumb:aBcDeFgHiJk")).toBeNull();
+    expect(screen.getByTestId("library-video-thumb-fallback:aBcDeFgHiJk")).toBeInTheDocument();
+    // A card with no picture at all starts on the fallback, and a playlist shows the play mark in it.
+    const playlistFallback = screen.getByTestId("library-video-thumb-fallback:pl1");
+    expect(playlistFallback.querySelector(".library-video-play")).not.toBeNull();
+    expect(document.querySelector('[data-testid="library-videos-shelf"] img')).toBeNull();
+  });
 });
