@@ -45,3 +45,8 @@ export * from './video-link';
 export * from './video-shelf';
 export * from './word-pictures';
 export * from './word-progress-key';
+export * from './quest/declarative-quest';
+export * from './quest/ids';
+export * from './quest/spatial-room';
+export * from './quest/wire-schema';
+export * from './quest/world-manifest';

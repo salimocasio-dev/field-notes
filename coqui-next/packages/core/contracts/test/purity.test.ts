@@ -1,5 +1,5 @@
-// The package is pure: no dependencies, only relative imports inside src, and no host,
-// clock, randomness or renderer in the source. Comments and interface member names are not scanned.
+// The package is pure: only relative imports inside src (plus `zod` in src/quest/ alone), and no
+// host, clock, randomness or renderer in the source. Comments and interface member names are not scanned.
 import { readdirSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import ts from 'typescript';
@@ -71,6 +71,13 @@ function scanText(path: string, text: string): Findings {
   return { specifiers, banned };
 }
 
+// The one bare specifier: Quest Factory files under quest/ import zod. Everything else stays
+// relative and inside src.
+function isAllowedSpecifier(path: string, specifier: string): boolean {
+  if (specifier === 'zod') return path.startsWith('quest/');
+  return /^\.\.?\//.test(specifier) && !posix.join(posix.dirname(path), specifier).startsWith('..');
+}
+
 test('package.json declares no dependencies', () => {
   const manifest = JSON.parse(
     readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
@@ -96,8 +103,7 @@ describe('every source file', () => {
     const { specifiers, banned } = scan(path);
     expect(banned).toEqual([]);
     for (const specifier of specifiers) {
-      expect(specifier).toMatch(/^\.\.?\//);
-      expect(posix.join(posix.dirname(path), specifier).startsWith('..')).toBe(false);
+      expect(isAllowedSpecifier(path, specifier), `${path} imports "${specifier}"`).toBe(true);
     }
   });
 });
@@ -109,4 +115,21 @@ test('an interface member may be named fetch, but fetch may not be used', () => 
       'export const a = fetch;\nexport const b = globalThis.fetch;\n',
   );
   expect(banned).toEqual(['fetch', 'fetch']);
+});
+
+test('zod is allowed in quest/ files only, and no other bare specifier is', () => {
+  expect(isAllowedSpecifier('quest/ids.ts', 'zod')).toBe(true);
+  expect(isAllowedSpecifier('quest/ids.ts', './world-manifest')).toBe(true);
+  expect(isAllowedSpecifier('check.ts', 'zod')).toBe(false);
+  expect(isAllowedSpecifier('town/state.ts', 'zod')).toBe(false);
+  expect(isAllowedSpecifier('quest/ids.ts', 'zod/v4')).toBe(false);
+  expect(isAllowedSpecifier('quest/ids.ts', 'react')).toBe(false);
+  expect(isAllowedSpecifier('quest/ids.ts', '../../outside')).toBe(false);
+  expect(isAllowedSpecifier('check.ts', './json')).toBe(true);
+});
+
+test('a non-quest file that imports zod is found by the scan', () => {
+  const { specifiers } = scanText('check.ts', "import { z } from 'zod';\nexport const a = z;\n");
+  expect(specifiers).toEqual(['zod']);
+  expect(specifiers.every((specifier) => isAllowedSpecifier('check.ts', specifier))).toBe(false);
 });
