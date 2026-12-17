@@ -245,6 +245,21 @@ export interface MobileSceneGuardrails {
   readonly maxDrawCalls: number;
 }
 
+export type SceneInteractionAnchorKind = 'prop' | 'seat' | 'door' | 'npc';
+
+export interface SceneInteractionAnchor {
+  readonly id: string;
+  readonly roomId: string;
+  readonly kind: SceneInteractionAnchorKind;
+  readonly linkedPlacementId: string | null;
+  readonly touchAreaId: string | null;
+  readonly itemId: string | null;
+  readonly approach: Vec3;
+  readonly facing: Vec3;
+  readonly contact: Vec3;
+  readonly seatRoles?: readonly string[];
+}
+
 export interface TownSceneDescriptor {
   readonly schemaVersion: typeof TOWN_SCENE_SCHEMA_VERSION;
   readonly id: string;
@@ -263,6 +278,7 @@ export interface TownSceneDescriptor {
   readonly npcs: readonly SceneNpcAnchor[];
   readonly signAnchors: readonly SceneSignAnchor[];
   readonly dynamicOverlays: readonly SceneOverlayBinding[];
+  readonly interactionAnchors?: Readonly<Record<string, SceneInteractionAnchor>>;
   readonly camera: SceneCameraConfig;
   readonly guardrails: MobileSceneGuardrails;
   readonly estimatedArchitectureTriangles: number;
