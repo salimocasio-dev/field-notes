@@ -174,7 +174,7 @@ export function StartOverSheet({ open, services, extras, onClose }: StartOverShe
   };
 
   return (
-    <NocheSheet open={open} title={startOverTitle} onClose={handleClose}>
+    <NocheSheet open={open} title={startOverTitle} dismissible={!busy} onClose={handleClose}>
       {confirmingErase ? (
         <StartOverStep2View
           busy={busy}

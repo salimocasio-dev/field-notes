@@ -15,6 +15,30 @@ import {
 } from "../src/index.ts";
 import { createTestServices } from "./fixtures.ts";
 
+function getDialog(): HTMLDialogElement {
+  const dialog = document.querySelector("dialog");
+  expect(dialog).not.toBeNull();
+  if (dialog === null) throw new Error("expected open dialog");
+  return dialog;
+}
+
+function assertNonDismissible(onClose: ReturnType<typeof vi.fn>): void {
+  const dialog = getDialog();
+  expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+  expect(dialog).toHaveAttribute("closedby", "none");
+  dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+  fireEvent.pointerDown(dialog);
+  fireEvent.click(dialog);
+  expect(onClose).not.toHaveBeenCalled();
+}
+
+function assertDismissibleClose(onClose: ReturnType<typeof vi.fn>): void {
+  const dialog = getDialog();
+  expect(dialog).not.toHaveAttribute("closedby");
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+}
+
 describe("MoveProgressSheet & StartOverSheet", () => {
   it("formats BackupSummary deterministically in UTC", () => {
     const summary: BackupSummary = {
@@ -157,6 +181,10 @@ describe("MoveProgressSheet & StartOverSheet", () => {
     const erasePromise = new Promise<void>((resolve) => {
       resolveErase = resolve;
     });
+    let rejectErase: ((reason?: unknown) => void) | undefined;
+    const failingErasePromise = new Promise<void>((_, reject) => {
+      rejectErase = reject;
+    });
 
     const progressBackup: ProgressBackup = {
       makeFile: vi.fn(() => Promise.resolve("{}")),
@@ -165,14 +193,14 @@ describe("MoveProgressSheet & StartOverSheet", () => {
       eraseAll: vi
         .fn()
         .mockImplementationOnce(() => erasePromise)
-        .mockRejectedValueOnce(new Error("erase failed")),
+        .mockImplementationOnce(() => failingErasePromise),
     };
     const backupFileSaver: BackupFileSaver = {
       save: vi.fn(() => Promise.resolve("Files")),
     };
     const onClose = vi.fn();
 
-    const { unmount } = render(
+    const firstView = render(
       <StartOverSheet
         open
         services={services}
@@ -185,6 +213,10 @@ describe("MoveProgressSheet & StartOverSheet", () => {
     expect(screen.getByText("Every language's words")).toBeInTheDocument();
     expect(screen.getByText("Settings")).toBeInTheDocument();
 
+    // Idle: Close button is rendered and calls onClose
+    assertDismissibleClose(onClose);
+    onClose.mockClear();
+
     fireEvent.click(screen.getByRole("button", { name: "Save a backup file first" }));
     expect(await screen.findByTestId("start-over-status-message")).toHaveTextContent(
       "Saved to Files.",
@@ -194,35 +226,101 @@ describe("MoveProgressSheet & StartOverSheet", () => {
     expect(screen.getByTestId("start-over-step-2")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Erase everything" }));
-    // Busy: close button does not dismiss
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(onClose).not.toHaveBeenCalled();
+    assertNonDismissible(onClose);
 
     resolveErase?.();
     await waitFor(() => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
-    unmount();
+    firstView.unmount();
+    onClose.mockClear();
 
-    // MoveProgressSheet stays non-dismissible while busy
-    const slowRestore = new Promise<void>(() => undefined);
-    const slowBackup: ProgressBackup = {
-      makeFile: vi.fn(() => slowRestore as unknown as Promise<string>),
-      inspect: vi.fn(),
-      restore: vi.fn(),
+    // When eraseAll rejects, busy returns to false and Close reappears
+    render(
+      <StartOverSheet
+        open
+        services={services}
+        extras={{ progressBackup, backupFileSaver }}
+        onClose={onClose}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Start over" }));
+    fireEvent.click(screen.getByRole("button", { name: "Erase everything" }));
+    assertNonDismissible(onClose);
+
+    rejectErase?.(new Error("erase failed"));
+    expect(await screen.findByTestId("start-over-error-message")).toBeInTheDocument();
+    assertDismissibleClose(onClose);
+  });
+
+  it("toggles MoveProgressSheet dismissible state across idle, pending save, completed save, and pending restore", async () => {
+    const { services } = createTestServices();
+    let resolveMakeFile: ((value: string) => void) | undefined;
+    const makeFilePromise = new Promise<string>((resolve) => {
+      resolveMakeFile = resolve;
+    });
+    let resolveRestore: (() => void) | undefined;
+    const restorePromise = new Promise<void>((resolve) => {
+      resolveRestore = resolve;
+    });
+
+    const summary: BackupSummary = {
+      made: Date.UTC(2026, 11, 8, 18, 3, 0),
+      build: "412",
+      wordsByLanguage: { es: 42 },
+      streakDays: 5,
+      totalMinutes: 60,
+      bookCount: 1,
+      savedVideoCount: 0,
+    };
+    const progressBackup: ProgressBackup = {
+      makeFile: vi.fn(() => makeFilePromise),
+      inspect: vi.fn(() => summary),
+      restore: vi.fn(() => restorePromise),
       eraseAll: vi.fn(),
     };
-    const onMoveClose = vi.fn();
+    const backupFileSaver: BackupFileSaver = {
+      save: vi.fn(() => Promise.resolve("Files")),
+    };
+    const backupFilePicker: BackupFilePicker = {
+      pickJson: vi.fn(() => Promise.resolve({ name: "coqui.json", text: '{"format":"coqui-progress"}' })),
+    };
+    const onClose = vi.fn();
+
     render(
       <MoveProgressSheet
         open
         services={services}
-        extras={{ progressBackup: slowBackup, backupFileSaver }}
-        onClose={onMoveClose}
+        extras={{ progressBackup, backupFileSaver, backupFilePicker }}
+        onClose={onClose}
       />,
     );
+
+    // Idle: Close button is rendered and calls onClose
+    assertDismissibleClose(onClose);
+    onClose.mockClear();
+
+    // Pending save: non-dismissible (no Close button, closedby="none", cancel/scrim ignored)
     fireEvent.click(screen.getByRole("button", { name: "Save a backup file" }));
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(onMoveClose).not.toHaveBeenCalled();
+    assertNonDismissible(onClose);
+
+    // Save completes while sheet stays open: Close button reappears
+    resolveMakeFile?.('{"format":"coqui-progress","version":1}');
+    expect(await screen.findByTestId("backup-status-message")).toHaveTextContent(
+      "Saved to Files.",
+    );
+    assertDismissibleClose(onClose);
+    onClose.mockClear();
+
+    // Pending restore: non-dismissible while restore is pending
+    fireEvent.click(screen.getByRole("button", { name: "Open a backup file" }));
+    expect(await screen.findByTestId("backup-restore-confirm-view")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    assertNonDismissible(onClose);
+
+    resolveRestore?.();
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
   });
 });
