@@ -52,6 +52,12 @@ class PathMatchingTests(unittest.TestCase):
             "coqui-next/tools/guardrails/quest-flowchart.mjs",
             "coqui-next/tools/guardrails/quest-input.mjs",
             "coqui-next/tools/guardrails/test/quest-flowchart.test.mjs",
+            "coqui-next/tools/asset-pipeline/src/room-compiler.ts",
+            "coqui-next/tools/asset-pipeline/test/room-navmesh.test.ts",
+            "coqui-next/packages/core/wiring/src/town-stage.ts",
+            "coqui-next/packages/features/town/src/quest-sheet.tsx",
+            "coqui-next/apps/coqui/src/start/town-stage.ts",
+            "coqui/app/assets/dictionary/es-en.tsv",
             "coqui-next/e2e/town-visual-qa/test/browser.ts",
             "coqui-next/packages/core/world/src/x.ts",
             "coqui-next/packages/core/content/src/x.ts",
@@ -76,6 +82,9 @@ class PathMatchingTests(unittest.TestCase):
             "coqui/lib/x.dart",
             "docs/x.md",
             "coqui-next/packages/features/video/x.ts",
+            "coqui-next/tools/asset-pipeline/src/other.ts",
+            "coqui-next/apps/coqui/src/start/other.ts",
+            "coqui/app/assets/dictionary/other.tsv",
             "coqui-next/tools/guardrails/noche.mjs",
             "coqui-next/tools/guardrails/test/noche.test.mjs",
             ".github/workflows/coqui-next.yml",
@@ -114,8 +123,105 @@ class PlanTests(unittest.TestCase):
         self.assertFalse(result["comment"])
         self.assertEqual(result["changed_quests"], [])
 
-    def test_invalid_dirs_ignored(self) -> None:
-        self.assertEqual(quest_ci.discover_quests(self.root), ["alpha", "beta"])
+    def test_discovery_valid_and_invalid(self) -> None:
+        _write(self.root / QUESTS / "stray.md", "x\n")
+        valid, invalid = quest_ci.discover_packs(self.root)
+        self.assertEqual(valid, ["alpha", "beta", "nomanifest"])
+        self.assertEqual(invalid, ["Bad_Name"])
+
+    def test_name_validity(self) -> None:
+        for name in ("a--b", "Bad_Name", ".hidden", "-a", "a-", "a" * 81, ""):
+            self.assertFalse(quest_ci.valid_quest_id(name), name)
+        for name in ("a", "a-b", "a1-b2", "a" * 80):
+            self.assertTrue(quest_ci.valid_quest_id(name), name)
+
+    def test_plain_file_ignored(self) -> None:
+        _write(self.root / QUESTS / "notes.txt", "x\n")
+        self.assertEqual(quest_ci.discover_packs(self.root), (["alpha", "beta", "nomanifest"], ["Bad_Name"]))
+
+    def test_dir_names_a_double_dash_and_81_chars_invalid(self) -> None:
+        _write(self.root / QUESTS / "a--b" / "quest.json", "{}\n")
+        _write(self.root / QUESTS / ("a" * 81) / "quest.json", "{}\n")
+        _, invalid = quest_ci.discover_packs(self.root)
+        self.assertEqual(sorted(invalid), sorted(["Bad_Name", "a--b", "a" * 81]))
+
+    def test_new_pack_without_quest_json_is_verified(self) -> None:
+        for f in ("world.json", "qa.json", "audio.json"):
+            _write(self.root / QUESTS / "new-tour" / f, "{}\n")
+        self._commit()
+        result = quest_ci.plan(self.root, "main", "pull_request")
+        self.assertIn("new-tour", result["quests"])
+        self.assertEqual(result["changed_quests"], ["new-tour"])
+        self.assertTrue(result["run"])
+        self.assertTrue(result["comment"])
+
+    def test_added_invalid_pack_comments_and_is_listed(self) -> None:
+        _write(self.root / QUESTS / "Bad_Name" / "quest.json", '{"a":1}\n')
+        self._commit()
+        result = quest_ci.plan(self.root, "main", "pull_request")
+        self.assertTrue(result["run"])
+        self.assertTrue(result["comment"])
+        self.assertEqual([e["dir"] for e in result["invalid"]], ["Bad_Name"])
+        self.assertEqual(result["changed_quests"], [])
+
+    def test_invalid_pack_listed_even_when_unchanged(self) -> None:
+        _write(self.root / "coqui-next/packages/core/world/src/a.ts", "x\n")
+        self._commit()
+        result = quest_ci.plan(self.root, "main", "pull_request")
+        self.assertEqual([e["dir"] for e in result["invalid"]], ["Bad_Name"])
+        self.assertFalse(result["comment"])
+
+    def test_single_file_prs_for_new_paths(self) -> None:
+        paths = [
+            "coqui-next/tools/asset-pipeline/src/room-compiler.ts",
+            "coqui-next/tools/asset-pipeline/src/room-navmesh.ts",
+            "coqui-next/packages/core/wiring/src/town-stage.ts",
+            "coqui-next/apps/coqui/src/start/town-stage.ts",
+            "coqui-next/packages/features/town/src/quest-sheet.tsx",
+            "coqui-next/packages/features/town/src/stage-view.tsx",
+            "coqui/app/assets/dictionary/es-en.tsv",
+        ]
+        for path in paths:
+            _git(self.root, "checkout", "-q", "-B", "feature", "main")
+            _write(self.root / path, "x\n")
+            self._commit()
+            self.assertTrue(quest_ci.plan(self.root, "main", "pull_request")["run"], path)
+        _git(self.root, "checkout", "-q", "-B", "feature", "main")
+        _write(self.root / "coqui-next/tools/asset-pipeline/src/other.ts", "x\n")
+        self._commit()
+        self.assertFalse(quest_ci.plan(self.root, "main", "pull_request")["run"])
+
+    def test_plan_out_round_trips_into_run(self) -> None:
+        _write(self.root / QUESTS / "Bad_Name" / "quest.json", '{"a":1}\n')
+        self._commit()
+        plan_file = self.root / "plan.json"
+        res = subprocess.run(
+            [sys.executable, str(SCRIPT_DIR / "quest_ci.py"), "plan", "--base", "main",
+             "--repo-root", str(self.root), "--plan-out", str(plan_file)],
+            capture_output=True, text=True, check=False)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        data = json.loads(plan_file.read_text())
+        self.assertEqual(set(data), {"quests", "changed_quests", "invalid", "comment", "run"})
+        self.assertEqual(data["invalid"][0]["dir"], "Bad_Name")
+        fake = self.root / "fake.py"
+        _write(fake, "import json,sys\nprint(json.dumps({'ok': False, 'stages': {}, 'diagnostics': [{'stage':'input','rule':'quest.read','file':'f','path':[],'message':'missing'}]}))\nsys.exit(1)\n")
+        gh_out = self.root / "gh_output"
+        env = {**os.environ, "GITHUB_OUTPUT": str(gh_out),
+               "QUEST_CI_VERIFY_CMD": json.dumps([sys.executable, str(fake)]),
+               "QUEST_CI_FLOWCHART_CMD": json.dumps([sys.executable, str(fake)])}
+        res = subprocess.run(
+            [sys.executable, str(SCRIPT_DIR / "quest_ci.py"), "run", "--plan", str(plan_file),
+             "--out", str(self.root / "out"), "--repo-root", str(self.root)],
+            capture_output=True, text=True, env=env, check=False)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        text = gh_out.read_text()
+        self.assertIn("failed=true", text)
+        body = (self.root / "out" / "comment.md").read_text()
+        self.assertIn("Quests passed: 0/4", body)
+        row = [l for l in body.splitlines() if l.startswith("| Bad_Name")][0]
+        self.assertIn("❌", row)
+        self.assertIn("0/7", row)
+        self.assertIn("input · quest.id · quests/Bad_Name — directory name must be lowercase kebab case", row)
 
     def test_quest_change(self) -> None:
         _write(self.root / QUESTS / "beta" / "quest.json", '{"a":1}\n')
@@ -124,15 +230,7 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(result["run"])
         self.assertTrue(result["comment"])
         self.assertEqual(result["changed_quests"], ["beta"])
-        self.assertEqual(result["quests"], ["alpha", "beta"])
-
-    def test_invalid_dir_change_does_not_comment(self) -> None:
-        _write(self.root / QUESTS / "Bad_Name" / "quest.json", '{"a":1}\n')
-        self._commit()
-        result = quest_ci.plan(self.root, "main", "pull_request")
-        self.assertTrue(result["run"])
-        self.assertEqual(result["changed_quests"], [])
-        self.assertFalse(result["comment"])
+        self.assertEqual(result["quests"], ["alpha", "beta", "nomanifest"])
 
     def test_world_only_change(self) -> None:
         _write(self.root / "coqui-next/packages/core/world/src/a.ts", "x\n")
@@ -147,7 +245,7 @@ class PlanTests(unittest.TestCase):
         self._commit()
         result = quest_ci.plan(self.root, "main", "pull_request")
         self.assertTrue(result["run"])
-        self.assertEqual(result["quests"], ["beta"])
+        self.assertEqual(result["quests"], ["beta", "nomanifest"])
         self.assertEqual(result["changed_quests"], [])
         self.assertFalse(result["comment"])
 
@@ -155,7 +253,7 @@ class PlanTests(unittest.TestCase):
         for event in ("workflow_dispatch", "push"):
             result = quest_ci.plan(self.root, "main", event)
             self.assertTrue(result["run"])
-            self.assertEqual(result["changed_quests"], ["alpha", "beta"])
+            self.assertEqual(result["changed_quests"], ["alpha", "beta", "nomanifest"])
             self.assertFalse(result["comment"])
 
     def test_cli_writes_github_output(self) -> None:
@@ -170,7 +268,7 @@ class PlanTests(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, res.stderr)
         lines = out.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(lines, ["run=true", "quests=alpha beta", "changed_quests=alpha", "comment=true"])
+        self.assertEqual(lines, ["run=true", "quests=alpha beta nomanifest", "changed_quests=alpha", "comment=true"])
         self.assertIn("matched: " + QUESTS + "/alpha/quest.json", res.stdout)
 
     def test_cli_event_from_env(self) -> None:
@@ -291,9 +389,26 @@ else:
             else:
                 os.environ[k] = v
 
+    def _plan(self, data: dict) -> str:
+        path = self.root / "plan_in.json"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return str(path)
+
+    def test_invalid_only_plan_fails_with_row(self) -> None:
+        plan = {"quests": [], "changed_quests": [], "invalid": [{"dir": "A|b", "reason": quest_ci.INVALID_REASON}]}
+        outcome = quest_ci.run(self.root, plan, self.root / "out")
+        self.assertTrue(outcome["failed"])
+        self.assertIn("| A\\|b | ❌ | 0/7 | — | — |", outcome["body"])
+
+    def test_missing_quest_json_pack_fails_via_verifier(self) -> None:
+        _write(self.fake, "import json,sys\nprint(json.dumps({'ok': False, 'stages': {}, 'diagnostics': [{'stage':'input','rule':'quest.read','file':'quest.json','path':[],'message':'missing'}]}))\nsys.exit(1)\n")
+        outcome = quest_ci.run(self.root, {"quests": ["junk"], "changed_quests": ["junk"]}, self.root / "out")
+        self.assertTrue(outcome["failed"])
+        self.assertIn("quest.read", outcome["body"])
+
     def test_run_mixed(self) -> None:
         out = self.root / "out"
-        outcome = quest_ci.run(self.root, ["good", "bad", "junk"], ["good", "junk"], out)
+        outcome = quest_ci.run(self.root, {"quests": ["good", "bad", "junk"], "changed_quests": ["good", "junk"]}, out)
         self.assertTrue(outcome["failed"])
         self.assertTrue((out / "good.json").is_file())
         self.assertEqual((out / "junk.log").read_text(), "kaboom")
@@ -306,30 +421,30 @@ else:
         self.assertNotIn('a["```"]', body)
 
     def test_run_all_pass_not_failed(self) -> None:
-        outcome = quest_ci.run(self.root, ["good"], [], self.root / "out")
+        outcome = quest_ci.run(self.root, {"quests": ["good"], "changed_quests": []}, self.root / "out")
         self.assertFalse(outcome["failed"])
 
     def test_exit_nonzero_with_ok_true_fails(self) -> None:
         _write(self.fake, "import json,sys\nprint(json.dumps({'ok': True, 'stages': {}, 'diagnostics': []}))\nsys.exit(3)\n")
-        outcome = quest_ci.run(self.root, ["good"], [], self.root / "out")
+        outcome = quest_ci.run(self.root, {"quests": ["good"], "changed_quests": []}, self.root / "out")
         self.assertTrue(outcome["failed"])
 
     def test_empty_quests_fails(self) -> None:
         out = self.root / "out"
-        outcome = quest_ci.run(self.root, [], [], out)
+        outcome = quest_ci.run(self.root, {"quests": [], "changed_quests": []}, out)
         self.assertTrue(outcome["failed"])
         self.assertIn("No quest packs were found", (out / "comment.md").read_text())
 
     def test_invalid_id_rejected(self) -> None:
         with self.assertRaises(ValueError):
-            quest_ci.run(self.root, ["../etc"], [], self.root / "out")
+            quest_ci.run(self.root, {"quests": ["../etc"], "changed_quests": []}, self.root / "out")
 
     def test_cli_outputs_multiline_body_and_summary(self) -> None:
         gh_out = self.root / "gh_output"
         summary = self.root / "summary.md"
         env = {**os.environ, "GITHUB_OUTPUT": str(gh_out), "GITHUB_STEP_SUMMARY": str(summary)}
         res = subprocess.run(
-            [sys.executable, str(SCRIPT_DIR / "quest_ci.py"), "run", "--quests", "good bad", "--changed", "good",
+            [sys.executable, str(SCRIPT_DIR / "quest_ci.py"), "run", "--plan", self._plan({"quests": ["good", "bad"], "changed_quests": ["good"]}),
              "--out", str(self.root / "out"), "--repo-root", str(self.root)],
             capture_output=True, text=True, env=env, check=False,
         )
@@ -348,7 +463,7 @@ else:
         gh_out = self.root / "gh_output"
         env = {**os.environ, "GITHUB_OUTPUT": str(gh_out)}
         res = subprocess.run(
-            [sys.executable, str(SCRIPT_DIR / "quest_ci.py"), "run", "--quests", "", "--changed", "",
+            [sys.executable, str(SCRIPT_DIR / "quest_ci.py"), "run", "--plan", self._plan({"quests": [], "changed_quests": []}),
              "--out", str(self.root / "out"), "--repo-root", str(self.root)],
             capture_output=True, text=True, env=env, check=False,
         )
@@ -407,6 +522,13 @@ class WorkflowStructureTests(unittest.TestCase):
         ):
             self.assertIn(needle, self.quest_job)
         self.assertNotIn("upload-artifact", self.quest_job)
+
+    def test_plan_file_handoff_and_no_sigpipe(self) -> None:
+        self.assertIn('--plan-out "$RUNNER_TEMP/quest-plan.json"', self.quest_job)
+        self.assertIn('run --plan "$RUNNER_TEMP/quest-plan.json"', self.quest_job)
+        self.assertNotIn("QUESTS:", self.quest_job)
+        self.assertNotIn("head -n", self.comment_job)
+        self.assertIn("sed -n 1p", self.comment_job)
 
     def test_quest_job_skips_push(self) -> None:
         self.assertIn("github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'", self.quest_job)

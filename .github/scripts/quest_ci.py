@@ -3,8 +3,8 @@
 
 Stdlib-only Python 3.
 
-  quest_ci.py plan --base <ref> [--event <name>]
-  quest_ci.py run --quests "<ids>" --changed "<ids>" --out <dir> [--repo-root <path>]
+  quest_ci.py plan --base <ref> [--event <name>] [--plan-out <file>]
+  quest_ci.py run --plan <file> --out <dir> [--repo-root <path>]
 
 `plan` decides whether the quest jobs run and which quests are verified. `run` verifies each
 quest with `pnpm verify:quest <id>`, builds one Markdown report (job summary plus a sticky
@@ -30,7 +30,10 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 QUESTS_DIR = "coqui-next/tools/content-verification/quests"
-QUEST_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+# Mirrors the verifier (content-verification dev/quest/pack.ts): lowercase kebab case, <= 80 chars.
+QUEST_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+QUEST_ID_MAX = 80
+INVALID_REASON = "directory name must be lowercase kebab case (<=80 chars) to be verified"
 MARKER = "<!-- coqui-quest-flowchart -->"
 COMMENT_LIMIT = 60_000
 GATE_TOTAL = 7
@@ -47,6 +50,17 @@ QUEST_PATHS = (
     "coqui-next/tools/guardrails/test/quest-*",
     # QF10 WebGL2 visual QA.
     "coqui-next/e2e/town-visual-qa/**",
+    # QF05 room compiler and navmesh the spatial gate uses.
+    "coqui-next/tools/asset-pipeline/src/room-*",
+    "coqui-next/tools/asset-pipeline/test/room-*",
+    # Stage and world wiring.
+    "coqui-next/packages/core/wiring/**",
+    # Town quest sheet and stage view.
+    "coqui-next/packages/features/town/**",
+    # App stage start.
+    "coqui-next/apps/coqui/src/start/town-stage*",
+    # Dictionary quest-lint.mjs reads by default for lemma ranks.
+    "coqui/app/assets/dictionary/es-en.tsv",
     # World, content, contracts and testing packages the verifier compiles and plays.
     "coqui-next/packages/core/world/**",
     "coqui-next/packages/core/content/**",
@@ -74,15 +88,29 @@ def matches_quest_paths(path: str) -> bool:
     return any(fnmatch.fnmatchcase(path, pattern) for pattern in QUEST_PATHS)
 
 
-def discover_quests(repo_root: Path) -> list[str]:
+def valid_quest_id(name: str) -> bool:
+    return len(name) <= QUEST_ID_MAX and QUEST_ID_RE.match(name) is not None
+
+
+def discover_packs(repo_root: Path) -> tuple[list[str], list[str]]:
+    """Return (valid quest ids, invalid directory names): every directory directly in quests/.
+
+    A valid name is verified whether or not it has quest.json (the verifier reports what is
+    missing). Plain files are ignored.
+    """
     base = repo_root / QUESTS_DIR
     if not base.is_dir():
-        return []
-    found = []
+        return [], []
+    valid, invalid = [], []
     for child in base.iterdir():
-        if child.is_dir() and QUEST_ID_RE.match(child.name) and (child / "quest.json").is_file():
-            found.append(child.name)
-    return sorted(found)
+        if not child.is_dir():
+            continue
+        (valid if valid_quest_id(child.name) else invalid).append(child.name)
+    return sorted(valid), sorted(invalid)
+
+
+def discover_quests(repo_root: Path) -> list[str]:
+    return discover_packs(repo_root)[0]
 
 
 def changed_paths(repo_root: Path, base: str) -> list[str]:
@@ -115,7 +143,8 @@ def write_multiline_output(name: str, value: str) -> None:
 
 
 def plan(repo_root: Path, base: str, event: str) -> dict[str, object]:
-    quests = discover_quests(repo_root)
+    quests, invalid_dirs = discover_packs(repo_root)
+    invalid = [{"dir": d, "reason": INVALID_REASON} for d in invalid_dirs]
     matched: list[str] = []
     if event == "pull_request":
         paths = changed_paths(repo_root, base)
@@ -125,12 +154,15 @@ def plan(repo_root: Path, base: str, event: str) -> dict[str, object]:
             q for q in quests
             if any(p.startswith(f"{QUESTS_DIR}/{q}/") for p in paths)
         ]
-        comment = bool(changed) and run
+        invalid_changed = any(
+            p.startswith(f"{QUESTS_DIR}/{d}/") for p in paths for d in invalid_dirs
+        )
+        comment = run and (bool(changed) or invalid_changed)
     else:
         run = True
         changed = list(quests)
         comment = False
-    return {"run": run, "quests": quests, "changed_quests": changed, "comment": comment, "matched": matched}
+    return {"run": run, "quests": quests, "changed_quests": changed, "invalid": invalid, "comment": comment, "matched": matched}
 
 
 # ---------------------------------------------------------------------------------------
@@ -321,17 +353,29 @@ def build_markdown(results: list[dict], diagrams: dict[str, tuple[str | None, st
     return body, summary
 
 
-def run(repo_root: Path, quests: list[str], changed: list[str], out: Path) -> dict[str, object]:
+def invalid_result(entry: dict) -> dict:
+    name = str(entry.get("dir", ""))
+    return {
+        "id": name, "exit": 1, "report": None, "ok": False, "invalid": True,
+        "error": f"input · quest.id · quests/{name} — {entry.get('reason') or INVALID_REASON}",
+    }
+
+
+def run(repo_root: Path, plan_data: dict, out: Path) -> dict[str, object]:
     out.mkdir(parents=True, exist_ok=True)
+    quests = list(plan_data.get("quests") or [])
+    changed = list(plan_data.get("changed_quests") or [])
+    invalid = list(plan_data.get("invalid") or [])
     for quest_id in quests + changed:
-        if not QUEST_ID_RE.match(quest_id):
+        if not isinstance(quest_id, str) or not valid_quest_id(quest_id):
             raise ValueError(f"invalid quest id: {quest_id!r}")
-    if not quests:
+    if not quests and not invalid:
         message = "### Quest Factory: verify:quest\n\nNo quest packs were found, so nothing could be verified.\n"
         (out / "comment.md").write_text(message, encoding="utf-8")
         append_summary(message)
         return {"failed": True, "body": "", "results": []}
     results = [verify_quest(repo_root, q, out) for q in quests]
+    results += [invalid_result(e) for e in invalid if isinstance(e, dict)]
     diagrams = {q: flowchart(repo_root, q) for q in changed if q in quests}
     body, summary = build_markdown(results, diagrams, [q for q in changed if q in quests])
     (out / "comment.md").write_text(body, encoding="utf-8")
@@ -349,20 +393,16 @@ def append_summary(text: str) -> None:
 # ---------------------------------------------------------------------------------------
 
 
-def _ids(value: str) -> list[str]:
-    return value.split()
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     p_plan = sub.add_parser("plan")
     p_plan.add_argument("--base", required=True)
     p_plan.add_argument("--event", default=None)
+    p_plan.add_argument("--plan-out", default=None)
     p_plan.add_argument("--repo-root", default=str(REPO_ROOT))
     p_run = sub.add_parser("run")
-    p_run.add_argument("--quests", required=True)
-    p_run.add_argument("--changed", default="")
+    p_run.add_argument("--plan", required=True)
     p_run.add_argument("--out", required=True)
     p_run.add_argument("--repo-root", default=str(REPO_ROOT))
     try:
@@ -378,19 +418,25 @@ def main(argv: list[str] | None = None) -> int:
             write_output("quests", " ".join(result["quests"]))
             write_output("changed_quests", " ".join(result["changed_quests"]))
             write_output("comment", "true" if result["comment"] else "false")
+            if args.plan_out:
+                keys = ("quests", "changed_quests", "invalid", "comment", "run")
+                Path(args.plan_out).write_text(
+                    json.dumps({k: result[k] for k in keys}, indent=2) + "\n", encoding="utf-8")
             print(
                 f"quest plan: event={event} run={str(result['run']).lower()} "
                 f"quests=[{' '.join(result['quests'])}] changed=[{' '.join(result['changed_quests'])}] "
+                f"invalid=[{' '.join(e['dir'] for e in result['invalid'])}] "
                 f"comment={str(result['comment']).lower()}"
             )
             for path in result["matched"][:20]:
                 print(f"  matched: {path}")
             return 0
-        outcome = run(root, _ids(args.quests), _ids(args.changed), Path(args.out))
+        plan_data = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+        outcome = run(root, plan_data, Path(args.out))
         write_output("failed", "true" if outcome["failed"] else "false")
         if outcome["body"]:
             write_multiline_output("body", outcome["body"])
-        if not _ids(args.quests):
+        if not outcome["results"]:
             print("quest run: no quest packs found", file=sys.stderr)
         for r in outcome["results"]:
             print(f"quest {r['id']}: {'pass' if r['ok'] else 'FAIL'}")
