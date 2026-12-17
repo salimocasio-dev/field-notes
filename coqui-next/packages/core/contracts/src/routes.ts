@@ -1,4 +1,9 @@
-// routes.dart: AppRoute. StageExamRoute carries a check.dart type and is not ported.
+// routes.dart: AppRoute and AppNavigator.
+// StageExamRoute is published on its own, below, not as a member of `AppRoute`: the app's
+// exhaustive route handling would stop compiling until it handles the new route (see the
+// request to the app). Until then a screen that can open it takes `AppRoute | StageExamRoute`.
+import { checkLevelFromStageSlug, type ExamStage } from './check';
+
 /** Where the app can go; `type` is the Dart class name. */
 export type AppRoute =
   /** A story, played, or told straight through (`listen`). */
@@ -27,4 +32,23 @@ export type AppRoute =
 export interface AppNavigator {
   go(route: AppRoute): void;
   back(): void;
+}
+
+// routes.dart: StageExamRoute
+/** The exam that ends a stage; `type` is the Dart class name. */
+export interface StageExamRoute {
+  readonly type: 'stageExamRoute';
+  readonly stage: ExamStage;
+}
+
+export function stageExamRoute(stage: ExamStage): StageExamRoute {
+  return { type: 'stageExamRoute', stage };
+}
+
+/** Whether `route` is a stage exam route naming a real stage. */
+export function isStageExamRoute(route: { readonly type: string }): route is StageExamRoute {
+  return (
+    route.type === 'stageExamRoute' &&
+    checkLevelFromStageSlug((route as { readonly stage?: unknown }).stage as string) !== null
+  );
 }
