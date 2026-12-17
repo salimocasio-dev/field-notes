@@ -76,7 +76,7 @@ export async function lintWorkspace() {
     const name = key || "(root)";
     total += files.length;
     process.stdout.write(`check:lint: ${name} (${files.length} files)\n`);
-    const run = spawnSync(process.execPath, [eslintBin, "--max-warnings=0", ...files], {
+    const run = spawnSync(process.execPath, [eslintBin, "--max-warnings=0", "--", ...files], {
       cwd: root,
       stdio: "inherit",
       env: process.env,
