@@ -920,7 +920,54 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
       ),
     ).toBe(false);
 
-    // 2. WrappedAppTownEngine + LocalFamilyHouseRunner: second wrong speech also sets lastSpeechAccepted = false!
+    // 2. WrappedAppTownEngine + LocalFamilyHouseRunner:
+    //    - Correct "mami" at q0SayMami (where reducer returns spoken=null) reports accepted = true!
+    const mamiSave = makeKidTownSave({
+      currentBuildingId: 'family_house',
+      currentRoomId: 'family_house_front',
+      worldFlags: {
+        characterCreated: true,
+        lifeStage: 'a1_kid',
+        movedOut: false,
+        a1Stage: 'a1_1',
+        'quest.family_house': {
+          questNumber: 0,
+          scriptState: {
+            scriptVersion: 4,
+            step: 'q0SayMami',
+            headlessPhase: 'turn',
+            headlessBeats: [],
+          },
+        },
+      },
+    });
+    const mamiEnv = createTownTestEnv({ pack, initialSave: mamiSave });
+    const wrappedMami = new WrappedAppTownEngine(mamiEnv.townEngine, mamiSave);
+    const mamiRunner = new LocalFamilyHouseRunner();
+    const mamiDeps = {
+      engine: wrappedMami,
+      pack,
+      progress: mamiEnv.progressStore,
+      store: mamiEnv.townSpaceStore,
+      clock: mamiEnv.host.clock,
+      rng: mamiEnv.services.rng,
+    };
+    const mamiBefore = wrappedMami.exportSave();
+    const mamiView = mamiRunner.view(mamiDeps);
+    expect(mamiView?.canSpeak).toBe(true);
+    if (mamiView !== null) {
+      expect(
+        mamiRunner.apply(mamiDeps, mamiView.cue, {
+          kind: 'speech',
+          result: { alternatives: ['mami'], error: null, msToSound: 100, confidence: 0.98 },
+        }),
+      ).toBe(true);
+    }
+    expect(
+      wasFamilyHouseSpeechAccepted(pack, 'q0SayMami', mamiBefore, wrappedMami.exportSave()),
+    ).toBe(true);
+
+    //    - 1st and 2nd wrong speech on q1MeetAbuela both report accepted = false!
     const wrappedSave = makeLap2Save();
     const wrappedEnv = createTownTestEnv({
       pack,
@@ -937,12 +984,15 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
       clock: wrappedEnv.host.clock,
       rng: wrappedEnv.services.rng,
     };
+    const w1Before = wrapped.exportSave();
     const w1 = runner.view(deps);
     expect(w1?.canSpeak).toBe(true);
     if (w1 !== null) {
       expect(runner.apply(deps, w1.cue, { kind: 'speech', result: wrongResult })).toBe(true);
     }
-    expect(runner.lastSpeechAccepted).toBe(false);
+    expect(
+      wasFamilyHouseSpeechAccepted(pack, 'q1MeetAbuela', w1Before, wrapped.exportSave()),
+    ).toBe(false);
     while (runner.view(deps)?.playback != null) {
       const view = runner.view(deps);
       if (view === null || view.playback === null) break;
@@ -952,11 +1002,14 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
         clipId: view.playback.clipId,
       });
     }
+    const w2Before = wrapped.exportSave();
     const w2 = runner.view(deps);
     expect(w2?.canSpeak).toBe(true);
     if (w2 !== null) {
       expect(runner.apply(deps, w2.cue, { kind: 'speech', result: wrongResult })).toBe(true);
     }
-    expect(runner.lastSpeechAccepted).toBe(false);
+    expect(
+      wasFamilyHouseSpeechAccepted(pack, 'q1MeetAbuela', w2Before, wrapped.exportSave()),
+    ).toBe(false);
   });
 });

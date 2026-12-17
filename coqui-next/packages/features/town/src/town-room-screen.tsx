@@ -86,6 +86,7 @@ export interface TownRoomScreenProps {
   readonly onStartGrowUp: () => void;
 }
 
+// Reads the engine save whenever `localHouseRevision` ticks (feature-only writes emit no snapshot).
 function readSaveAtRevision(engine: ReturnType<typeof useTownEngine>, revision: number): TownSave {
   if (!Number.isFinite(revision)) throw new RangeError('Invalid local house revision');
   return engine.exportSave();
@@ -636,29 +637,35 @@ export function TownRoomScreen({
     }
 
     setSpeechUnavailableMessage(null);
-    setIsListeningSpeech(true);
-    const turn = speechListener.listen({
-      locale: pack.language.recognitionLocale,
-      limitMs: 6000,
-      maxAlternatives: 5,
-    });
+    let turn: SpeechTurn;
+    try {
+      turn = speechListener.listen({
+        locale: pack.language.recognitionLocale,
+        limitMs: 6000,
+        maxAlternatives: 5,
+      });
+    } catch {
+      setSpeechUnavailableMessage(TOWN_WORDING.micUnavailable);
+      return;
+    }
     activeSpeechTurnRef.current = turn;
+    setIsListeningSpeech(true);
     let result: SpeechResult;
     try {
       result = await turn.result;
     } catch {
       if (activeSpeechTurnRef.current === turn) {
         activeSpeechTurnRef.current = null;
+        setIsListeningSpeech(false);
         setSpeechUnavailableMessage(TOWN_WORDING.micUnavailable);
       }
-      setIsListeningSpeech(false);
       return;
     }
-    setIsListeningSpeech(false);
     if (activeSpeechTurnRef.current !== turn) {
       return;
     }
     activeSpeechTurnRef.current = null;
+    setIsListeningSpeech(false);
 
     let isCorrect = false;
     if (familyHouse?.canSpeak === true) {
@@ -668,10 +675,12 @@ export function TownRoomScreen({
         result,
       });
       if (handled) {
-        isCorrect =
-          nativeFamilyHouse === null
-            ? localHouseRunner.lastSpeechAccepted
-            : wasFamilyHouseSpeechAccepted(pack, familyHouse.step, beforeSave, engine.exportSave());
+        isCorrect = wasFamilyHouseSpeechAccepted(
+          pack,
+          familyHouse.step,
+          beforeSave,
+          engine.exportSave(),
+        );
       }
     } else {
       const event = engine.dispatch({ type: 'submitSpeech', result });
@@ -700,8 +709,6 @@ export function TownRoomScreen({
     engine,
     familyHouse,
     handlePlayClip,
-    localHouseRunner,
-    nativeFamilyHouse,
     pack,
     setFamilyHouseSpeech,
     speechListener,

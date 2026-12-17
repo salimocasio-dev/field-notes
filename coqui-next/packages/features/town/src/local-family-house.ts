@@ -350,12 +350,7 @@ export class LocalFamilyHouseRunner {
   #state: FamilyHouseState | null = null;
   #cue: object = Object.freeze({});
   #speechAvailable = true;
-  #lastSpeechAccepted = false;
   readonly #listeners = new Set<() => void>();
-
-  get lastSpeechAccepted(): boolean {
-    return this.#lastSpeechAccepted;
-  }
 
   subscribe(listener: () => void): () => void {
     this.#listeners.add(listener);
@@ -483,9 +478,6 @@ export class LocalFamilyHouseRunner {
           }
         : undefined;
     const result = reduceFamilyHouse(context, state, input, random);
-    if (input.kind === 'speech') {
-      this.#lastSpeechAccepted = result !== null && result.spoken !== null;
-    }
     if (result === null) return false;
     this.commit(deps, state, result);
     return true;
