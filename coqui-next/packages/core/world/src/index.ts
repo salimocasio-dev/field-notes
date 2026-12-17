@@ -39,3 +39,10 @@ export {
 export { type FamilyHouseOptions, type FamilyHouseView } from './family-house-session';
 export { validateFamilyHouseGraph, type FamilyHouseGraphIssue, type FamilyHouseGraphReport } from './family-house-validate';
 export { type A1StageExamHandoff, type TownMoveOut } from './graduation';
+export {
+  QuestCompileError, type CompileQuestInput, type QuestAnchor, type QuestAnchorLocation,
+  type QuestEntityOverride, type QuestSpawn, type QuestWalkability,
+} from './quest-definition';
+export { compileQuest, type CompiledQuest, type QuestPlayerView, type QuestSnapshot } from './quest-machine';
+export { type QuestAction, type QuestEvent, type QuestObjective, type QuestProgress, type QuestState } from './quest-model';
+export { solveQuest, type QuestSolveError, type QuestSolveResult, type SolveQuestOptions } from './quest-solver';
