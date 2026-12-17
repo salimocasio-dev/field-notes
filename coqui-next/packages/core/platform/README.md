@@ -206,9 +206,11 @@ The order of a start, each step checked again before the next:
 
 1. The microphone (`coordinator.call.start()`). A refusal ends the start here.
 2. The audio engine. It resolves only when both worklets loaded, the audio context is running
-   (`resume()` worked) and the capture worklet said `ready`, all within 3 seconds. A resampler that
-   cannot start (`no-resampler`), a timeout or a refused resume ends the start here, before any
-   ticket is asked for. A capture error after that ends the call.
+   (`resume()` worked) and the capture worklet said `ready`, all within one 5 second deadline that
+   starts before the first module loads. A capture error at any time (`no-resampler`, or the
+   node's `processorerror`), a timeout or a refused resume ends the start here, before any ticket
+   is asked for; after the start it ends the call. A failed start's cleanup is bounded at 500 ms,
+   so the microphone is always released.
 3. The call ticket from the call server.
 4. A fresh credential and a fresh App Check token for the auth frame.
 5. The call socket opens, and the **first frame** is `auth`, which the relay needs within 5 seconds.
@@ -223,7 +225,9 @@ cancels a microphone request that has not been answered (no permission prompt st
 not, and a stream that opens late is stopped), a stalled worklet load or resume (the context is
 closed) and the ticket request (no POST is sent after a hang-up). A `start()` that replaces a
 running call announces that call's `ended` at once and can itself be ended while the old call is
-still being stopped. The server's `ended` frame ends the call at once, without waiting for the
+still being stopped. If the microphone track ends (it is unplugged, or the system takes it), the coordinator ends the
+call's audio as `interrupted`, and a start whose track is gone asks for no ticket. The server's
+`ended` frame ends the call at once, without waiting for the
 socket to close.
 
 ### Socket wire v1

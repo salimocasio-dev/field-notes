@@ -70,6 +70,7 @@ class FakeContext {
 }
 
 class FakeNode {
+  onprocessorerror: (() => void) | null = null;
   port: { onmessage: ((event: { data: unknown }) => void) | null } = { onmessage: null };
   disconnected = 0;
   connect(): void {
@@ -326,6 +327,75 @@ describe('a load failure', () => {
     const { context, start } = setup('ready', { signal: abort.signal });
     await expect(start()).rejects.toBeInstanceOf(CallAudioLoadError);
     expect(context.modules).toEqual([]);
+  });
+
+  it('ready and then an error while resume is pending rejects, with the context closed', async () => {
+    const { context, nodes, start } = setup('silent');
+    let resume: () => void = () => undefined;
+    context.resume = () =>
+      new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+    const result = start().catch((caught: unknown) => caught);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    nodes[0]?.emit({ ready: true });
+    nodes[0]?.emit({ error: 'no-resampler' });
+    resume();
+    expect(await result).toBeInstanceOf(CallAudioLoadError);
+    expect(context.closed).toBe(1);
+  });
+
+  it('a processor error while the call is live is fatal', async () => {
+    let fatal = 0;
+    const { nodes, start } = setup('ready', {
+      onFatal: () => {
+        fatal++;
+      },
+    });
+    await start();
+    nodes[0]?.onprocessorerror?.();
+    expect(fatal).toBe(1);
+  });
+
+  it('a processor error before the start is over rejects', async () => {
+    const { nodes, start, context } = setup('silent');
+    let resume: () => void = () => undefined;
+    context.resume = () =>
+      new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+    const result = start().catch((caught: unknown) => caught);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    nodes[0]?.emit({ ready: true });
+    nodes[0]?.onprocessorerror?.();
+    resume();
+    expect(await result).toBeInstanceOf(CallAudioLoadError);
+  });
+
+  it('one deadline covers a stalled module load', async () => {
+    const { context, start, timers } = setup();
+    context.hangModule = 'libsamplerate';
+    const result = start().catch((caught: unknown) => caught);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(timers).toHaveLength(1);
+    timers[0]?.();
+    expect(await result).toBeInstanceOf(CallAudioLoadError);
+    expect(context.closed).toBe(1);
+  });
+
+  it('a close that hangs after a failed start does not hold the rejection', async () => {
+    const { context, start, timers } = setup('error');
+    context.close = () => {
+      context.closed++;
+      return new Promise<void>(() => undefined);
+    };
+    const result = start().catch((caught: unknown) => caught);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // the deadline timer, then the 500 ms bound on the cleanup
+    expect(timers.length).toBe(2);
+    timers[1]?.();
+    expect(await result).toBeInstanceOf(CallAudioLoadError);
+    expect(context.closed).toBe(1);
   });
 
   it('an app base on another origin than the page is a load failure too', async () => {

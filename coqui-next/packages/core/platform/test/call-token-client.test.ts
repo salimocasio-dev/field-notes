@@ -358,6 +358,73 @@ describe('cancellation', () => {
   });
 });
 
+describe('cancellation while a provider is stalled', () => {
+  it('an abort while App Check stalls rejects at once and leaves nothing pending', async () => {
+    const listeners = { added: 0, removed: 0 };
+    const abortFn: { run: () => void } = { run: () => undefined };
+    const signal = {
+      aborted: false,
+      addEventListener: (_type: string, fn: () => void) => {
+        listeners.added++;
+        abortFn.run = fn;
+      },
+      removeEventListener: () => {
+        listeners.removed++;
+      },
+    } as unknown as AbortSignal;
+    const timers = { started: 0, cancelled: 0 };
+    const { source, seen } = setup(() => json(200, GOOD), {
+      appCheck: { limitedUseToken: () => new Promise<string>(() => undefined) },
+      startTimer: () => {
+        timers.started++;
+        return () => {
+          timers.cancelled++;
+        };
+      },
+    });
+    const work = failure(source.fetchToken(brief, { signal }));
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(listeners.added).toBe(1);
+    abortFn.run();
+    const error = await work;
+    expect([error.kind, error.message]).toEqual(['failed', 'The call could not start.']);
+    expect(seen).toHaveLength(0);
+    expect(listeners.removed).toBe(1);
+    expect([timers.started, timers.cancelled]).toEqual([1, 1]);
+    noSecrets(error);
+  });
+
+  it('a stalled credential is ended by the time limit', async () => {
+    let fire: () => void = () => undefined;
+    const { source } = setup(() => json(200, GOOD), {
+      credentials: { credential: () => new Promise<string | null>(() => undefined) },
+      startTimer: (_ms, run) => {
+        fire = run;
+        return () => undefined;
+      },
+    });
+    const work = failure(source.fetchToken(brief));
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    fire();
+    expect((await work).kind).toBe('failed');
+  });
+
+  it('listener and timer are cleaned up after a success too', async () => {
+    const abort = new AbortController();
+    const timers = { started: 0, cancelled: 0 };
+    const { source } = setup(() => json(200, GOOD), {
+      startTimer: () => {
+        timers.started++;
+        return () => {
+          timers.cancelled++;
+        };
+      },
+    });
+    await source.fetchToken(brief, { signal: abort.signal });
+    expect([timers.started, timers.cancelled]).toEqual([1, 1]);
+  });
+});
+
 describe('the host rules', () => {
   it('normalizes hosts', () => {
     expect(normalizedHost(new URL('wss://Calls.Test./x'))).toBe('calls.test');

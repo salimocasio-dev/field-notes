@@ -19,16 +19,12 @@ import {
   type AudioActivityKind,
   type AudioLease,
   type AudioState,
-  type EndReason,
 } from './audio-slot';
 import { GraphClipPlayer, type ClipLookup, type FetchBytes } from './clip-player';
 import {
-  captureError,
   createMicCaptureSource,
-  type CaptureError,
   type MediaDevicesLike,
   type MicCaptureSource,
-  type OpenMic,
 } from './mic-capture';
 import {
   nativeAudioSessionPlugin,
@@ -39,11 +35,12 @@ import {
   type NativeSpeechPlugin,
   type NativeVoicePlugin,
 } from './native-audio-plugins';
+import { MicActivities, type CallAudio, type MicCapture } from './mic-activity';
 import { PhoneSpeech } from './native-recognizer';
 import { NativeSynthesizer, SynthesisPhoneVoice } from './phone-voice';
 import { assertRate, SoundCore } from './sound-core';
 import { classifySpeechError, type ClassifiedSpeechResult } from './speech-errors';
-import { deferred, startTimeout, within, type Deferred, type StartTimer } from './timers';
+import { deferred, startTimeout, within, type StartTimer } from './timers';
 import { createWebPhoneVoice } from './web-phone-voice';
 import { createWebSpeechListener, type BrowserRecognitionClass } from './web-recognizer';
 
@@ -78,37 +75,12 @@ export interface AudioStats {
   readonly liveMicTracks: number;
 }
 
-export type CaptureResult =
-  | { readonly ok: true; readonly stream: MediaStream; stop(): Promise<void> }
-  | { readonly ok: false; readonly error: CaptureError };
-
-export interface MicCapture {
-  /** Never rejects. */
-  start(): Promise<CaptureResult>;
-}
-
-export type CallAudioResult =
-  | {
-      readonly ok: true;
-      readonly stream: MediaStream;
-      /** Resolves only when the coordinator ends the call's audio itself; never after `stop()`. */
-      readonly ended: Promise<EndReason>;
-      stop(): Promise<void>;
-    }
-  | { readonly ok: false; readonly error: CaptureError };
-
-export interface CallAudio {
-  /**
-   * Never rejects. When `signal` aborts before the result is in, the activity is cancelled at
-   * once (no permission prompt starts if it had not) and the result is `{ ok: false, error:
-   * 'aborted' }`; a microphone that opens after that is stopped and its lease released.
-   */
-  start(signal?: AbortSignal): Promise<CallAudioResult>;
-}
-
-type MicOutcome =
-  | { readonly ok: true; readonly mic: OpenMic; readonly lease: AudioLease }
-  | { readonly ok: false; readonly error: CaptureError };
+export type {
+  CallAudio,
+  CallAudioResult,
+  CaptureResult,
+  MicCapture,
+} from './mic-activity';
 
 export interface AudioCoordinator {
   readonly state: AudioState;
@@ -222,8 +194,21 @@ class Coordinator implements AudioCoordinator {
         return Promise.resolve();
       },
     };
-    this.mic = { start: () => this.startCapture() };
-    this.call = { start: (signal) => this.startCall(signal) };
+    const mics = new MicActivities({
+      slot: this.slot,
+      capture: this.capture,
+      setMode: (mode) => this.setMode(mode),
+      mayAsk: () => this.countCapturePermission(),
+      asking: (lease, request) => this.askingPermission(lease, request),
+      settle: (lease, deliver) => {
+        this.settle(lease, deliver);
+      },
+      granted: () => {
+        this.micKnownGranted = true;
+      },
+    });
+    this.mic = { start: () => mics.startCapture() };
+    this.call = { start: (signal) => mics.startCall(signal) };
     this.listenToSystem();
   }
 
@@ -542,111 +527,6 @@ class Coordinator implements AudioCoordinator {
       },
     );
     return done.promise;
-  }
-
-  private startCapture(): Promise<CaptureResult> {
-    return this.requestMic('capture', () => undefined, undefined).then(
-      (outcome): CaptureResult =>
-        outcome.ok
-          ? {
-              ok: true,
-              stream: outcome.mic.stream,
-              stop: () => {
-                outcome.mic.stop();
-                return outcome.lease.release();
-              },
-            }
-          : outcome,
-    );
-  }
-
-  private startCall(signal: AbortSignal | undefined): Promise<CallAudioResult> {
-    const ended = deferred<EndReason>();
-    return this.requestMic(
-      'call',
-      (why) => {
-        ended.resolve(why);
-      },
-      signal,
-    ).then(
-      (outcome): CallAudioResult =>
-        outcome.ok
-          ? {
-              ok: true,
-              stream: outcome.mic.stream,
-              ended: ended.promise,
-              stop: () => {
-                outcome.mic.stop();
-                return outcome.lease.release();
-              },
-            }
-          : outcome,
-    );
-  }
-
-  // One duplex microphone activity. `onEnded` hears of the slot ending it after it started.
-  private requestMic(
-    kind: 'capture' | 'call',
-    onEnded: (why: EndReason) => void,
-    signal: AbortSignal | undefined,
-  ): Promise<MicOutcome> {
-    const done = deferred<MicOutcome>();
-    if (signal?.aborted === true) return Promise.resolve({ ok: false, error: 'aborted' });
-    const activity = this.slot.request(
-      kind,
-      (lease) => {
-        const holder: { mic: OpenMic | null } = { mic: null };
-        void this.openMic(lease, holder, done);
-        return () => {
-          holder.mic?.stop();
-        };
-      },
-      (why) => {
-        done.resolve({ ok: false, error: 'aborted' });
-        onEnded(why);
-      },
-    );
-    if (signal !== undefined) {
-      // an abort ends the activity now: its pending mic request is dropped when it answers
-      const abort = (): void => {
-        this.slot.cancel(activity);
-        done.resolve({ ok: false, error: 'aborted' });
-      };
-      signal.addEventListener('abort', abort, { once: true });
-      void done.promise.then(() => {
-        signal.removeEventListener('abort', abort);
-      });
-    }
-    return done.promise;
-  }
-
-  private async openMic(
-    lease: AudioLease,
-    holder: { mic: OpenMic | null },
-    done: Deferred<MicOutcome>,
-  ): Promise<void> {
-    await this.setMode('duplex');
-    if (!lease.current()) return;
-    const mayAsk = await this.countCapturePermission();
-    if (!lease.current()) return;
-    let mic: OpenMic;
-    try {
-      const open = () => this.capture.open();
-      mic = await (mayAsk ? this.askingPermission(lease, open) : open());
-    } catch (error) {
-      this.settle(lease, () => {
-        done.resolve({ ok: false, error: captureError(error) });
-      });
-      return;
-    }
-    if (!lease.current()) {
-      mic.stop();
-      this.slot.dropStale();
-      return;
-    }
-    holder.mic = mic;
-    this.micKnownGranted = true;
-    done.resolve({ ok: true, mic, lease });
   }
 
   // Whether opening the mic may ask the learner; such a request is counted.

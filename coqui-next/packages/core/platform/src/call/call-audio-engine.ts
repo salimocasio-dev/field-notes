@@ -2,7 +2,7 @@
 // self-hosted capture worklet), and Danny's 16 kHz chunks to the speaker, queued back to back.
 // Nothing here talks to the network; the session decides what is sent.
 import { libsampleratePath } from '../audio/elevenlabs-assets';
-import { deferred, startTimeout, type StartTimer } from '../audio/timers';
+import { deferred, startTimeout, within, type StartTimer } from '../audio/timers';
 import { pcmCaptureWorkletPath } from './call-assets';
 import { CALL_CHUNK_SAMPLES, CALL_PCM_SAMPLE_RATE } from './call-wire';
 
@@ -48,7 +48,7 @@ export interface CallAudioEngine {
 
 export interface WebCallAudioEngineOptions {
   appBase: string;
-  /** The longest the context may take to run and the worklet to be ready. Default 3000. */
+  /** The one deadline for loading both modules, resuming the context and `ready`. Default 5000. */
   readyTimeoutMs?: number;
   startTimer?: StartTimer;
   makeContext?: () => AudioContext;
@@ -88,6 +88,9 @@ class WebCallAudioRun implements CallAudioRun {
   /** The worklet posted `ready`, or an error before it (`failed`). */
   readonly readiness = deferred<'ready' | 'failed'>();
   private started = false;
+  /** A capture error was seen, at any time from the node's creation: the audio cannot be trusted. */
+  private fatal = false;
+  private readonly onFatal: () => void;
 
   constructor(
     private readonly context: AudioContext,
@@ -97,6 +100,10 @@ class WebCallAudioRun implements CallAudioRun {
     onChunk: (pcm: Int16Array) => void,
     onFatal: () => void,
   ) {
+    this.onFatal = onFatal;
+    node.onprocessorerror = () => {
+      this.latchFatal();
+    };
     node.port.onmessage = (event: MessageEvent<unknown>) => {
       const data = event.data;
       if (typeof data !== 'object' || data === null) return;
@@ -111,8 +118,7 @@ class WebCallAudioRun implements CallAudioRun {
         return;
       }
       if (typeof error === 'string') {
-        if (this.started && this.stopped === null) onFatal();
-        else this.readiness.resolve('failed');
+        this.latchFatal();
         return;
       }
       if (!(pcm instanceof ArrayBuffer) || pcm.byteLength % 2 !== 0) return;
@@ -125,9 +131,20 @@ class WebCallAudioRun implements CallAudioRun {
     };
   }
 
-  /** The start is over: a later worklet error is fatal to the call. */
+  private latchFatal(): void {
+    this.fatal = true;
+    this.readiness.resolve('failed');
+    if (this.started && this.stopped === null) this.onFatal();
+  }
+
+  get failed(): boolean {
+    return this.fatal;
+  }
+
+  /** The start is over: a fatal error from now on ends the call, also one latched just before. */
   markStarted(): void {
     this.started = true;
+    if (this.fatal && this.stopped === null) this.onFatal();
   }
 
   play(pcm: Int16Array): void {
@@ -211,23 +228,31 @@ class WebCallAudioRun implements CallAudioRun {
   }
 }
 
+const CLEANUP_MS = 500;
+
 export function createWebCallAudioEngine(options: WebCallAudioEngineOptions): CallAudioEngine {
   const startTimer = options.startTimer ?? startTimeout;
-  const readyTimeoutMs = options.readyTimeoutMs ?? 3000;
+  const readyTimeoutMs = options.readyTimeoutMs ?? 5000;
   return {
     async start(stream, onChunk, startOptions = {}) {
       const { signal, onFatal = () => undefined } = startOptions;
       let context: AudioContext | null = null;
       let run: WebCallAudioRun | null = null;
       const aborted = deferred<'aborted'>();
+      const timeout = deferred<'timeout'>();
       const onAbort = (): void => {
         // a hung addModule or resume ends here; the catch below closes the context
         aborted.resolve('aborted');
       };
-      // The wait for `work` ends at an abort; the work itself may never settle.
+      // One deadline for the whole start, from before the first module loads.
+      const cancelTimer = startTimer(readyTimeoutMs, () => {
+        timeout.resolve('timeout');
+      });
+      // The wait for `work` ends at an abort or the deadline; the work itself may never settle.
       const until = async <T>(work: Promise<T>): Promise<T> => {
-        const first = await Promise.race([work, aborted.promise]);
-        if (first === 'aborted') throw new CallAudioLoadError();
+        const first = await Promise.race([work, aborted.promise, timeout.promise]);
+        if (first === 'aborted' || first === 'timeout') throw new CallAudioLoadError();
+        if (run?.failed === true) throw new CallAudioLoadError();
         return first;
       };
       try {
@@ -259,34 +284,26 @@ export function createWebCallAudioEngine(options: WebCallAudioEngineOptions): Ca
         source.connect(node);
         node.connect(made.destination);
         gain.connect(made.destination);
-        // the context runs and the worklet can take audio, both within the time allowed
-        const timeout = deferred<'timeout'>();
-        const cancelTimer = startTimer(readyTimeoutMs, () => {
-          timeout.resolve('timeout');
-        });
-        try {
-          const resumed = made.resume().then(() => 'resumed' as const);
-          const first = await until(
-            Promise.race([Promise.all([resumed, current.readiness.promise]), timeout.promise]),
-          );
-          if (first === 'timeout') throw new CallAudioLoadError();
-          if (first[1] !== 'ready' || made.state !== 'running') throw new CallAudioLoadError();
-        } finally {
-          cancelTimer();
+        // the context runs and the worklet can take audio, and no capture error was seen
+        const resumed = made.resume().then(() => 'resumed' as const);
+        const [, readiness] = await until(Promise.all([resumed, current.readiness.promise]));
+        if (readiness !== 'ready' || made.state !== 'running' || current.failed) {
+          throw new CallAudioLoadError();
         }
-        current.markStarted();
+        cancelTimer();
         signal?.removeEventListener('abort', onAbort);
+        current.markStarted();
         return current;
       } catch {
+        cancelTimer();
         signal?.removeEventListener('abort', onAbort);
-        if (run !== null) await run.stop();
-        else {
-          try {
-            await context?.close();
-          } catch {
-            // nothing to close
-          }
-        }
+        // closing is bounded: a close that hangs must not keep the microphone
+        await within(
+          Promise.resolve().then(() => (run === null ? context?.close() : run.stop())),
+          CLEANUP_MS,
+          undefined,
+          startTimer,
+        );
         throw new CallAudioLoadError();
       }
     },

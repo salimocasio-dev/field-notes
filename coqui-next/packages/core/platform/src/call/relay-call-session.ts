@@ -82,16 +82,16 @@ class RelayCallSession implements CallSession {
   }
 
   async start(brief: CallBrief, variables: Readonly<Record<string, string>>): Promise<void> {
-    // The new run is the session's before the old one is waited for, so a hang-up during that
-    // wait ends the new run. The old call's `ended` is delivered while it is still current.
+    // The new run is the session's before anything is announced or waited for: a listener of the
+    // old call's `ended`, or a hang-up during its stop, ends the new run.
     const previous = this.current;
     const run = newRun();
+    this.current = run;
     let previousDone: Promise<void> | null = null;
     if (previous !== null) {
       previous.userEnded = true;
       previousDone = this.finish(previous, 'user', true);
     }
-    this.current = run;
     try {
       if (previousDone !== null) await this.step(run, previousDone);
       this.guard(run);
@@ -149,7 +149,8 @@ class RelayCallSession implements CallSession {
   // is over by then. Anything else stops as soon as the run ends, also in the middle of a dispatch.
   private emit(run: Run, event: CallEvent, final = false): void {
     const ended = (): boolean => run.over || run.silenced || this.current !== run;
-    if (this.current !== run || run.silenced) return;
+    // a run's own last event is delivered even when a replacement is current already
+    if (run.silenced || (!final && this.current !== run)) return;
     for (const listener of [...this.listeners]) {
       if (!final && ended()) return;
       try {
@@ -177,6 +178,20 @@ class RelayCallSession implements CallSession {
     return value as T;
   }
 
+  // Starts one operation only while the run is this call's, and observes its promise so that a
+  // rejection after a hang-up is never unhandled.
+  private operate<T>(run: Run, start: () => Promise<T>): Promise<T> {
+    this.guard(run);
+    let work: Promise<T>;
+    try {
+      work = start();
+    } catch (error) {
+      work = Promise.reject(error instanceof Error ? error : new Error('failed'));
+    }
+    work.catch(() => undefined);
+    return this.step(run, work);
+  }
+
   private guard(run: Run): void {
     if (run.failure !== null) throw run.failure;
     if (run.over) throw STOPPED;
@@ -194,14 +209,15 @@ class RelayCallSession implements CallSession {
   ): Promise<void> {
     const { signal } = run.abort;
     // 1. the microphone
-    const micStart = this.options.audio.start(signal).then((result) => {
-      if (result.ok) {
-        run.mic = result;
-        if (run.over) void this.stopResources(run);
-      }
-      return result;
-    });
-    const mic = await this.step(run, micStart);
+    const mic = await this.operate(run, () =>
+      this.options.audio.start(signal).then((result) => {
+        if (result.ok) {
+          run.mic = result;
+          if (run.over) void this.stopResources(run);
+        }
+        return result;
+      }),
+    );
     if (!mic.ok) {
       throw mic.error === 'not-allowed'
         ? new CallStartError('microphone', 'The microphone was refused.', 'NotAllowedError')
@@ -212,34 +228,38 @@ class RelayCallSession implements CallSession {
     });
     // 2. the audio engine: it resolves only when the capture can take audio
     try {
-      const engineStart = this.options.engine
-        .start(
-          mic.stream,
-          (pcm) => {
-            if (run.live && !run.over) this.trySend(run, encodeAudio(pcm));
-          },
-          {
-            signal,
-            onFatal: () => {
-              this.captureFailed(run);
+      await this.operate(run, () =>
+        this.options.engine
+          .start(
+            mic.stream,
+            (pcm) => {
+              if (run.live && !run.over) this.trySend(run, encodeAudio(pcm));
             },
-          },
-        )
-        .then((engineRun) => {
-          run.engineRun = engineRun;
-          if (run.over) void this.stopResources(run);
-          return engineRun;
-        });
-      await this.step(run, engineStart);
+            {
+              signal,
+              onFatal: () => {
+                this.captureFailed(run);
+              },
+            },
+          )
+          .then((engineRun) => {
+            run.engineRun = engineRun;
+            if (run.over) void this.stopResources(run);
+            return engineRun;
+          }),
+      );
     } catch (error) {
       if (error === STOPPED || error === run.failure) throw error;
       throw new CallStartError('library', 'The call audio did not load.');
     }
+    // the learner's voice must still be there: a lost track means a silent call
+    if (!mic.stream.getAudioTracks().some((track) => track.readyState === 'live')) {
+      throw new CallStartError('failed', 'The microphone could not open.');
+    }
     // 3. the ticket
     let token: CallToken;
     try {
-      token = await this.step(
-        run,
+      token = await this.operate(run, () =>
         this.options.tokenSource.fetchToken(brief, {
           wordsOpen: wordList(variables['words_open']),
           wordsHeard: wordList(variables['words_heard']),
@@ -257,8 +277,8 @@ class RelayCallSession implements CallSession {
     const signedUrl = checkSignedUrl(token.signedUrl, this.options.tokenUrl);
     if (signedUrl === null) throw new CallStartError('failed', CANNOT_CONNECT);
     // 4. who is calling and from which app, before the socket opens
-    const credential = await this.step(run, this.credential());
-    const appCheck = await this.step(run, this.appCheckToken());
+    const credential = await this.operate(run, () => this.credential());
+    const appCheck = await this.operate(run, () => this.appCheckToken());
     // 5. the socket, only if the run is still this call's
     this.guard(run);
     const ready = deferred<undefined>();

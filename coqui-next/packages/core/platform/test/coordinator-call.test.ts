@@ -136,3 +136,62 @@ describe('call audio cancelled by a signal', () => {
   });
 });
 
+describe('call audio cancelled inside a coordinator listener', () => {
+  it('a state listener that aborts on call: no microphone request, idle again within 1 s', async () => {
+    const { coordinator, media, session } = await ready();
+    const abort = new AbortController();
+    coordinator.onStateChange((state) => {
+      if (state === 'call') abort.abort();
+    });
+    const call = coordinator.call.start(abort.signal);
+    expect(await call).toEqual({ ok: false, error: 'aborted' });
+    await step(1000);
+    expect(media.constraints).toEqual([]);
+    expect(coordinator.state).toBe('idle');
+    expect(session.modes.at(-1)).toBe('playback');
+    await step(2000);
+    expect(media.constraints).toEqual([]);
+    expect(coordinator.stats.permissionRequests).toBe(0);
+  });
+});
+
+describe('a microphone track that is lost', () => {
+  it('ends the call as interrupted, stops the microphone and frees the audio', async () => {
+    const { coordinator, media, session } = await ready();
+    const call = open(await drive(coordinator.call.start()));
+    expect(media.tracks[0]?.listenerCount).toBe(1);
+    media.tracks[0]?.endBySystem();
+    expect(await call.ended).toBe('interrupted');
+    await step(600);
+    expect(coordinator.state).toBe('idle');
+    expect(coordinator.stats.liveMicTracks).toBe(0);
+    expect(session.modes.at(-1)).toBe('playback');
+    expect(media.tracks[0]?.listenerCount).toBe(0);
+  });
+
+  it('a track that is ended when the microphone opens ends the call at once', async () => {
+    const { coordinator, media } = await ready();
+    media.openEnded = true;
+    const call = open(await drive(coordinator.call.start()));
+    expect(await call.ended).toBe('interrupted');
+    await step(600);
+    expect(coordinator.state).toBe('idle');
+  });
+
+  it('the listeners are gone after the holder stops the call', async () => {
+    const { coordinator, media } = await ready();
+    const call = open(await drive(coordinator.call.start()));
+    await drive(call.stop());
+    expect(media.tracks[0]?.listenerCount).toBe(0);
+    media.tracks[0]?.endBySystem();
+    expect(coordinator.state).toBe('idle');
+  });
+
+  it('a lost track of a plain capture is not a call event', async () => {
+    const { coordinator, media } = await ready();
+    const capture = await drive(coordinator.mic.start());
+    expect(capture.ok).toBe(true);
+    expect(media.tracks[0]?.listenerCount).toBe(0);
+  });
+});
+

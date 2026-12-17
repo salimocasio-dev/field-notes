@@ -99,6 +99,7 @@ export function setup(
   overrides: {
     credential?: () => Promise<string | null>;
     tokenSource?: CancellableCallTokenSource;
+    engine?: CallAudioEngine;
   } = {},
 ) {
   const h = harness();
@@ -173,7 +174,7 @@ export function setup(
         return h.coordinator.call.start(signal);
       },
     },
-    engine,
+    engine: overrides.engine ?? engine,
     openSocket: (url) => {
       log.push('socket');
       urls.push(url);

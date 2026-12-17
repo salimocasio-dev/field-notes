@@ -358,9 +358,28 @@ export class FakeSessionPlugin implements NativeAudioSessionPlugin {
 
 export class FakeTrack {
   readyState: 'live' | 'ended' = 'live';
+  private readonly endedListeners = new Set<() => void>();
 
   stop(): void {
     this.readyState = 'ended';
+  }
+
+  addEventListener(type: string, listener: () => void): void {
+    if (type === 'ended') this.endedListeners.add(listener);
+  }
+
+  removeEventListener(type: string, listener: () => void): void {
+    if (type === 'ended') this.endedListeners.delete(listener);
+  }
+
+  /** The system ends the track by itself (not through `stop`). */
+  endBySystem(): void {
+    this.readyState = 'ended';
+    for (const listener of [...this.endedListeners]) listener();
+  }
+
+  get listenerCount(): number {
+    return this.endedListeners.size;
   }
 }
 
@@ -369,6 +388,8 @@ export class FakeMediaDevices {
   readonly constraints: MediaStreamConstraints[] = [];
   delayMs = 5;
   error: Error | null = null;
+  /** The next streams come with their track ended already. */
+  openEnded = false;
 
   constructor(readonly permissions = new FakePermissions()) {}
 
@@ -380,8 +401,9 @@ export class FakeMediaDevices {
       throw Object.assign(new Error('denied'), { name: 'NotAllowedError' });
     }
     const track = new FakeTrack();
+    if (this.openEnded) track.readyState = 'ended';
     this.tracks.push(track);
-    return { getTracks: () => [track] } as unknown as MediaStream;
+    return { getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream;
   }
 }
 

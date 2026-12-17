@@ -9,7 +9,7 @@ import {
   type CallTokenRequestOptions,
   type CallTokenSource,
 } from '@coqui/contracts';
-import { startTimeout, type StartTimer } from '../audio/timers';
+import { deferred, startTimeout, type StartTimer } from '../audio/timers';
 import type { AppCheckTokenProvider, CallCredentialProvider } from './call-ports';
 import { checkedTokenUrl, checkSignedUrl } from './call-url';
 
@@ -149,53 +149,58 @@ export function createCallTokenSource(options: CallTokenSourceOptions): Cancella
       request?: CallTokenRequestOptions & { signal?: AbortSignal | undefined },
     ): Promise<CallToken> {
       const outer = request?.signal;
-      // a cancelled call asks the server for nothing
-      const notCancelled = (): void => {
-        if (outer?.aborted === true) throw new CallStartError('failed', CALL_START_MESSAGES.failed);
-      };
-      notCancelled();
-      const credential = await credentialOrThrow();
-      notCancelled();
-      const appCheck = await appCheckOrThrow();
-      notCancelled();
-      const body = JSON.stringify({
-        language: options.language,
-        placeId: brief.placeId,
-        callId: brief.id,
-        wordsOpen: words(request?.wordsOpen),
-        wordsHeard: words(request?.wordsHeard),
-      });
+      // One abort for the whole request: the caller's signal or the time limit ends the waits for
+      // the providers as well as the fetch.
       const controller = new AbortController();
-      const cancelOuter = (): void => {
+      const aborted = deferred<'aborted'>();
+      const cancel = (): void => {
         controller.abort();
+        aborted.resolve('aborted');
       };
-      outer?.addEventListener('abort', cancelOuter, { once: true });
-      const cancelTimer = startTimer(timeoutMs, () => {
-        controller.abort();
-      });
+      if (outer?.aborted === true) throw new CallStartError('failed', CALL_START_MESSAGES.failed);
+      outer?.addEventListener('abort', cancel, { once: true });
+      const cancelTimer = startTimer(timeoutMs, cancel);
+      const waitFor = async <T>(work: Promise<T>): Promise<T> => {
+        const first = await Promise.race([work, aborted.promise]);
+        if (first === 'aborted') throw new CallStartError('failed', CALL_START_MESSAGES.failed);
+        return first;
+      };
       let status: number;
       let text: string;
       try {
-        const response = await (options.fetch ?? globalThis.fetch)(url.toString(), {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${credential}`,
-            'X-Firebase-AppCheck': appCheck,
-          },
-          body,
-          credentials: 'omit',
-          cache: 'no-store',
-          redirect: 'error',
-          signal: controller.signal,
+        const credential = await waitFor(credentialOrThrow());
+        const appCheck = await waitFor(appCheckOrThrow());
+        // an abort that landed together with the answer still wins: nothing is sent
+        if (controller.signal.aborted) throw new CallStartError('failed', CALL_START_MESSAGES.failed);
+        const body = JSON.stringify({
+          language: options.language,
+          placeId: brief.placeId,
+          callId: brief.id,
+          wordsOpen: words(request?.wordsOpen),
+          wordsHeard: words(request?.wordsHeard),
         });
-        status = response.status;
-        text = await response.text();
-      } catch {
-        throw new CallStartError('failed', UNREACHABLE);
+        try {
+          const response = await (options.fetch ?? globalThis.fetch)(url.toString(), {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${credential}`,
+              'X-Firebase-AppCheck': appCheck,
+            },
+            body,
+            credentials: 'omit',
+            cache: 'no-store',
+            redirect: 'error',
+            signal: controller.signal,
+          });
+          status = response.status;
+          text = await response.text();
+        } catch {
+          throw new CallStartError('failed', UNREACHABLE);
+        }
       } finally {
         cancelTimer();
-        outer?.removeEventListener('abort', cancelOuter);
+        outer?.removeEventListener('abort', cancel);
       }
       let parsed: unknown;
       try {
