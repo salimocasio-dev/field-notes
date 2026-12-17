@@ -1,0 +1,355 @@
+import {
+  parseTownSave,
+  townItemProgressKey,
+  townSaveToJson,
+  type TownCommand,
+  type TownEngine,
+  type TownEvent,
+  type TownSave,
+  type TownSnapshot,
+} from '@coqui/contracts';
+import { TownWorldEngine } from '@coqui/world';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  CaptionAndTurnDock,
+  readQuietMode,
+  TOWN_WORDING,
+  TownEntryScreen,
+} from '../src/index.ts';
+import {
+  createTownTestEnv,
+  FakeWordDictionary,
+  loadActiveSpanishTownPack,
+  makeAdultTownSave,
+  makeKidTownSave,
+  renderWithCoqui,
+} from './fixtures.ts';
+
+/**
+ * Mirrors `AppTownEngine` in `@coqui/app`: implements `TownEngine` + `writeExternalSave` by
+ * wrapping a private `TownWorldEngine` (NOT `instanceof TownWorldEngine`).
+ */
+class WrappedAppTownEngine implements TownEngine {
+  readonly #inner: TownWorldEngine;
+  #featureFlags: Record<string, unknown> = {};
+  readonly loadSaveCalls: TownSave[] = [];
+  readonly externalWrites: string[] = [];
+
+  constructor(inner: TownWorldEngine, initialSave?: TownSave) {
+    this.#inner = inner;
+    if (initialSave !== undefined) {
+      this.#featureFlags = { ...initialSave.worldFlags };
+    }
+  }
+
+  get state(): TownSnapshot {
+    return this.#inner.state;
+  }
+
+  get changes() {
+    return this.#inner.changes;
+  }
+
+  exportSave(): TownSave {
+    const base = this.#inner.exportSave();
+    return {
+      ...base,
+      worldFlags: {
+        ...base.worldFlags,
+        ...this.#featureFlags,
+      },
+    };
+  }
+
+  loadSave(save: TownSave): void {
+    this.loadSaveCalls.push(save);
+    this.#featureFlags = { ...save.worldFlags };
+    this.#inner.loadSave(save);
+  }
+
+  writeExternalSave(value: string): Promise<void> {
+    this.externalWrites.push(value);
+    const parsed = parseTownSave(JSON.parse(value));
+    this.#featureFlags = { ...this.#featureFlags, ...parsed.worldFlags };
+    this.#inner.loadSave(parsed);
+    return Promise.resolve();
+  }
+
+  dispatch(command: TownCommand): TownEvent {
+    return this.#inner.dispatch(command);
+  }
+}
+
+describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word popovers', () => {
+  it('saves character creation via writeExternalSave, never loops back to creator on remount, and never rolls back engine state', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const env = createTownTestEnv({ pack });
+    const wrapped = new WrappedAppTownEngine(env.townEngine);
+    expect(wrapped instanceof TownWorldEngine).toBe(false);
+
+    const services = { ...env.services, townEngine: wrapped };
+    const first = renderWithCoqui(
+      services,
+      <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+    );
+
+    expect(screen.getByRole('heading', { name: TOWN_WORDING.creatorTitle })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.bodyKidOveralls }));
+    fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.startButton }));
+
+    await waitFor(() => {
+      expect(wrapped.externalWrites.length).toBeGreaterThanOrEqual(1);
+      expect(wrapped.exportSave().worldFlags['characterCreated']).toBe(true);
+    });
+
+    // Subsequent engine dispatch preserves characterCreated in the engine's single record.
+    wrapped.dispatch({ type: 'setQuietMode', enabled: false });
+    expect(wrapped.exportSave().worldFlags['characterCreated']).toBe(true);
+    first.unmount();
+
+    // Remounting goes straight to the room (no creator loop) and never calls loadSave from stale store.
+    const loadCountBefore = wrapped.loadSaveCalls.length;
+    renderWithCoqui(services, <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />);
+    expect(
+      screen.queryByRole('heading', { name: TOWN_WORDING.creatorTitle }),
+    ).not.toBeInTheDocument();
+    expect(wrapped.loadSaveCalls.length).toBe(loadCountBefore);
+  });
+
+  it('runs Family House quests, DELE A1 exam handoff, Grow-Up move-out, and shop on a wrapped TownEngine', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const kidSave = makeKidTownSave();
+    const env = createTownTestEnv({
+      pack,
+      initialSave: kidSave,
+      seedProgress: (progress) => {
+        for (const item of Object.values(pack.items)) {
+          if (item.level === 'a1' && item.isCore && !item.tags.has('quest_lookup')) {
+            progress.markMet(townItemProgressKey(item));
+          }
+        }
+      },
+    });
+    const wrapped = new WrappedAppTownEngine(env.townEngine, kidSave);
+    expect(wrapped instanceof TownWorldEngine).toBe(false);
+
+    const onStartStageExam = vi.fn();
+    const services = { ...env.services, townEngine: wrapped };
+    const { unmount } = renderWithCoqui(
+      services,
+      <TownEntryScreen
+        route={{ type: 'tabRoute', tab: 'town' }}
+        onStartStageExam={onStartStageExam}
+      />,
+    );
+
+    // 1. DELE A1 exam button appears and fires handoff on wrapped engine
+    const examBtn = await screen.findByRole('button', {
+      name: TOWN_WORDING.takeA1DeleExamButton,
+    });
+    fireEvent.click(examBtn);
+    expect(onStartStageExam).toHaveBeenCalledWith({
+      kind: 'stageExam',
+      stage: 'a1',
+      format: 'dele',
+    });
+
+    // 2. Family House goal ring + beat playback + speech turn work on wrapped engine
+    expect(screen.getByRole('button', { name: /^Goal:/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Talk to Mami/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId('town-mic-wrap')).toBeInTheDocument();
+    });
+
+    // 3. Grow-Up move-out persists adult home via writeExternalSave on wrapped engine
+    env.progressStore.markA1Done();
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: TOWN_WORDING.growUpTitle })).toBeInTheDocument();
+    });
+    fireEvent.click(
+      screen.getByRole('button', { name: TOWN_WORDING.growUpChooseOutfitButton }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.growUpMoveOutButton }));
+    await waitFor(() => {
+      expect(wrapped.state.currentBuildingId).toBe('home');
+      expect(wrapped.exportSave().worldFlags['movedOut']).toBe(true);
+    });
+    unmount();
+
+    // 4. Shop catalog populates on wrapped engine
+    const shopSave = makeAdultTownSave({
+      currentBuildingId: 'grocery_store',
+      currentRoomId: 'grocery_interior',
+    });
+    const shopEnv = createTownTestEnv({ pack, initialSave: shopSave, a1Done: true });
+    const wrappedShop = new WrappedAppTownEngine(shopEnv.townEngine, shopSave);
+    renderWithCoqui(
+      { ...shopEnv.services, townEngine: wrappedShop },
+      <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.shopItemsButton }));
+    expect(screen.queryByText(TOWN_WORDING.shopEmpty)).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: TOWN_WORDING.buyAction }).length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it('keeps audio playing in quiet mode, shows Quiet toggle only beside mic on speaking turns, and never persists quiet mode on mic-unavailable', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const save = makeAdultTownSave({
+      currentBuildingId: 'town_square',
+      currentRoomId: 'plaza_square',
+    });
+    const env = createTownTestEnv({ pack, initialSave: save, a1Done: true });
+    await env.townSpaceStore.write('town_save', JSON.stringify(townSaveToJson(save)));
+
+    renderWithCoqui(
+      env.services,
+      <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+    );
+
+    // Idle room: Quiet toggle must NOT appear on top HUD (Doc 34 §0.2)
+    expect(
+      screen.queryByRole('button', { name: TOWN_WORDING.quietModeOffSemantic }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: TOWN_WORDING.quietModeOnSemantic }),
+    ).not.toBeInTheDocument();
+
+    // Turn on quiet mode and start a listening challenge with a clip -> audio MUST still play!
+    env.townEngine.dispatch({ type: 'setQuietMode', enabled: true });
+    const recordedClip = [...pack.recordedClipIds][0] ?? 'clip_test';
+    env.townEngine.startListeningChallenge({
+      targetWordId: 'item_water',
+      promptText: '¿Dónde está el agua?',
+      clipId: recordedClip,
+      optionItemIds: ['item_water', 'item_juice', 'item_door'],
+    });
+    await waitFor(() => {
+      expect(
+        env.host.clipPlayer.calls.some((call) => call.kind === 'play' && call.clipId === recordedClip),
+      ).toBe(true);
+    });
+
+    // Turn off quiet mode and start a speaking challenge -> Quiet toggle appears beside mic!
+    env.townEngine.dispatch({ type: 'setQuietMode', enabled: false });
+    env.townEngine.startSpeakingChallenge({
+      targetWordId: 'item_water',
+      promptText: '¿Qué quieres?',
+    });
+    await waitFor(() => {
+      const micWrap = screen.getByTestId('town-mic-wrap');
+      expect(
+        within(micWrap).getByRole('button', { name: TOWN_WORDING.quietModeOffSemantic }),
+      ).toBeInTheDocument();
+    });
+
+    // Mic unavailable shows calm message and does NOT persist town_quiet_mode='true'
+    env.host.speechListener.isAvailable = false;
+    fireEvent.click(screen.getByRole('button', { name: /Microphone/i }));
+    await waitFor(() => {
+      expect(screen.getByText(TOWN_WORDING.micUnavailable)).toBeInTheDocument();
+    });
+    expect(readQuietMode(env.townSpaceStore)).toBeNull();
+  });
+
+  it('prevents dead taps in word popovers: hides replay when unplayable and uses PhoneVoice fallback when available', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const dictionary = new FakeWordDictionary('es', {
+      sereno: [{ headword: 'sereno', meaning: 'serene' }],
+    });
+    const env = createTownTestEnv({ pack, dictionary });
+
+    // Case 1: phoneVoice cannot speak & word only has dictionary meaning (no recorded clip) -> NO replay button
+    env.host.phoneVoice.supportedLocales.delete(pack.language.recognitionLocale);
+    const onPlayClip = vi.fn();
+    const firstRender = renderWithCoqui(
+      env.services,
+      <CaptionAndTurnDock
+        pack={pack}
+        dictionary={dictionary}
+        phoneVoice={env.host.phoneVoice}
+        roomId="family_house_front"
+        quietMode={true}
+        activePrompt={null}
+        activeCaptionText="sereno"
+        activeSpeakerId="mama"
+        activeClipId={null}
+        lockedNotice={TOWN_WORDING.lockedInteractionHint}
+        familyHouse={null}
+        speechListener={env.host.speechListener}
+        speechUnavailableMessage={null}
+        micFeedbackState={null}
+        onPlayClip={onPlayClip}
+        onReplayLine={() => {}}
+        onToggleQuietMode={() => {}}
+        onWalkAway={() => {}}
+        onSelectListeningOption={() => {}}
+        onSelectQuietBubble={() => {}}
+        onConfirmWrongItem={() => {}}
+        onRetrySpeaking={() => {}}
+        onSubmitSpeech={() => Promise.resolve()}
+        onFamilyHouseChoice={() => {}}
+        onUseHeldItem={() => {}}
+        onSleepAtBedtime={() => {}}
+        onReturnToMap={() => {}}
+      />,
+    );
+
+    // Locked notice renders in UI-language status outside target-language NocheCaption
+    const lockedEl = screen.getByText(TOWN_WORDING.lockedInteractionHint);
+    expect(lockedEl.closest('[translate="no"]')).toBeNull();
+
+    const serenoButton = await screen.findByRole('button', { name: 'sereno' });
+    fireEvent.click(serenoButton);
+    expect(screen.getAllByText('sereno — serene').length).toBeGreaterThan(0);
+    expect(
+      screen.queryByRole('button', { name: TOWN_WORDING.wordBubbleReplaySemantic }),
+    ).not.toBeInTheDocument();
+
+    // Case 2: phoneVoice CAN speak -> replay button appears and actually speaks the word!
+    firstRender.unmount();
+    env.host.phoneVoice.supportedLocales.add(pack.language.recognitionLocale);
+    renderWithCoqui(
+      env.services,
+      <CaptionAndTurnDock
+        pack={pack}
+        dictionary={dictionary}
+        phoneVoice={env.host.phoneVoice}
+        roomId="family_house_front"
+        quietMode={true}
+        activePrompt={null}
+        activeCaptionText="sereno"
+        activeSpeakerId="mama"
+        activeClipId={null}
+        lockedNotice={null}
+        familyHouse={null}
+        speechListener={env.host.speechListener}
+        speechUnavailableMessage={null}
+        micFeedbackState={null}
+        onPlayClip={onPlayClip}
+        onReplayLine={() => {}}
+        onToggleQuietMode={() => {}}
+        onWalkAway={() => {}}
+        onSelectListeningOption={() => {}}
+        onSelectQuietBubble={() => {}}
+        onConfirmWrongItem={() => {}}
+        onRetrySpeaking={() => {}}
+        onSubmitSpeech={() => Promise.resolve()}
+        onFamilyHouseChoice={() => {}}
+        onUseHeldItem={() => {}}
+        onSleepAtBedtime={() => {}}
+        onReturnToMap={() => {}}
+      />,
+    );
+
+    const serenoButton2 = await screen.findByRole('button', { name: 'sereno' });
+    fireEvent.click(serenoButton2);
+    const replayBtn = await screen.findByRole('button', {
+      name: TOWN_WORDING.wordBubbleReplaySemantic,
+    });
+    fireEvent.click(replayBtn);
+    expect(env.host.phoneVoice.calls.map((entry) => entry.text)).toContain('sereno');
+  });
+});

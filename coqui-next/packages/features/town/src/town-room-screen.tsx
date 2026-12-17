@@ -1,5 +1,6 @@
 import {
   type SpeechResult,
+  type SpeechTurn,
   type TownPack,
   type TownSave,
   type TownStageAssetResolver,
@@ -11,7 +12,9 @@ import {
   useClock,
   useHaptics,
   useKeyValueStore,
+  usePhoneVoice,
   useProgressStore,
+  useRng,
   useSpeechListener,
   useStorageSpace,
   useTownEngine,
@@ -19,8 +22,9 @@ import {
 } from '@coqui/wiring';
 import {
   FAMILY_HOUSE_GRAPH,
-  TownWorldEngine,
   type A1StageExamHandoff,
+  type FamilyHouseInput,
+  type FamilyHouseView,
   type HouseChoice,
 } from '@coqui/world';
 import {
@@ -32,6 +36,22 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { CaptionAndTurnDock } from './caption-and-turn.tsx';
+import {
+  confirmWrongItemOnEngine,
+  LocalFamilyHouseRunner,
+  resolveA1ExamHandoff,
+  resolveActiveHomeBuildingId,
+  resolveCanMoveOut,
+  resolveCompanionNpc,
+  resolveIsA1KidMode,
+  resolveIsItemUnlocked,
+  resolveItemPrice,
+  resolveShopCatalogIds,
+  retrySpeakingOnEngine,
+  supportsNativeFamilyHouse,
+  worldCapabilitiesOf,
+  type LocalFamilyHouseDeps,
+} from './engine-bridge.ts';
 import {
   resolveActiveQuestInfo,
   resolveBeatLine,
@@ -74,12 +94,15 @@ export function TownRoomScreen({
   onStartGrowUp,
 }: TownRoomScreenProps) {
   const engine = useTownEngine();
-  const worldEngine = engine instanceof TownWorldEngine ? engine : null;
+  const caps = worldCapabilitiesOf(engine);
+  const nativeFamilyHouse = supportsNativeFamilyHouse(engine) ? engine : null;
   const progress = useProgressStore();
   const clipPlayer = useClipPlayer();
   const speechListener = useSpeechListener();
+  const phoneVoice = usePhoneVoice();
   const dictionary = useWordDictionary();
   const clock = useClock();
+  const rng = useRng();
   const haptics = useHaptics();
   const fallbackStore = useKeyValueStore();
   const scopedStorage = useStorageSpace(TOWN_STORAGE_SPACE);
@@ -94,14 +117,52 @@ export function TownRoomScreen({
     useCallback(() => engine.state, [engine]),
   );
 
-  const a1Done = useSyncExternalStore(
-    useCallback((cb: () => void) => progress.changes.subscribe(cb), [progress]),
-    useCallback(() => {
-      if ('a1Done' in progress && typeof progress.a1Done === 'boolean') {
-        return progress.a1Done;
-      }
-      return progress.levelResult?.['a1Done'] === true;
-    }, [progress]),
+  // Track a monotonic progress revision so derived A1 due / graduation cues never go stale.
+  const progressRevisionRef = useRef(0);
+  const progressRevision = useSyncExternalStore(
+    useCallback(
+      (cb: () => void) =>
+        progress.changes.subscribe(() => {
+          progressRevisionRef.current += 1;
+          cb();
+        }),
+      [progress],
+    ),
+    () => progressRevisionRef.current,
+  );
+
+  const a1Done = useMemo(() => {
+    if (progressRevision < 0) return false;
+    if ('a1Done' in progress && typeof progress.a1Done === 'boolean') {
+      return progress.a1Done;
+    }
+    return progress.levelResult?.['a1Done'] === true;
+  }, [progress, progressRevision]);
+
+  const localHouseRunner = useMemo(() => new LocalFamilyHouseRunner(), []);
+  const localHouseRevisionRef = useRef(0);
+  const localHouseRevision = useSyncExternalStore(
+    useCallback(
+      (cb: () => void) =>
+        localHouseRunner.subscribe(() => {
+          localHouseRevisionRef.current += 1;
+          cb();
+        }),
+      [localHouseRunner],
+    ),
+    () => localHouseRevisionRef.current,
+  );
+
+  const localHouseDeps = useMemo<LocalFamilyHouseDeps>(
+    () => ({
+      engine,
+      pack,
+      progress,
+      store: townStore,
+      clock,
+      rng,
+    }),
+    [engine, pack, progress, townStore, clock, rng],
   );
 
   const [tipsState, setTipsState] = useState<FirstQuestTipsState>(() => readTipsState(townStore));
@@ -109,6 +170,7 @@ export function TownRoomScreen({
   const [roomSwitcherOpen, setRoomSwitcherOpen] = useState(false);
   const [itemsDrawerOpen, setItemsDrawerOpen] = useState(false);
   const [shopFeedback, setShopFeedback] = useState<string | null>(null);
+  const [lockedNotice, setLockedNotice] = useState<string | null>(null);
   const [speechUnavailableMessage, setSpeechUnavailableMessage] = useState<string | null>(null);
   const [micFeedbackState, setMicFeedbackState] = useState<'right' | 'notYet' | null>(null);
   const [captionOverride, setCaptionOverride] = useState<{
@@ -119,26 +181,82 @@ export function TownRoomScreen({
 
   const stageHandleRef = useRef<StageViewHandle>(null);
   const micTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activeSpeechTurnRef = useRef<SpeechTurn | null>(null);
 
   useEffect(() => {
     return () => {
       if (micTimerRef.current !== null) clearTimeout(micTimerRef.current);
+      const pendingTurn = activeSpeechTurnRef.current;
+      activeSpeechTurnRef.current = null;
+      if (pendingTurn !== null) {
+        try {
+          pendingTurn.cancel();
+        } catch {
+          // Ignore cancellation failures during unmount.
+        }
+      }
     };
   }, []);
 
   const saved: TownSave = useMemo(() => engine.exportSave(), [engine, snapshot]);
   const worldFlags = saved.worldFlags;
-  const familyHouse = useMemo(() => worldEngine?.familyHouse ?? null, [worldEngine, snapshot]);
+  const familyHouse = useMemo<FamilyHouseView | null>(() => {
+    if (nativeFamilyHouse !== null) {
+      return nativeFamilyHouse.familyHouse;
+    }
+    if (localHouseRevision < 0) return null;
+    return localHouseRunner.view(localHouseDeps);
+  }, [nativeFamilyHouse, localHouseRunner, localHouseDeps, localHouseRevision, snapshot]);
+
+  const dispatchFamilyHouseInput = useCallback(
+    (cue: object, input: FamilyHouseInput): boolean => {
+      if (nativeFamilyHouse !== null) {
+        return nativeFamilyHouse.dispatchFamilyHouse(cue, input);
+      }
+      return localHouseRunner.apply(localHouseDeps, cue, input);
+    },
+    [nativeFamilyHouse, localHouseRunner, localHouseDeps],
+  );
+
+  const setFamilyHouseSpeech = useCallback(
+    (available: boolean): void => {
+      if (nativeFamilyHouse !== null) {
+        nativeFamilyHouse.setFamilyHouseSpeechAvailable(available);
+      } else {
+        localHouseRunner.setSpeechAvailable(localHouseDeps, available);
+      }
+    },
+    [nativeFamilyHouse, localHouseRunner, localHouseDeps],
+  );
+
+  const commitFamilyHouseBedtime = useCallback(
+    (cue: object): void => {
+      if (nativeFamilyHouse !== null) {
+        nativeFamilyHouse.commitFamilyHouseSleep(cue);
+      } else {
+        localHouseRunner.sleep(localHouseDeps, cue);
+      }
+    },
+    [nativeFamilyHouse, localHouseRunner, localHouseDeps],
+  );
+
   const activeRoomId = resolveActiveRoomId(pack, snapshot);
   const roomLayout = activeRoomId !== null ? pack.rooms[activeRoomId] : undefined;
 
-  const isA1KidMode = worldEngine?.isA1KidMode ?? snapshot.learnerLevel === 'a1';
-  const activeHomeBuildingId = worldEngine?.activeHomeBuildingId ?? 'home';
+  const isA1KidMode = resolveIsA1KidMode(engine, saved, snapshot);
+  const activeHomeBuildingId = resolveActiveHomeBuildingId(engine, pack, saved, a1Done);
   const isHome = snapshot.currentBuildingId === activeHomeBuildingId;
   const canOpenCloset = isHome && !isA1KidMode;
 
-  const a1ExamHandoff = worldEngine?.a1ExamHandoff ?? null;
-  const canMoveOut = worldEngine?.canMoveOut ?? false;
+  const a1ExamHandoff = useMemo(() => {
+    if (progressRevision < 0) return null;
+    return resolveA1ExamHandoff(engine, pack, progress, snapshot, saved, a1Done);
+  }, [a1Done, engine, pack, progress, progressRevision, saved, snapshot]);
+
+  const canMoveOut = useMemo(() => {
+    if (progressRevision < 0) return false;
+    return resolveCanMoveOut(engine, progress, snapshot, saved, false);
+  }, [engine, progress, progressRevision, saved, snapshot]);
 
   const highlightedItemIds = useMemo(() => {
     const ids = new Set<string>();
@@ -190,6 +308,7 @@ export function TownRoomScreen({
   );
 
   // Sync Family House beat playback to ClipPlayer + dispatch 'played'.
+  // Quiet mode only disables the microphone; audio always plays (docs 28, 32, 34).
   const playbackCue = familyHouse?.cue ?? null;
   const playbackLineKey = familyHouse?.playback?.lineKey ?? null;
   const playbackClipId = familyHouse?.playback?.clipId ?? null;
@@ -199,14 +318,14 @@ export function TownRoomScreen({
       playbackCue === null ||
       playbackLineKey === null ||
       playbackClipId === null ||
-      playbackSpeakerId === null ||
-      worldEngine === null
+      playbackSpeakerId === null
     ) {
       return undefined;
     }
     let cancelled = false;
     const lineText = resolveBeatLine(pack, playbackLineKey, snapshot.appearance.sex);
     if (lineText !== null) {
+      setLockedNotice(null);
       setCaptionOverride((prev) =>
         prev?.text === lineText &&
         prev.speakerId === playbackSpeakerId &&
@@ -221,16 +340,12 @@ export function TownRoomScreen({
     }
     const finishPlayback = async (): Promise<void> => {
       try {
-        if (!snapshot.quietMode) {
-          await clipPlayer.play(playbackClipId);
-        } else {
-          await Promise.resolve();
-        }
+        await clipPlayer.play(playbackClipId);
       } catch {
         // Proceed cleanly even if playback fails or rejects.
       }
       if (cancelled) return;
-      worldEngine.dispatchFamilyHouse(playbackCue, {
+      dispatchFamilyHouseInput(playbackCue, {
         kind: 'played',
         lineKey: playbackLineKey,
         clipId: playbackClipId,
@@ -245,10 +360,9 @@ export function TownRoomScreen({
     playbackLineKey,
     playbackClipId,
     playbackSpeakerId,
-    worldEngine,
+    dispatchFamilyHouseInput,
     pack,
     snapshot.appearance.sex,
-    snapshot.quietMode,
     clipPlayer,
   ]);
 
@@ -261,7 +375,6 @@ export function TownRoomScreen({
   const fhNeedsSleep = familyHouse?.needsSleep === true;
   useEffect(() => {
     if (
-      worldEngine === null ||
       playbackCue === null ||
       fhStep === null ||
       !fhWaitsForTimeout ||
@@ -277,13 +390,13 @@ export function TownRoomScreen({
     if (!isSettleOnly) return undefined;
     const delayMs = reducedMotion ? 150 : 1200;
     const timer = setTimeout(() => {
-      worldEngine.dispatchFamilyHouse(playbackCue, { kind: 'timeout' });
+      dispatchFamilyHouseInput(playbackCue, { kind: 'timeout' });
     }, delayMs);
     return () => {
       clearTimeout(timer);
     };
   }, [
-    worldEngine,
+    dispatchFamilyHouseInput,
     playbackCue,
     fhStep,
     fhWaitsForTimeout,
@@ -294,13 +407,14 @@ export function TownRoomScreen({
     reducedMotion,
   ]);
 
-  // Also play audio & show caption when standard activePrompt changes.
+  // Play prompt audio even in quiet mode (quiet mode mutes only the mic).
   const activePrompt = snapshot.activePrompt;
   useEffect(() => {
     setSpeechUnavailableMessage(null);
     if (activePrompt === null) return undefined;
     setCaptionOverride(null);
-    if (activePrompt.clipId === null || snapshot.quietMode) return undefined;
+    setLockedNotice(null);
+    if (activePrompt.clipId === null) return undefined;
     let cancelled = false;
     void clipPlayer.play(activePrompt.clipId).catch(() => {
       if (!cancelled) {
@@ -310,14 +424,13 @@ export function TownRoomScreen({
     return () => {
       cancelled = true;
     };
-  }, [activePrompt, snapshot.quietMode, clipPlayer]);
+  }, [activePrompt, clipPlayer]);
 
   const handlePlayClip = useCallback(
     (clipId: string) => {
-      if (snapshot.quietMode) return;
       void clipPlayer.play(clipId).catch(() => {});
     },
-    [clipPlayer, snapshot.quietMode],
+    [clipPlayer],
   );
 
   const handleReplayLine = useCallback(() => {
@@ -337,9 +450,10 @@ export function TownRoomScreen({
   const handleTargetTap = useCallback(
     (target: TownStageTarget) => {
       haptics.tick();
+      setLockedNotice(null);
       if (target.kind === 'actor') {
-        if (familyHouse !== null && worldEngine !== null) {
-          const handled = worldEngine.dispatchFamilyHouse(familyHouse.cue, {
+        if (familyHouse !== null) {
+          const handled = dispatchFamilyHouseInput(familyHouse.cue, {
             kind: 'npc',
             id: target.id,
           });
@@ -358,8 +472,8 @@ export function TownRoomScreen({
       }
 
       if (target.kind === 'item') {
-        if (familyHouse !== null && worldEngine !== null) {
-          const handled = worldEngine.dispatchFamilyHouse(familyHouse.cue, {
+        if (familyHouse !== null) {
+          const handled = dispatchFamilyHouseInput(familyHouse.cue, {
             kind: 'prop',
             id: target.id,
           });
@@ -388,15 +502,11 @@ export function TownRoomScreen({
           });
           if (event.clipId !== null) handlePlayClip(event.clipId);
         } else if (event.type === 'townNoOpEvent' && event.reason === 'item_locked') {
-          setCaptionOverride({
-            text: TOWN_WORDING.lockedInteractionHint,
-            speakerId: null,
-            clipId: null,
-          });
+          setLockedNotice(TOWN_WORDING.lockedInteractionHint);
         }
       }
     },
-    [engine, familyHouse, handlePlayClip, haptics, roomLayout?.touchAreas, worldEngine],
+    [dispatchFamilyHouseInput, engine, familyHouse, handlePlayClip, haptics, roomLayout?.touchAreas],
   );
 
   const handleDoorwayArrive = useCallback(
@@ -407,8 +517,8 @@ export function TownRoomScreen({
         onOpenMap();
         return;
       }
-      if (familyHouse !== null && worldEngine !== null) {
-        const handled = worldEngine.dispatchFamilyHouse(familyHouse.cue, {
+      if (familyHouse !== null) {
+        const handled = dispatchFamilyHouseInput(familyHouse.cue, {
           kind: 'door',
           id: doorwayId,
         });
@@ -426,7 +536,14 @@ export function TownRoomScreen({
         stageHandleRef.current?.resetPlayerPosition();
       }
     },
-    [engine, familyHouse, onOpenMap, roomLayout?.doorways, snapshot.currentBuildingId, worldEngine],
+    [
+      dispatchFamilyHouseInput,
+      engine,
+      familyHouse,
+      onOpenMap,
+      roomLayout?.doorways,
+      snapshot.currentBuildingId,
+    ],
   );
 
   const handleDoorwayTap = useCallback(
@@ -445,8 +562,8 @@ export function TownRoomScreen({
     (roomId: string) => {
       if (roomId === activeRoomId) return;
       const directDoor = roomLayout?.doorways.find((d) => d.targetRoomId === roomId);
-      if (directDoor !== undefined && familyHouse !== null && worldEngine !== null) {
-        const handled = worldEngine.dispatchFamilyHouse(familyHouse.cue, {
+      if (directDoor !== undefined && familyHouse !== null) {
+        const handled = dispatchFamilyHouseInput(familyHouse.cue, {
           kind: 'door',
           id: directDoor.id,
         });
@@ -464,24 +581,29 @@ export function TownRoomScreen({
     },
     [
       activeRoomId,
+      dispatchFamilyHouseInput,
       engine,
       familyHouse,
       roomLayout?.doorways,
       snapshot.currentBuildingId,
-      worldEngine,
     ],
   );
 
   const handleSubmitSpeech = useCallback(async (): Promise<void> => {
-    const available = await speechListener.available();
+    let available: boolean;
+    try {
+      available = await speechListener.available();
+    } catch {
+      available = false;
+    }
     if (!available) {
       setSpeechUnavailableMessage(TOWN_WORDING.micUnavailable);
-      if (familyHouse?.canSpeak === true && worldEngine !== null) {
-        worldEngine.setFamilyHouseSpeechAvailable(false);
-        worldEngine.dispatchFamilyHouse(familyHouse.cue, { kind: 'speechUnavailable' });
+      if (familyHouse?.canSpeak === true) {
+        setFamilyHouseSpeech(false);
+        dispatchFamilyHouseInput(familyHouse.cue, { kind: 'speechUnavailable' });
       } else if (activePrompt?.kind === 'speaking') {
+        // Switch only this session to quiet-mode input without permanently persisting quiet mode.
         engine.dispatch({ type: 'setQuietMode', enabled: true });
-        void persistQuietMode(townStore, true);
       }
       return;
     }
@@ -492,11 +614,25 @@ export function TownRoomScreen({
       limitMs: 6000,
       maxAlternatives: 5,
     });
-    const result: SpeechResult = await turn.result;
+    activeSpeechTurnRef.current = turn;
+    let result: SpeechResult;
+    try {
+      result = await turn.result;
+    } catch {
+      if (activeSpeechTurnRef.current === turn) {
+        activeSpeechTurnRef.current = null;
+        setSpeechUnavailableMessage(TOWN_WORDING.micUnavailable);
+      }
+      return;
+    }
+    if (activeSpeechTurnRef.current !== turn) {
+      return;
+    }
+    activeSpeechTurnRef.current = null;
 
     let isCorrect = false;
-    if (familyHouse?.canSpeak === true && worldEngine !== null) {
-      isCorrect = worldEngine.dispatchFamilyHouse(familyHouse.cue, {
+    if (familyHouse?.canSpeak === true) {
+      isCorrect = dispatchFamilyHouseInput(familyHouse.cue, {
         kind: 'speech',
         result,
       });
@@ -523,13 +659,13 @@ export function TownRoomScreen({
   }, [
     activePrompt?.kind,
     activePrompt?.speakerId,
+    dispatchFamilyHouseInput,
     engine,
     familyHouse,
     handlePlayClip,
     pack.language.recognitionLocale,
+    setFamilyHouseSpeech,
     speechListener,
-    townStore,
-    worldEngine,
   ]);
 
   const handleToggleQuietMode = useCallback(() => {
@@ -586,20 +722,21 @@ export function TownRoomScreen({
   );
 
   const shopCatalogIds = useMemo(
-    () => worldEngine?.dailyState.shopStock[snapshot.currentBuildingId] ?? [],
-    [worldEngine, snapshot.currentBuildingId],
+    () => resolveShopCatalogIds(engine, pack, snapshot, rng),
+    [engine, pack, rng, snapshot],
   );
 
   const hasA1DueReview = useMemo(() => {
-    if (!isA1KidMode) return false;
+    if (progressRevision < 0 || !isA1KidMode) return false;
     const nowMs = clock.nowMs();
     return progress.due('ear', nowMs).length > 0 || progress.due('mouth', nowMs).length > 0;
-  }, [clock, isA1KidMode, progress]);
+  }, [clock, isA1KidMode, progress, progressRevision]);
 
-  const hasA1ExtraIntro = (worldEngine?.pendingA1ExtraIntroIds.length ?? 0) > 0;
+  const hasA1ExtraIntro = (caps.pendingA1ExtraIntroIds?.length ?? 0) > 0;
   const questInfo = resolveActiveQuestInfo(pack, familyHouse, snapshot.appearance.sex);
+  const companion = resolveCompanionNpc(engine, pack);
   const companionName =
-    resolveNpcName(pack, worldEngine?.companionNpc?.id ?? 'mama') ?? TOWN_WORDING.companionFallbackName;
+    resolveNpcName(pack, companion?.id ?? 'mama') ?? TOWN_WORDING.companionFallbackName;
 
   return (
     <NocheScreen className="town-room-screen" as="main">
@@ -630,10 +767,9 @@ export function TownRoomScreen({
         itemsDrawerOpen={itemsDrawerOpen}
         shopFeedback={shopFeedback}
         shopCatalogIds={shopCatalogIds}
-        priceOf={(id) => worldEngine?.priceOf(id) ?? 0}
-        isItemUnlocked={(id) => worldEngine?.isItemUnlocked(id) ?? true}
+        priceOf={(id) => resolveItemPrice(engine, id)}
+        isItemUnlocked={(id) => resolveIsItemUnlocked(engine, pack, snapshot, id)}
         npcIdsInRoom={npcIdsInRoom}
-        onToggleQuietMode={handleToggleQuietMode}
         onOpenMap={onOpenMap}
         onOpenRoomSwitcher={() => {
           setRoomSwitcherOpen(true);
@@ -649,11 +785,11 @@ export function TownRoomScreen({
         onBuyItem={handleBuyItem}
         onPlaceItem={handlePlaceItem}
         onStartA1DueReview={() => {
-          const prompt = worldEngine?.startA1DuePrompt();
+          const prompt = caps.startA1DuePrompt?.();
           if (prompt?.clipId != null) handlePlayClip(prompt.clipId);
         }}
         onStartA1ExtraIntro={() => {
-          const prompt = worldEngine?.startA1ExtraIntroPrompt();
+          const prompt = caps.startA1ExtraIntroPrompt?.();
           if (prompt?.clipId != null) handlePlayClip(prompt.clipId);
         }}
         onStartStageExam={onStartStageExam}
@@ -682,21 +818,25 @@ export function TownRoomScreen({
       <CaptionAndTurnDock
         pack={pack}
         dictionary={dictionary}
+        phoneVoice={phoneVoice}
         roomId={activeRoomId}
         quietMode={snapshot.quietMode}
         activePrompt={activePrompt}
         activeCaptionText={captionOverride?.text ?? null}
         activeSpeakerId={captionOverride?.speakerId ?? null}
         activeClipId={captionOverride?.clipId ?? null}
+        lockedNotice={lockedNotice}
         familyHouse={familyHouse}
         speechListener={speechListener}
         speechUnavailableMessage={speechUnavailableMessage}
         micFeedbackState={micFeedbackState}
         onPlayClip={handlePlayClip}
         onReplayLine={handleReplayLine}
+        onToggleQuietMode={handleToggleQuietMode}
         onWalkAway={() => {
           engine.dispatch({ type: 'walkAway' });
           setCaptionOverride(null);
+          setLockedNotice(null);
         }}
         onSelectListeningOption={(itemId) => {
           const event = engine.dispatch({ type: 'submitListeningPick', itemId });
@@ -716,25 +856,25 @@ export function TownRoomScreen({
           }
         }}
         onConfirmWrongItem={() => {
-          worldEngine?.confirmWrongSpokenItem();
+          confirmWrongItemOnEngine(engine);
         }}
         onRetrySpeaking={() => {
-          worldEngine?.retrySpeakingPrompt();
+          retrySpeakingOnEngine(engine);
         }}
         onSubmitSpeech={handleSubmitSpeech}
         onFamilyHouseChoice={(option: HouseChoice) => {
-          if (familyHouse !== null && worldEngine !== null) {
-            worldEngine.dispatchFamilyHouse(familyHouse.cue, { kind: 'choice', option });
+          if (familyHouse !== null) {
+            dispatchFamilyHouseInput(familyHouse.cue, { kind: 'choice', option });
           }
         }}
         onUseHeldItem={() => {
-          if (familyHouse !== null && worldEngine !== null) {
-            worldEngine.dispatchFamilyHouse(familyHouse.cue, { kind: 'useHeld' });
+          if (familyHouse !== null) {
+            dispatchFamilyHouseInput(familyHouse.cue, { kind: 'useHeld' });
           }
         }}
         onSleepAtBedtime={() => {
-          if (familyHouse !== null && worldEngine !== null) {
-            worldEngine.commitFamilyHouseSleep(familyHouse.cue);
+          if (familyHouse !== null) {
+            commitFamilyHouseBedtime(familyHouse.cue);
           } else {
             engine.dispatch({ type: 'sleepAtHome' });
           }
@@ -758,6 +898,7 @@ export function TownRoomScreen({
         open={questSheetOpen}
         pack={pack}
         dictionary={dictionary}
+        phoneVoice={phoneVoice}
         learnerSex={snapshot.appearance.sex}
         familyHouse={familyHouse}
         activePlans={snapshot.activePlans}
@@ -765,12 +906,7 @@ export function TownRoomScreen({
         onClose={() => {
           setQuestSheetOpen(false);
         }}
-        onReplayWord={(word) => {
-          const clipId = pack.items[word]?.forms['clipId'] ?? null;
-          if (clipId !== null) {
-            handlePlayClip(clipId);
-          }
-        }}
+        onPlayClip={handlePlayClip}
         onToggleTips={handleToggleTips}
       />
     </NocheScreen>

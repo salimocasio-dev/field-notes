@@ -1,5 +1,6 @@
 import type {
   CharacterSex,
+  PhoneVoice,
   TownPack,
   TownPlan,
   WordDictionary,
@@ -26,7 +27,12 @@ import {
   resolveItemLabel,
 } from './labels.ts';
 import type { FirstQuestTipsState } from './save-store.ts';
-import { buildCaptionWords, buildPackCaptionWords } from './word-lookup.ts';
+import {
+  buildCaptionWords,
+  buildPackCaptionWords,
+  normalizedDisplayWord,
+  resolveWordClipId,
+} from './word-lookup.ts';
 import { TOWN_WORDING } from './wording.ts';
 
 export interface GoalRingButtonProps {
@@ -125,14 +131,16 @@ function QuestLineCaption({
   sentence,
   pack,
   dictionary,
+  phoneVoice,
   course,
-  onReplayWord,
+  onPlayClip,
 }: {
   readonly sentence: string;
   readonly pack: TownPack;
   readonly dictionary: WordDictionary | null;
+  readonly phoneVoice: PhoneVoice;
   readonly course: CourseLanguage;
-  readonly onReplayWord?: ((word: string, index: number) => void) | undefined;
+  readonly onPlayClip: (clipId: string) => void;
 }) {
   const initialWords = useMemo(
     () => buildPackCaptionWords(sentence, { pack }),
@@ -143,13 +151,29 @@ function QuestLineCaption({
   useEffect(() => {
     setWords(initialWords);
     let cancelled = false;
-    void buildCaptionWords(sentence, { pack, dictionary }).then((resolved) => {
-      if (!cancelled) setWords(resolved);
-    });
+    void buildCaptionWords(sentence, { pack, dictionary })
+      .then((resolved) => {
+        if (!cancelled) setWords(resolved);
+      })
+      .catch(() => {
+        // Keep pack-resolved words if the offline dictionary rejects.
+      });
     return () => {
       cancelled = true;
     };
   }, [sentence, pack, dictionary, initialWords]);
+
+  const phoneVoiceReady = phoneVoice.canSpeak(pack.language.recognitionLocale);
+  const canReplayWords = useMemo(() => {
+    const tappable = words
+      .map((word, index) => ({ word, index }))
+      .filter(({ word }) => word.meaning !== undefined);
+    if (tappable.length === 0) return false;
+    if (phoneVoiceReady) return true;
+    return tappable.every(
+      ({ word, index }) => resolveWordClipId(pack, word.text, sentence, index) !== null,
+    );
+  }, [pack, phoneVoiceReady, sentence, words]);
 
   return (
     <NocheCaption
@@ -158,9 +182,17 @@ function QuestLineCaption({
       size="body"
       replayLabel={TOWN_WORDING.wordBubbleReplaySemantic}
       onReplayWord={
-        onReplayWord
+        canReplayWords
           ? (index, word) => {
-              onReplayWord(word.text, index);
+              const clipId = resolveWordClipId(pack, word.text, sentence, index);
+              if (clipId !== null) {
+                onPlayClip(clipId);
+              } else if (phoneVoiceReady) {
+                const clean = normalizedDisplayWord(word.text);
+                if (clean !== '') {
+                  void phoneVoice.speak(clean, pack.language.recognitionLocale);
+                }
+              }
             }
           : undefined
       }
@@ -172,12 +204,13 @@ export interface TownQuestSheetProps {
   readonly open: boolean;
   readonly pack: TownPack;
   readonly dictionary: WordDictionary | null;
+  readonly phoneVoice: PhoneVoice;
   readonly learnerSex: CharacterSex;
   readonly familyHouse: FamilyHouseView | null;
   readonly activePlans: readonly TownPlan[];
   readonly tipsState: FirstQuestTipsState;
   readonly onClose: () => void;
-  readonly onReplayWord?: ((word: string, index: number) => void) | undefined;
+  readonly onPlayClip: (clipId: string) => void;
   readonly onToggleTips: (enabled: boolean) => void;
 }
 
@@ -185,12 +218,13 @@ export function TownQuestSheet({
   open,
   pack,
   dictionary,
+  phoneVoice,
   learnerSex,
   familyHouse,
   activePlans,
   tipsState,
   onClose,
-  onReplayWord,
+  onPlayClip,
   onToggleTips,
 }: TownQuestSheetProps) {
   const [showInstructions, setShowInstructions] = useState(false);
@@ -295,8 +329,9 @@ export function TownQuestSheet({
                     sentence={quest.sentence}
                     pack={pack}
                     dictionary={dictionary}
+                    phoneVoice={phoneVoice}
                     course={course}
-                    onReplayWord={onReplayWord}
+                    onPlayClip={onPlayClip}
                   />
                 </div>
               </article>

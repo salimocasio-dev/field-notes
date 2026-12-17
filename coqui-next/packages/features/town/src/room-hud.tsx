@@ -47,7 +47,6 @@ export interface RoomHudProps {
   readonly priceOf: (itemId: string) => number;
   readonly isItemUnlocked: (itemId: string) => boolean;
   readonly npcIdsInRoom: readonly string[];
-  readonly onToggleQuietMode: () => void;
   readonly onOpenMap: () => void;
   readonly onOpenRoomSwitcher: () => void;
   readonly onOpenQuests: () => void;
@@ -83,7 +82,6 @@ export function RoomHud({
   priceOf,
   isItemUnlocked,
   npcIdsInRoom,
-  onToggleQuietMode,
   onOpenMap,
   onOpenRoomSwitcher,
   onOpenQuests,
@@ -168,18 +166,6 @@ export function RoomHud({
                 {TOWN_WORDING.needVisualSemantic(area)}
               </span>
             ))}
-
-            <NochePill
-              label={TOWN_WORDING.quietModeLabel}
-              leading={<NocheIcon icon="headphones" size={18} />}
-              ariaLabel={
-                snapshot.quietMode
-                  ? TOWN_WORDING.quietModeOnSemantic
-                  : TOWN_WORDING.quietModeOffSemantic
-              }
-              selected={snapshot.quietMode}
-              onPress={onToggleQuietMode}
-            />
 
             {canOpenCloset ? (
               <NocheOutlineButton

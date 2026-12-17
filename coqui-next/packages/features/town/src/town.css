@@ -557,6 +557,23 @@
   justify-content: center;
 }
 
+.town-mic-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.town-locked-notice {
+  margin: 0;
+  padding-block: 8px;
+  padding-inline: 12px;
+  border: 1px solid var(--noche-line);
+  border-radius: var(--noche-size-tile-radius, 16px);
+  background: var(--noche-panel);
+  color: var(--noche-label);
+  text-align: center;
+}
+
 .town-mic-unavailable {
   margin: 0;
   text-align: center;

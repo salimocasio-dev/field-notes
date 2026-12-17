@@ -1,6 +1,10 @@
 import './town.css';
 
 export {
+  CaptionAndTurnDock,
+  type CaptionAndTurnDockProps,
+} from './caption-and-turn.tsx';
+export {
   CharacterCreatorScreen,
   type CharacterCreatorMode,
   type CharacterCreatorProps,

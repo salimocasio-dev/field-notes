@@ -25,7 +25,6 @@ import {
 import {
   findCompanionNpc,
   shouldTriggerGrowUp,
-  TownWorldEngine,
   type A1StageExamHandoff,
 } from '@coqui/world';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -36,17 +35,23 @@ import {
   transitionKidToAdultAppearance,
 } from './creator-catalog.ts';
 import {
+  resolveActiveHomeBuildingId,
+  resolveAdultHomeDestination,
+  resolveIsA1KidMode,
+  worldCapabilitiesOf,
+} from './engine-bridge.ts';
+import {
   hasCreatedCharacter,
   hasMovedOut,
   isMapOpen,
   LIFE_STAGE_ADULT,
-  LIFE_STAGE_KID,
   lifeStageOf,
   persistAppearance,
   persistMapOpen,
   readQuietMode,
   readTownSave,
   resolveTownStore,
+  supportsExternalSaveWrite,
   TOWN_STORAGE_SPACE,
 } from './save-store.ts';
 import { TownMapScreen } from './town-map.tsx';
@@ -156,7 +161,7 @@ export function TownEntryScreen({
   const wiredPack = useTownPack();
   const pack = packOverride ?? wiredPack;
   const engine = useTownEngine();
-  const worldEngine = engine instanceof TownWorldEngine ? engine : null;
+  const engineOwnsSave = supportsExternalSaveWrite(engine);
   const progress = useProgressStore();
   const clock = useClock();
   const fallbackStore = useKeyValueStore();
@@ -168,20 +173,28 @@ export function TownEntryScreen({
     [scopedStorage, fallbackStore, packCode],
   );
 
-  const initialSave = useMemo(() => readTownSave(townStore), [townStore]);
+  // Prefer the engine's live in-memory save so mounting never rolls back queued saves.
+  // Only fall back to reading storage directly when a standalone engine has not loaded a save.
+  const initialSave = useMemo<TownSave | null>(() => {
+    const live = engine.exportSave();
+    if (engineOwnsSave || hasCreatedCharacter(live)) {
+      return live;
+    }
+    return readTownSave(townStore);
+  }, [engine, engineOwnsSave, townStore]);
   const initializedRef = useRef(false);
 
   useLayoutEffect(() => {
     if (initializedRef.current) return;
     initializedRef.current = true;
-    if (initialSave !== null) {
+    if (!engineOwnsSave && initialSave !== null && !hasCreatedCharacter(engine.exportSave())) {
       engine.loadSave(initialSave);
     }
     const quiet = readQuietMode(townStore);
-    if (quiet !== null) {
+    if (quiet !== null && quiet !== engine.state.quietMode) {
       engine.dispatch({ type: 'setQuietMode', enabled: quiet });
     }
-  }, [engine, initialSave, townStore]);
+  }, [engine, engineOwnsSave, initialSave, townStore]);
 
   const snapshot = useSyncExternalStore(
     useCallback((cb: () => void) => engine.changes.subscribe(cb), [engine]),
@@ -262,8 +275,16 @@ export function TownEntryScreen({
         : engine.state.learnerLevel
       : engine.state.learnerLevel;
 
-  const isA1KidMode = worldEngine?.isA1KidMode ?? lifeStage === LIFE_STAGE_KID;
-  const activeHomeBuildingId = worldEngine?.activeHomeBuildingId ?? 'home';
+  const liveSave = useMemo(() => engine.exportSave(), [engine, snapshot]);
+  const a1Done =
+    'a1Done' in progress && typeof progress.a1Done === 'boolean'
+      ? progress.a1Done
+      : progress.levelResult?.['a1Done'] === true;
+  const isA1KidMode = resolveIsA1KidMode(engine, liveSave, snapshot);
+  const activeHomeBuildingId =
+    pack !== undefined
+      ? resolveActiveHomeBuildingId(engine, pack, liveSave, a1Done)
+      : 'home';
 
   const openMap = useCallback(() => {
     void persistMapOpen(townStore, true);
@@ -281,7 +302,9 @@ export function TownEntryScreen({
       setGrowUpErrorText(null);
       try {
         const normalized = normalizePlayerAppearance(appearance);
-        engine.dispatch({ type: 'updateAppearance', appearance: normalized });
+        if (!engineOwnsSave) {
+          engine.dispatch({ type: 'updateAppearance', appearance: normalized });
+        }
         const saved = await persistAppearance({
           store: townStore,
           appearance: normalized,
@@ -298,7 +321,7 @@ export function TownEntryScreen({
         setSaving(false);
       }
     },
-    [clock, engine, lifeStage, movedOut, openRoom, townStore],
+    [clock, engine, engineOwnsSave, lifeStage, movedOut, openRoom, townStore],
   );
 
   const handleGrowUpConfirm = useCallback(
@@ -307,15 +330,21 @@ export function TownEntryScreen({
       setGrowUpErrorText(null);
       try {
         const adultAppearance = normalizePlayerAppearance(appearance);
-        if (worldEngine !== null) {
-          markA1Done(progress);
-          const result = worldEngine.completeMoveOut(adultAppearance);
-          if (result === null) {
-            engine.dispatch({ type: 'updateAppearance', appearance: adultAppearance });
+        const caps = worldCapabilitiesOf(engine);
+        const destination =
+          pack !== undefined
+            ? resolveAdultHomeDestination(pack)
+            : { buildingId: 'home', roomId: 'home_living' };
+
+        markA1Done(progress);
+        let targetBuildingId = destination.buildingId;
+        let targetRoomId = destination.roomId;
+        if (typeof caps.completeMoveOut === 'function') {
+          const moved = caps.completeMoveOut(adultAppearance);
+          if (moved !== null) {
+            targetBuildingId = moved.buildingId;
+            targetRoomId = moved.roomId;
           }
-        } else {
-          markA1Done(progress);
-          engine.dispatch({ type: 'updateAppearance', appearance: adultAppearance });
         }
         const saved = await persistAppearance({
           store: townStore,
@@ -324,6 +353,8 @@ export function TownEntryScreen({
           clock,
           lifeStage: LIFE_STAGE_ADULT,
           movedOut: true,
+          currentBuildingId: targetBuildingId,
+          currentRoomId: targetRoomId,
         });
         setLatestSave(saved);
         setLifeStage(LIFE_STAGE_ADULT);
@@ -336,7 +367,7 @@ export function TownEntryScreen({
         setSaving(false);
       }
     },
-    [clock, engine, openRoom, progress, townStore, worldEngine],
+    [clock, engine, openRoom, pack, progress, townStore],
   );
 
   if (pack === undefined) {

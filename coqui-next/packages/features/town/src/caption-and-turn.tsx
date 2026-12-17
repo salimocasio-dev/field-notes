@@ -1,4 +1,5 @@
 import type {
+  PhoneVoice,
   SpeechListener,
   TownActivePrompt,
   TownPack,
@@ -7,6 +8,7 @@ import type {
 import {
   CourseText,
   NocheCaption,
+  NocheIcon,
   NocheIconButton,
   NocheMic,
   NocheNextButton,
@@ -23,6 +25,7 @@ import { resolveItemLabel, resolveNpcName } from './labels.ts';
 import {
   buildCaptionWords,
   buildPackCaptionWords,
+  normalizedDisplayWord,
   resolveWordClipId,
 } from './word-lookup.ts';
 import { TOWN_WORDING } from './wording.ts';
@@ -30,18 +33,21 @@ import { TOWN_WORDING } from './wording.ts';
 export interface CaptionAndTurnDockProps {
   readonly pack: TownPack;
   readonly dictionary: WordDictionary | null;
+  readonly phoneVoice: PhoneVoice;
   readonly roomId: string | null;
   readonly quietMode: boolean;
   readonly activePrompt: TownActivePrompt | null;
   readonly activeCaptionText: string | null;
   readonly activeSpeakerId: string | null;
   readonly activeClipId: string | null;
+  readonly lockedNotice: string | null;
   readonly familyHouse: FamilyHouseView | null;
   readonly speechListener: SpeechListener;
   readonly speechUnavailableMessage: string | null;
   readonly micFeedbackState: 'right' | 'notYet' | null;
   readonly onPlayClip: (clipId: string) => void;
   readonly onReplayLine: () => void;
+  readonly onToggleQuietMode: () => void;
   readonly onWalkAway: () => void;
   readonly onSelectListeningOption: (itemId: string) => void;
   readonly onSelectQuietBubble: (optionId: string) => void;
@@ -57,17 +63,20 @@ export interface CaptionAndTurnDockProps {
 export function CaptionAndTurnDock({
   pack,
   dictionary,
+  phoneVoice,
   roomId,
   quietMode,
   activePrompt,
   activeCaptionText,
   activeSpeakerId,
   activeClipId,
+  lockedNotice,
   familyHouse,
   speechUnavailableMessage,
   micFeedbackState,
   onPlayClip,
   onReplayLine,
+  onToggleQuietMode,
   onWalkAway,
   onSelectListeningOption,
   onSelectQuietBubble,
@@ -123,18 +132,35 @@ export function CaptionAndTurnDock({
       dictionary,
       roomId,
       speakerId,
-    }).then((resolved) => {
-      if (!cancelled) setCaptionWords(resolved);
-    });
+    })
+      .then((resolved) => {
+        if (!cancelled) setCaptionWords(resolved);
+      })
+      .catch(() => {
+        // Keep pack-resolved words if the offline dictionary rejects.
+      });
     return () => {
       cancelled = true;
     };
   }, [captionText, pack, dictionary, roomId, speakerId, initialWords]);
 
-  const showSpeakingMic =
-    !quietMode &&
+  const phoneVoiceReady = phoneVoice.canSpeak(pack.language.recognitionLocale);
+  const canReplayCaptionWords = useMemo(() => {
+    const tappable = captionWords
+      .map((word, index) => ({ word, index }))
+      .filter(({ word }) => word.meaning !== undefined);
+    if (tappable.length === 0) return false;
+    if (phoneVoiceReady) return true;
+    return tappable.every(
+      ({ word, index }) =>
+        resolveWordClipId(pack, word.text, captionText ?? undefined, index) !== null,
+    );
+  }, [captionText, captionWords, pack, phoneVoiceReady]);
+
+  const isSpeakingTurn =
     (activePrompt?.kind === 'speaking' || familyHouse?.canSpeak === true) &&
     familyHouse?.needsSleep !== true;
+  const showSpeakingMic = !quietMode && isSpeakingTurn;
 
   const effectiveMicState: NocheMicState =
     micPhase !== 'ready'
@@ -144,9 +170,13 @@ export function CaptionAndTurnDock({
   const handleMicPress = (): void => {
     if (micPhase !== 'ready') return;
     setMicPhase('listening');
-    void onSubmitSpeech().finally(() => {
-      if (mountedRef.current) setMicPhase('ready');
-    });
+    void onSubmitSpeech()
+      .catch(() => {
+        // Non-fatal mic error handled in parent.
+      })
+      .finally(() => {
+        if (mountedRef.current) setMicPhase('ready');
+      });
   };
 
   const showListeningOptions =
@@ -167,13 +197,14 @@ export function CaptionAndTurnDock({
 
   const heldItemLabel =
     familyHouse?.heldItemId != null ? resolveItemLabel(pack, familyHouse.heldItemId) : null;
-  const heldConsumeLabel =
-    familyHouse?.heldItemId === 'item_banana'
-      ? TOWN_WORDING.eatActionSemantic
-      : TOWN_WORDING.drinkActionButton;
+  const isHeldDrink = familyHouse?.heldLiquidId != null;
+  const heldConsumeLabel = isHeldDrink
+    ? TOWN_WORDING.drinkActionButton
+    : TOWN_WORDING.eatActionSemantic;
 
   if (
     captionWords.length === 0 &&
+    lockedNotice === null &&
     !showSpeakingMic &&
     !showListeningOptions &&
     !showQuietBubbles &&
@@ -187,7 +218,13 @@ export function CaptionAndTurnDock({
   }
 
   return (
-    <section className="town-dock" aria-label="Town dialogue and turn controls">
+    <section className="town-dock" aria-label={TOWN_WORDING.dockRegionLabel}>
+      {lockedNotice !== null ? (
+        <p className={`${typeClass('bodySmall')} town-locked-notice`} role="status">
+          {lockedNotice}
+        </p>
+      ) : null}
+
       {showHeldBar && heldItemLabel !== null ? (
         <div className="town-held-pill" data-testid="town-held-pill">
           <CourseText course={course} type="buttonStrong">
@@ -197,9 +234,9 @@ export function CaptionAndTurnDock({
             <NochePill
               label={heldConsumeLabel}
               ariaLabel={
-                familyHouse.heldItemId === 'item_banana'
-                  ? TOWN_WORDING.eatActionSemantic
-                  : TOWN_WORDING.drinkActionSemantic
+                isHeldDrink
+                  ? TOWN_WORDING.drinkActionSemantic
+                  : TOWN_WORDING.eatActionSemantic
               }
               onPress={onUseHeldItem}
             />
@@ -254,15 +291,26 @@ export function CaptionAndTurnDock({
             words={captionWords}
             size="line"
             replayLabel={TOWN_WORDING.wordBubbleReplaySemantic}
-            onReplayWord={(index, word) => {
-              const clipId = resolveWordClipId(
-                pack,
-                word.text,
-                captionText ?? undefined,
-                index,
-              );
-              if (clipId !== null) onPlayClip(clipId);
-            }}
+            onReplayWord={
+              canReplayCaptionWords
+                ? (index, word) => {
+                    const clipId = resolveWordClipId(
+                      pack,
+                      word.text,
+                      captionText ?? undefined,
+                      index,
+                    );
+                    if (clipId !== null) {
+                      onPlayClip(clipId);
+                    } else if (phoneVoiceReady) {
+                      const clean = normalizedDisplayWord(word.text);
+                      if (clean !== '') {
+                        void phoneVoice.speak(clean, pack.language.recognitionLocale);
+                      }
+                    }
+                  }
+                : undefined
+            }
           />
         </div>
       ) : null}
@@ -302,6 +350,13 @@ export function CaptionAndTurnDock({
                 }}
               />
             ))}
+            <NochePill
+              label={TOWN_WORDING.quietModeLabel}
+              leading={<NocheIcon icon="headphones" size={18} />}
+              ariaLabel={TOWN_WORDING.quietModeOnSemantic}
+              selected={true}
+              onPress={onToggleQuietMode}
+            />
           </div>
         </div>
       ) : null}
@@ -349,12 +404,21 @@ export function CaptionAndTurnDock({
 
       {showSpeakingMic ? (
         <div className="town-mic-wrap" data-testid="town-mic-wrap">
-          <NocheMic
-            state={effectiveMicState}
-            words={pack.language.micWords}
-            course={course}
-            onPress={handleMicPress}
-          />
+          <div className="town-mic-row">
+            <NocheMic
+              state={effectiveMicState}
+              words={pack.language.micWords}
+              course={course}
+              onPress={handleMicPress}
+            />
+            <NochePill
+              label={TOWN_WORDING.quietModeLabel}
+              leading={<NocheIcon icon="headphones" size={18} />}
+              ariaLabel={TOWN_WORDING.quietModeOffSemantic}
+              selected={false}
+              onPress={onToggleQuietMode}
+            />
+          </div>
         </div>
       ) : null}
     </section>

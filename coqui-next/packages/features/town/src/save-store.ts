@@ -235,6 +235,30 @@ function defaultSave(clock: Clock): TownSave {
   };
 }
 
+export interface ExternalSaveTownEngine {
+  writeExternalSave(value: string): Promise<void>;
+}
+
+export function supportsExternalSaveWrite(
+  engine: TownEngine,
+): engine is TownEngine & ExternalSaveTownEngine {
+  return typeof Reflect.get(engine, 'writeExternalSave') === 'function';
+}
+
+async function writeSaveRecord(
+  store: KeyValueStore,
+  updated: TownSave,
+  engine?: TownEngine,
+): Promise<void> {
+  const encoded = JSON.stringify(townSaveToJson(updated));
+  if (engine !== undefined && supportsExternalSaveWrite(engine)) {
+    await engine.writeExternalSave(encoded);
+    return;
+  }
+  engine?.loadSave(updated);
+  await store.write(TOWN_SAVE_KEY, encoded);
+}
+
 export interface PersistAppearanceInput {
   readonly store: KeyValueStore;
   readonly appearance: CharacterAppearance;
@@ -298,8 +322,8 @@ export async function persistAppearance(input: PersistAppearanceInput): Promise<
     appearance: normalizePlayerAppearance(appearance),
     worldFlags: mergedFlags,
   };
-  await store.write(TOWN_SAVE_KEY, JSON.stringify(townSaveToJson(updated)));
-  return updated;
+  await writeSaveRecord(store, updated, engine);
+  return engine?.exportSave() ?? updated;
 }
 
 export async function persistWorldFlags(input: {
@@ -317,6 +341,6 @@ export async function persistWorldFlags(input: {
       ...worldFlags,
     },
   };
-  await store.write(TOWN_SAVE_KEY, JSON.stringify(townSaveToJson(updated)));
-  return updated;
+  await writeSaveRecord(store, updated, engine);
+  return engine?.exportSave() ?? updated;
 }

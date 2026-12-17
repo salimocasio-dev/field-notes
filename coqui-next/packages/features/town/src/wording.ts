@@ -62,6 +62,7 @@ export const TOWN_WORDING = {
   stageRecovering: 'Stage recovering…',
   stageUnavailableFallback: 'Stage unavailable — play using the room controls below.',
   roomTargetsLabel: 'Room targets',
+  dockRegionLabel: 'Town dialogue and turn controls',
 
   // Outfits
   bodyKidCasual: 'Casual',
