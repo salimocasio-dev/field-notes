@@ -7,7 +7,7 @@ import {
   type SerializedBVH,
 } from 'three-mesh-bvh';
 import type { DisposableRegistry } from './materials.ts';
-import { getUserData, HITBOX_LAYER, isMesh, isSkinnedMesh } from './types.ts';
+import { getUserData, HITBOX_LAYER, isInstancedMesh, isMesh, isSkinnedMesh } from './types.ts';
 
 let extensionsInstalled = false;
 
@@ -123,7 +123,7 @@ export function deinterleaveBufferGeometry(
   return out;
 }
 
-function isGeometryOffCenter(geometry: THREE.BufferGeometry): {
+export function isGeometryOffCenter(geometry: THREE.BufferGeometry): {
   readonly offCenter: boolean;
   readonly center: THREE.Vector3;
 } {
@@ -147,24 +147,40 @@ function isGeometryOffCenter(geometry: THREE.BufferGeometry): {
 }
 
 /**
- * Centers non-skinned mesh geometry around `(0, 0, 0)` and shifts
- * `mesh.position` by the transformed offset so world-space placement stays exact.
+ * Shifts `mesh.position` by the transformed geometry center offset and
+ * counter-offsets every direct child in mesh-local space so child world
+ * positions remain invariant.
+ */
+export function applyCenterOffsetToMeshAndChildren(
+  mesh: THREE.Mesh,
+  center: THREE.Vector3,
+): void {
+  const worldShift = center.clone().multiply(mesh.scale).applyQuaternion(mesh.quaternion);
+  mesh.position.add(worldShift);
+  for (const child of mesh.children) {
+    child.position.sub(center);
+  }
+}
+
+/**
+ * Centers non-skinned, non-instanced mesh geometry around `(0, 0, 0)` and shifts
+ * `mesh.position` (plus direct children in local space) so world-space placement stays exact.
  */
 export function centerGeometryForMesh(mesh: THREE.Mesh): THREE.Vector3 {
-  if (isSkinnedMesh(mesh)) {
+  if (isSkinnedMesh(mesh) || isInstancedMesh(mesh)) {
     return new THREE.Vector3(0, 0, 0);
   }
   const { offCenter, center } = isGeometryOffCenter(mesh.geometry);
   if (!offCenter) {
     return new THREE.Vector3(0, 0, 0);
   }
+  disposeGeometryBoundsTree(mesh.geometry);
   mesh.geometry.center();
-  const worldShift = center.clone().multiply(mesh.scale).applyQuaternion(mesh.quaternion);
-  mesh.position.add(worldShift);
+  applyCenterOffsetToMeshAndChildren(mesh, center);
   return center;
 }
 
-function geometryTriangleCount(geometry: THREE.BufferGeometry): number {
+export function geometryTriangleCount(geometry: THREE.BufferGeometry): number {
   if (!geometry.hasAttribute('position')) return 0;
   const pos = geometry.getAttribute('position');
   if (pos.count === 0) return 0;
@@ -209,15 +225,17 @@ export function prepareMeshForBvh(
     return null;
   }
 
-  const { offCenter } = isGeometryOffCenter(mesh.geometry);
-  if (offCenter) {
-    if (getUserData(mesh.geometry)['isSharedGlbAsset'] === true) {
-      const cloned = mesh.geometry.clone();
-      getUserData(cloned)['isSharedGlbAsset'] = false;
-      mesh.geometry = cloned;
-      options?.registry?.trackGeometry(cloned);
+  if (!isInstancedMesh(mesh)) {
+    const { offCenter } = isGeometryOffCenter(mesh.geometry);
+    if (offCenter) {
+      if (getUserData(mesh.geometry)['isSharedGlbAsset'] === true) {
+        const cloned = mesh.geometry.clone();
+        getUserData(cloned)['isSharedGlbAsset'] = false;
+        mesh.geometry = cloned;
+        options?.registry?.trackGeometry(cloned);
+      }
+      centerGeometryForMesh(mesh);
     }
-    centerGeometryForMesh(mesh);
   }
 
   if (options?.serializedBvh) {

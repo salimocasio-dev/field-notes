@@ -1,6 +1,5 @@
 import {
   MOBILE_TOWN_STAGE_QUALITY,
-  type SpatialRoom,
   type TownPoint,
   type TownStageCommand,
   type TownStageEvent,
@@ -12,7 +11,6 @@ import {
   type TownStageViewport,
   validateTownStageSnapshot,
 } from '@coqui/contracts';
-import type { NavMesh } from 'navcat';
 import * as THREE from 'three';
 import type { AnimalPropStateSnapshot } from './animal-motion.ts';
 import { GuideBeacon, TapPulseRing } from './beacon.ts';
@@ -64,6 +62,7 @@ import {
   rejectAllActorWalks,
   releaseStageLostContextGpuResources,
   resetBuiltAnimalsToRest,
+  resolveStageAsyncNavAndSpatial,
   resolveStageCameraInputs,
   resolveStageTargetWorldPos,
   settleActiveWalksState,
@@ -484,6 +483,14 @@ export class ThreeTownStage implements ThreeTownStageController {
     }
   }
 
+  private emitLoadEvent(isInitial: boolean, event: TownStageEvent): void {
+    if (isInitial) {
+      this.queueStartupEvent(event);
+    } else {
+      this.emit(event);
+    }
+  }
+
   private isReducedMotion(): boolean {
     return this.snapshot.reducedMotion || isSystemReducedMotion();
   }
@@ -515,52 +522,42 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (!descriptor) {
       this.loadingSceneId = null;
       this.sceneMissing = true;
-      const err: TownStageEvent = {
+      this.emitLoadEvent(isInitial, {
         type: 'error',
         code: 'sceneMissing',
         detail: `Scene "${snapshot.sceneId}" could not be resolved.`,
-      };
-      if (isInitial) {
-        this.queueStartupEvent(err);
-      } else {
-        this.emit(err);
-      }
+      });
       return false;
     }
     this.sceneMissing = false;
 
     this.rejectAllActiveWalks('unreachable');
 
-    let resolvedNavMesh: NavMesh | string | null = null;
-    if (this.config.navMeshResolver) {
-      resolvedNavMesh = await this.config.navMeshResolver(descriptor.id);
-      if (this.disposed || myLoadGen !== this.sceneLoadGen) {
-        return false;
-      }
+    const asyncResolved = await resolveStageAsyncNavAndSpatial({
+      sceneId: descriptor.id,
+      navMeshResolver: this.config.navMeshResolver,
+      spatialRoomResolver: this.config.spatialRoomResolver,
+      isStale: () => this.disposed || myLoadGen !== this.sceneLoadGen,
+      onAssetError: (detail) => {
+        this.emitLoadEvent(isInitial, { type: 'error', code: 'assetLoadFailed', detail });
+      },
+    });
+    if (asyncResolved.stale) {
+      return false;
     }
-    let resolvedSpatialRoom: SpatialRoom | null = null;
-    if (this.config.spatialRoomResolver) {
-      resolvedSpatialRoom = await this.config.spatialRoomResolver(descriptor.id);
-      if (this.disposed || myLoadGen !== this.sceneLoadGen) {
-        return false;
-      }
-    }
+    const resolvedNavMesh = asyncResolved.navMesh;
+    const resolvedSpatialRoom = asyncResolved.spatialRoom;
 
     const assetIds = collectSceneAssetIds(descriptor, snapshot);
     if (assetIds.length > 0 && this.shouldPreloadGlbs()) {
       await this.glbLoader.preload(assetIds, (assetId, error) => {
         if (this.disposed || myLoadGen !== this.sceneLoadGen) return;
         const message = error instanceof Error ? error.message : String(error);
-        const errEvt: TownStageEvent = {
+        this.emitLoadEvent(isInitial, {
           type: 'error',
           code: 'assetLoadFailed',
           detail: `Failed to load GLB "${assetId}": ${message}`,
-        };
-        if (isInitial) {
-          this.queueStartupEvent(errEvt);
-        } else {
-          this.emit(errEvt);
-        }
+        });
       });
       if (this.disposed || myLoadGen !== this.sceneLoadGen) {
         return false;
@@ -592,6 +589,10 @@ export class ThreeTownStage implements ThreeTownStageController {
       resolvedSpatialRoom,
       this.lockedDoorIds,
       this.spatialIndex,
+      this.config.navPortals,
+      (detail) => {
+        this.emitLoadEvent(isInitial, { type: 'error', code: 'assetLoadFailed', detail });
+      },
     );
 
     this.occlusionManager.configureRoom(
@@ -710,6 +711,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       (requestId, reason) => {
         this.emit({ type: 'rejected', requestId, reason });
       },
+      this.spatialIndex,
     );
     const { guidedPos, guidedFloorY } = reconcileItemsState(
       this.scene,
@@ -736,18 +738,20 @@ export class ThreeTownStage implements ThreeTownStageController {
     }
 
     if (next.sceneId !== prev.sceneId || this.sceneMissing || this.loadingSceneId !== null) {
-      void this.loadScene(next, false).then((loaded) => {
-        if (
-          !this.disposed &&
-          loaded &&
-          this.loadingSceneId === null &&
-          this.currentDescriptor?.id === next.sceneId
-        ) {
-          this.renderNow();
-          this.scheduleLoopIfNeeded();
-          this.emit({ type: 'ready', sceneId: next.sceneId });
-        }
-      });
+      void this.loadScene(next, false)
+        .then((loaded) => {
+          if (
+            !this.disposed &&
+            loaded &&
+            this.loadingSceneId === null &&
+            this.currentDescriptor?.id === next.sceneId
+          ) {
+            this.renderNow();
+            this.scheduleLoopIfNeeded();
+            this.emit({ type: 'ready', sceneId: next.sceneId });
+          }
+        })
+        .catch(() => undefined);
       return;
     }
 
@@ -1074,12 +1078,13 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.settleActiveWalksForReducedMotion();
     }
     const completedWalks: { actor: ActorState; requestId: string }[] = [];
+    const rejectedWalks: string[] = [];
 
     const built = this.builtScene;
     for (const actor of this.actors.values()) {
       let isWalking = false;
       if (actor.walkQueue.length > 0 && !reduced) {
-        isWalking = advanceActorWalkOnNavMesh(
+        const walkStep = advanceActorWalkOnNavMesh(
           actor,
           this.navController,
           (wx, wz) => built.getFloorY(wx, wz),
@@ -1088,7 +1093,15 @@ export class ThreeTownStage implements ThreeTownStageController {
             this.sfxEngine?.playFootstep();
           },
         );
-        if (actor.walkQueue.length === 0 && actor.activeWalkRequestId !== null) {
+        isWalking = walkStep.isWalking;
+        for (const reqId of walkStep.rejectedWalks) {
+          rejectedWalks.push(reqId);
+        }
+        if (
+          walkStep.rejectedWalks.length === 0 &&
+          actor.walkQueue.length === 0 &&
+          actor.activeWalkRequestId !== null
+        ) {
           const reqId = actor.activeWalkRequestId;
           actor.activeWalkRequestId = null;
           isWalking = false;
@@ -1155,6 +1168,9 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.stopLoop();
     }
 
+    for (const reqId of rejectedWalks) {
+      this.emit({ type: 'rejected', requestId: reqId, reason: 'unreachable' });
+    }
     for (const done of completedWalks) {
       this.emit({ type: 'completed', requestId: done.requestId });
     }
@@ -1346,13 +1362,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   }
 
   setLockedDoorIds(ids: Iterable<string>): void {
-    syncStageLockedDoorIds(
-      ids,
-      this.lockedDoorIds,
-      this.navController,
-      this.spatialIndex,
-      this.currentDescriptor,
-    );
+    syncStageLockedDoorIds(ids, this.lockedDoorIds, this.navController, this.spatialIndex);
   }
 
   getActiveSpatialTriggers(actorId = 'player'): readonly SpatialTriggerEntry[] {

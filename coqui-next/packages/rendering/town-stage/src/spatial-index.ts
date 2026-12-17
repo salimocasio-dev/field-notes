@@ -250,6 +250,22 @@ export class FloorPartitionedSpatialIndex {
     return true;
   }
 
+  removeByKindAndId(kind: SpatialTriggerKind, id: string): boolean {
+    let removed = false;
+    for (const existing of [...this.entriesByKey.values()]) {
+      if (existing.kind === kind && existing.id === id) {
+        if (this.remove(kind, id, existing.floor)) {
+          removed = true;
+        }
+      }
+    }
+    return removed;
+  }
+
+  removeNpc(npcId: string): boolean {
+    return this.removeByKindAndId('npc', npcId);
+  }
+
   clear(): void {
     for (const tree of this.trees.values()) {
       tree.clear();
@@ -329,9 +345,13 @@ export class FloorPartitionedSpatialIndex {
       );
     }
 
+    const defaultZoneFloor =
+      options?.floor ??
+      resolveFloorIndex(room.spawnPoints[0]?.position.y ?? room.doors[0]?.position.y ?? 0);
+
     for (const zone of room.zones) {
       if (zone.kind !== 'cameraZone' && zone.kind !== 'trigger') continue;
-      const floor = options?.floor ?? 0;
+      const floor = defaultZoneFloor;
       const entry = createPolygonEntry({
         kind: zone.kind,
         id: zone.zoneId,
@@ -433,6 +453,17 @@ export class FloorPartitionedSpatialIndex {
     );
     for (const entry of matching) {
       this.insert({ ...entry, locked });
+    }
+  }
+
+  setLockedDoorIds(ids: Iterable<string>): void {
+    const nextLocked = new Set(ids);
+    const doorEntries = [...this.entriesByKey.values()].filter((entry) => entry.kind === 'door');
+    for (const entry of doorEntries) {
+      const shouldLock = nextLocked.has(entry.id);
+      if ((entry.locked ?? false) !== shouldLock) {
+        this.insert({ ...entry, locked: shouldLock });
+      }
     }
   }
 

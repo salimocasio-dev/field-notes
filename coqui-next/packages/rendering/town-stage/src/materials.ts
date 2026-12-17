@@ -64,7 +64,6 @@ export function releaseObjectTreeGpuResources(
     if (isMesh(obj)) {
       if (!visited.has(obj.geometry)) {
         visited.add(obj.geometry);
-        disposeGeometryBoundsTree(obj.geometry);
         obj.geometry.dispose();
       }
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -197,7 +196,6 @@ export class DisposableRegistry {
     for (const geo of this.geometries) {
       if (!visited.has(geo)) {
         visited.add(geo);
-        disposeGeometryBoundsTree(geo);
         geo.dispose();
       }
     }

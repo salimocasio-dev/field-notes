@@ -14,11 +14,13 @@ import {
   deserializeMeshBvh,
   DisposableRegistry,
   FloorPartitionedSpatialIndex,
+  GlbAssetLoader,
   hasInterleavedAttributes,
   HITBOX_LAYER,
   installMeshBvhExtensions,
   NAV_AREA_DOOR_LOCKED,
   NAV_FLAG_DOOR_LOCKED,
+  NAV_POINT_TOLERANCE,
   pickTargetAtScreenPos,
   prepareMeshForBvh,
   resolveFloorIndex,
@@ -627,5 +629,658 @@ describe('QF08 pure-TS navcat locomotion, three-mesh-bvh raycasting, and rbush t
         expect(content).not.toMatch(/WebAssembly/i);
       }
     }
+  });
+
+  it('centers shared GLTF geometry once without double-shifting siblings and counter-offsets direct mesh children', async () => {
+    const sharedGeo = new THREE.BoxGeometry(1, 1, 1);
+    sharedGeo.translate(2, 0, 0);
+    const mat = new THREE.MeshStandardMaterial();
+
+    const meshA = new THREE.Mesh(sharedGeo, mat);
+    meshA.name = 'meshA';
+    meshA.position.set(0, 0, 0);
+    const meshB = new THREE.Mesh(sharedGeo, mat);
+    meshB.name = 'meshB';
+    meshB.position.set(0, 0, 5);
+
+    const gltfScene = new THREE.Group();
+    gltfScene.add(meshA, meshB);
+
+    const loader = new GlbAssetLoader({
+      assets: (id) => id,
+      loadGltf: async () =>
+        Promise.resolve({
+          scene: gltfScene,
+          scenes: [gltfScene],
+          animations: [],
+          cameras: [],
+          asset: {},
+          parser: {} as never,
+          userData: {},
+        }),
+    });
+
+    const loaded = await loader.loadOne('shared_offcenter');
+    expect(loaded).not.toBeNull();
+    expect(meshA.geometry).toBe(meshB.geometry);
+    expect(meshA.position.x).toBeCloseTo(2, 5);
+    expect(meshA.position.y).toBeCloseTo(0, 5);
+    expect(meshA.position.z).toBeCloseTo(0, 5);
+    expect(meshB.position.x).toBeCloseTo(2, 5);
+    expect(meshB.position.y).toBeCloseTo(0, 5);
+    expect(meshB.position.z).toBeCloseTo(5, 5);
+    expect(meshA.geometry.boundsTree).toBeInstanceOf(MeshBVH);
+    expect(getUserData(meshA.geometry)['isSharedGlbAsset']).toBe(true);
+
+    // Both shared meshes pick accurately at their world centers
+    meshA.layers.enable(HITBOX_LAYER);
+    meshB.layers.enable(HITBOX_LAYER);
+    getUserData(meshA)['stageTarget'] = { kind: 'item', id: 'item_a' };
+    getUserData(meshB)['stageTarget'] = { kind: 'item', id: 'item_b' };
+    const pickScene = new THREE.Scene();
+    pickScene.add(gltfScene);
+    pickScene.updateMatrixWorld(true);
+
+    const cam = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+    const raycaster = new THREE.Raycaster();
+    const fsMap = { minLx: 0, maxLx: 10, minLy: 0, maxLy: 10, minWx: -5, maxWx: 5, minWz: -5, maxWz: 10 };
+
+    cam.position.set(2, 4, 4);
+    cam.lookAt(2, 0, 0);
+    cam.updateMatrixWorld();
+    expect(pickTargetAtScreenPos(50, 50, 100, 100, cam, pickScene, () => 0, fsMap, raycaster)?.target).toEqual({
+      kind: 'item',
+      id: 'item_a',
+    });
+
+    cam.position.set(2, 4, 9);
+    cam.lookAt(2, 0, 5);
+    cam.updateMatrixWorld();
+    expect(pickTargetAtScreenPos(50, 50, 100, 100, cam, pickScene, () => 0, fsMap, raycaster)?.target).toEqual({
+      kind: 'item',
+      id: 'item_b',
+    });
+
+    // Direct child at world (0, 0, 0) preserves world position after prepareMeshForBvh
+    const reg = new DisposableRegistry();
+    const parentGeo = new THREE.BoxGeometry(1, 1, 1);
+    parentGeo.translate(2, 1, 0);
+    const parentMesh = new THREE.Mesh(parentGeo, new THREE.MeshBasicMaterial());
+    parentMesh.scale.set(2, 1, 1);
+    parentMesh.rotation.y = Math.PI / 3;
+    const childNode = new THREE.Object3D();
+    childNode.position.set(0, 0, 0);
+    parentMesh.add(childNode);
+    parentMesh.updateMatrixWorld(true);
+    const beforeChildWorld = new THREE.Vector3();
+    childNode.getWorldPosition(beforeChildWorld);
+    expect(beforeChildWorld.length()).toBeLessThan(1e-6);
+
+    prepareMeshForBvh(parentMesh, { registry: reg });
+    parentMesh.updateMatrixWorld(true);
+    const afterChildWorld = new THREE.Vector3();
+    childNode.getWorldPosition(afterChildWorld);
+    expect(afterChildWorld.distanceTo(beforeChildWorld)).toBeLessThan(1e-5);
+
+    // Calling prepareMeshForBvh on a still-off-center shared geometry clones before centering
+    const sharedOffCenter = new THREE.BoxGeometry(1, 1, 1);
+    sharedOffCenter.translate(1.5, 0, 0);
+    getUserData(sharedOffCenter)['isSharedGlbAsset'] = true;
+    const siblingA = new THREE.Mesh(sharedOffCenter, new THREE.MeshBasicMaterial());
+    const siblingB = new THREE.Mesh(sharedOffCenter, new THREE.MeshBasicMaterial());
+    prepareMeshForBvh(siblingA, { registry: reg });
+    expect(siblingA.geometry).not.toBe(sharedOffCenter);
+    expect(siblingB.geometry).toBe(sharedOffCenter);
+    expect(siblingA.position.x).toBeCloseTo(1.5, 5);
+    expect(siblingB.position.x).toBe(0);
+
+    reg.disposeAll();
+    sharedOffCenter.dispose();
+    (siblingA.material as THREE.Material).dispose();
+    (siblingB.material as THREE.Material).dispose();
+    (parentMesh.material as THREE.Material).dispose();
+    parentGeo.dispose();
+    loader.dispose();
+  });
+
+  it('snaps actors 5 mm and 15 mm outside a QF05-baked walkable edge using shared NAV_POINT_TOLERANCE', async () => {
+    expect(NAV_POINT_TOLERANCE).toBe(1e-3);
+    const { json, obstacleRect } = bakeQf05ConcaveRoomJson();
+    const mock = createMockRendererHandle();
+    const base = makeTestSceneDescriptor('qf05_edge_snap');
+    const descriptor = {
+      ...base,
+      floorSpace: {
+        minLx: 0,
+        maxLx: 600,
+        minLy: 0,
+        maxLy: 600,
+        minWx: -3,
+        maxWx: 3,
+        minWz: -3,
+        maxWz: 3,
+      },
+      walkBounds: { minX: -3, maxX: 3, minZ: -3, maxZ: 3 },
+      obstacles: [{ id: 'center_table', ...obstacleRect }],
+      props: [],
+      doorways: [],
+    };
+
+    const probeNav = RoomNavController.fromBakedNavMesh(json);
+    const edgeSample = probeNav.findNearestWalkable({ x: 2.99, y: 0, z: 2.0 }, 1.0);
+    expect(edgeSample).not.toBeNull();
+    if (!edgeSample) throw new Error('Expected edge sample');
+
+    for (const offsetMm of [0.005, 0.015]) {
+      const outsideX = edgeSample.position.x + offsetMm;
+      const outsideZ = edgeSample.position.z;
+      expect(probeNav.isPointWalkable({ x: outsideX, y: 0, z: outsideZ }, NAV_POINT_TOLERANCE)).toBe(
+        false,
+      );
+      expect(probeNav.findPath({ x: outsideX, y: 0, z: outsideZ }, { x: 2.0, y: 0, z: 2.0 }).reachable).toBe(
+        false,
+      );
+
+      const layoutX = ((outsideX - (-3)) / 6) * 600;
+      const layoutY = ((outsideZ - (-3)) / 6) * 600;
+
+      const factory = createTownStageFactory({
+        createRenderer: mock.createRenderer,
+        sceneResolver: () => descriptor,
+        navMeshResolver: () => json,
+      });
+      const mount = document.createElement('div');
+      const stage = await factory.create(mount, {
+        initial: makeTestSnapshot({
+          sceneId: 'qf05_edge_snap',
+          actors: [
+            {
+              id: 'player',
+              kind: 'player',
+              position: { x: layoutX, y: layoutY },
+              heading: 0,
+              animation: 'idle',
+              appearance: DEFAULT_APPEARANCE,
+            },
+          ],
+          items: [],
+          doorways: [],
+        }),
+        viewport: DEFAULT_VIEWPORT,
+        quality: MOBILE_TOWN_STAGE_QUALITY,
+        assets: (id) => id,
+      });
+
+      const events: TownStageEvent[] = [];
+      stage.subscribe((e) => events.push(e));
+      await flushMicrotasks();
+
+      stage.send({
+        type: 'walkTo',
+        requestId: `walk-snap-${String(offsetMm)}`,
+        actorId: 'player',
+        to: { x: 450, y: 500 }, // (1.5, 2.0)
+      });
+
+      for (let ms = 16; ms <= 3000; ms += 16) {
+        stage.stepFrameForTest(ms);
+      }
+
+      expect(events).toContainEqual({
+        type: 'completed',
+        requestId: `walk-snap-${String(offsetMm)}`,
+      });
+      expect(events.some((e) => e.type === 'rejected')).toBe(false);
+      stage.dispose();
+    }
+  });
+
+  it('rejects an in-flight walk with unreachable if its doorway portal is locked mid-walk before crossing', async () => {
+    const roomMesh = buildNavMeshFromDescriptor({ minX: -2, maxX: 2, minZ: -2, maxZ: 2 }, [], 0.26);
+    const composed = RoomNavController.composeRooms(
+      [
+        { roomId: 'wing_a', navMesh: roomMesh, offset: { x: 0, y: 0, z: 0 } },
+        { roomId: 'wing_b', navMesh: roomMesh, offset: { x: 10, y: 0, z: 0 } },
+      ],
+      [],
+    );
+
+    const mock = createMockRendererHandle();
+    const base = makeTestSceneDescriptor('portal_midwalk_lock');
+    const descriptor = {
+      ...base,
+      floorSpace: {
+        minLx: 0,
+        maxLx: 1600,
+        minLy: 0,
+        maxLy: 400,
+        minWx: -2,
+        maxWx: 14,
+        minWz: -2,
+        maxWz: 2,
+      },
+      walkBounds: { minX: -2, maxX: 12, minZ: -2, maxZ: 2 },
+      obstacles: [],
+      props: [],
+      doorways: [
+        {
+          id: 'door_wing_ab',
+          targetKind: 'room' as const,
+          targetRoomId: 'wing_b',
+          direction: 'east' as const,
+          labelKey: null,
+          position: { x: 1.8, y: 0, z: 0 },
+          rotationY: 0,
+          walkTo: { x: 1.5, y: 0, z: 0 },
+          arrival: { x: 8.5, y: 0, z: 0 },
+          hitBox: { minX: 1.5, minY: 0, minZ: -0.5, maxX: 2.1, maxY: 2.1, maxZ: 0.5 },
+          traversal: 'bidirectional' as const,
+        },
+      ],
+    };
+
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: () => descriptor,
+      navMeshResolver: () => composed.navMesh,
+    });
+
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: makeTestSnapshot({
+        sceneId: 'portal_midwalk_lock',
+        actors: [
+          {
+            id: 'player',
+            kind: 'player',
+            position: { x: 100, y: 200 }, // (-1.0, 0) in wing_a
+            heading: 0,
+            animation: 'idle',
+            appearance: DEFAULT_APPEARANCE,
+          },
+        ],
+        items: [],
+        doorways: [{ id: 'door_wing_ab', open: true, highlighted: false }],
+      }),
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => id,
+    });
+
+    const events: TownStageEvent[] = [];
+    stage.subscribe((e) => events.push(e));
+    await flushMicrotasks();
+
+    stage.send({
+      type: 'walkTo',
+      requestId: 'walk-portal',
+      actorId: 'player',
+      to: { x: 1200, y: 200 }, // (10.0, 0) in wing_b
+    });
+
+    // Advance while still inside wing_a, then lock the doorway mid-walk
+    stage.stepFrameForTest(16);
+    stage.stepFrameForTest(32);
+    stage.setDoorLocked('door_wing_ab', true);
+
+    for (let ms = 48; ms <= 4000; ms += 16) {
+      stage.stepFrameForTest(ms);
+    }
+
+    expect(events).toContainEqual({
+      type: 'rejected',
+      requestId: 'walk-portal',
+      reason: 'unreachable',
+    });
+    expect(events.some((e) => e.type === 'completed')).toBe(false);
+
+    const internalActors = (
+      stage as unknown as { actors: Map<string, { position: { x: number } }> }
+    ).actors;
+    expect(internalActors.get('player')?.position.x).toBeLessThan(2.5);
+    stage.dispose();
+  });
+
+  it('removes departed NPC triggers from FloorPartitionedSpatialIndex on apply()', async () => {
+    const triggerEvents: StageSpatialTriggerEvent[] = [];
+    const mock = createMockRendererHandle();
+    const base = makeTestSceneDescriptor('npc_depart_room');
+    const descriptor = {
+      ...base,
+      obstacles: [],
+      npcs: [
+        {
+          id: 'mama',
+          npcId: 'mama',
+          bodyModelId: 'body_woman_casual',
+          hairModelId: null,
+          hairTokenId: 'hair_dark_brown',
+          position: { x: 0, y: 0, z: 0 },
+          rotationY: 0,
+          walkTo: { x: 0.4, y: 0, z: 0 },
+          spotId: 'mama_spot',
+          interactive: true,
+        },
+      ],
+    };
+
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: () => descriptor,
+      onSpatialTrigger: (evt) => triggerEvents.push(evt),
+    });
+
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: makeTestSnapshot({
+        sceneId: 'npc_depart_room',
+        actors: [
+          {
+            id: 'player',
+            kind: 'player',
+            position: { x: 108, y: 281 }, // (0, 0)
+            heading: 0,
+            animation: 'idle',
+            appearance: DEFAULT_APPEARANCE,
+          },
+          {
+            id: 'mama',
+            kind: 'npc',
+            position: { x: 108, y: 281 }, // (0, 0)
+            heading: 0,
+            animation: 'idle',
+            appearance: null,
+          },
+        ],
+      }),
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => id,
+    });
+    await flushMicrotasks();
+
+    expect(stage.querySpatialTriggersAt(0, 0, 0).some((t) => t.kind === 'npc' && t.id === 'mama')).toBe(
+      true,
+    );
+    expect(stage.getActiveSpatialTriggers('player').some((t) => t.kind === 'npc' && t.id === 'mama')).toBe(
+      true,
+    );
+
+    // Apply snapshot with mama removed
+    stage.apply(
+      makeTestSnapshot({
+        sceneId: 'npc_depart_room',
+        actors: [
+          {
+            id: 'player',
+            kind: 'player',
+            position: { x: 108, y: 281 },
+            heading: 0,
+            animation: 'idle',
+            appearance: DEFAULT_APPEARANCE,
+          },
+        ],
+      }),
+    );
+
+    expect(stage.querySpatialTriggersAt(0, 0, 0).some((t) => t.kind === 'npc' && t.id === 'mama')).toBe(
+      false,
+    );
+    expect(stage.getActiveSpatialTriggers('player').some((t) => t.kind === 'npc' && t.id === 'mama')).toBe(
+      false,
+    );
+    expect(triggerEvents.some((e) => e.type === 'exit' && e.trigger.kind === 'npc' && e.trigger.id === 'mama')).toBe(
+      true,
+    );
+    stage.dispose();
+  });
+
+  it('emits assetLoadFailed and falls back to descriptor navcat + spatial index when navMeshResolver or spatialRoomResolver rejects', async () => {
+    const mock = createMockRendererHandle();
+    const descriptor = makeTestSceneDescriptor('resolver_fallback_room', { obstacles: [] });
+
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: () => descriptor,
+      navMeshResolver: async () => Promise.reject(new Error('navmesh 404')),
+      spatialRoomResolver: async () => Promise.reject(new Error('spatial 404')),
+    });
+
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: makeTestSnapshot({
+        sceneId: 'resolver_fallback_room',
+        actors: [
+          {
+            id: 'player',
+            kind: 'player',
+            position: { x: 108, y: 281 },
+            heading: 0,
+            animation: 'idle',
+            appearance: DEFAULT_APPEARANCE,
+          },
+        ],
+      }),
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => id,
+    });
+
+    const events: TownStageEvent[] = [];
+    stage.subscribe((e) => events.push(e));
+    await flushMicrotasks();
+
+    const errorEvents = events.filter(
+      (e): e is Extract<TownStageEvent, { type: 'error' }> => e.type === 'error',
+    );
+    expect(errorEvents.filter((e) => e.code === 'assetLoadFailed').length).toBeGreaterThanOrEqual(2);
+    expect(events).toContainEqual({ type: 'ready', sceneId: 'resolver_fallback_room' });
+    expect(stage.getNavController()).not.toBeNull();
+    expect(stage.querySpatialTriggersAt(-1.6, -3.0, 0).some((t) => t.id === 'door_to_kitchen')).toBe(
+      true,
+    );
+
+    stage.send({
+      type: 'walkTo',
+      requestId: 'walk-fallback',
+      actorId: 'player',
+      to: { x: 140, y: 281 },
+    });
+    for (let ms = 16; ms <= 2000; ms += 16) {
+      stage.stepFrameForTest(ms);
+    }
+    expect(events).toContainEqual({ type: 'completed', requestId: 'walk-fallback' });
+    stage.dispose();
+  });
+
+  it('setLockedDoorIds clears stale locks on doors loaded exclusively via spatialRoomResolver', async () => {
+    const mock = createMockRendererHandle();
+    const descriptor = makeTestSceneDescriptor('spatial_door_lock_room', { doorways: [] });
+    const resolvedRoom: SpatialRoom = {
+      roomId: 'spatial_door_lock_room',
+      zones: [],
+      doors: [
+        {
+          doorId: 'secret_spatial_door',
+          toRoomId: 'other_room',
+          traversal: 'bidirectional',
+          position: { x: 1.0, y: 0, z: 1.0 },
+          arrivalSpawnId: null,
+        },
+      ],
+      spawnPoints: [{ spawnId: 'sp', position: { x: 0, y: 0, z: 0 }, facingYawRadians: 0 }],
+      propAnchors: [],
+      npcAnchors: [],
+      navmesh: { format: 'navcat', path: 'rooms/spatial_door_lock_room.json' },
+    };
+
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: () => descriptor,
+      spatialRoomResolver: async () => Promise.resolve(resolvedRoom),
+      lockedDoorIds: ['secret_spatial_door'],
+    });
+
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: makeTestSnapshot({ sceneId: 'spatial_door_lock_room', doorways: [] }),
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => id,
+    });
+    await flushMicrotasks();
+
+    const lockedBefore = stage
+      .querySpatialTriggersAt(1.0, 1.0, 0)
+      .find((t) => t.kind === 'door' && t.id === 'secret_spatial_door');
+    expect(lockedBefore?.locked).toBe(true);
+
+    stage.setLockedDoorIds([]);
+    const lockedAfter = stage
+      .querySpatialTriggersAt(1.0, 1.0, 0)
+      .find((t) => t.kind === 'door' && t.id === 'secret_spatial_door');
+    expect(lockedAfter?.locked).toBe(false);
+    stage.dispose();
+  });
+
+  it('infers upper-floor index for 2D zones in populateFromSpatialRoom when options.floor is omitted', () => {
+    const index = new FloorPartitionedSpatialIndex();
+    const upstairsRoom: SpatialRoom = {
+      roomId: 'upstairs_bedroom',
+      zones: [
+        {
+          zoneId: 'upstairs_cam',
+          kind: 'cameraZone',
+          polygon: [
+            { x: -2, z: -2 },
+            { x: 2, z: -2 },
+            { x: 2, z: 2 },
+            { x: -2, z: 2 },
+          ],
+        },
+        {
+          zoneId: 'upstairs_trig',
+          kind: 'trigger',
+          polygon: [
+            { x: -1, z: -1 },
+            { x: 1, z: -1 },
+            { x: 1, z: 1 },
+            { x: -1, z: 1 },
+          ],
+        },
+      ],
+      doors: [
+        {
+          doorId: 'upstairs_hall_door',
+          toRoomId: 'hallway',
+          traversal: 'bidirectional',
+          position: { x: 0, y: 3.2, z: 0 },
+          arrivalSpawnId: null,
+        },
+      ],
+      spawnPoints: [{ spawnId: 'sp_up', position: { x: 0, y: 3.2, z: 0 }, facingYawRadians: 0 }],
+      propAnchors: [],
+      npcAnchors: [],
+      navmesh: { format: 'navcat', path: 'rooms/upstairs.json' },
+    };
+
+    index.populateFromSpatialRoom(upstairsRoom);
+    expect(index.getFloors()).toEqual([1]);
+    expect(index.queryPoint(0, 0, 0)).toEqual([]);
+    expect(index.queryPoint(0, 0, 1).map((h) => `${h.kind}:${h.id}`)).toEqual([
+      'door:upstairs_hall_door',
+      'cameraZone:upstairs_cam',
+      'trigger:upstairs_trig',
+    ]);
+  });
+
+  it('preserves CPU-side boundsTree across webglcontextlost/webglcontextrestored and disposes cleanly with 0 GPU leaks', async () => {
+    const sharedGeo = new THREE.BoxGeometry(1, 1, 1);
+    const sharedMat = new THREE.MeshStandardMaterial();
+    const glbMesh = new THREE.Mesh(sharedGeo, sharedMat);
+    const gltfGroup = new THREE.Group();
+    gltfGroup.add(glbMesh);
+
+    const mock = createMockRendererHandle();
+    const base = makeTestSceneDescriptor('context_bvh_room', {
+      obstacles: [],
+      doorways: [],
+      props: [
+        {
+          id: 'lamp_prop',
+          touchAreaId: 'lamp_prop',
+          itemId: 'lamp_prop',
+          modelId: 'prop_lamp',
+          displayKind: 'glb',
+          position: { x: 0, y: 0, z: 0 },
+          rotationY: 0,
+          targetHeight: 1.0,
+          bounds3d: { minX: -0.5, minY: 0, minZ: -0.5, maxX: 0.5, maxY: 1, maxZ: 0.5 },
+          hitBox: { minX: -0.5, minY: 0, minZ: -0.5, maxX: 0.5, maxY: 1, maxZ: 0.5 },
+          walkTo: { x: 0, y: 0, z: 1.2 },
+          faceTarget: { x: 0, y: 0.5, z: 0 },
+          interactive: true,
+        },
+      ],
+    });
+
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: () => base,
+      loadGltf: async () =>
+        Promise.resolve({
+          scene: gltfGroup,
+          scenes: [gltfGroup],
+          animations: [],
+          cameras: [],
+          asset: {},
+          parser: {} as never,
+          userData: {},
+        }),
+    });
+
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: makeTestSnapshot({
+        sceneId: 'context_bvh_room',
+        actors: [],
+        items: [{ id: 'lamp_prop', position: null, state: 'normal' }],
+        doorways: [],
+        camera: { mode: 'overview' },
+        reducedMotion: true,
+      }),
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => id,
+    });
+    await flushMicrotasks();
+
+    expect(glbMesh.geometry.boundsTree).toBeInstanceOf(MeshBVH);
+    const canvas = mock.getAdapter()?.domElement;
+    expect(canvas).toBeDefined();
+    if (!canvas) throw new Error('Expected canvas');
+
+    mock.stats.contextLost = true;
+    canvas.dispatchEvent(new Event('webglcontextlost'));
+    expect(glbMesh.geometry.boundsTree).toBeInstanceOf(MeshBVH);
+
+    mock.stats.contextLost = false;
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    expect(glbMesh.geometry.boundsTree).toBeInstanceOf(MeshBVH);
+
+    const projected = stage.projectTargetToScreen({ kind: 'item', id: 'lamp_prop' });
+    expect(projected).not.toBeNull();
+    if (projected) {
+      expect(stage.pickTargetAtScreenPos(projected.x, projected.y)).toEqual({
+        kind: 'item',
+        id: 'lamp_prop',
+      });
+    }
+
+    stage.dispose();
+    expect(glbMesh.geometry.boundsTree).toBeNull();
+    expect(mock.stats.activeGeometries.size).toBe(0);
+    expect(mock.stats.activeMaterials.size).toBe(0);
+    expect(mock.stats.activeTextures.size).toBe(0);
   });
 });

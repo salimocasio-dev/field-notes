@@ -47,6 +47,7 @@ export {
   NAV_FLAG_DOOR_LOCKED,
   NAV_FLAG_DOOR_OPEN,
   NAV_FLAG_WALKABLE,
+  NAV_POINT_TOLERANCE,
   type NavMoveResult,
   type NavPathResult,
   type NavWaypoint,

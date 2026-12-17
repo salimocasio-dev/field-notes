@@ -12,7 +12,7 @@ import type {
 import type { NavMesh } from 'navcat';
 import type * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { RoomNavController } from './nav-locomotion.ts';
+import type { RoomNavController, StageNavPortal } from './nav-locomotion.ts';
 import type { SpatialTriggerEntry, StageSpatialTriggerEvent } from './spatial-index.ts';
 
 export interface StageVec3 {
@@ -285,6 +285,7 @@ export interface StageSceneDescriptor {
   readonly estimatedArchitectureTriangles: number;
   readonly estimatedArchitectureDrawCalls: number;
   readonly navMesh?: NavMesh | string;
+  readonly navPortals?: readonly StageNavPortal[] | undefined;
   readonly spatialRoom?: SpatialRoom;
   readonly floorIndex?: number;
   readonly cameraZones?: readonly StageCameraZoneSpec[];
@@ -415,6 +416,7 @@ export interface ThreeTownStageFactoryConfig {
   readonly navMeshResolver?:
     | ((sceneId: string) => NavMesh | string | null | Promise<NavMesh | string | null>)
     | undefined;
+  readonly navPortals?: readonly StageNavPortal[] | undefined;
   readonly spatialRoomResolver?:
     | ((sceneId: string) => SpatialRoom | null | Promise<SpatialRoom | null>)
     | undefined;

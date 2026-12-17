@@ -30,6 +30,7 @@ export const NAV_AREA_DOOR_LOCKED = 11;
 export const NAV_FLAG_WALKABLE = 0x01;
 export const NAV_FLAG_DOOR_OPEN = 0x02;
 export const NAV_FLAG_DOOR_LOCKED = 0x04;
+export const NAV_POINT_TOLERANCE = 1e-3;
 
 const DEFAULT_WALK_PADDING = 0.26;
 const DEFAULT_HALF_EXTENTS: [number, number, number] = [0.5, 2.0, 0.5];
@@ -524,7 +525,7 @@ export class RoomNavController {
     };
   }
 
-  isPointWalkable(point: StageVec3, horizontalTolerance = 1e-3): boolean {
+  isPointWalkable(point: StageVec3, horizontalTolerance = NAV_POINT_TOLERANCE): boolean {
     const searchRadius = Math.max(0.05, horizontalTolerance);
     const nearest = findNearestPoly(
       createFindNearestPolyResult(),
@@ -551,7 +552,8 @@ export class RoomNavController {
     );
     if (
       !startNearest.success ||
-      Math.hypot(startNearest.position[0] - start.x, startNearest.position[2] - start.z) > 1e-3
+      Math.hypot(startNearest.position[0] - start.x, startNearest.position[2] - start.z) >
+        NAV_POINT_TOLERANCE
     ) {
       return { reachable: false, points: [], waypoints: [] };
     }
@@ -565,7 +567,8 @@ export class RoomNavController {
     );
     if (
       !goalNearest.success ||
-      Math.hypot(goalNearest.position[0] - goal.x, goalNearest.position[2] - goal.z) > 1e-3
+      Math.hypot(goalNearest.position[0] - goal.x, goalNearest.position[2] - goal.z) >
+        NAV_POINT_TOLERANCE
     ) {
       return { reachable: false, points: [], waypoints: [] };
     }
@@ -682,7 +685,8 @@ export class RoomNavController {
     );
     if (
       !startNearest.success ||
-      Math.hypot(startNearest.position[0] - start.x, startNearest.position[2] - start.z) > 1e-3
+      Math.hypot(startNearest.position[0] - start.x, startNearest.position[2] - start.z) >
+        NAV_POINT_TOLERANCE
     ) {
       return false;
     }
@@ -696,7 +700,8 @@ export class RoomNavController {
     );
     if (
       !endNearest.success ||
-      Math.hypot(endNearest.position[0] - end.x, endNearest.position[2] - end.z) > 1e-3
+      Math.hypot(endNearest.position[0] - end.x, endNearest.position[2] - end.z) >
+        NAV_POINT_TOLERANCE
     ) {
       return false;
     }

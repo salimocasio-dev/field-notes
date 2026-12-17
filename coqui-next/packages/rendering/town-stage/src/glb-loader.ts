@@ -1,19 +1,23 @@
 import type { TownStageAssetResolver } from '@coqui/contracts';
 import type * as THREE from 'three';
+import { MeshBVH } from 'three-mesh-bvh';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
+  applyCenterOffsetToMeshAndChildren,
   deinterleaveBufferGeometry,
   disposeGeometryBoundsTree,
+  geometryTriangleCount,
   hasInterleavedAttributes,
-  prepareMeshForBvh,
+  installMeshBvhExtensions,
+  isGeometryOffCenter,
 } from './bvh-raycast.ts';
 import {
   collectAllMaterialTextures,
   disposeTextureSafely,
   releaseObjectTreeGpuResources,
 } from './materials.ts';
-import { getUserData, isMesh, isSkinnedMesh, MOBILE_STAGE_LIMITS } from './types.ts';
+import { getUserData, isInstancedMesh, isMesh, isSkinnedMesh, MOBILE_STAGE_LIMITS } from './types.ts';
 
 export type GltfLoadFn = (url: string) => Promise<GLTF>;
 
@@ -31,21 +35,34 @@ interface MeshoptDecoderContract {
 const typedMeshoptDecoder = MeshoptDecoder as unknown as MeshoptDecoderContract;
 
 function clampAndTagGltfResources(gltf: GLTF): void {
+  installMeshBvhExtensions();
   const matTextures = new Set<THREE.Texture>();
+  const geoGroups = new Map<
+    THREE.BufferGeometry,
+    {
+      readonly staticMeshes: THREE.Mesh[];
+      readonly skinnedMeshes: THREE.SkinnedMesh[];
+      readonly instancedMeshes: THREE.InstancedMesh[];
+    }
+  >();
+
   gltf.scene.traverse((obj) => {
     if (!isMesh(obj)) return;
     obj.castShadow = false;
     obj.receiveShadow = false;
-    if (isSkinnedMesh(obj)) {
-      if (hasInterleavedAttributes(obj.geometry)) {
-        const oldGeo = obj.geometry;
-        obj.geometry = deinterleaveBufferGeometry(oldGeo);
-        oldGeo.dispose();
-      }
-    } else {
-      prepareMeshForBvh(obj);
+
+    let group = geoGroups.get(obj.geometry);
+    if (!group) {
+      group = { staticMeshes: [], skinnedMeshes: [], instancedMeshes: [] };
+      geoGroups.set(obj.geometry, group);
     }
-    getUserData(obj.geometry)['isSharedGlbAsset'] = true;
+    if (isSkinnedMesh(obj)) {
+      group.skinnedMeshes.push(obj);
+    } else if (isInstancedMesh(obj)) {
+      group.instancedMeshes.push(obj);
+    } else {
+      group.staticMeshes.push(obj);
+    }
 
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of mats) {
@@ -58,6 +75,43 @@ function clampAndTagGltfResources(gltf: GLTF): void {
       }
     }
   });
+
+  for (const [geo, group] of geoGroups) {
+    let cleanGeo = geo;
+    if (hasInterleavedAttributes(geo)) {
+      cleanGeo = deinterleaveBufferGeometry(geo);
+      for (const m of group.staticMeshes) m.geometry = cleanGeo;
+      for (const m of group.skinnedMeshes) m.geometry = cleanGeo;
+      for (const m of group.instancedMeshes) m.geometry = cleanGeo;
+      disposeGeometryBoundsTree(geo);
+      geo.dispose();
+    }
+
+    if (
+      group.staticMeshes.length > 0 &&
+      group.skinnedMeshes.length === 0 &&
+      group.instancedMeshes.length === 0
+    ) {
+      const { offCenter, center } = isGeometryOffCenter(cleanGeo);
+      if (offCenter) {
+        disposeGeometryBoundsTree(cleanGeo);
+        cleanGeo.center();
+        for (const m of group.staticMeshes) {
+          applyCenterOffsetToMeshAndChildren(m, center);
+        }
+      }
+    }
+
+    if (
+      group.skinnedMeshes.length === 0 &&
+      geometryTriangleCount(cleanGeo) > 0 &&
+      !(cleanGeo.boundsTree instanceof MeshBVH)
+    ) {
+      cleanGeo.computeBoundsTree();
+    }
+
+    getUserData(cleanGeo)['isSharedGlbAsset'] = true;
+  }
 }
 
 function disposeGltf(gltf: GLTF, closedBitmaps: Set<ImageBitmap>): void {
