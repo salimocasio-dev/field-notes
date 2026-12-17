@@ -27,7 +27,11 @@ function progressIdentity(store: ProgressStore): number {
 export function makeCheckScreen(options: CheckModuleOptions) {
   const level = readTest(options.levelCheck);
   const loaded = options.stageExam != null && 'test' in options.stageExam ? options.stageExam : undefined;
-  const exam = readTest(loaded?.test ?? options.stageExam);
+  // Flutter filters out unrecorded papers before exposing an exam. A sitting
+  // needs all four, so a missing recording must block entry before any clock starts.
+  const exam = loaded !== undefined && loaded.missingRecordedClipIds.length > 0
+    ? null : readTest(loaded?.test ?? options.stageExam);
+  const examSound = options.stageSoundTestClipId ?? loaded?.soundTestClipId ?? undefined;
   const picture = options.pictureUrl ?? (() => null);
 
   return function CheckScreen({ route }: { readonly route: CheckRoute }) {
@@ -35,7 +39,9 @@ export function makeCheckScreen(options: CheckModuleOptions) {
     const progress = useProgressStore();
     const course = useCourseCatalog();
     const keyValue = useKeyValueStore();
-    const checkStorage = useStorageSpace(`feature_check_${language.code}`);
+    // CoquiStorage adds 'coqui.' and the trailing dot. Keep the shared Flutter
+    // space so restored stage_exam_session_<testId> records remain visible.
+    const checkStorage = useStorageSpace('feature_check');
     const townPack = useTownPack();
     const scoped = options.storage ?? checkStorage;
     const navigator = useAppNavigator();
@@ -51,9 +57,10 @@ export function makeCheckScreen(options: CheckModuleOptions) {
     const audio = { clipPlayer, speechListener };
     const common = { services, audio, navigator, picture, storageError };
     const isExam = route.type === 'stageExamRoute';
-    if (isExam && exam?.kind === 'stageExam' && exam.stage === 'a1' && exam.languageCode === language.code) {
+    if (isExam && exam?.kind === 'stageExam' && exam.stage === route.stage && exam.languageCode === language.code &&
+        (examSound?.trim() || !exam.papers.some((paper) => paper.requiresAudioCheck))) {
       return <StageFlow key={`${exam.id}-${String(progressIdentity(progress))}`} {...common} test={exam}
-        soundClip={options.stageSoundTestClipId ?? loaded?.soundTestClipId ?? undefined} />;
+        soundClip={examSound} />;
     }
     if (route.type === 'levelCheckRoute' && level?.kind === 'levelCheck' && level.languageCode === language.code) {
       return <LevelFlow key={`${level.id}-${String(progressIdentity(progress))}`} {...common} test={level} soundClip={options.levelSoundTestClipId} />;

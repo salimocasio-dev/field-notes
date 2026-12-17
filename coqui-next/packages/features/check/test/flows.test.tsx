@@ -52,7 +52,8 @@ const stageRoute = { type: 'stageExamRoute', stage: 'a1' } as const;
 
 async function mount(hosted: ReturnType<typeof host>, route: CheckRoute, options: CheckModuleOptions = {}) {
   const module = createCheckModule({
-    levelCheck: levelForm, stageExam: loadedExam, levelSoundTestClipId: levelSound,
+    levelCheck: levelForm, stageExam: examForm, levelSoundTestClipId: levelSound,
+    ...(loadedExam.soundTestClipId === null ? {} : { stageSoundTestClipId: loadedExam.soundTestClipId }),
     storage: hosted.keyValueStore, pictureUrl: (path) => `/pictures/${path}`, ...options,
   });
   const { Screen } = await module.load();
@@ -96,6 +97,37 @@ test('owns placement and A1 addresses with full chrome, and shows unavailable fo
   view.unmount();
   await mount(host(), stageRoute, { stageExam: null });
   expect(screen.getByText(copy.unavailable)).toBeTruthy();
+});
+
+test('does not start a timed sitting when even one required recording is missing', async () => {
+  const hosted = host();
+  const missing = loadedExam.requiredClipIds.at(-1);
+  if (missing === undefined) throw new Error('Missing exam clip references.');
+  await mount(hosted, stageRoute, { stageExam: { ...loadedExam, missingRecordedClipIds: [missing] } });
+  expect(screen.getByText(copy.unavailable)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Start reading' })).toBeNull();
+  expect(hosted.progress.stageExamResults).toHaveLength(0);
+});
+
+test('resumes a Flutter sitting from the canonical feature_check storage space through wiring', async () => {
+  const hosted = host();
+  const store = hosted.keyValueStore;
+  const name = `stage_exam_session_${examForm.id}`;
+  const saved = freshExam(examForm, hosted.clock.nowMs());
+  await store.write(name, JSON.stringify(withExamPaper(saved, 'reading', {
+    ...examPaper(saved, 'reading'), startedAtMs: hosted.clock.nowMs(), pageIndex: 1,
+  })));
+  const storageSpace = vi.fn((space: string) => {
+    if (space !== 'feature_check') throw new Error('Wrong assessment namespace.');
+    return store;
+  });
+  const { Screen } = await createCheckModule({
+    stageExam: { ...loadedExam, missingRecordedClipIds: [] },
+  }).load();
+  render(<CoquiProvider services={{ ...hosted.services, storageSpace }}><Screen route={stageRoute} /></CoquiProvider>);
+  expect(storageSpace).toHaveBeenCalledWith('feature_check');
+  press('Continue reading');
+  expect(screen.getByText(copy.question(1, 5))).toBeTruthy();
 });
 
 test('resumes the real reading question and the seed, then scores an incomplete task against all 38 points', async () => {

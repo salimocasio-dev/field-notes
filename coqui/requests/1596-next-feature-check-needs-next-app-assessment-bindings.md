@@ -6,12 +6,13 @@ Register `createCheckModule` with full chrome. Bind the level check route and,
 after the shared route lands, the A1 exam route. Give the factory the active
 language's level-check JSON and A1 `StageExamLoader` output, placement and exam
 sound-test clip IDs and picture resolver. Provide `townPack` and `storageSpace`
-through wiring so the feature can use the loaded Town pack and its own store. Register assessment recordings in the same playback catalog
+through wiring so restored sessions are read from the original `feature_check`
+space. Register assessment recordings in the same playback catalog
 used by `CoquiProvider`. Pass the active language's real progress store.
 
 The Spanish A1 scripts currently identify unrecorded clips. Connect published
-recordings when available and keep the module's playback failure state until
-the player can supply them.
+recordings when available. Pass the loader result intact so missing required
+recordings prevent a sitting from starting.
 
 ## Why
 
