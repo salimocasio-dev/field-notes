@@ -85,6 +85,13 @@ describe('Gameplay HUD, Captions, Stage Interaction & Town Map', () => {
     );
     expect(kitchenDoor).toBeDefined();
     if (kitchenDoor !== undefined) {
+      // A rejected/cancelled walk to a doorway must NOT transition rooms.
+      if (stage !== undefined) stage.canWalkTo = () => false;
+      stage?.emitTap({ kind: 'doorway', id: kitchenDoor.id }, { x: 2, y: 2 });
+      expect(env.townEngine.state.currentRoomId).toBe('home_living');
+
+      // A completed walk to the doorway transitions rooms cleanly.
+      if (stage !== undefined) stage.canWalkTo = () => true;
       stage?.emitTap({ kind: 'doorway', id: kitchenDoor.id }, { x: 2, y: 2 });
       await waitFor(() => {
         expect(env.townEngine.state.currentRoomId).toBe('home_kitchen');

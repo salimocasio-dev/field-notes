@@ -156,7 +156,9 @@ function MountedStage({
           }
           return;
         }
-        onDoorwayArrive(pending.doorwayId);
+        if (event.type === 'completed') {
+          onDoorwayArrive(pending.doorwayId);
+        }
         return;
       }
 
