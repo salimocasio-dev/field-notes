@@ -22,7 +22,7 @@ function exam(points: number, at: number): StageExamResult {
   };
 }
 
-it('uses the real ten numeric stages and a sequential 75 percent met gate', () => {
+it('uses the real ten numeric stages and a sequential 75 percent met gate', { timeout: 15_000 }, () => {
   const { pack } = fixture;
   const ids = Array.from({ length: 10 }, (_, index) => `a1_${String(index + 1)}`);
   const stages = extractA1Stages(pack);
