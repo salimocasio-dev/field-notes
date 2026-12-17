@@ -29,11 +29,19 @@ export {
   suggestCornerForPlayer,
   TownCameraController,
 } from './camera.ts';
+export {
+  CHARACTER_BODY_MODEL_MAP,
+  CHARACTER_HAIR_MODEL_MAP,
+  resolveCharacterBodyModelId,
+  resolveCharacterHairModelId,
+} from './character-models.ts';
 export { GlbAssetLoader, type GlbLoaderOptions, type GltfLoadFn } from './glb-loader.ts';
 export {
   createBackdropTexture,
   createContactShadowMaterial,
+  createFloorWallAoMaterial,
   createMaterialForPreset,
+  createSunPatchMaterial,
   DisposableRegistry,
   disposeTextureSafely,
 } from './materials.ts';

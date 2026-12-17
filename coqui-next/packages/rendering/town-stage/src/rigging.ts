@@ -12,7 +12,7 @@ import {
   selectBodyClips,
 } from './rigging-clips.ts';
 import { mergeColoredParts } from './sculpts.ts';
-import { getUserData, isBone, isMesh } from './types.ts';
+import { getUserData, isBone, isMesh, isSkinnedMesh } from './types.ts';
 
 interface HairFit {
   readonly widthRatio: number;
@@ -477,13 +477,35 @@ function attachHairToHead(
   const hairCenter = new THREE.Vector3();
   hairBox.getSize(hairSize);
   hairBox.getCenter(hairCenter);
+  const hairMaxY = hairBox.max.y;
 
   if (headBone) {
     bodyClone.updateMatrixWorld(true);
     const headWorldPos = new THREE.Vector3();
     const headWorldScale = new THREE.Vector3();
+    const headWorldQuat = new THREE.Quaternion();
     headBone.getWorldPosition(headWorldPos);
     headBone.getWorldScale(headWorldScale);
+    headBone.getWorldQuaternion(headWorldQuat);
+    const headWorldQuatInv = headWorldQuat.clone().invert();
+
+    // Measure actual skull bounds in unscaled Head-bone local space (meters).
+    const skullLocalBox = new THREE.Box3();
+    const vtx = new THREE.Vector3();
+    bodyClone.traverse((obj) => {
+      if (isMesh(obj) && obj.visible) {
+        if (!obj.geometry.hasAttribute('position')) return;
+        const pos = obj.geometry.getAttribute('position');
+        for (let i = 0; i < pos.count; i += 1) {
+          obj.getVertexPosition(i, vtx);
+          vtx.applyMatrix4(obj.matrixWorld);
+          if (vtx.y >= headWorldPos.y) {
+            vtx.sub(headWorldPos).applyQuaternion(headWorldQuatInv);
+            skullLocalBox.expandByPoint(vtx);
+          }
+        }
+      }
+    });
 
     let fallbackHeight = 0.29;
     if (headEndBone) {
@@ -495,14 +517,47 @@ function attachHairToHead(
       }
     }
 
-    const targetHairWidth = fallbackHeight * fit.widthRatio;
+    const bodyBox = new THREE.Box3().setFromObject(bodyClone, true);
+    const bodyMaxOffset = Math.max(fallbackHeight, bodyBox.max.y - headWorldPos.y);
+    const actualSkullTopOffset = skullLocalBox.isEmpty()
+      ? bodyMaxOffset
+      : Math.max(fallbackHeight, skullLocalBox.max.y);
+    const actualSkullWidth = skullLocalBox.isEmpty()
+      ? actualSkullTopOffset * 1.12
+      : skullLocalBox.max.x - skullLocalBox.min.x;
+    const actualSkullDepth = skullLocalBox.isEmpty()
+      ? actualSkullTopOffset * 1.04
+      : skullLocalBox.max.z - skullLocalBox.min.z;
+    const skullCenterX = skullLocalBox.isEmpty()
+      ? 0
+      : (skullLocalBox.min.x + skullLocalBox.max.x) * 0.5;
+    const skullCenterZ = skullLocalBox.isEmpty()
+      ? 0
+      : (skullLocalBox.min.z + skullLocalBox.max.z) * 0.5;
+
+    const targetHairWidth = Math.max(
+      actualSkullTopOffset * fit.widthRatio,
+      actualSkullWidth * fit.minSkullWidthFactor,
+    );
     const scaleX = targetHairWidth / Math.max(0.05, hairSize.x);
     let scaleY = scaleX * fit.yStretch;
     if (fit.maxHeightOverSkull !== undefined) {
-      scaleY = Math.min(scaleY, (fallbackHeight * fit.maxHeightOverSkull) / Math.max(0.05, hairSize.y));
+      const maxWorldH = actualSkullTopOffset * fit.maxHeightOverSkull;
+      scaleY = Math.min(scaleY, maxWorldH / Math.max(0.05, hairSize.y));
     }
-    const scaleZ = scaleX;
+    let targetHairDepth = Math.max(
+      hairSize.z * scaleX,
+      actualSkullDepth * fit.minSkullDepthFactor,
+    );
+    if (fit.maxDepthOverSkull !== undefined) {
+      targetHairDepth = Math.min(targetHairDepth, actualSkullDepth * fit.maxDepthOverSkull);
+    }
+    const scaleZ = targetHairDepth / Math.max(0.05, hairSize.z);
 
+    const crownClearance = actualSkullTopOffset * fit.crownClearanceRatio;
+    const zShift = actualSkullTopOffset * fit.zShiftRatio;
+
+    // Normalize hairGroup to world meters inside headBone's local coordinate frame.
     hairGroup.scale.set(
       1 / Math.max(0.001, headWorldScale.x),
       1 / Math.max(0.001, headWorldScale.y),
@@ -510,9 +565,9 @@ function attachHairToHead(
     );
     hairClone.scale.set(scaleX, scaleY, scaleZ);
     hairClone.position.set(
-      -hairCenter.x * scaleX,
-      fallbackHeight * (1 + fit.crownClearanceRatio) - hairBox.max.y * scaleY,
-      -hairCenter.z * scaleZ + fallbackHeight * fit.zShiftRatio,
+      skullCenterX - hairCenter.x * scaleX,
+      actualSkullTopOffset + crownClearance - hairMaxY * scaleY,
+      skullCenterZ - hairCenter.z * scaleZ + zShift,
     );
     headBone.add(hairGroup);
   } else {
@@ -522,7 +577,7 @@ function attachHairToHead(
     hairClone.scale.set(scale, scale * fit.yStretch, scale);
     hairClone.position.set(
       -hairCenter.x * scale,
-      h + 0.03 - hairBox.max.y * scale * fit.yStretch,
+      h + 0.03 - hairMaxY * scale * fit.yStretch,
       -hairCenter.z * scale,
     );
     bodyClone.add(hairGroup);
@@ -542,7 +597,10 @@ export function buildRiggedCharacter(
   const cloned = SkeletonUtils.clone(bodyGltf.scene);
 
   cloned.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
+    if (isSkinnedMesh(obj)) {
+      obj.frustumCulled = false;
+    }
+    if (isMesh(obj)) {
       if (obj.name.toLowerCase().includes('icosphere')) {
         obj.visible = false;
         return;
@@ -555,9 +613,9 @@ export function buildRiggedCharacter(
   registry.trackObjectTree(cloned);
   root.add(cloned);
 
-  const shadowGeo = registry.trackGeometry(new THREE.CircleGeometry(0.28, 16));
+  const shadowGeo = registry.trackGeometry(new THREE.CircleGeometry(0.28, 20));
   shadowGeo.rotateX(-Math.PI / 2);
-  const shadowMat = createContactShadowMaterial(registry, 0.56, -2);
+  const shadowMat = createContactShadowMaterial(registry, 0.62, -2);
   const shadowDisc = new THREE.Mesh(shadowGeo, shadowMat);
   shadowDisc.position.set(0, 0.012, 0);
   shadowDisc.castShadow = false;

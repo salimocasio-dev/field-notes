@@ -1,5 +1,5 @@
 import type { TownStageAssetResolver } from '@coqui/contracts';
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -67,6 +67,9 @@ function clampAndTagGltfResources(gltf: GLTF): void {
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of mats) {
       getUserData(mat)['isSharedGlbAsset'] = true;
+      if (mat instanceof THREE.MeshStandardMaterial && mat.metalness > 0.25) {
+        mat.metalness = 0.25;
+      }
       matTextures.clear();
       collectAllMaterialTextures(mat, matTextures);
       for (const tex of matTextures) {

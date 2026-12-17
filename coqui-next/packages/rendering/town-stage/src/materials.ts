@@ -1,6 +1,12 @@
+import { nocheColors } from '@coqui/ui';
 import * as THREE from 'three';
 import { disposeGeometryBoundsTree } from './bvh-raycast.ts';
-import { resolveContactShadowColor, resolveMaterialColor } from './palette.ts';
+import { blendToken, resolveContactShadowColor, resolveMaterialColor } from './palette.ts';
+import {
+  createProceduralMaterialMaps,
+  createSafeCanvas2d,
+  mulberry32,
+} from './procedural-textures.ts';
 import {
   getUserData,
   isInstancedMesh,
@@ -310,15 +316,19 @@ export function createMaterialForPreset(
   if (existing instanceof THREE.MeshStandardMaterial) {
     return existing;
   }
-  const color = resolveMaterialColor(preset, overrides);
+  const presetColor = resolveMaterialColor(preset, overrides);
+  const maps = createProceduralMaterialMaps(preset, registry);
+  const color = maps?.useWhiteBaseColor && !overrides?.[preset] ? new THREE.Color() : presetColor;
   const tuning = PRESET_TUNING[preset];
   const mat = new THREE.MeshStandardMaterial({
     color,
     roughness: tuning.roughness,
     metalness: tuning.metalness,
+    ...(maps ? { map: maps.map } : {}),
+    ...(maps?.bumpMap ? { bumpMap: maps.bumpMap, bumpScale: maps.bumpScale ?? 0.02 } : {}),
     ...(tuning.transparent ? { transparent: true, opacity: tuning.opacity ?? 0.8 } : {}),
     ...(tuning.emissiveIntensity !== undefined
-      ? { emissive: color.clone(), emissiveIntensity: tuning.emissiveIntensity }
+      ? { emissive: presetColor.clone(), emissiveIntensity: tuning.emissiveIntensity }
       : {}),
   });
   registry.trackMaterial(mat);
@@ -344,12 +354,19 @@ export function createContactShadowMaterial(
       const dx = (x - half) / half;
       const dy = (y - half) / half;
       const dist = Math.min(1, Math.hypot(dx, dy));
-      const falloff = Math.pow(1 - dist, 1.8);
+      let falloff: number;
+      if (dist <= 0.48) {
+        falloff = 1.0 - (dist / 0.48) * (1.0 - 0.54);
+      } else if (dist <= 0.82) {
+        falloff = 0.54 - ((dist - 0.48) / 0.34) * (0.54 - 0.14);
+      } else {
+        falloff = 0.14 * (1.0 - (dist - 0.82) / 0.18);
+      }
       const idx = (y * size + x) * 4;
       data[idx] = r;
       data[idx + 1] = g;
       data[idx + 2] = b;
-      data[idx + 3] = Math.round(falloff * opacity * 255);
+      data[idx + 3] = Math.round(Math.max(0, Math.min(1, falloff)) * opacity * 255);
     }
   }
 
@@ -357,6 +374,7 @@ export function createContactShadowMaterial(
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearFilter;
+  tex.anisotropy = 1;
   tex.needsUpdate = true;
   registry.trackTexture(tex);
 
@@ -371,10 +389,135 @@ export function createContactShadowMaterial(
   );
 }
 
+export function createFloorWallAoMaterial(registry: DisposableRegistry): THREE.MeshBasicMaterial {
+  const width = 16;
+  const height = 64;
+  const data = new Uint8Array(width * height * 4);
+  const shadowColor = resolveContactShadowColor();
+  const r = Math.round(shadowColor.r * 255);
+  const g = Math.round(shadowColor.g * 255);
+  const b = Math.round(shadowColor.b * 255);
+
+  // Row height-1 maps to v=1 (wall edge on PlaneGeometry rotated -PI/2); row 0 maps to v=0 (room).
+  for (let row = 0; row < height; row += 1) {
+    const t = (height - 1 - row) / (height - 1);
+    const alpha =
+      t <= 0.36
+        ? 0.36 - (t / 0.36) * (0.36 - 0.14)
+        : 0.14 * (1 - (t - 0.36) / 0.64);
+    const alphaByte = Math.round(Math.max(0, Math.min(1, alpha)) * 255);
+    for (let col = 0; col < width; col += 1) {
+      const idx = (row * width + col) * 4;
+      data[idx] = r;
+      data[idx + 1] = g;
+      data[idx + 2] = b;
+      data[idx + 3] = alphaByte;
+    }
+  }
+
+  const tex = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.anisotropy = 1;
+  tex.needsUpdate = true;
+  registry.trackTexture(tex);
+
+  return registry.trackMaterial(
+    new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+  );
+}
+
+export function createSunPatchMaterial(registry: DisposableRegistry): THREE.MeshBasicMaterial {
+  const sunTint = blendToken(nocheColors.next, nocheColors.dayPage, 0.55);
+  const safe = createSafeCanvas2d(256, 256);
+
+  let tex: THREE.Texture;
+  if (safe) {
+    const { canvas, ctx } = safe;
+    const panes: ReadonlyArray<readonly [number, number]> = [
+      [24, 24],
+      [134, 24],
+      [24, 134],
+      [134, 134],
+    ];
+    ctx.fillStyle = sunTint.getStyle();
+    for (const [px, py] of panes) {
+      for (const [pad, alpha] of [
+        [-8, 0.16],
+        [-3, 0.3],
+        [2, 0.56],
+        [8, 0.85],
+      ] as const) {
+        ctx.globalAlpha = alpha;
+        ctx.fillRect(px + pad, py + pad, 98 - pad * 2, 98 - pad * 2);
+      }
+    }
+    ctx.globalAlpha = 1;
+    const canvasTex = new THREE.CanvasTexture(canvas);
+    canvasTex.colorSpace = THREE.SRGBColorSpace;
+    canvasTex.anisotropy = 1;
+    canvasTex.needsUpdate = true;
+    tex = canvasTex;
+  } else {
+    const size = 64;
+    const data = new Uint8Array(size * size * 4);
+    const r = Math.round(sunTint.r * 255);
+    const g = Math.round(sunTint.g * 255);
+    const b = Math.round(sunTint.b * 255);
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const u = x / (size - 1);
+        const v = y / (size - 1);
+        const inLeft = u >= 0.1 && u <= 0.46;
+        const inRight = u >= 0.54 && u <= 0.9;
+        const inTop = v >= 0.1 && v <= 0.46;
+        const inBot = v >= 0.54 && v <= 0.9;
+        const inside = (inLeft || inRight) && (inTop || inBot);
+        const idx = (y * size + x) * 4;
+        data[idx] = r;
+        data[idx + 1] = g;
+        data[idx + 2] = b;
+        data[idx + 3] = inside ? 210 : 0;
+      }
+    }
+    const dataTex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+    dataTex.colorSpace = THREE.SRGBColorSpace;
+    dataTex.magFilter = THREE.LinearFilter;
+    dataTex.minFilter = THREE.LinearFilter;
+    dataTex.anisotropy = 1;
+    dataTex.needsUpdate = true;
+    tex = dataTex;
+  }
+
+  registry.trackTexture(tex);
+  return registry.trackMaterial(
+    new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      side: THREE.DoubleSide,
+    }),
+  );
+}
+
 export function createBackdropTexture(
   topColor: THREE.Color,
   bottomColor: THREE.Color,
   registry: DisposableRegistry,
+  isExterior = false,
 ): THREE.CanvasTexture | null {
   if (
     typeof document === 'undefined' ||
@@ -385,18 +528,86 @@ export function createBackdropTexture(
   const canvas = document.createElement('canvas');
   canvas.width = 4;
   canvas.height = 128;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) {
     return null;
   }
-  const grad = ctx.createLinearGradient(0, 0, 0, 128);
-  grad.addColorStop(0, topColor.getStyle());
-  grad.addColorStop(1, bottomColor.getStyle());
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 4, 128);
+
+  const hasFull2d =
+    typeof ctx.createRadialGradient === 'function' && typeof ctx.arc === 'function';
+
+  if (hasFull2d) {
+    if (isExterior) {
+      canvas.width = 512;
+      canvas.height = 256;
+      const midSky = topColor.clone().lerp(bottomColor, 0.45);
+      const haze = blendToken(nocheColors.sepiaLit, nocheColors.next, 0.22);
+      const grad = ctx.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0, topColor.getStyle());
+      grad.addColorStop(0.48, midSky.getStyle());
+      grad.addColorStop(0.76, haze.getStyle());
+      grad.addColorStop(1, bottomColor.getStyle());
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 256);
+
+      const cloudCrown = new THREE.Color(nocheColors.dayPage).getStyle();
+      const cloudUnder = new THREE.Color(nocheColors.sepiaLit).getStyle();
+      const rng = mulberry32(911);
+      for (let c = 0; c < 6; c += 1) {
+        const cx = 42 + (c / 6) * 440 + rng() * 24;
+        const cy = 96 + rng() * 42;
+        const scale = 0.7 + rng() * 0.45;
+        for (let p = 0; p < 5; p += 1) {
+          const px = cx + (p - 2) * 15 * scale;
+          const crown = Math.sin(((p + 0.5) / 5) * Math.PI);
+          const py = cy - crown * 8 * scale;
+          const rx = (18 + rng() * 12) * scale;
+          const ry = (8 + crown * 7) * scale;
+          ctx.globalAlpha = 0.14;
+          ctx.fillStyle = cloudUnder;
+          ctx.beginPath();
+          ctx.arc(px, py + 4 * scale, rx * 0.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 0.22;
+          ctx.fillStyle = cloudCrown;
+          ctx.beginPath();
+          ctx.arc(px, py, (rx + ry) * 0.46, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.globalAlpha = 1;
+    } else {
+      canvas.width = 256;
+      canvas.height = 256;
+      const grad = ctx.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0, topColor.getStyle());
+      grad.addColorStop(1, bottomColor.getStyle());
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 256);
+
+      const midBackdrop = topColor.clone().lerp(bottomColor, 0.5);
+      const glowColor = blendToken(nocheColors.bar, nocheColors.listening, 0.22);
+      const glow = ctx.createRadialGradient(128, 112, 8, 128, 112, 120);
+      glow.addColorStop(0, glowColor.getStyle());
+      glow.addColorStop(1, midBackdrop.getStyle());
+      ctx.globalAlpha = 0.22;
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(128, 112, 120, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  } else {
+    const grad = ctx.createLinearGradient(0, 0, 0, 128);
+    grad.addColorStop(0, topColor.getStyle());
+    grad.addColorStop(1, bottomColor.getStyle());
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 4, 128);
+  }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 1;
   tex.needsUpdate = true;
   return registry.trackTexture(tex);
 }

@@ -13,6 +13,10 @@ import * as THREE from 'three';
 import type { GuideBeacon, TapPulseRing } from './beacon.ts';
 import { prepareMeshForBvh } from './bvh-raycast.ts';
 import { shortestAngleDiff, type TownCameraController } from './camera.ts';
+import {
+  resolveCharacterBodyModelId,
+  resolveCharacterHairModelId,
+} from './character-models.ts';
 import type { GlbAssetLoader } from './glb-loader.ts';
 import {
   createBackdropTexture,
@@ -195,8 +199,8 @@ function resolveActorModelSpec(
 ): ResolvedActorModelSpec {
   if (view.kind === 'player' && view.appearance) {
     return {
-      bodyModelId: view.appearance.bodyId,
-      hairModelId: view.appearance.hairId,
+      bodyModelId: resolveCharacterBodyModelId(view.appearance.bodyId),
+      hairModelId: resolveCharacterHairModelId(view.appearance.hairId),
       hairColorId: view.appearance.hairColorId,
     };
   }
@@ -204,16 +208,16 @@ function resolveActorModelSpec(
     const anchor = descriptor.npcs.find((n) => n.npcId === view.id || n.id === view.id);
     if (anchor) {
       return {
-        bodyModelId: anchor.bodyModelId,
-        hairModelId: anchor.hairModelId,
+        bodyModelId: resolveCharacterBodyModelId(anchor.bodyModelId),
+        hairModelId: resolveCharacterHairModelId(anchor.hairModelId),
         hairColorId: anchor.hairTokenId,
       };
     }
   }
   if (view.appearance) {
     return {
-      bodyModelId: view.appearance.bodyId,
-      hairModelId: view.appearance.hairId,
+      bodyModelId: resolveCharacterBodyModelId(view.appearance.bodyId),
+      hairModelId: resolveCharacterHairModelId(view.appearance.hairId),
       hairColorId: view.appearance.hairColorId,
     };
   }
@@ -638,14 +642,15 @@ export function collectSceneAssetIds(
     if (prop.modelId) ids.add(prop.modelId);
   }
   for (const npc of descriptor.npcs) {
-    ids.add(npc.bodyModelId);
-    if (npc.hairModelId) ids.add(npc.hairModelId);
+    const bodyId = resolveCharacterBodyModelId(npc.bodyModelId);
+    const hairId = resolveCharacterHairModelId(npc.hairModelId);
+    if (bodyId) ids.add(bodyId);
+    if (hairId) ids.add(hairId);
   }
   for (const actor of snapshot.actors) {
-    if (actor.appearance) {
-      ids.add(actor.appearance.bodyId);
-      ids.add(actor.appearance.hairId);
-    }
+    const spec = resolveActorModelSpec(actor, descriptor);
+    if (spec.bodyModelId) ids.add(spec.bodyModelId);
+    if (spec.hairModelId) ids.add(spec.hairModelId);
   }
   return Array.from(ids);
 }
@@ -1181,14 +1186,23 @@ export function applyStageLighting(
   if (keyLight) {
     keyLight.color.copy(lighting.keyColor);
     keyLight.intensity = lighting.keyIntensity;
+    keyLight.position.set(lighting.keyPosition.x, lighting.keyPosition.y, lighting.keyPosition.z);
+    keyLight.target.position.set(lighting.keyTarget.x, lighting.keyTarget.y, lighting.keyTarget.z);
+    keyLight.target.updateMatrixWorld(true);
   }
   if (fillLight) {
     fillLight.color.copy(lighting.fillColor);
     fillLight.intensity = lighting.fillIntensity;
+    fillLight.position.set(lighting.fillPosition.x, lighting.fillPosition.y, lighting.fillPosition.z);
   }
   prevBackdropRegistry?.disposeAll();
   const bgReg = new DisposableRegistry();
-  const tex = createBackdropTexture(lighting.backdropTop, lighting.backdropBottom, bgReg);
+  const tex = createBackdropTexture(
+    lighting.backdropTop,
+    lighting.backdropBottom,
+    bgReg,
+    lighting.isExterior,
+  );
   scene.background = tex ?? lighting.backdropTop.clone();
   scene.fog = lighting.isExterior ? new THREE.Fog(lighting.fogColor, 20, 52) : null;
   return bgReg;
