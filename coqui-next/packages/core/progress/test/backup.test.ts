@@ -7,10 +7,11 @@ import {
   SHARED_PROGRESS_KEY,
   VIDEO_SAVED_KEY,
   VOICE_TEST_RUN_KEY,
+  makeCharacterAppearance,
   languageProgressKey,
 } from '@coqui/contracts';
-import type { AppProgressBackupOptions } from '../src/index';
-import { Books, Keys, backup, snapshot } from './fakes';
+import { PalabrasStore, type AppProgressBackupOptions } from '../src/index';
+import { Books, FakeClock, Keys, backup, snapshot } from './fakes';
 
 const valid = {
   format: BACKUP_FORMAT,
@@ -22,6 +23,19 @@ const valid = {
 };
 const file = (overrides: Readonly<Record<string, unknown>> = {}) =>
   JSON.stringify({ ...valid, ...overrides });
+const townKey = 'coqui.town_es.town_save';
+const town = (lastRealDayUtc: string) => JSON.stringify({
+  timeBlock: 'morning',
+  currentBuildingId: 'home',
+  appearance: makeCharacterAppearance({
+    bodyId: 'default',
+    skinToneId: 'default',
+    hairId: 'default',
+    hairColorId: 'default',
+    accentColorId: 'default',
+  }),
+  lastRealDayUtc,
+});
 
 function deferredWrite() {
   let resolve!: () => void;
@@ -95,7 +109,7 @@ test.each([
 
 test('inspect counts saved shelf IDs, shared study time and own language keys', () => {
   const keys = {
-    [languageProgressKey('__proto__')]: '{"palabras":{"a":{"w":"a"}}}',
+    [languageProgressKey('__proto__')]: '{"palabras":{"a":{"w":"a","ear":{},"mouth":{}}}}',
     [SHARED_PROGRESS_KEY]: '{"dias":{"2026-11-20":1},"minutos":21.9}',
     [LIBRARY_TEXTS_KEY]: '[{"id":"one"},{"id":""},{},{"id":"two"}]',
     [VIDEO_SAVED_KEY]: '[{"id":"one"},{"id":"two","kind":"playlist"},{"id":2}]',
@@ -301,4 +315,189 @@ test('refuses an incomplete book snapshot and erases all coqui keys only after f
   expect(snapshot(keys, books)).toEqual({ keys: { other: 'retain' }, books: {} });
   expect(onErased).toHaveBeenCalledTimes(1);
   expect(flush).toHaveBeenCalledTimes(3);
+});
+
+test.each(['2026-02-29', '2026-04-31', '2026-01-01\n', '2026-1-01'])(
+  'rejects Town calendar day %j before flush or replacement',
+  async (day) => {
+    const flush = vi.fn(() => Promise.resolve());
+    const { keys, books, calls } = watchDirectStores();
+    const codec = backup({ keys, books, flush });
+    const text = file({ keys: { [townKey]: town(day) } });
+    expect(() => codec.inspect(text)).toThrow(townKey);
+    await expect(codec.restore(text)).rejects.toMatchObject({ reason: 'damaged' });
+    for (const call of [flush, ...calls]) expect(call).not.toHaveBeenCalled();
+  },
+);
+
+test.each(['2024-02-29', '0000-01-01', '0099-12-31'])('accepts valid UTC day %s', (day) => {
+  expect(() => backup().inspect(file({ keys: { [townKey]: town(day) } }))).not.toThrow();
+});
+
+test.each([
+  { w: 'casa', mouth: {} },
+  { w: 'casa', ear: {} },
+  { w: 'casa', ear: [], mouth: {} },
+  { w: 'casa', ear: {}, mouth: {}, read: { aciertos: 'bad' } },
+  { w: 'casa', ear: {}, mouth: {}, read: 3 },
+])('rejects an unreadable word in an unopened language while standalone import stays loose', async (word) => {
+  const language = languageProgressKey('fr');
+  const value = JSON.stringify({ palabras: { casa: word } });
+  const flush = vi.fn(() => Promise.resolve());
+  const codec = backup({ flush });
+  const text = file({ keys: { [language]: value } });
+  expect(() => codec.inspect(text)).toThrow(language);
+  await expect(codec.restore(text)).rejects.toMatchObject({ reason: 'damaged' });
+  expect(flush).not.toHaveBeenCalled();
+  const standalone = new PalabrasStore(new Keys(), new FakeClock());
+  expect(() => { standalone.import(value); }).not.toThrow();
+});
+
+test('exports unreadable Town bytes in the first free slot and keeps identical copies only once', async () => {
+  const unreadable = town('2026-04-31');
+  const otherTown = 'coqui.town_fr.town_save';
+  const emptyTown = 'coqui.town_it.town_save';
+  const keys = new Keys({
+    [townKey]: unreadable,
+    [`${townKey}_unreadable`]: 'older town bytes',
+    [`${townKey}_unreadable_2`]: '',
+    [otherTown]: ' `bad raw text`\n',
+    [`${otherTown}_unreadable_3`]: ' `bad raw text`\n',
+    [emptyTown]: '',
+    [languageProgressKey('es')]: '',
+    [SHARED_PROGRESS_KEY]: '',
+    'coqui.feature.marker': '',
+    'coqui.town_pt.town_save': town('2024-02-29'),
+  });
+  const codec = backup({ keys });
+  const text = await codec.makeFile();
+  expect(JSON.parse(text)).toMatchObject({
+    keys: {
+      [`${townKey}_unreadable`]: 'older town bytes',
+      [`${townKey}_unreadable_2`]: '',
+      [`${townKey}_unreadable_3`]: unreadable,
+      [`${otherTown}_unreadable_3`]: ' `bad raw text`\n',
+      'coqui.feature.marker': '',
+      'coqui.town_pt.town_save': town('2024-02-29'),
+    },
+  });
+  expect(Object.keys((JSON.parse(text) as typeof valid).keys)).toHaveLength(6);
+  expect(() => codec.inspect(text)).not.toThrow();
+  expect(keys.read(townKey)).toBe(unreadable);
+  expect(keys.read(`${townKey}_unreadable_3`)).toBeNull();
+});
+
+test.each([languageProgressKey('fr'), SHARED_PROGRESS_KEY])(
+  'names damaged stored record %s when self-inspection refuses an export',
+  async (key) => {
+    const keys = new Keys({ [key]: '{broken record' });
+    const exporting = backup({ keys }).makeFile();
+    await expect(exporting).rejects.toThrow('the backup could not be opened again');
+    await expect(exporting).rejects.toThrow(key);
+  },
+);
+
+test('export uses the supplied snapshot after flush, with its receiver and without direct reads', async () => {
+  const { keys, books, calls } = watchDirectStores();
+  const flush = vi.fn(() => Promise.resolve());
+  const topLevelSnapshot = vi.fn();
+  const storage = {
+    marker: 'snapshot',
+    snapshot: vi.fn(function (this: { marker: string }) {
+      expect(flush).toHaveBeenCalledOnce();
+      expect(this.marker).toBe('snapshot');
+      return Promise.resolve({
+        keys: { 'coqui.z': 'last', outside: 'skip', 'coqui.a': 'first', [LEGACY_PALABRAS_KEY]: '{}' },
+        books: { 2: 'two', 10: 'ten' },
+      });
+    }),
+    replaceAll: vi.fn(),
+    eraseAll: vi.fn(),
+  };
+  const options = { keys, books, flush, storage, snapshot: topLevelSnapshot };
+  const text = await backup(options).makeFile();
+  expect(text).toContain('"keys":{"coqui.a":"first","coqui.z":"last"},"books":{"10":"ten","2":"two"}');
+  expect(storage.snapshot).toHaveBeenCalledOnce();
+  expect(topLevelSnapshot).not.toHaveBeenCalled();
+  for (const call of calls) expect(call).not.toHaveBeenCalled();
+});
+
+test.each(['present', 'unreadable'])('export propagates a %s journal refusal from the supplied lock', async (state) => {
+  const { keys, books, calls } = watchDirectStores();
+  const refusal = new Error(`restore journal is ${state}`);
+  const enter = vi.fn();
+  let locked = false;
+  const lock = async <T>(action: () => Promise<T>): Promise<T> => {
+    enter();
+    locked = true;
+    try {
+      return await action();
+    } finally {
+      locked = false;
+    }
+  };
+  const journal = vi.fn(() => {
+    expect(locked).toBe(true);
+    return state === 'unreadable' ? Promise.reject(refusal) : Promise.resolve('journal bytes');
+  });
+  const capture = vi.fn(() => ({ keys: {}, books: {} }));
+  const storage = {
+    snapshot: () => lock(async () => {
+      if (await journal()) throw refusal;
+      return capture();
+    }),
+    replaceAll: vi.fn(),
+    eraseAll: vi.fn(),
+  };
+  await expect(backup({ keys, books, storage }).makeFile()).rejects.toBe(refusal);
+  expect(enter).toHaveBeenCalledOnce();
+  expect(journal).toHaveBeenCalledOnce();
+  expect(capture).not.toHaveBeenCalled();
+  for (const call of calls) expect(call).not.toHaveBeenCalled();
+});
+
+test('export keeps the pre-captured read-only view when there is only a top-level snapshot', async () => {
+  const keys = new Keys({ 'coqui.live': 'earlier' });
+  const options = {
+    keys,
+    storage: { replaceAll: vi.fn(), eraseAll: vi.fn() },
+    snapshot: vi.fn(),
+    flush: () => keys.write('coqui.live', 'overlay'),
+  };
+  const text = await backup(options).makeFile();
+  expect(JSON.parse(text)).toMatchObject({ keys: { 'coqui.live': 'overlay' } });
+  expect(options.snapshot).not.toHaveBeenCalled();
+});
+
+test.each(storageOperations)('direct capture holds the same KV queue as %s on another instance', async (operation) => {
+  const keys = new Keys({ 'coqui.old': 'old' });
+  const books = new Books({ old: 'old book' });
+  const deleteKey = vi.spyOn(keys, 'delete');
+  const deleteBook = vi.spyOn(books, 'deleteBook');
+  const reading = deferredWrite();
+  const release = deferredWrite();
+  const original = books.readBook.bind(books);
+  vi.spyOn(books, 'readBook').mockImplementationOnce(async (id) => {
+    reading.resolve();
+    await release.promise;
+    return original(id);
+  });
+  const source = backup({ keys, books });
+  const flush = vi.fn(() => Promise.resolve());
+  const destination = backup({ keys, books, flush });
+  const exporting = source.makeFile();
+  await reading.promise;
+  const replacing = destination[operation](file({ keys: { 'coqui.new': 'new' } }));
+  expect(flush).toHaveBeenCalledOnce();
+  await Promise.resolve();
+  expect(deleteKey).not.toHaveBeenCalled();
+  expect(deleteBook).not.toHaveBeenCalled();
+  release.resolve();
+  expect(JSON.parse(await exporting)).toMatchObject({
+    keys: { 'coqui.old': 'old' },
+    books: { old: 'old book' },
+  });
+  await replacing;
+  expect(keys.read('coqui.old')).toBeNull();
+  expect(keys.read('coqui.new')).toBe(operation === 'restore' ? 'new' : null);
 });

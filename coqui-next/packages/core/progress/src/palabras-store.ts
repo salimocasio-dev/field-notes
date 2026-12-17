@@ -49,6 +49,7 @@ import { PalabrasWordRecords } from './palabras-word-records';
 import { checkProgressFile, decodeLanguageProgressFile } from './progress-file';
 import { readProgress, safeWrite } from './progress-storage';
 import {
+  type LegacySpanishMigrationResult,
   SharedProgress,
   dbHasProgress,
   migrateLegacySpanish,
@@ -84,6 +85,7 @@ export interface PalabrasStoreOptions {
 
 interface SharedConnection {
   readonly shared: SharedProgress;
+  readonly migration: Promise<LegacySpanishMigrationResult>;
   readonly onSaved: () => void;
 }
 
@@ -112,6 +114,8 @@ export class PalabrasStore
   static readonly storageKeyFor = languageProgressKey;
 
   readonly language: Language;
+  /** This store's legacy copy attempt, with any unconfirmed destinations. */
+  readonly migration: Promise<LegacySpanishMigrationResult>;
   readonly stageMax = PalabrasStore.maxStage;
   readonly streakFreezes = null;
   private readonly key: string;
@@ -144,7 +148,10 @@ export class PalabrasStore
     this.replayScheduler = options.palabrasJsScheduler ?? false;
     this.replayLevel = options.palabrasJsLevel ?? false;
     this.replayIntroMiss = options.palabrasJsIntroMiss ?? false;
-    if (this.shared !== null && connection === undefined) migrateLegacySpanish(kv, this.shared);
+    this.migration = connection?.migration ??
+      (this.shared === null
+        ? Promise.resolve({ status: 'notNeeded' })
+        : migrateLegacySpanish(kv, this.shared));
 
     this.db = this.emptyDb();
     const raw = readProgress(kv, this.key);
@@ -221,7 +228,7 @@ export class PalabrasStore
 
   // palabras.js: save.
   private save(syncSharedProgress = true): void {
-    safeWrite(this.kv, this.key, this.export());
+    void safeWrite(this.kv, this.key, this.export());
     if (syncSharedProgress)
       this.shared?.setLanguageHasProgress(this.language.code, this.hasProgress, this);
     this.eventSource.emit();

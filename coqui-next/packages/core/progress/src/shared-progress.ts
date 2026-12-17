@@ -8,7 +8,7 @@ import {
 } from '@coqui/contracts';
 import { hasSavedChecks } from './check-records';
 import { checkProgressFile, decodeProgressFile } from './progress-file';
-import { readProgress, safeRead, safeWrite } from './progress-storage';
+import { readProgress, retryProgressWrite, safeWrite } from './progress-storage';
 import {
   isList,
   isObject,
@@ -79,7 +79,6 @@ export class SharedProgress {
   private readonly listeners = new Set<(source?: object) => void>();
   private db = emptyDb();
   private lastStoredRaw: string | null = null;
-  private syncReadVerified = false;
 
   private constructor(private readonly kv: KeyValueStore) {
     this.loadFromRaw(readProgress(kv, SHARED_PROGRESS_KEY));
@@ -117,7 +116,6 @@ export class SharedProgress {
     this.db = emptyDb();
     this.lastStoredRaw = raw;
     if (raw !== null && raw !== '') {
-      this.syncReadVerified = true;
       try {
         jsAssign(this.db, parseJson(raw));
       } catch {
@@ -132,13 +130,7 @@ export class SharedProgress {
 
   private reloadIfExternallyChanged(): void {
     const raw = readProgress(this.kv, SHARED_PROGRESS_KEY);
-    if (raw === this.lastStoredRaw) {
-      if (raw !== null && safeRead(this.kv, SHARED_PROGRESS_KEY) === raw)
-        this.syncReadVerified = true;
-      return;
-    }
-    if (raw === null && !this.syncReadVerified) return;
-    this.loadFromRaw(raw);
+    if (raw !== this.lastStoredRaw) this.loadFromRaw(raw);
   }
 
   private get dias(): StoredObject {
@@ -180,20 +172,20 @@ export class SharedProgress {
     this.minutesByDay[key] = this.minutesOn(key) + minutes;
     pruneMinutesByDay(this.minutesByDay, today);
     this.updateRecordedLanguage(language.code, language.hasProgress);
-    this.save(language.source);
+    void this.save(language.source);
   }
 
   recordStreakDay(dayKey: string): void {
     if (this.dias[dayKey]) return;
     this.dias[dayKey] = 1;
     // Shared-only save, so every listener receives the update.
-    this.save();
+    void this.save();
   }
 
   recordDayActivity(dayKey: string, increment: boolean, language: LanguageChange): void {
     this.dias[dayKey] = increment ? numberOrZero(this.dias[dayKey]) + 1 : this.dias[dayKey] || 1;
     this.updateRecordedLanguage(language.code, language.hasProgress);
-    this.save(language.source);
+    void this.save(language.source);
   }
 
   get recordedLanguages(): readonly string[] {
@@ -210,7 +202,7 @@ export class SharedProgress {
   }
 
   setLanguageHasProgress(code: string, hasProgress: boolean, source: object): void {
-    if (this.updateRecordedLanguage(code, hasProgress)) this.save(source);
+    if (this.updateRecordedLanguage(code, hasProgress)) void this.save(source);
   }
 
   get currentLanguageCode(): string {
@@ -221,11 +213,13 @@ export class SharedProgress {
   set currentLanguageCode(code: string) {
     languageProgressKey(code);
     this.db['idioma'] = code;
-    this.save();
+    void this.save();
   }
 
-  seedFromLegacyIfEmpty(legacyJson: string): void {
-    if (readProgress(this.kv, SHARED_PROGRESS_KEY)) return;
+  seedFromLegacyIfEmpty(legacyJson: string): Promise<boolean> {
+    const unconfirmed = retryProgressWrite(this.kv, SHARED_PROGRESS_KEY);
+    if (unconfirmed !== undefined) return unconfirmed;
+    if (readProgress(this.kv, SHARED_PROGRESS_KEY)) return Promise.resolve(true);
     try {
       const parsed = parseJson(legacyJson);
       if (isObject(parsed)) {
@@ -237,28 +231,41 @@ export class SharedProgress {
     } catch {
       // Malformed legacy JSON leaves shared defaults.
     }
-    this.save();
+    return this.save();
   }
 
-  private save(source?: object): void {
+  private save(source?: object): Promise<boolean> {
     const encoded = JSON.stringify(this.db);
-    safeWrite(this.kv, SHARED_PROGRESS_KEY, encoded);
+    const write = safeWrite(this.kv, SHARED_PROGRESS_KEY, encoded);
     this.lastStoredRaw = encoded;
-    if (safeRead(this.kv, SHARED_PROGRESS_KEY) === encoded) this.syncReadVerified = true;
     for (const listener of [...this.listeners]) listener(source);
+    return write;
   }
 }
 
+export type LegacySpanishMigrationResult =
+  | { readonly status: 'notNeeded' | 'verified' }
+  | { readonly status: 'incomplete'; readonly unconfirmedKeys: readonly string[] };
+
 /** Copy Spanish byte for byte, then seed shared data (including partial-startup recovery). */
-export function migrateLegacySpanish(kv: KeyValueStore, shared: SharedProgress): void {
+export async function migrateLegacySpanish(
+  kv: KeyValueStore,
+  shared: SharedProgress,
+): Promise<LegacySpanishMigrationResult> {
   const legacy = readProgress(kv, LEGACY_PALABRAS_KEY);
+  if (!legacy) return { status: 'notNeeded' };
   const esKey = languageProgressKey(SPANISH.code);
   const existingEs = readProgress(kv, esKey);
-  if (existingEs) {
-    if (legacy) shared.seedFromLegacyIfEmpty(existingEs);
-    return;
-  }
-  if (!legacy) return;
-  safeWrite(kv, esKey, legacy);
-  shared.seedFromLegacyIfEmpty(legacy);
+  const spanish = retryProgressWrite(kv, esKey) ??
+    (existingEs ? Promise.resolve(true) : safeWrite(kv, esKey, legacy));
+  const [spanishVerified, sharedVerified] = await Promise.all([
+    spanish,
+    shared.seedFromLegacyIfEmpty(existingEs || legacy),
+  ]);
+  const unconfirmedKeys = [];
+  if (!spanishVerified) unconfirmedKeys.push(esKey);
+  if (!sharedVerified) unconfirmedKeys.push(SHARED_PROGRESS_KEY);
+  return unconfirmedKeys.length === 0
+    ? { status: 'verified' }
+    : { status: 'incomplete', unconfirmedKeys };
 }
