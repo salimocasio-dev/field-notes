@@ -154,8 +154,15 @@ const EXPECTED_ANCHOR_IDS: Record<(typeof FAMILY_HOUSE_ROOM_IDS)[number], readon
     'living_sofa',
     'living_papa_sofa_seat',
     'living_empty_glass',
-    'living_tv',
-    'living_clock',
+    'living_television',
+    'living_lamp_prop',
+    'living_portrait_mom',
+    'living_portrait_dad',
+    'living_portrait_brother',
+    'living_portrait_sister',
+    'living_portrait_baby',
+    'living_portrait_family',
+    'mama',
     'living_phone',
     'living_laptop',
     'living_book',
@@ -244,14 +251,19 @@ describe('Family House measured interaction anchors and placements (#1736)', () 
       }
       expect(scene.interactionAnchors).toBeDefined();
       expect(FAMILY_HOUSE_INTERACTION_ANCHORS[roomId]).toEqual(scene.interactionAnchors);
+      expect(Object.keys(scene.interactionAnchors ?? {}).sort()).toEqual(
+        [...EXPECTED_ANCHOR_IDS[roomId]].sort(),
+      );
 
       for (const anchorId of EXPECTED_ANCHOR_IDS[roomId]) {
         const fromScene = getSceneInteractionAnchor(scene, anchorId);
         const fromExport = getFamilyHouseInteractionAnchor(roomId, anchorId);
-        expect(fromScene, `${roomId}.${anchorId}`).toBeDefined();
+        if (fromScene === null || fromExport === null) {
+          throw new Error(`Missing interaction anchor "${roomId}.${anchorId}"`);
+        }
         expect(fromExport).toEqual(fromScene);
-        if (fromScene === null) continue;
 
+        expect(fromScene.id).toBe(anchorId);
         expect(fromScene.roomId).toBe(roomId);
         if (fromScene.kind === 'door') {
           expect(scene.doorways.some((d) => d.id === fromScene.linkedPlacementId)).toBe(true);
