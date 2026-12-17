@@ -9,7 +9,7 @@ import {
   type TownSnapshot,
 } from '@coqui/contracts';
 import { TownWorldEngine } from '@coqui/world';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   LocalFamilyHouseRunner,
@@ -75,14 +75,32 @@ class WrappedAppTownEngine implements TownEngine {
   writeExternalSave(value: string): Promise<void> {
     this.externalWrites.push(value);
     const parsed = parseTownSave(JSON.parse(value));
+    const current = this.#inner.exportSave();
     this.#featureFlags = { ...this.#featureFlags, ...parsed.worldFlags };
-    this.#inner.loadSave(parsed);
+    const isStructuralChange =
+      parsed.currentBuildingId !== current.currentBuildingId ||
+      parsed.currentRoomId !== current.currentRoomId ||
+      parsed.worldFlags['lifeStage'] !== current.worldFlags['lifeStage'] ||
+      parsed.worldFlags['movedOut'] !== current.worldFlags['movedOut'] ||
+      JSON.stringify(parsed.appearance) !== JSON.stringify(current.appearance);
+    if (isStructuralChange) {
+      this.#inner.loadSave(parsed);
+    }
     return Promise.resolve();
   }
 
   dispatch(command: TownCommand): TownEvent {
     return this.#inner.dispatch(command);
   }
+}
+
+function readHouseScript(engine: TownEngine): Readonly<Record<string, unknown>> {
+  const raw = engine.exportSave().worldFlags['quest.family_house'];
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
+  const script = (raw as Readonly<Record<string, unknown>>)['scriptState'];
+  return typeof script === 'object' && script !== null && !Array.isArray(script)
+    ? (script as Readonly<Record<string, unknown>>)
+    : {};
 }
 
 describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word popovers', () => {
@@ -539,5 +557,252 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     });
     fireEvent.click(replayBtn);
     expect(env.host.phoneVoice.calls.map((entry) => entry.text)).toContain('sereno');
+  });
+
+  it('progresses Quest 0 through Quest 3 water handoff with real rendered targets, surfaces Abuela on Day 1 without engine snapshot emission, and never marks speech misses right', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const kidSave = makeKidTownSave({
+      currentBuildingId: 'family_house',
+      currentRoomId: 'family_house_front',
+    });
+    const env = createTownTestEnv({ pack, initialSave: kidSave });
+    const wrapped = new WrappedAppTownEngine(env.townEngine, kidSave);
+
+    const services = { ...env.services, townEngine: wrapped };
+    renderWithCoqui(services, <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />);
+
+    // Step 1 (q0SayMami): tap Mami, then submit wrong speech "zapato" -> must NOT show "right" feedback!
+    fireEvent.click(screen.getByRole('button', { name: /Talk to Mami/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId('town-mic-wrap')).toBeInTheDocument();
+    });
+    env.host.speechListener.outcomes.push({
+      alternatives: ['zapato'],
+      error: null,
+      msToSound: 120,
+      confidence: 0.99,
+    });
+    const initialMicWrap = screen.getByTestId('town-mic-wrap');
+    fireEvent.click(within(initialMicWrap).getByRole('button', { name: /Microphone/i }));
+    await waitFor(() => {
+      const liveMicWrap = screen.getByTestId('town-mic-wrap');
+      const micBtn = liveMicWrap.querySelector<HTMLButtonElement>('[data-state]');
+      expect(micBtn?.dataset['state']).toBe('notYet');
+    });
+    expect(screen.getByTestId('town-mic-wrap').querySelector('[data-state="right"]')).toBeNull();
+
+    // Wait for the 900ms notYet feedback to clear back to ready, then submit correct speech "Mami" -> advances to q1TapDoor
+    await waitFor(
+      () => {
+        const liveMicWrap = screen.getByTestId('town-mic-wrap');
+        const micBtn = liveMicWrap.querySelector<HTMLButtonElement>('[data-state]');
+        expect(micBtn?.dataset['state']).toBe('ready');
+      },
+      { timeout: 2500 },
+    );
+    env.host.speechListener.outcomes.push({
+      alternatives: ['mami'],
+      error: null,
+      msToSound: 120,
+      confidence: 0.98,
+    });
+    const retryMicBtn = within(screen.getByTestId('town-mic-wrap')).getByRole('button', {
+      name: /Microphone/i,
+    });
+    fireEvent.click(retryMicBtn);
+    await waitFor(() => {
+      expect(readHouseScript(wrapped)['step']).toBe('q1TapDoor');
+    });
+
+    // Step 2 (q1TapDoor): tap door via real doorway target -> advances to q1TapWindow
+    const stage = env.host.townStageFactory.creations[0]?.stage;
+    stage?.emitTap({ kind: 'doorway', id: 'door_to_living' }, { x: 1, y: 1 });
+    await waitFor(() => {
+      expect(readHouseScript(wrapped)['step']).toBe('q1TapWindow');
+    });
+
+    // Step 3 (q1TapWindow): tap real rendered window touchArea (ta_fh_front_window) -> advances to q1MeetAbuela & surfaces Abuela on Day 1!
+    stage?.emitTap({ kind: 'item', id: 'ta_fh_front_window' }, { x: 2, y: 1 });
+    await waitFor(() => {
+      expect(readHouseScript(wrapped)['step']).toBe('q1MeetAbuela');
+      expect(readHouseScript(wrapped)['abuelaAt']).toBe('at_window');
+    });
+    // Abuela MUST now appear in the stage snapshot AND accessible room HUD even though WrappedAppTownEngine emitted no snapshot!
+    expect(stage?.snapshot.actors.some((actor) => actor.id === 'abuela')).toBe(true);
+    const abuelaBtn = await screen.findByRole('button', { name: /Talk to Abuela/i });
+
+    // Step 4 (q1MeetAbuela -> q1TapWindowAgain -> q2HowAreYou -> q2OpenDoor -> q2CloseDoor -> q3PickWater1 -> q3GiveAbuela1 -> q3PickWater2)
+    fireEvent.click(abuelaBtn);
+    await waitFor(() => {
+      expect(readHouseScript(wrapped)['step']).toBe('q1TapWindowAgain');
+    });
+
+    stage?.emitTap({ kind: 'item', id: 'ta_fh_front_window' }, { x: 2, y: 1 });
+    await waitFor(() => {
+      expect(readHouseScript(wrapped)['step']).toBe('q2OpenDoor');
+    });
+
+    stage?.emitTap({ kind: 'doorway', id: 'door_to_living' }, { x: 1, y: 1 });
+    await waitFor(() => {
+      expect(readHouseScript(wrapped)['step']).toBe('q2CloseDoor');
+    });
+
+    stage?.emitTap({ kind: 'doorway', id: 'door_to_living' }, { x: 1, y: 1 });
+    await waitFor(() => {
+      expect(readHouseScript(wrapped)['step']).toBe('q3PickWater1');
+    });
+
+    // Tap real rendered water target (ta_fh_front_water), then tap Abuela -> completes first water handoff!
+    stage?.emitTap({ kind: 'item', id: 'ta_fh_front_water' }, { x: 2, y: 2 });
+    await waitFor(() => {
+      expect(readHouseScript(wrapped)['step']).toBe('q3GiveAbuela1');
+      expect(readHouseScript(wrapped)['heldItemId']).toBe('item_water');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Talk to Abuela/i }));
+    await waitFor(() => {
+      expect(readHouseScript(wrapped)['step']).toBe('q3PickWater2');
+    });
+  });
+
+  it('schedules both task-help timeouts (q1TapDoor -> q01_1_h1) and short settle timeouts (q12SofiaPlays -> q12Goodbye)', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const helpSave = makeKidTownSave({
+      currentBuildingId: 'family_house',
+      currentRoomId: 'family_house_front',
+      worldFlags: {
+        characterCreated: true,
+        lifeStage: 'a1_kid',
+        movedOut: false,
+        a1Stage: 'a1_1',
+        'quest.family_house': {
+          questNumber: 1,
+          scriptState: { scriptVersion: 4, step: 'q1TapDoor', headlessPhase: 'task', headlessBeats: [] },
+        },
+      },
+    });
+    const env = createTownTestEnv({ pack, initialSave: helpSave });
+    const wrapped = new WrappedAppTownEngine(env.townEngine, helpSave);
+
+    vi.useFakeTimers();
+    try {
+      const first = renderWithCoqui(
+        { ...env.services, townEngine: wrapped },
+        <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+      );
+      await act(async () => {
+        vi.advanceTimersByTime(12_000);
+        await Promise.resolve();
+      });
+      expect(readHouseScript(wrapped)['helpShown']).toBe(true);
+      first.unmount();
+
+      const settleSave = makeKidTownSave({
+        currentBuildingId: 'family_house',
+        currentRoomId: 'family_house_patio',
+        worldFlags: {
+          characterCreated: true,
+          lifeStage: 'a1_kid',
+          movedOut: false,
+          a1Stage: 'a1_1',
+          'quest.family_house': {
+            questNumber: 12,
+            scriptState: {
+              scriptVersion: 4,
+              step: 'q12SofiaPlays',
+              headlessPhase: 'settle',
+              headlessBeats: [],
+            },
+          },
+        },
+      });
+      const settleEnv = createTownTestEnv({ pack, initialSave: settleSave });
+      const wrappedSettle = new WrappedAppTownEngine(settleEnv.townEngine, settleSave);
+      renderWithCoqui(
+        { ...settleEnv.services, townEngine: wrappedSettle },
+        <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+      );
+      await act(async () => {
+        vi.advanceTimersByTime(1500);
+        await Promise.resolve();
+      });
+      expect(readHouseScript(wrappedSettle)['step']).toBe('q12Goodbye');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('hides dead Review button on wrapped engines without startA1DuePrompt and for mouth-only due words in quiet mode, and restores canonical quest_house_XX IDs on legacy saves', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const waterItem = pack.items['item_water'];
+    expect(waterItem).toBeDefined();
+    const waterKey = waterItem !== undefined ? townItemProgressKey(waterItem) : 'agua';
+
+    // 1. Wrapped engine without startA1DuePrompt + due ear word -> NO dead Review button
+    const legacyQuestSave = makeKidTownSave({
+      currentBuildingId: 'family_house',
+      currentRoomId: 'family_house_front',
+      worldFlags: {
+        characterCreated: true,
+        lifeStage: 'a1_kid',
+        movedOut: false,
+        a1Stage: 'a1_1',
+        'quest.family_house': {
+          questNumber: 9,
+          scriptState: { scriptVersion: 4, step: 'q9HungryChoice' },
+        },
+      },
+    });
+    const env = createTownTestEnv({
+      pack,
+      initialSave: legacyQuestSave,
+      seedProgress: (progress) => {
+        progress.markMet(waterKey);
+        progress.answer(waterKey, 'ear', { ok: false, intro: false });
+      },
+    });
+    env.host.clock.advance(2 * 86_400_000);
+    const wrapped = new WrappedAppTownEngine(env.townEngine, legacyQuestSave);
+    const first = renderWithCoqui(
+      { ...env.services, townEngine: wrapped },
+      <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+    );
+    expect(
+      screen.queryByRole('button', { name: TOWN_WORDING.a1DueReviewSemantic() }),
+    ).not.toBeInTheDocument();
+
+    // Verify canonical quest_house_00..quest_house_08 IDs show Done in Quest Sheet!
+    fireEvent.click(screen.getByRole('button', { name: /^Goal:/i }));
+    const doneBadges = await screen.findAllByText(TOWN_WORDING.questCardDoneLabel);
+    expect(doneBadges.length).toBe(9);
+    first.unmount();
+
+    // 2. Native engine in quiet mode with mouth-only due word -> NO dead Review button
+    const mouthOnlyEnv = createTownTestEnv({
+      pack,
+      initialSave: makeKidTownSave(),
+      seedProgress: (progress) => {
+        progress.markMet(waterKey);
+        progress.answer(waterKey, 'ear', { ok: true });
+        progress.answer(waterKey, 'mouth', { ok: true });
+      },
+    });
+    const mouthDueAt = mouthOnlyEnv.progressStore.word(waterKey)?.mouth.due ?? 0;
+    expect(mouthDueAt).toBeGreaterThan(0);
+    // Advance to mouthDueAt and pass ear there so ONLY mouth is due.
+    mouthOnlyEnv.host.clock.set(mouthDueAt + 1000);
+    mouthOnlyEnv.progressStore.answer(waterKey, 'ear', { ok: true });
+    mouthOnlyEnv.townEngine.dispatch({ type: 'setQuietMode', enabled: true });
+    expect(mouthOnlyEnv.progressStore.due('ear', mouthOnlyEnv.host.clock.nowMs())).toEqual([]);
+    expect(mouthOnlyEnv.progressStore.due('mouth', mouthOnlyEnv.host.clock.nowMs())).toContain(
+      waterKey,
+    );
+    renderWithCoqui(
+      mouthOnlyEnv.services,
+      <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+    );
+    expect(
+      screen.queryByRole('button', { name: TOWN_WORDING.a1DueReviewSemantic() }),
+    ).not.toBeInTheDocument();
   });
 });

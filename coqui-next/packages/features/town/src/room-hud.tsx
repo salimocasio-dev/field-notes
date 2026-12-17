@@ -18,6 +18,7 @@ import {
 } from '@coqui/ui';
 import type { A1StageExamHandoff, FamilyHouseView } from '@coqui/world';
 import { useMemo } from 'react';
+import type { FamilyHouseRoomTarget } from './engine-bridge.ts';
 import {
   activeNeedsForRoom,
   resolveActiveQuestInfo,
@@ -47,6 +48,7 @@ export interface RoomHudProps {
   readonly priceOf: (itemId: string) => number;
   readonly isItemUnlocked: (itemId: string) => boolean;
   readonly npcIdsInRoom: readonly string[];
+  readonly extraRoomTargets?: readonly FamilyHouseRoomTarget[];
   readonly onOpenMap: () => void;
   readonly onOpenRoomSwitcher: () => void;
   readonly onOpenQuests: () => void;
@@ -82,6 +84,7 @@ export function RoomHud({
   priceOf,
   isItemUnlocked,
   npcIdsInRoom,
+  extraRoomTargets = [],
   onOpenMap,
   onOpenRoomSwitcher,
   onOpenQuests,
@@ -270,6 +273,28 @@ export function RoomHud({
               aria-label={TOWN_WORDING.tapObjectSemantic(label)}
               onClick={() => {
                 onTapObject(area.id, area.itemId);
+              }}
+            >
+              <CourseText course={course} type="button">
+                {label}
+              </CourseText>
+            </button>
+          );
+        })}
+
+        {extraRoomTargets.map((target) => {
+          const label =
+            target.itemId !== null
+              ? resolveItemLabel(pack, target.itemId)
+              : TOWN_WORDING.itemFallbackLabel(target.id);
+          return (
+            <button
+              key={`extra-${target.id}`}
+              type="button"
+              className="noche-pressable town-target-chip"
+              aria-label={TOWN_WORDING.tapObjectSemantic(label)}
+              onClick={() => {
+                onTapObject(target.id, target.itemId);
               }}
             >
               <CourseText course={course} type="button">

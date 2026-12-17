@@ -38,17 +38,20 @@ import {
 import { CaptionAndTurnDock } from './caption-and-turn.tsx';
 import {
   confirmWrongItemOnEngine,
+  extraFamilyHouseRoomTargets,
   LocalFamilyHouseRunner,
   resolveA1ExamHandoff,
   resolveActiveHomeBuildingId,
   resolveCanMoveOut,
   resolveCompanionNpc,
+  resolveFamilyHouseTargetInput,
   resolveIsA1KidMode,
   resolveIsItemUnlocked,
   resolveItemPrice,
   resolveShopCatalogIds,
   retrySpeakingOnEngine,
   supportsNativeFamilyHouse,
+  wasFamilyHouseSpeechAccepted,
   worldCapabilitiesOf,
   type LocalFamilyHouseDeps,
 } from './engine-bridge.ts';
@@ -198,7 +201,10 @@ export function TownRoomScreen({
     };
   }, []);
 
-  const saved: TownSave = useMemo(() => engine.exportSave(), [engine, snapshot]);
+  const saved: TownSave = useMemo(() => {
+    if (localHouseRevision < 0) return engine.exportSave();
+    return engine.exportSave();
+  }, [engine, snapshot, localHouseRevision]);
   const worldFlags = saved.worldFlags;
   const familyHouse = useMemo<FamilyHouseView | null>(() => {
     if (nativeFamilyHouse !== null) {
@@ -366,7 +372,7 @@ export function TownRoomScreen({
     clipPlayer,
   ]);
 
-  // Settle / timeout support for Family House pauses (e.g. q12SofiaPlays, q14AbuelaRests).
+  // Settle and task-help timeouts for Family House steps (e.g. q12SofiaPlays settle, q1TapDoor help).
   const fhStep = familyHouse?.step ?? null;
   const fhWaitsForTimeout = familyHouse?.waitsForTimeout === true;
   const fhHasPlayback = familyHouse?.playback != null;
@@ -380,15 +386,13 @@ export function TownRoomScreen({
       !fhWaitsForTimeout ||
       fhHasPlayback ||
       fhChoiceCount > 0 ||
-      fhCanSpeak ||
       fhNeedsSleep
     ) {
       return undefined;
     }
     const stepSpec = FAMILY_HOUSE_GRAPH[fhStep];
-    const isSettleOnly = stepSpec.help === undefined;
-    if (!isSettleOnly) return undefined;
-    const delayMs = reducedMotion ? 150 : 1200;
+    const isHelpWait = stepSpec.help !== undefined || fhCanSpeak;
+    const delayMs = isHelpWait ? 12_000 : reducedMotion ? 150 : 1200;
     const timer = setTimeout(() => {
       dispatchFamilyHouseInput(playbackCue, { kind: 'timeout' });
     }, delayMs);
@@ -472,14 +476,21 @@ export function TownRoomScreen({
       }
 
       if (target.kind === 'item') {
-        if (familyHouse !== null) {
-          const handled = dispatchFamilyHouseInput(familyHouse.cue, {
-            kind: 'prop',
-            id: target.id,
-          });
-          if (handled) return;
-        }
         const area = roomLayout?.touchAreas.find((a) => a.id === target.id);
+        if (familyHouse !== null) {
+          const action = resolveFamilyHouseTargetInput(
+            activeRoomId,
+            target.id,
+            area?.itemId ?? null,
+          );
+          const handled = dispatchFamilyHouseInput(familyHouse.cue, action);
+          if (handled) {
+            if (action.kind === 'door') {
+              stageHandleRef.current?.resetPlayerPosition();
+            }
+            return;
+          }
+        }
         const event = engine.dispatch({
           type: 'tapObject',
           touchAreaId: target.id,
@@ -506,7 +517,15 @@ export function TownRoomScreen({
         }
       }
     },
-    [dispatchFamilyHouseInput, engine, familyHouse, handlePlayClip, haptics, roomLayout?.touchAreas],
+    [
+      activeRoomId,
+      dispatchFamilyHouseInput,
+      engine,
+      familyHouse,
+      handlePlayClip,
+      haptics,
+      roomLayout?.touchAreas,
+    ],
   );
 
   const handleDoorwayArrive = useCallback(
@@ -632,10 +651,14 @@ export function TownRoomScreen({
 
     let isCorrect = false;
     if (familyHouse?.canSpeak === true) {
-      isCorrect = dispatchFamilyHouseInput(familyHouse.cue, {
+      const beforeSave = engine.exportSave();
+      const handled = dispatchFamilyHouseInput(familyHouse.cue, {
         kind: 'speech',
         result,
       });
+      if (handled) {
+        isCorrect = wasFamilyHouseSpeechAccepted(beforeSave, engine.exportSave());
+      }
     } else {
       const event = engine.dispatch({ type: 'submitSpeech', result });
       if (event.type === 'townSpeechOutcomeEvent') {
@@ -727,12 +750,25 @@ export function TownRoomScreen({
   );
 
   const hasA1DueReview = useMemo(() => {
-    if (progressRevision < 0 || !isA1KidMode) return false;
+    if (
+      progressRevision < 0 ||
+      !isA1KidMode ||
+      typeof caps.startA1DuePrompt !== 'function'
+    ) {
+      return false;
+    }
     const nowMs = clock.nowMs();
-    return progress.due('ear', nowMs).length > 0 || progress.due('mouth', nowMs).length > 0;
-  }, [clock, isA1KidMode, progress, progressRevision]);
+    if (progress.due('ear', nowMs).length > 0) return true;
+    return !snapshot.quietMode && progress.due('mouth', nowMs).length > 0;
+  }, [caps.startA1DuePrompt, clock, isA1KidMode, progress, progressRevision, snapshot.quietMode]);
 
-  const hasA1ExtraIntro = (caps.pendingA1ExtraIntroIds?.length ?? 0) > 0;
+  const hasA1ExtraIntro =
+    typeof caps.startA1ExtraIntroPrompt === 'function' &&
+    (caps.pendingA1ExtraIntroIds?.length ?? 0) > 0;
+  const extraRoomTargets = useMemo(
+    () => extraFamilyHouseRoomTargets(activeRoomId, familyHouse, worldFlags),
+    [activeRoomId, familyHouse, worldFlags],
+  );
   const questInfo = resolveActiveQuestInfo(pack, familyHouse, snapshot.appearance.sex);
   const companion = resolveCompanionNpc(engine, pack);
   const companionName =
@@ -770,6 +806,7 @@ export function TownRoomScreen({
         priceOf={(id) => resolveItemPrice(engine, id)}
         isItemUnlocked={(id) => resolveIsItemUnlocked(engine, pack, snapshot, id)}
         npcIdsInRoom={npcIdsInRoom}
+        extraRoomTargets={extraRoomTargets}
         onOpenMap={onOpenMap}
         onOpenRoomSwitcher={() => {
           setRoomSwitcherOpen(true);

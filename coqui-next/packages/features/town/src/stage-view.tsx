@@ -364,6 +364,31 @@ export function StageView({
               );
             })}
 
+            {snapshot.items
+              .filter(
+                (item) =>
+                  item.state !== 'hidden' &&
+                  !(roomLayout?.touchAreas ?? []).some((area) => area.id === item.id),
+              )
+              .map((item) => {
+                const label = TOWN_WORDING.itemFallbackLabel(item.id);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="noche-pressable town-fallback-button"
+                    aria-label={TOWN_WORDING.tapObjectSemantic(label)}
+                    onClick={() => {
+                      onTargetTap({ kind: 'item', id: item.id });
+                    }}
+                  >
+                    <CourseText course={course} type="button">
+                      {label}
+                    </CourseText>
+                  </button>
+                );
+              })}
+
             {(roomLayout?.doorways ?? []).map((door) => {
               const destLabel =
                 door.targetKind === 'townMap'

@@ -22,6 +22,10 @@ import {
 import { createTownStageFactory, type StageSceneDescriptor } from '@coqui/town-stage';
 import { roomCast, type FamilyHouseView } from '@coqui/world';
 import { toStageAppearance } from './creator-catalog.ts';
+import {
+  extraFamilyHouseRoomTargets,
+  scriptedFamilyHouseNpcs,
+} from './family-house-targets.ts';
 
 export const PLAYER_ACTOR_ID = 'player';
 
@@ -98,28 +102,35 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       worldFlags,
     );
     const seenActors = new Set<string>([PLAYER_ACTOR_ID]);
-    cast.forEach(({ npc }, index) => {
-      if (seenActors.has(npc.id)) return;
-      seenActors.add(npc.id);
-      const anchor = scene.npcs.find((candidate) => candidate.npcId === npc.id);
+    const pushNpcActor = (npcId: string, fallbackIndex: number): void => {
+      if (seenActors.has(npcId) || pack.npcs[npcId] === undefined) return;
+      seenActors.add(npcId);
+      const anchor = scene.npcs.find((candidate) => candidate.npcId === npcId);
       const position =
         anchor === undefined
           ? worldPointToLayout(scene.floorSpace, {
               ...scene.spawn,
-              x: scene.spawn.x + (index + 1) * 0.9,
+              x: scene.spawn.x + (fallbackIndex + 1) * 0.9,
             })
           : worldPointToLayout(scene.floorSpace, anchor.position);
       const animation: TownStageAnimation =
-        !reducedMotion && activeSpeakerId === npc.id ? 'talk' : 'idle';
+        !reducedMotion && activeSpeakerId === npcId ? 'talk' : 'idle';
       actors.push({
-        id: npc.id,
+        id: npcId,
         kind: 'npc',
         position,
         heading: headingOf(anchor?.rotationY ?? 0),
         animation,
         appearance: null,
       });
+    };
+
+    cast.forEach(({ npc }, index) => {
+      pushNpcActor(npc.id, index);
     });
+    for (const scripted of scriptedFamilyHouseNpcs(roomId, familyHouse, worldFlags)) {
+      pushNpcActor(scripted.npcId, seenActors.size);
+    }
 
     const seenItems = new Set<string>();
     for (const prop of scene.props) {
@@ -139,13 +150,40 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
         state: isHidden ? 'hidden' : isHighlighted ? 'highlighted' : 'normal',
       });
     }
+    for (const extra of extraFamilyHouseRoomTargets(roomId, familyHouse, worldFlags)) {
+      if (seenItems.has(extra.id)) continue;
+      seenItems.add(extra.id);
+      const isHidden =
+        hiddenItemIds?.has(extra.id) === true ||
+        (extra.itemId !== null && hiddenItemIds?.has(extra.itemId) === true);
+      const isHighlighted =
+        highlightedItemIds?.has(extra.id) === true ||
+        (extra.itemId !== null && highlightedItemIds?.has(extra.itemId) === true);
+      items.push({
+        id: extra.id,
+        position: null,
+        state: isHidden ? 'hidden' : isHighlighted ? 'highlighted' : 'normal',
+      });
+    }
 
+    const rawHouseFlag = worldFlags['quest.family_house'];
+    const houseScript =
+      typeof rawHouseFlag === 'object' &&
+      rawHouseFlag !== null &&
+      !Array.isArray(rawHouseFlag) &&
+      typeof (rawHouseFlag as Readonly<Record<string, unknown>>)['scriptState'] === 'object' &&
+      (rawHouseFlag as Readonly<Record<string, unknown>>)['scriptState'] !== null
+        ? ((rawHouseFlag as Readonly<Record<string, unknown>>)['scriptState'] as Readonly<
+            Record<string, unknown>
+          >)
+        : null;
     const seenDoorways = new Set<string>();
     for (const doorway of scene.doorways) {
       if (seenDoorways.has(doorway.id)) continue;
       seenDoorways.add(doorway.id);
       const isOpen =
-        doorway.id === 'door_to_living' && worldFlags['porchDoor'] === 'open';
+        doorway.id === 'door_to_living' &&
+        (worldFlags['porchDoor'] === 'open' || houseScript?.['porchDoor'] === 'open');
       doorways.push({
         id: doorway.id,
         open: isOpen,

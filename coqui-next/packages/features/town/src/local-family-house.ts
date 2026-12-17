@@ -121,7 +121,7 @@ function stringOrNull(value: unknown): string | null {
 }
 
 function houseQuestId(quest: number): string {
-  return `q${String(quest).padStart(2, '0')}`;
+  return `quest_house_${String(quest).padStart(2, '0')}`;
 }
 
 export function isFamilyHouseRoomId(value: string | null | undefined): value is FamilyHouseRoom {

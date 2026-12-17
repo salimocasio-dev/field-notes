@@ -32,6 +32,14 @@ import {
 } from './save-store.ts';
 
 export {
+  extraFamilyHouseRoomTargets,
+  resolveFamilyHouseTargetInput,
+  scriptedFamilyHouseNpcs,
+  wasFamilyHouseSpeechAccepted,
+  type FamilyHouseRoomTarget,
+  type ScriptedFamilyHouseNpc,
+} from './family-house-targets.ts';
+export {
   isFamilyHouseRoomId,
   LocalFamilyHouseRunner,
   type LocalFamilyHouseDeps,
