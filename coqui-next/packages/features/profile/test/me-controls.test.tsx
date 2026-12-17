@@ -134,3 +134,20 @@ describe("Minutes segmented control", () => {
     expect(within(group).getByRole("radio", { name: "15 min" })).toHaveAttribute("aria-checked", "false");
   });
 });
+
+describe("Me scroll viewport", () => {
+  it("wraps the page in its own scroller and keeps the sheets outside it", () => {
+    const { services } = createTestServices({ nowMs: NOW });
+    services.progressStore.setSetting("bienvenida", 1);
+    render(<YoScreen services={services} />);
+
+    const scroller = screen.getByTestId("me-scroll");
+    expect(scroller).toContainElement(screen.getByTestId("yo-screen"));
+    expect(scroller).toContainElement(screen.getByTestId("build-number"));
+
+    fireEvent.click(screen.getByRole("button", { name: "How Coquí works" }));
+    const dialog = document.querySelector("dialog");
+    expect(dialog).not.toBeNull();
+    expect(scroller).not.toContainElement(dialog as HTMLElement);
+  });
+});

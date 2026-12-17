@@ -238,7 +238,8 @@ function YoScreenView({
   const currentPlace = data.currentPlace;
 
   return (
-    <NocheScreen>
+    <NocheScreen className="profile-screen">
+      <div className="profile-viewport" data-testid="me-scroll">
       <div className="profile-page" data-testid="yo-screen">
         <header className="profile-header">
           <h1 className={`${typeClass("pageTitle")} profile-header__title`}>{meTitle}</h1>
@@ -512,6 +513,8 @@ function YoScreenView({
             {meBuildLabel(services.appInfo.build)}
           </p>
         </div>
+      </div>
+      </div>
 
         <WelcomeSheet
           open={howOpen}
@@ -559,7 +562,6 @@ function YoScreenView({
             setAboutSheetOpen(false);
           }}
         />
-      </div>
     </NocheScreen>
   );
 }
