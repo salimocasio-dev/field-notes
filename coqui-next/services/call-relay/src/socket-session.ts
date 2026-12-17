@@ -4,7 +4,7 @@ import { maxDurationSeconds } from './catalog.ts';
 import type { StartedCall } from './call-types.ts';
 import type { RelayContext } from './context.ts';
 import { identifyCaller } from './credentials.ts';
-import type { CallControl, CallSocket, PipelineHandle, TimerHandle } from './ports.ts';
+import type { CallControl, CallSocket, LogEvent, PipelineHandle, TimerHandle } from './ports.ts';
 import type { ConfirmResult, StartResult } from './quota.ts';
 import { observeStop } from './stop-confirm.ts';
 import { hashTicket, redactPath, ticketFromUrl } from './tickets.ts';
@@ -33,7 +33,13 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
   const { deps, config, quota, catalog } = ctx;
   const { scheduler, clock, logger } = deps;
   const limits = config.limits;
-  logger.event({ event: 'call_ws_open', path: redactPath(requestUrl) });
+
+  // A throwing logger must never break setup or teardown.
+  const log = (e: LogEvent): void => {
+    attempt(() => {
+      logger.event(e);
+    });
+  };
 
   let phaseValue: Phase = 'awaiting_auth';
   const phase = (): Phase => phaseValue;
@@ -108,12 +114,10 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
       }
     }
     if (closeSocket) attempt(() => { socket.close(code, reason); });
-    attempt(() => {
-      logger.event({
-        event: live || current !== undefined ? 'call_ended' : 'call_refused',
-        closeReason: reason,
-        ...((live || current !== undefined) && callerId !== undefined ? { callerId } : {}),
-      });
+    log({
+      event: live || current !== undefined ? 'call_ended' : 'call_refused',
+      closeReason: reason,
+      ...((live || current !== undefined) && callerId !== undefined ? { callerId } : {}),
     });
     const id = leaseId;
     const caller = callerId;
@@ -252,7 +256,7 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
     try {
       phaseValue = 'live';
       disarm('auth');
-      logger.event({ event: 'call_started', callerId: call.callerId });
+      log({ event: 'call_started', callerId: call.callerId });
       if (!armDeadlines(call)) return;
       const id = leaseId;
       const caller = callerId;
@@ -329,32 +333,66 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
     }
   }
 
-  const ticket = ticketFromUrl(requestUrl);
-  if (ticket === null) {
-    teardown('bad_ticket', 4400, true);
+  const setup: {
+    complete: boolean;
+    held: string | undefined;
+    extra: boolean;
+    handler: ((text: string) => void) | undefined;
+  } = { complete: false, held: undefined, extra: false, handler: undefined };
+  const deliverEarly = (text: string): void => {
+    setup.handler?.(text);
+  };
+  try {
+    logger.event({ event: 'call_ws_open', path: redactPath(requestUrl) });
+    const ticket = ticketFromUrl(requestUrl);
+    if (ticket === null) {
+      teardown('bad_ticket', 4400, true);
+      return;
+    }
+    if (
+      !arm('auth', limits.authTimeoutMs, () => {
+        teardown('auth_timeout', 4401, true);
+      })
+    ) {
+      return;
+    }
+    const handle = (text: string): void => {
+      if (phase() === 'starting') {
+        teardown('auth_failed', 4401, true);
+        return;
+      }
+      if (phase() !== 'awaiting_auth') return;
+      phaseValue = 'starting';
+      const message = parseAuthMessage(text, limits.maxAuthMessageChars);
+      if (message === null) {
+        teardown('auth_failed', 4401, true);
+        return;
+      }
+      authenticate(ticket, message).catch(() => {
+        if (phase() === 'ended') return;
+        teardown('unavailable', 1011, true);
+      });
+    };
+    setup.handler = handle;
+    socket.onClose(() => {
+      teardown('client_closed', 1000, false);
+    });
+    socket.onMessage((text) => {
+      if (!setup.complete) {
+        if (setup.held === undefined) setup.held = text;
+        else setup.extra = true;
+        return;
+      }
+      handle(text);
+    });
+    setup.complete = true;
+  } catch {
+    setup.held = undefined;
+    teardown('unavailable', 1011, true);
     return;
   }
-  if (!arm('auth', limits.authTimeoutMs, () => {
-    teardown('auth_timeout', 4401, true);
-  })) return;
-  socket.onClose(() => {
-    teardown('client_closed', 1000, false);
-  });
-  socket.onMessage((text) => {
-    if (phase() === 'starting') {
-      teardown('auth_failed', 4401, true);
-      return;
-    }
-    if (phase() !== 'awaiting_auth') return;
-    phaseValue = 'starting';
-    const message = parseAuthMessage(text, limits.maxAuthMessageChars);
-    if (message === null) {
-      teardown('auth_failed', 4401, true);
-      return;
-    }
-    authenticate(ticket, message).catch(() => {
-      if (phase() === 'ended') return;
-      teardown('unavailable', 1011, true);
-    });
-  });
+  const early = setup.held;
+  setup.held = undefined;
+  if (setup.extra) teardown('auth_failed', 4401, true);
+  else if (early !== undefined) deliverEarly(early);
 }

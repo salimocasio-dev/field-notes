@@ -249,7 +249,9 @@ export class MarkedRandom implements RandomSource {
 
 export class CapturingLogger implements Logger {
   lines: string[] = [];
+  throwOn: string | null = null;
   event(e: LogEvent): void {
+    if (this.throwOn !== null && e.event === this.throwOn) throw new Error('logger failure');
     this.lines.push(JSON.stringify(e));
   }
 }
