@@ -1,0 +1,464 @@
+import { ContentCatalog, OfflineDictionary, TownPackLoader, type LoadedTownPack } from '@coqui/content';
+import {
+  languageProgressKey,
+  LEGACY_PALABRAS_KEY,
+  SHARED_PROGRESS_KEY,
+  supportsLanguageCatalog,
+  SPANISH,
+  type AppNavigator,
+  type BackupFileSaver,
+  type CourseCatalog,
+  type Language,
+  type ProgressBackup,
+} from '@coqui/contracts';
+import {
+  ProgressStorage,
+  RestoreFailedError,
+  type AppLifecycle,
+  type AudioCoordinator,
+  type CoquiStorage,
+  type CredentialStore,
+} from '@coqui/platform';
+import { ProgressStores } from '@coqui/progress';
+import { prepareActiveTownPack } from '@coqui/town-overlays';
+import type { CoquiServices } from '@coqui/wiring';
+
+import { GuardedProgressBackup, isOwnRecord, readableWords } from './backup.ts';
+import { preBillingEntitlements } from './entitlements.ts';
+import type { Host } from './host.ts';
+import type { IntentInbox } from './intents.ts';
+import { languageOnlyCatalog } from './language-catalog.ts';
+import { createPresence, type Presence } from './presence.ts';
+import { NO_SHELL_NAMES, parseShellNames, SHELL_NAMES_PATH, type ShellNames } from './shell-names.ts';
+import { appStorageLock, refusingWhileRestoring } from './storage-lock.ts';
+import { AppTownEngine, encode, TOWN_SAVE_KEY } from './town-engine.ts';
+import {
+  mergeTownItemIdWords,
+  storeLanguageForPack,
+  townPackStorageSpace,
+  tryNormalizeTownPackCode,
+  type TownPackCode,
+} from './town-packs.ts';
+import { createWriteGate, type WriteGate } from './write-gate.ts';
+
+/** The services the app builds that are not yet part of `CoquiServices`. */
+export interface ExtraServices {
+  readonly progressStores: ProgressStores;
+  readonly progressBackup: ProgressBackup;
+  readonly backupFileSaver: BackupFileSaver;
+  readonly credentials: CredentialStore;
+  readonly intents: IntentInbox;
+  readonly audio: AudioCoordinator;
+  readonly townPack: LoadedTownPack;
+}
+
+/** One run of the app, from a cold start to a restart. */
+export interface CoquiRun {
+  readonly services: CoquiServices;
+  readonly extras: ExtraServices;
+  readonly engine: AppTownEngine;
+  readonly shellNames: ShellNames;
+  /** Writes everything that is being held back. Does nothing after `dispose`. */
+  flush(): Promise<void>;
+  /** Ends the run. Nothing of it writes afterwards, whatever still holds it. */
+  dispose(): Promise<void>;
+}
+
+export interface StartOptions {
+  readonly navigator: AppNavigator;
+  readonly intents: IntentInbox;
+  /** What this run holds is no longer what is stored: start again from nothing. */
+  restart(): void;
+}
+
+async function readShellNames(host: Host): Promise<ShellNames> {
+  try {
+    return parseShellNames(await host.readText(SHELL_NAMES_PATH));
+  } catch {
+    // Words only: the app starts without them.
+    return NO_SHELL_NAMES;
+  }
+}
+
+async function loadCourse(
+  host: Host,
+  packCode: TownPackCode,
+  pack: LoadedTownPack,
+): Promise<{ readonly catalog: CourseCatalog; readonly language: Language }> {
+  if (packCode !== 'es') {
+    const language = storeLanguageForPack(packCode, pack.language);
+    return { catalog: languageOnlyCatalog(language), language };
+  }
+  const catalog = new ContentCatalog(host.readText);
+  await catalog.load();
+  return {
+    catalog,
+    language: supportsLanguageCatalog(catalog) ? catalog.language : SPANISH,
+  };
+}
+
+/** A start that fails because the learner's saved progress cannot be opened: no second attempt. */
+export class ProgressNotOpenedError extends Error {
+  override readonly name: string = 'ProgressNotOpenedError';
+}
+
+/** The active language's record holds a word that cannot be read. Storage is left as it is. */
+export class UnreadableWordsError extends ProgressNotOpenedError {
+  override readonly name = 'UnreadableWordsError';
+
+  constructor(key: string) {
+    super(`${key}: a word cannot be read`);
+  }
+}
+
+/** An old learner's progress was not copied out of `coqui.palabras.v1`. */
+export class MigrationIncompleteError extends ProgressNotOpenedError {
+  override readonly name = 'MigrationIncompleteError';
+
+  constructor() {
+    super('the old progress was not copied to storage');
+  }
+}
+
+/**
+ * `ProgressStores` copies an old learner's progress as it is made, and swallows a write that
+ * fails: the store would then open empty and be saved empty. So what is stored is read before
+ * anything else writes. The old text is left as it is.
+ */
+async function requireMigrated(stores: ProgressStores, storage: CoquiStorage): Promise<void> {
+  // No language store is open yet: this only waits for the copy's writes.
+  await stores.flush();
+  await storage.reload();
+  const has = (key: string): boolean => (storage.progress.read(key) ?? '') !== '';
+  if (!has(LEGACY_PALABRAS_KEY)) return;
+  if (!has(languageProgressKey(SPANISH.code)) || !has(SHARED_PROGRESS_KEY)) {
+    throw new MigrationIncompleteError();
+  }
+}
+
+/** Takes back one thing a start had already made. */
+type Undo = () => void | Promise<void>;
+
+/** One run's requests to be started again: one is passed on, and none once the run is ending. */
+function restartRequests(lifecycle: AppLifecycle, restart: () => void) {
+  let over = false;
+  let wanted = false;
+  const now = (): void => {
+    if (over) return;
+    over = true;
+    restart();
+  };
+  const ifShown = (): void => {
+    if (wanted && lifecycle.current() === 'active') now();
+  };
+  return {
+    now,
+    /** At once when the app is on screen, and otherwise when it next is. */
+    whenShown: (): void => {
+      wanted = true;
+      // Not from inside the write that found out.
+      queueMicrotask(ifShown);
+    },
+    shown: ifShown,
+    end: (): void => {
+      over = true;
+    },
+  };
+}
+
+interface RunParts {
+  readonly gate: WriteGate;
+  readonly presence: Presence;
+  readonly restarts: ReturnType<typeof restartRequests>;
+  readonly made: Undo[];
+  /** Set once the run has started: whether it may end for another window's restore. */
+  readonly aside: { mayEnd: (() => Promise<boolean>) | null };
+}
+
+/** Starts one run, and once more at once when the copy of an old learner's progress failed. */
+export async function startCoqui(host: Host, options: StartOptions): Promise<CoquiRun> {
+  try {
+    return await startOnce(host, options);
+  } catch (error) {
+    // One refused write passes, and the old text is still there to copy.
+    if (!(error instanceof MigrationIncompleteError)) throw error;
+    return startOnce(host, options);
+  }
+}
+
+/**
+ * A start that fails closes what it had made before it rejects, so that trying again never leaves
+ * two live owners of the same storage.
+ */
+async function startOnce(host: Host, options: StartOptions): Promise<CoquiRun> {
+  const restarts = restartRequests(host.lifecycle, () => {
+    options.restart();
+  });
+  const gate = createWriteGate({
+    sharedWithOtherTabs: host.appInfo.isWeb,
+    onStale: restarts.whenShown,
+  });
+  // Another window that wants to restore asks this run to end: it saves first, then lets go.
+  // A run that is still starting holds nothing of the learner's: it ends at once. One that has
+  // started ends only when nothing it holds would be lost.
+  const aside: RunParts['aside'] = { mayEnd: null };
+  const presence = createPresence({
+    windows: host.windows,
+    onStepAside: async () => {
+      const { mayEnd } = aside;
+      if (mayEnd !== null && !(await mayEnd().catch(() => false))) return;
+      restarts.now();
+    },
+  });
+  const made: Undo[] = [];
+  // The first thing made, so the last thing undone: the place is kept until all of the run is gone.
+  made.push(() => {
+    presence.leave();
+  });
+  try {
+    return await assemble(host, options, { gate, presence, restarts, made, aside });
+  } catch (error) {
+    restarts.end();
+    // Nothing more is written, and what is being written is done, before anyone tries again.
+    gate.retire();
+    await gate.drained();
+    for (const undo of made.reverse()) {
+      try {
+        await undo();
+      } catch (undoError) {
+        console.error('could not close a failed start', undoError);
+      }
+    }
+    throw error;
+  }
+}
+
+async function assemble(
+  host: Host,
+  options: StartOptions,
+  { gate, presence, restarts, made, aside }: RunParts,
+): Promise<CoquiRun> {
+  // Before anything of storage is read: a restore under way in another window ends first.
+  await presence.join();
+  const books = host.createBooks();
+  const credentials = host.createCredentials();
+  const backupSaver = host.createBackupSaver();
+  const storage = await host.openStorage();
+  const journal = host.createRestoreJournal();
+  // One lock for everything of this app that touches the stores. Passing one means "exclusive" to
+  // the package, so it is left out where the package's own rule (no restore in a browser without
+  // Web Locks) has to stay.
+  const lock = appStorageLock(!host.appInfo.isWeb);
+  const progressStorage = new ProgressStorage({
+    storage,
+    books,
+    journal,
+    isNativeHost: () => !host.appInfo.isWeb,
+    ...(lock === undefined ? {} : { lock }),
+    ...(backupSaver.staging === undefined ? {} : { backupStaging: backupSaver.staging }),
+  });
+  // Only its `snapshot()` is used: each capture first reads the journal, inside the lock.
+  const exportStorage = new ProgressStorage({
+    storage,
+    books,
+    journal,
+    isNativeHost: () => !host.appInfo.isWeb,
+    lock: refusingWhileRestoring(lock, journal),
+  });
+  // Before anything reads progress: an interrupted restore is undone first.
+  await progressStorage.recover();
+
+  // Every write of this run goes through the gate. Only `ProgressStorage` and the backup use the
+  // raw storage and book store.
+  const stopOtherTabs = host.appInfo.isWeb
+    ? host.onOtherTabChange(gate.changedElsewhere)
+    : () => undefined;
+  made.push(stopOtherTabs);
+  const stores = new ProgressStores(gate.wrap(storage.progress), host.clock);
+  made.push(() => {
+    stores.dispose();
+  });
+  await requireMigrated(stores, storage);
+  const shellNames = await readShellNames(host);
+  const requested = stores.currentLanguageCode;
+  const packCode = tryNormalizeTownPackCode(requested) ?? 'es';
+  const pack = prepareActiveTownPack(await new TownPackLoader(host.readText).load(packCode));
+  const { catalog, language } = await loadCourse(host, packCode, pack);
+  if (language.code !== requested) stores.currentLanguageCode = language.code;
+  const recordKey = languageProgressKey(language.code);
+  const record = storage.progress.read(recordKey) ?? '';
+  // Broken JSON opens empty; a word that cannot be read would fail every list later.
+  if (record !== '' && !readableWords(record, host.clock)) throw new UnreadableWordsError(recordKey);
+  const progress = stores.forLanguage(language);
+  const dictionary = OfflineDictionary.load(host.readText);
+  mergeTownItemIdWords(pack, progress);
+  const townSpace = storage.space(townPackStorageSpace(packCode));
+  const engine = new AppTownEngine({
+    pack,
+    progress,
+    clock: host.clock,
+    rng: host.rng,
+    townStore: gate.wrap(townSpace),
+  });
+  made.push(() => engine.dispose());
+
+  // Last, so that a load that fails leaves no audio graph behind.
+  const audio = host.createAudio({
+    base: host.base,
+    lifecycle: host.lifecycle,
+    native: !host.appInfo.isWeb,
+    clipInfo: (clipId) => {
+      const town = pack.audioManifest[clipId];
+      if (town?.metadata['recorded'] === true) {
+        const { speakerId, text, assetPath } = town;
+        return {
+          id: clipId,
+          who: speakerId ?? '',
+          text: text ?? '',
+          habla: null,
+          startMs: 0,
+          endMs: 0,
+          url: assetPath,
+        };
+      }
+      const clip = catalog.clip(clipId);
+      return clip === null ? null : { ...clip, url: `historia/${clip.url}` };
+    },
+  });
+  made.push(() => {
+    audio.dispose();
+  });
+  const flush = async (): Promise<void> => {
+    if (gate.retired) return;
+    await stores.flush();
+    await engine.flushWrites();
+    await storage.flush();
+  };
+  // A language, shared or Town record that the device has not taken is held in memory only: a run
+  // that ended would lose it. A feature's own records are its feature's to keep.
+  const holdsUnsaved = (): boolean =>
+    !gate.retired &&
+    ([...gate.unsaved().keys()].some(isOwnRecord) ||
+      (engine.characterCreated && engine.saveFailed.get()));
+  aside.mayEnd = async () => {
+    try {
+      await flush();
+    } catch (error) {
+      console.error('could not save before stepping aside', error);
+    }
+    return !holdsUnsaved();
+  };
+  const stopLifecycle = host.lifecycle.onStateChange((state) => {
+    if (state !== 'background') {
+      restarts.shown();
+      return;
+    }
+    flush().catch((error: unknown) => {
+      console.error('could not save when the app left the screen', error);
+    });
+  });
+  made.push(stopLifecycle);
+  // A tab that was hidden when it went stale can be on screen by now.
+  restarts.shown();
+  // A new language is a new course, pack and dictionary: the app starts again with them.
+  stores.changes.subscribe(() => {
+    if (stores.currentLanguageCode !== language.code) restarts.now();
+  });
+  // After a rollback that was verified the run carries on. After any other failure the package may
+  // be refusing writes, or what is stored is no longer what the run holds.
+  const overProgress = async (work: () => Promise<void>): Promise<void> => {
+    const keepsRun = (error: unknown) => error instanceof RestoreFailedError && error.rolledBack;
+    try {
+      await gate.replacing(() => presence.alone(work), keepsRun);
+    } catch (error) {
+      if (!keepsRun(error)) restarts.now();
+      throw error;
+    }
+  };
+  const progressBackup = new GuardedProgressBackup({
+    keys: storage.progress,
+    books,
+    build: host.appInfo.build,
+    clock: host.clock,
+    flush,
+    snapshot: () => exportStorage.snapshot(),
+    unsaved: {
+      records: () => gate.newest(),
+      overtaken: (key) => gate.overtaken(key),
+      retired: () => gate.retired,
+      // Nothing is saved before the character exists, and a run that is over has nothing newer.
+      town: () =>
+        gate.retired || !engine.characterCreated || !engine.saveFailed.get()
+          ? null
+          : { key: `${townSpace.prefix}${TOWN_SAVE_KEY}`, text: encode(engine.exportSave()) },
+    },
+    onRestored: restarts.now,
+    onErased: restarts.now,
+    storage: {
+      replaceAll: (next) => overProgress(() => progressStorage.replaceAll(next)),
+      eraseAll: () => overProgress(() => progressStorage.eraseAll()),
+    },
+  });
+
+  return {
+    engine,
+    shellNames,
+    flush,
+    services: {
+      courseCatalog: catalog,
+      language,
+      appNavigator: options.navigator,
+      entitlements: preBillingEntitlements(host.appInfo.callsAllowed),
+      wordDictionary: dictionary,
+      progressStore: progress,
+      townEngine: engine,
+      keyValueStore: gate.wrap(storage.space('app')),
+      clock: host.clock,
+      rng: host.rng,
+      haptics: host.haptics,
+      appInfo: host.appInfo,
+      clipPlayer: audio.clips,
+      speechListener: audio.speech,
+      phoneVoice: audio.voice,
+      externalUrlOpener: host.openExternal,
+      bookFileStore: gate.wrapBooks(books),
+      townStageFactory: host.stageFactory,
+    },
+    extras: {
+      progressStores: stores,
+      progressBackup,
+      backupFileSaver: backupSaver.saver,
+      credentials,
+      intents: options.intents,
+      audio,
+      townPack: pack,
+    },
+    async dispose() {
+      restarts.end();
+      stopOtherTabs();
+      stopLifecycle();
+      // A replace or erase that is running holds this run's writes. It needs nothing from the
+      // run, so wait for its outcome: the writes are then dropped or written, never held.
+      await gate.settled();
+      // A backup being made reads the books after the progress: it ends first, whole or refused,
+      // and does not find its run retired halfway.
+      await progressBackup.filesMade();
+      try {
+        try {
+          await flush();
+        } catch (error) {
+          console.error('could not save before closing', error);
+        }
+        // Whatever still holds this run's stores writes nothing from here on.
+        gate.retire();
+        await gate.drained();
+        await engine.dispose();
+        stores.dispose();
+        audio.dispose();
+      } finally {
+        // Last: another window's restore may start the moment this is let go.
+        presence.leave();
+      }
+    },
+  };
+}

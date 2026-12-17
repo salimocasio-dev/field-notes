@@ -1,0 +1,25 @@
+# List @coqui/app's dependencies in its package.json and in the lockfile
+
+## What I need
+
+`coqui-next/apps/coqui/package.json` has no `dependencies`. It should list what the app imports
+(`@coqui/*` as `workspace:*`, the rest from the catalog), with the importer added to
+`pnpm-lock.yaml`. At least `@coqui/platform` must be there for Capacitor to find its plugins.
+
+## Why
+
+Story #1593 may not add a dependency or edit the lockfile. Two things follow today:
+
+- Capacitor looks for a plugin in the app's own `node_modules`. `apps/coqui/tool/prepare-native.mjs`
+  links `@coqui/platform` there before `cap sync`; without the link a sync silently finds no plugin.
+- `pnpm install --frozen-lockfile` passes, and pnpm then writes an empty importer
+  (`apps/coqui: {}`) into `pnpm-lock.yaml`, which leaves the lockfile changed after an install.
+
+## What I am using meanwhile
+
+The link made by `prepare-native.mjs`, and the workspace's root `devDependencies` for everything
+else. The link step can go when the dependency is listed.
+
+## Order and branch
+
+Order #1593, branch `lane/next-app/1593`.

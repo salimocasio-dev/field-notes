@@ -1,0 +1,357 @@
+/* The shell's layout. Colours and type come from @coqui/ui's tokens. */
+html,
+body,
+#root {
+  margin: 0;
+  block-size: 100%;
+  overflow: hidden;
+  background: var(--noche-ground);
+  overscroll-behavior: none;
+}
+
+html {
+  color-scheme: dark;
+}
+
+.coqui-app,
+.coqui-shell {
+  position: relative;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: hidden;
+}
+
+/* The Town is full bleed, behind the bar. */
+.coqui-town {
+  position: absolute;
+  inset: 0;
+}
+
+.coqui-town[data-shown='false'] {
+  visibility: hidden;
+}
+
+.coqui-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+
+/* A screen: a centred column that clears the notch and the bar. */
+.coqui-screen {
+  position: absolute;
+  inset: 0;
+  overflow: hidden auto;
+  max-inline-size: 480px;
+  margin-inline: auto;
+}
+
+.coqui-screen[data-bar='true'] {
+  inset-block-end: calc(104px + env(safe-area-inset-bottom, 0px));
+}
+
+.state-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  block-size: 100%;
+  min-block-size: 0;
+  overflow: hidden auto;
+  background: transparent;
+  padding-inline: max(24px, env(safe-area-inset-left, 0px)) max(24px, env(safe-area-inset-right, 0px));
+}
+
+.state-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  inline-size: 100%;
+  max-inline-size: 480px;
+  margin-block: auto;
+  padding-block: 24px;
+  text-align: center;
+}
+
+.state-column h1,
+.state-column p {
+  margin: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.failed-line {
+  color: var(--noche-text);
+}
+
+.load-line {
+  color: var(--noche-label);
+}
+
+.load-dots {
+  display: flex;
+  gap: 8px;
+}
+
+.load-dots span {
+  inline-size: 12px;
+  block-size: 12px;
+  border-radius: 50%;
+  background: var(--noche-label);
+}
+
+/* The Town's quiet lines, over the stage. */
+.town-failed {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 24px 24px calc(104px + env(safe-area-inset-bottom, 0px));
+  overflow: hidden auto;
+  background: var(--noche-ground);
+  text-align: center;
+}
+
+.town-failed p {
+  margin: 0;
+}
+
+.town-unsaved {
+  position: absolute;
+  inset-block-start: calc(8px + env(safe-area-inset-top, 0px));
+  inset-inline: 16px;
+  max-inline-size: 448px;
+  margin: 0 auto;
+  padding: 8px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--noche-line);
+  background: var(--noche-panel);
+  color: var(--noche-text);
+  text-align: center;
+  pointer-events: none;
+}
+
+/* The tab bar: 16 in from the edges and the home bar, 64 high, the Map disc raised 24. */
+.tab-bar {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  max-inline-size: 480px;
+  margin-inline: auto;
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px))
+    max(16px, env(safe-area-inset-left, 0px));
+  pointer-events: none;
+}
+
+.tab-bar-box {
+  position: relative;
+  block-size: 88px;
+}
+
+.tab-bar-panel {
+  position: absolute;
+  inset-block: 24px 0;
+  inset-inline: 0;
+  border: 1px solid var(--noche-line);
+  border-radius: 32px;
+  background: var(--noche-panel);
+  pointer-events: auto;
+}
+
+.tab-pill-layer {
+  position: absolute;
+  inset-block: 24px 0;
+  inset-inline: 0;
+}
+
+.tab-pill-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  inline-size: 20%;
+  block-size: 100%;
+}
+
+.tab-pill-slot[data-column='1'] {
+  transform: translateX(100%);
+}
+
+.tab-pill-slot[data-column='3'] {
+  transform: translateX(300%);
+}
+
+.tab-pill-slot[data-column='4'] {
+  transform: translateX(400%);
+}
+
+.tab-pill {
+  flex: none;
+  inline-size: 48px;
+  block-size: 28px;
+  border-radius: 14px;
+  background: var(--noche-line);
+}
+
+.tab-pill-slot[data-shown='false'] .tab-pill {
+  opacity: 0;
+  transform: scale(0.5);
+}
+
+.tab-metric {
+  visibility: hidden;
+}
+
+.tab-row {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.tab-row .tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-inline-size: 0;
+  margin: 24px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: var(--noche-label);
+  pointer-events: auto;
+}
+
+.tab-row .tab:first-child {
+  border-start-start-radius: 32px;
+  border-end-start-radius: 32px;
+}
+
+.tab-row .tab:last-child {
+  border-start-end-radius: 32px;
+  border-end-end-radius: 32px;
+}
+
+.tab-row .tab[aria-selected='true'] {
+  color: var(--noche-text);
+}
+
+.tab-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 48px;
+  block-size: 28px;
+}
+
+.tab-label {
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tab-row .tab-map {
+  margin: 0;
+  justify-content: flex-start;
+  border-radius: 32px;
+}
+
+.map-ring {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 64px;
+  block-size: 64px;
+  border-radius: 50%;
+  background: var(--noche-ground);
+}
+
+.map-disc {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 56px;
+  block-size: 56px;
+  border-radius: 50%;
+  background: var(--noche-next);
+  color: var(--noche-on-accent);
+}
+
+.tab-map .tab-label {
+  position: absolute;
+  inset-block-end: 8px;
+  inset-inline: 0;
+}
+
+.tab-map .tab-label[data-script='Arab'] {
+  inset-block-end: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tab-pill-slot {
+    transition: transform var(--noche-motion-move) var(--noche-ease-travel);
+  }
+
+  .tab-pill {
+    transition:
+      opacity var(--noche-motion-quick) var(--noche-ease-enter),
+      transform var(--noche-motion-quick) var(--noche-ease-enter);
+  }
+
+  .tab-row .tab {
+    transition: color var(--noche-motion-quick) var(--noche-ease-enter);
+  }
+
+  .load-late {
+    animation: coqui-arrive var(--noche-motion-move) var(--noche-ease-enter) 300ms both;
+  }
+
+  .load-arrive {
+    animation: coqui-arrive var(--noche-motion-move) var(--noche-ease-enter)
+      var(--noche-motion-swap-after) both;
+  }
+
+  .load-dots span {
+    animation: coqui-dot 900ms var(--noche-ease-travel) infinite both;
+  }
+
+  .load-dots span:nth-child(2) {
+    animation-delay: 150ms;
+  }
+
+  .load-dots span:nth-child(3) {
+    animation-delay: 300ms;
+  }
+}
+
+@keyframes coqui-arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes coqui-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+  }
+
+  30% {
+    opacity: 1;
+  }
+}
