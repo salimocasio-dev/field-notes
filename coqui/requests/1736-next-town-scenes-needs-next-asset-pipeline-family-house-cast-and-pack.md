@@ -2,7 +2,7 @@
 
 1. For #1738, use the verified inventory from #1731 for the Family House cast, the five child bodies and the three animals. Extract reusable motion from the four private references. Keep those reference scenes out of the installed pack. Update catalog IDs, the asset profile, offline inventory and starter manifest together when the cast changes.
 2. Coordinate with the content owner to set `appearance.hairColorId` to `hair_silver` for `abuela` and `abuelo` in `content/town/es/npcs.json`. Preserve their existing gear and schedules, including Abuelo’s home in `plaza_square`.
-3. For #1737, resolve quest targets through the current scene’s interaction anchors. Use the distinct contacts for the large and small patio balls without hard-coding an offset. Bind the empty glass above its support, keeping the glass and furniture independently selectable.
+3. For #1737, resolve quest targets through the current scene’s interaction anchors. Use the distinct contacts for the large and small patio balls without hard-coding an offset. Bind the empty glass above its support (using `porch_chair_empty_glass_on_chair` for the chair state and `porch_chair_empty_glass` on the bistro table), keeping the glass and furniture independently selectable.
 
 ## Why
 

@@ -92,7 +92,7 @@ export function buildFamilyHouseBedroomScene(layout?: TownRoomLayout): TownScene
           targetHeight: 0.2,
           surfaceGroup: 'bedroom_nightstand',
           size: [0.19, 0.2, 0.08],
-          walkTo: vec3(0.35, 0, -1.65),
+          walkTo: vec3(0.88, 0, -1.85),
           faceTarget: vec3(0.38, 0.7, -2.54),
         }),
         glbProp({
@@ -304,7 +304,7 @@ export function buildFamilyHouseBathroomScene(layout?: TownRoomLayout): TownScen
           position: vec3(V_X + 0.28, V_Y, V_Z + 0.08),
           surfaceGroup: 'bath_vanity',
           hitBox: box3FromCenter(V_X + 0.28, V_Y, V_Z + 0.08, 0.2, 0.12, 0.18),
-          walkTo: vec3(V_X + 0.28, 0, -1.78),
+          walkTo: vec3(0.58, 0, -1.78),
           faceTarget: vec3(V_X + 0.28, V_Y, V_Z),
         }),
         glbProp({
@@ -316,7 +316,7 @@ export function buildFamilyHouseBathroomScene(layout?: TownRoomLayout): TownScen
           targetHeight: 0.2,
           surfaceGroup: 'bath_vanity',
           size: [0.2, 0.2, 0.2],
-          walkTo: vec3(V_X + 0.58, 0, -1.78),
+          walkTo: vec3(1.92, 0, -1.78),
           faceTarget: vec3(V_X + 0.58, V_Y, V_Z),
         }),
         glbProp({
@@ -365,7 +365,7 @@ export function buildFamilyHouseBathroomScene(layout?: TownRoomLayout): TownScen
     propAnchor(roomId, 'bathroom_sink', byId(props, 'bath_vanity_cabinet'), {
       touchAreaId: null,
       itemId: 'item_soap',
-      approach: vec3(V_X, 0, -1.78),
+      approach: vec3(0.32, 0, -1.78),
       facing: vec3(V_X, 0.96, V_Z + 0.08),
       contact: vec3(V_X, V_Y, V_Z + 0.08),
     }),
@@ -404,7 +404,7 @@ export function buildFamilyHouseBathroomScene(layout?: TownRoomLayout): TownScen
       walkBounds: { minX: -3.05, maxX: 3.05, minZ: -2.65, maxZ: 2.65 },
       extraSpots: {
         mama_spot: vec3(-0.95, 0, 1.78),
-        sink: vec3(V_X, 0, -1.78),
+        sink: vec3(0.32, 0, -1.78),
       },
       obstacles: [
         { id: 'bath_shower', minX: -3.28, maxX: -1.38, minZ: -3.02, maxZ: -1.08 },
@@ -576,7 +576,7 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
           displayKind: 'custom_sculpt',
           position: vec3(-0.25, 0.33, 0.25),
           hitBox: box3FromCenter(-0.25, 0.0, 0.25, 0.66, 0.66, 0.66),
-          walkTo: vec3(-0.25, 0, 1.02),
+          walkTo: vec3(-0.92, 0, 0.45),
           faceTarget: vec3(-0.25, 0.33, 0.25),
           beaconPos: vec3(-0.25, 0.98, 0.25),
         }),
@@ -631,7 +631,7 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
     propAnchor(roomId, 'patio_ball_small', patioBallBig, {
       touchAreaId: null,
       itemId: 'adj_small',
-      approach: vec3(0.4, 0, 0.9),
+      approach: vec3(0.42, 0, -0.35),
       facing: vec3(0.4, 0.18, 0.25),
       contact: vec3(0.4, 0.18, 0.25),
     }),
@@ -664,7 +664,7 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
         mama_spot: vec3(-0.7, 0, 2.05),
         hermana: vec3(0.75, 0, 0.85),
         coqui_mascota: vec3(-0.55, 0, -1.65),
-        patio_ball_small: vec3(0.4, 0, 0.9),
+        patio_ball_small: vec3(0.42, 0, -0.35),
         spouse_f: vec3(0.75, 0, 0.85),
         spouse_m: vec3(0.75, 0, 0.85),
       },

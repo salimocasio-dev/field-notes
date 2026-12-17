@@ -121,6 +121,182 @@ function firstBlockingPropFromCamera(
   return null;
 }
 
+const GRID_FRACTIONS = [0.15, 0.5, 0.85] as const;
+
+function sampleBox27(box: WorldBox3): readonly Vec3[] {
+  const pts: Vec3[] = [];
+  const dx = Math.max(0.02, box.maxX - box.minX);
+  const dy = Math.max(0.02, box.maxY - box.minY);
+  const dz = Math.max(0.02, box.maxZ - box.minZ);
+  for (const fx of GRID_FRACTIONS) {
+    for (const fy of GRID_FRACTIONS) {
+      for (const fz of GRID_FRACTIONS) {
+        pts.push({
+          x: box.minX + dx * fx,
+          y: box.minY + dy * fy,
+          z: box.minZ + dz * fz,
+        });
+      }
+    }
+  }
+  return pts;
+}
+
+const CONTACT_SUBTARGET_IDS = new Set([
+  'patio_ball_small',
+  'bathroom_sink',
+  'living_empty_glass',
+  'porch_chair_empty_glass_on_chair',
+]);
+
+function resolveAnchorTargetBox(
+  scene: TownSceneDescriptor,
+  anchor: SceneInteractionAnchor,
+): WorldBox3 {
+  if (anchor.kind === 'door') {
+    const door = scene.doorways.find((d) => d.id === anchor.linkedPlacementId);
+    if (door === undefined) throw new Error(`Missing door "${anchor.linkedPlacementId ?? 'null'}".`);
+    return door.hitBox;
+  }
+  if (anchor.kind === 'npc') {
+    const npc = scene.npcs.find((n) => n.id === anchor.linkedPlacementId);
+    if (npc === undefined) throw new Error(`Missing npc "${anchor.linkedPlacementId ?? 'null'}".`);
+    const h = npc.npcId === 'hermana' ? 1.3 : 1.68;
+    return {
+      minX: npc.position.x - 0.24,
+      maxX: npc.position.x + 0.24,
+      minY: npc.position.y,
+      maxY: npc.position.y + h,
+      minZ: npc.position.z - 0.24,
+      maxZ: npc.position.z + 0.24,
+    };
+  }
+  if (CONTACT_SUBTARGET_IDS.has(anchor.id)) {
+    return {
+      minX: anchor.contact.x - 0.12,
+      maxX: anchor.contact.x + 0.12,
+      minY: anchor.contact.y,
+      maxY: anchor.contact.y + 0.22,
+      minZ: anchor.contact.z - 0.12,
+      maxZ: anchor.contact.z + 0.12,
+    };
+  }
+  if (anchor.linkedPlacementId === null) {
+    throw new Error(`Missing linked placement id for "${anchor.id}".`);
+  }
+  const prop = requireProp(scene, anchor.linkedPlacementId);
+  return prop.hitBox;
+}
+
+function buildPlayerAndHeldBoxes(anchor: SceneInteractionAnchor): readonly WorldBox3[] {
+  const p = anchor.approach;
+  const childBox: WorldBox3 = {
+    minX: p.x - 0.22,
+    maxX: p.x + 0.22,
+    minY: p.y,
+    maxY: p.y + 1.3,
+    minZ: p.z - 0.22,
+    maxZ: p.z + 0.22,
+  };
+  const fdx = anchor.facing.x - p.x;
+  const fdz = anchor.facing.z - p.z;
+  const fLen = Math.hypot(fdx, fdz);
+  const fx = fLen > 1e-4 ? fdx / fLen : 0;
+  const fz = fLen > 1e-4 ? fdz / fLen : -1;
+  const rx = -fz;
+  const rz = fx;
+  const hx = p.x + fx * 0.26 + rx * 0.16;
+  const hz = p.z + fz * 0.26 + rz * 0.16;
+  const heldSideBox: WorldBox3 = {
+    minX: hx - 0.11,
+    maxX: hx + 0.11,
+    minY: p.y + 0.66,
+    maxY: p.y + 0.92,
+    minZ: hz - 0.11,
+    maxZ: hz + 0.11,
+  };
+  const fxCenter = p.x + fx * 0.28;
+  const fzCenter = p.z + fz * 0.28;
+  const heldFrontBox: WorldBox3 = {
+    minX: fxCenter - 0.1,
+    maxX: fxCenter + 0.1,
+    minY: p.y + 0.66,
+    maxY: p.y + 0.9,
+    minZ: fzCenter - 0.1,
+    maxZ: fzCenter + 0.1,
+  };
+  return [childBox, heldSideBox, heldFrontBox];
+}
+
+function measureAnchorCameraVisibility(
+  scene: TownSceneDescriptor,
+  anchor: SceneInteractionAnchor,
+): { readonly withoutPlayer: number; readonly withPlayer: number; readonly total: number } {
+  const cam = scene.camera.position;
+  const targetBox = resolveAnchorTargetBox(scene, anchor);
+  const pts = sampleBox27(targetBox);
+
+  const staticBlockers: WorldBox3[] = [];
+  for (const prop of scene.props) {
+    if (prop.id === anchor.linkedPlacementId) continue;
+    if (prop.modelId === null && prop.touchAreaId === null) continue;
+    // Empty facade/window touch colliders or co-located NPC touch wrappers do not render solid occlusion over the paired NPC.
+    if (
+      (scene.id === 'family_house_front' &&
+        anchor.id === 'abuela' &&
+        (prop.id === 'front_house_facade' || prop.id === 'front_window')) ||
+      (scene.id === 'family_house_living' &&
+        ((anchor.id === 'mama' && prop.id === 'living_portrait_mom') ||
+          (anchor.id === 'papa' && prop.id === 'living_portrait_dad')))
+    ) {
+      continue;
+    }
+    staticBlockers.push(prop.bounds3d);
+  }
+  for (const npc of scene.npcs) {
+    if (anchor.kind === 'npc' && anchor.linkedPlacementId === npc.id) continue;
+    // living_portrait_mom / living_portrait_dad are touch-area colliders overlaid on mama / papa.
+    if (
+      (anchor.id === 'living_portrait_mom' && npc.id === 'mama') ||
+      (anchor.id === 'living_portrait_dad' && npc.id === 'papa')
+    ) {
+      continue;
+    }
+    const h = npc.npcId === 'hermana' ? 1.3 : 1.7;
+    staticBlockers.push({
+      minX: npc.position.x - 0.25,
+      maxX: npc.position.x + 0.25,
+      minY: npc.position.y,
+      maxY: npc.position.y + h,
+      minZ: npc.position.z - 0.25,
+      maxZ: npc.position.z + 0.25,
+    });
+  }
+  const actorBlockers = buildPlayerAndHeldBoxes(anchor);
+
+  let withoutPlayer = 0;
+  let withPlayer = 0;
+  for (const pt of pts) {
+    const dir = rayDirection(cam, pt);
+    const dist = Math.hypot(pt.x - cam.x, pt.y - cam.y, pt.z - cam.z);
+    const blockedStatic = staticBlockers.some((b) => {
+      const hit = intersectRayBox(cam, dir, b);
+      return hit !== null && hit + 0.03 < dist;
+    });
+    if (!blockedStatic) {
+      withoutPlayer += 1;
+      const blockedByActor = actorBlockers.some((b) => {
+        const hit = intersectRayBox(cam, dir, b);
+        return hit !== null && hit + 0.03 < dist;
+      });
+      if (!blockedByActor) {
+        withPlayer += 1;
+      }
+    }
+  }
+  return { withoutPlayer, withPlayer, total: pts.length };
+}
+
 const EXPECTED_ANCHOR_IDS: Record<(typeof FAMILY_HOUSE_ROOM_IDS)[number], readonly string[]> = {
   family_house_front: [
     'ta_fh_front_house',
@@ -129,6 +305,7 @@ const EXPECTED_ANCHOR_IDS: Record<(typeof FAMILY_HOUSE_ROOM_IDS)[number], readon
     'porch_table_water',
     'porch_table_juice',
     'porch_chair_empty_glass',
+    'porch_chair_empty_glass_on_chair',
     'porch_side_table',
     'porch_chair_kid',
     'porch_chair_mama',
@@ -327,8 +504,18 @@ describe('Family House measured interaction anchors and placements (#1736)', () 
 
     assertDistinctContacts(
       FAMILY_HOUSE_INTERACTION_ANCHORS.family_house_front,
-      ['porch_table_water', 'porch_table_juice', 'porch_chair_empty_glass', 'porch_side_table'],
+      [
+        'porch_table_water',
+        'porch_table_juice',
+        'porch_chair_empty_glass',
+        'porch_chair_empty_glass_on_chair',
+        'porch_side_table',
+      ],
       0.16,
+    );
+    expect(FAMILY_HOUSE_INTERACTION_ANCHORS.family_house_front['porch_chair_empty_glass_on_chair']?.contact.y).toBeCloseTo(
+      0.52,
+      3,
     );
     assertDistinctContacts(
       FAMILY_HOUSE_INTERACTION_ANCHORS.family_house_front,
@@ -440,6 +627,37 @@ describe('Family House measured interaction anchors and placements (#1736)', () 
     expect(Math.max(...coquiSize)).toBeLessThan(Math.max(...catSize));
     expect(firstBlockingPropFromCamera(patio, 'patio_flower_prop')).toBeNull();
     expect(firstBlockingPropFromCamera(patio, 'patio_ball_big')).toBeNull();
+  });
+
+  it('keeps all Family House anchors visible on a 27-point grid with and without 1.3m player + held prop', () => {
+    const lowNoPlayer: string[] = [];
+    const lowWithPlayer: string[] = [];
+
+    for (const roomId of FAMILY_HOUSE_ROOM_IDS) {
+      const scene = requireScene(roomId);
+      const anchors = Object.values(scene.interactionAnchors ?? {});
+      for (const anchor of anchors) {
+        const res = measureAnchorCameraVisibility(scene, anchor);
+        if (res.withoutPlayer / res.total < 0.25) {
+          lowNoPlayer.push(`${roomId}.${anchor.id}: ${String(res.withoutPlayer)}/${String(res.total)}`);
+        }
+        if (res.withPlayer / res.total < 0.25) {
+          lowWithPlayer.push(
+            `${roomId}.${anchor.id}: ${String(res.withPlayer)}/${String(res.total)} (noPlayer ${String(res.withoutPlayer)}/${String(res.total)})`,
+          );
+        }
+      }
+    }
+
+    expect(
+      { lowNoPlayer, lowWithPlayer },
+      `Low visibility anchors:\nNO_PLAYER:\n${lowNoPlayer.join('\n')}\nWITH_PLAYER:\n${lowWithPlayer.join('\n')}`,
+    ).toEqual({ lowNoPlayer: [], lowWithPlayer: [] });
+
+    const kitchen = requireScene('family_house_kitchen');
+    const saltVis = measureAnchorCameraVisibility(kitchen, requireAnchor(kitchen, 'kitchen_salt'));
+    expect(saltVis.withoutPlayer).toBeGreaterThanOrEqual(18);
+    expect(saltVis.withPlayer).toBeGreaterThanOrEqual(18);
   });
 
   it('preserves SCENE_MODEL_INVENTORY counts, starter-only models, spatial validity, and mobile budgets', () => {
