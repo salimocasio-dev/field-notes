@@ -156,7 +156,8 @@ void test("reads a baked navcat mesh directly and paths stay outside walls, furn
     { ...floor(), polygon: [[0, 0], [12, 0], [12, 10], [8, 10], [8, 8], [0, 8]] },
     spawn("start", [2, 0, 4]),
     spawn("finish", [10, 0, 4]),
-    prop("table", 8.5, 4, 0.8),
+    obstacle("table", [[7.7, 3.2], [9.3, 3.2], [9.3, 4.8], [7.7, 4.8]]),
+    prop("key", 8.5, 2.5),
     obstacle("wall", [[4, 2], [6, 2], [6, 6], [4, 6]]),
   ])]);
   const nav = JSON.parse(output(files, "rooms/nav.navmesh.json")) as NavMesh;
@@ -176,10 +177,25 @@ void test("reads a baked navcat mesh directly and paths stay outside walls, furn
       const x = previous[0] + (position[0] - previous[0]) * t;
       const z = previous[2] + (position[2] - previous[2]) * t;
       ok(x <= 4 || x >= 6 || z <= 2 || z >= 6, "route crossed the wall");
-      ok(Math.hypot(x - 8.5, z - 4) >= 0.8 - 1e-6, "route crossed the table");
+      ok(x <= 7.7 || x >= 9.3 || z <= 3.2 || z >= 4.8, "route crossed the table");
     }
     previous = position;
   }
+});
+
+void test("prop interaction points remain on the baked surface regardless of clearance radius", async () => {
+  const files = await compileRooms([room("shop", [
+    floor(), spawn(), prop("key", 5, 5), prop("cup", 7, 5, 0.8),
+  ])]);
+  const mesh = JSON.parse(output(files, "rooms/shop.navmesh.json")) as NavMesh;
+  for (const x of [5, 7]) {
+    const nearest = findNearestPoly(createFindNearestPolyResult(), mesh, [x, 0, 5], [2, 1, 2], DEFAULT_QUERY_FILTER);
+    ok(nearest.success);
+    ok(Math.hypot(nearest.position[0] - x, nearest.position[2] - 5) <= 1e-6);
+    ok(Math.abs(nearest.position[1]) <= 0.050001);
+  }
+  await rejects(compileRooms([room("shop", [floor(), spawn(), prop("cup", 11, 5)])]),
+    /nodes\.2\.position: prop "cup" is outside the baked navmesh/);
 });
 
 void test("accepts overlapping broadphase boxes when the actual clearance shapes do not overlap", async () => {

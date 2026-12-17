@@ -13,16 +13,6 @@ const cellSize = 0.1;
 const cellHeight = 0.05;
 const blockerHeight = 0.2;
 
-// Cover the entire circular footprint, including between neighbouring vertices.
-function circumscribedPolygon([x, z]: PlanePoint, radius: number): PlanePoint[] {
-  const sides = 24;
-  const outerRadius = radius / Math.cos(Math.PI / sides);
-  return Array.from({ length: sides }, (_, index) => {
-    const angle = 2 * Math.PI * index / sides;
-    return [x + outerRadius * Math.cos(angle), z + outerRadius * Math.sin(angle)];
-  });
-}
-
 export function bakeRoomNavMesh(room: RoomDefinition): NavMesh {
   const source = `${room.filename}: room ${room.roomId}`;
   const positions: number[] = [];
@@ -66,13 +56,13 @@ export function bakeRoomNavMesh(room: RoomDefinition): NavMesh {
         footprints.push({ kind: "polygon", source: `${location} (${value.entityId})`, polygon: value.polygon });
         addSurface(value.polygon, location, false);
         break;
+      // A prop anchor is where the player stands. Only obstacle polygons block walking.
       case "spawn":
       case "door":
       case "prop": {
         const [x, , z] = value.position;
         const circle = { center: [x, z] satisfies PlanePoint, radius: value.interactRadius };
         footprints.push({ kind: "circle", source: `${location} (${value.entityId})`, circle });
-        if (value.role === "prop") addSurface(circumscribedPolygon(circle.center, circle.radius), location, false);
         break;
       }
       case "npc_anchor":
@@ -102,7 +92,7 @@ export function bakeRoomNavMesh(room: RoomDefinition): NavMesh {
   expect(warnings.length === 0, `${source}: navcat bake failed: ${warnings.map(({ message }) => message).join("; ")}`);
   expect(Object.values(navMesh.tiles).some((tile) => tile.polys.length > 0), `${source}: navmesh has no walkable polygons`);
   for (const { value, location } of room.nodes) {
-    if (value.role !== "spawn") continue;
+    if (value.role !== "spawn" && value.role !== "prop") continue;
     const [x, y, z] = value.position;
     const horizontalTolerance = 1e-6;
     const verticalTolerance = cellHeight + horizontalTolerance;
@@ -110,7 +100,7 @@ export function bakeRoomNavMesh(room: RoomDefinition): NavMesh {
       [horizontalTolerance, verticalTolerance, horizontalTolerance], DEFAULT_QUERY_FILTER);
     expect(nearest.success && Math.hypot(x - nearest.position[0], z - nearest.position[2]) <= horizontalTolerance &&
       Math.abs(y - nearest.position[1]) <= verticalTolerance,
-    `${location}.position: spawn "${value.entityId}" is outside the baked navmesh`);
+    `${location}.position: ${value.role} "${value.entityId}" is outside the baked navmesh`);
   }
   return navMesh;
 }

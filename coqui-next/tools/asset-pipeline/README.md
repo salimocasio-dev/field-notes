@@ -150,9 +150,10 @@ door IDs share a world-wide namespace. Spawn and zone IDs are local to each room
 in metres, with defaults of 0.35, 0.30 and 0.25 respectively. GLB scale and
 shear use the largest planar stretch for the clearance circle. Any contact
 between these footprints and other footprints or obstacle polygons fails
-validation. Door and spawn clearances remain walkable. The bake cuts out solid
-prop footprints and obstacles. A prop's bake uses a circumscribed 24-sided
-polygon to cover its full circle.
+validation. Only obstacle polygons cut holes in the floor. A prop anchor marks
+where a player stands to interact. For a solid table with an item on it, draw
+the table as an `obstacle` and place the item's `prop` helper beside the table
+with room for its clearance circle.
 
 Rooms support simple horizontal polygons, including concave floors. Use separate
 obstacle polygons for holes. Floors must share the world floor plane. Obstacles
@@ -161,7 +162,8 @@ places before the bake, and polygons have canonical winding and starting points.
 The limits are 512 tagged nodes per room, 128 vertices per polygon, and ±1000 m
 per coordinate. Navcat uses 0.10 m horizontal and 0.05 m vertical cells, a
 0.20 m agent radius, and up to 512 cells on either axis and 131,072 cells total.
-Spawns must lie on the baked surface in XZ within one vertical cell of it.
+Spawns and prop anchors must lie on the baked surface in XZ within one vertical
+cell of it.
 
 Include the generated Ink header with `INCLUDE _world_externals.ink`. For
 in-memory compilation, supply it through inkjs's file handler. Its nonempty ID
