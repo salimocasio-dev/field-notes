@@ -250,8 +250,8 @@ export function AddBoxSheetBody({
     (lookup.kind === 'unknown' && meaningText.trim() !== '');
 
   return (
-    <div dir={courseDirection(lang)} className="words-sheet-stack">
-      <div>
+    <div className="words-add-body">
+      <div className="words-add-field">
         <FieldLabel
           text={WORDS_WORDING.wordFieldLabel(lang.englishName)}
           htmlFor="add-word-input"
@@ -308,7 +308,7 @@ export function AddBoxSheetBody({
       )}
 
       {lookup.kind !== 'already' && (
-        <div data-testid="add-submit">
+        <div data-testid="add-submit" className="words-add-submit">
           <NocheNextButton
             label={WORDS_WORDING.addToReview}
             onPress={
@@ -323,7 +323,7 @@ export function AddBoxSheetBody({
       )}
 
       {lookup.kind === 'unknown' && meaningText.trim() === '' && (
-        <NoteText text={WORDS_WORDING.needMeaning} />
+        <NoteText text={WORDS_WORDING.needMeaning} className="words-above-8" />
       )}
 
       {suggested && (
@@ -379,7 +379,7 @@ function AddLookupKnownSection({
         loop={loop}
         imageUrl={imageUrl}
       />
-      {note !== null && <NoteText text={note} />}
+      {note !== null && <NoteText text={note} className="words-above-12" />}
     </>
   );
 }
@@ -406,36 +406,34 @@ function AddLookupUnknownSection({
   return (
     <>
       <NocheCard compact>
-        <div className="words-sheet-stack">
-          <div className="words-add-card-row">
-            <div className="words-add-card-main">
-              <CourseText course={courseLang} type="cardTitle">
-                {word}
-              </CourseText>
-              <WordTag label={WORDS_WORDING.tagNotInCourse} />
-            </div>
-            <PhoneVoiceSpeaker word={word} locale={lang.recognitionLocale} loop={loop} />
+        <div className="words-add-card-row">
+          <div className="words-add-card-main">
+            <CourseText course={courseLang} type="cardTitle">
+              {word}
+            </CourseText>
+            <WordTag label={WORDS_WORDING.tagNotInCourse} />
           </div>
-          <div>
-            <FieldLabel text={WORDS_WORDING.meaningLabel} htmlFor="add-meaning-input" />
-            <NocheField
-              id="add-meaning-input"
-              testId="add-meaning-field"
-              semanticLabel={WORDS_WORDING.meaningLabel}
-              value={meaningText}
-              inputRef={meaningInputRef}
-              hint={WORDS_WORDING.meaningHint}
-              dir="ltr"
-              onChange={onMeaningChanged}
-              onSubmit={() => {
-                onSubmit();
-              }}
-            />
-          </div>
-          <NoteText text={WORDS_WORDING.meaningDictionaryNote} />
+          <PhoneVoiceSpeaker word={word} locale={lang.recognitionLocale} loop={loop} />
         </div>
+        <div className="words-above-12">
+          <FieldLabel text={WORDS_WORDING.meaningLabel} htmlFor="add-meaning-input" />
+          <NocheField
+            id="add-meaning-input"
+            testId="add-meaning-field"
+            semanticLabel={WORDS_WORDING.meaningLabel}
+            value={meaningText}
+            inputRef={meaningInputRef}
+            hint={WORDS_WORDING.meaningHint}
+            dir="ltr"
+            onChange={onMeaningChanged}
+            onSubmit={() => {
+              onSubmit();
+            }}
+          />
+        </div>
+        <NoteText text={WORDS_WORDING.meaningDictionaryNote} className="words-above-8" />
       </NocheCard>
-      <NoteText text={WORDS_WORDING.unknownNote} />
+      <NoteText text={WORDS_WORDING.unknownNote} className="words-above-12" />
     </>
   );
 }
@@ -468,10 +466,17 @@ function AddLookupAlreadySection({
         loop={loop}
         imageUrl={imageUrl}
       />
-      {lookup.back !== '' && <NoteText text={lookup.back} strong testId="add-already-back" />}
-      <NoteText text={WORDS_WORDING.nothingTwice} />
+      {lookup.back !== '' && (
+        <NoteText
+          text={lookup.back}
+          strong
+          testId="add-already-back"
+          className="words-above-12"
+        />
+      )}
+      <NoteText text={WORDS_WORDING.nothingTwice} className="words-above-4" />
       {lookup.record !== null && (
-        <div data-testid="add-see">
+        <div data-testid="add-see" className="words-above-16">
           <NocheOutlineButton
             label={WORDS_WORDING.seeWord(lookup.word)}
             onPress={() => {
@@ -516,9 +521,7 @@ function AddWordCard({
             {word}
           </CourseText>
           {meaning !== null && (
-            <span dir="ltr" className={typeClass('bodyLarge')}>
-              {meaning}
-            </span>
+            <span className={typeClass('bodyLarge')}>{meaning}</span>
           )}
           <WordTag label={tagLabel} />
         </div>

@@ -23,10 +23,10 @@ import {
   NocheSheet,
   typeClass,
 } from '@coqui/ui';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { AddBoxSheetBody } from './add-box.tsx';
 import { stopPhoneVoice } from './clip-loop.ts';
-import { WORDS_MOTION } from './motion.ts';
+import { skillFollowSide, WORDS_MOTION, type SkillFollowSide } from './motion.ts';
 import {
   courseDirection,
   NocheBarChart,
@@ -110,6 +110,10 @@ export function WordsTab({
   const [notice, setNotice] = useState<NoticeState | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [wordSheet, setWordSheet] = useState<WordSheetTarget | null>(null);
+  // The side the list slides in from after a skill change: null until the first change.
+  const [follow, setFollow] = useState<SkillFollowSide | null>(null);
+  const skillRef = useRef(skill);
+  skillRef.current = skill;
 
   const genRef = useRef(0);
   const loadedDateRef = useRef<readonly [number, number, number] | null>(null);
@@ -244,13 +248,20 @@ export function WordsTab({
     [haptics, nav],
   );
 
+  const changeSkill = useCallback((nextSkill: WordsSkill) => {
+    if (nextSkill === skillRef.current) return;
+    setFollow(skillFollowSide(skillRef.current, nextSkill));
+    skillRef.current = nextSkill;
+    setSkill(nextSkill);
+  }, []);
+
   const handleSelectSkill = useCallback(
     (nextSkill: WordsSkill) => {
-      if (nextSkill === skill) return;
+      if (nextSkill === skillRef.current) return;
       haptics.tick();
-      setSkill(nextSkill);
+      changeSkill(nextSkill);
     },
-    [skill, haptics],
+    [changeSkill, haptics],
   );
 
   const lang = courseLanguage(course);
@@ -260,7 +271,7 @@ export function WordsTab({
 
   if (view === null) {
     return (
-      <NocheScreen>
+      <NocheScreen className="words-screen">
         <div dir={dir} data-testid="words-tab" className="words-root" />
       </NocheScreen>
     );
@@ -286,114 +297,123 @@ export function WordsTab({
     view.hasReviewDue || (view.hasReviewWords && effectiveSkill !== 'speaking');
 
   return (
-    <NocheScreen>
+    <NocheScreen className="words-screen">
       <div dir={dir} data-testid="words-tab" className="words-root">
-        <div className="words-scroll">
-          <WordsHeader
-            lang={lang}
-            courseLang={courseLang}
-            onAddTap={canAddWords ? handleOpenAdd : undefined}
-          />
+        <div className="words-body">
+          <div className="words-scroll">
+            <WordsHeader
+              lang={lang}
+              courseLang={courseLang}
+              onAddTap={canAddWords ? handleOpenAdd : undefined}
+            />
 
-          <div className="words-section">
-            <NocheCard
-              testId="words-due-card"
-              onPress={
-                canTapDueCard
-                  ? () => {
-                      handleReview(false);
-                    }
-                  : undefined
-              }
-              semanticLabel={
-                canTapDueCard ? WORDS_WORDING.dueCardSemanticLabel(skillView.dueToday) : undefined
+            <div className="words-section">
+              <NocheCard
+                testId="words-due-card"
+                onPress={
+                  canTapDueCard
+                    ? () => {
+                        handleReview(false);
+                      }
+                    : undefined
+                }
+                semanticLabel={
+                  canTapDueCard ? WORDS_WORDING.dueCardSemanticLabel(skillView.dueToday) : undefined
+                }
+              >
+                <div className="words-due-card__row">
+                  <span
+                    data-testid="words-due-count"
+                    className={`${typeClass('bigNumber')} words-due-card__count`}
+                  >
+                    {skillView.dueToday}
+                  </span>
+                  <span className={`${typeClass('row')} words-due-card__label`}>{dueLabel}</span>
+                </div>
+              </NocheCard>
+            </div>
+
+            <div className="words-section words-section--chart">
+              <NocheSectionLabel text={chartHeading} />
+              <NocheBarChart
+                semanticLabel={chartSemanticLabel}
+                items={[
+                  { label: WORDS_WORDING.bucketToday, value: b.today, highlighted: true },
+                  { label: WORDS_WORDING.bucketTomorrow, value: b.tomorrow },
+                  { label: WORDS_WORDING.bucketThreeDays, value: b.threeDays },
+                  { label: WORDS_WORDING.bucketThisWeek, value: b.thisWeek },
+                  { label: WORDS_WORDING.bucketLater, value: b.later },
+                ]}
+              />
+            </div>
+
+            <div className="words-section words-section--segmented">
+              <NocheSegmented
+                semanticLabel={WORDS_WORDING.skillSwitchSemanticLabel}
+                selected={effectiveSkill}
+                onChanged={handleSelectSkill}
+                options={skillOptions}
+                dir={dir}
+              />
+            </div>
+
+            <div
+              key={effectiveSkill}
+              data-testid="words-list"
+              className={`words-list${follow !== null ? ` words-list--follow-${follow}` : ''}`}
+              style={
+                { '--words-follow-distance': `${String(WORDS_MOTION.skillListDistancePx)}px` } as CSSProperties
               }
             >
-              <div className="words-due-card__row">
-                <span
-                  data-testid="words-due-count"
-                  className={`${typeClass('bigNumber')} words-due-card__count`}
-                >
-                  {skillView.dueToday}
-                </span>
-                <span className={`${typeClass('row')} words-due-card__label`}>{dueLabel}</span>
-              </div>
-            </NocheCard>
-          </div>
-
-          <div className="words-section words-section--chart">
-            <NocheSectionLabel text={chartHeading} chart />
-            <NocheBarChart
-              semanticLabel={chartSemanticLabel}
-              items={[
-                { label: WORDS_WORDING.bucketToday, value: b.today, highlighted: true },
-                { label: WORDS_WORDING.bucketTomorrow, value: b.tomorrow },
-                { label: WORDS_WORDING.bucketThreeDays, value: b.threeDays },
-                { label: WORDS_WORDING.bucketThisWeek, value: b.thisWeek },
-                { label: WORDS_WORDING.bucketLater, value: b.later },
-              ]}
-            />
-          </div>
-
-          <div className="words-section words-section--segmented">
-            <NocheSegmented
-              semanticLabel={WORDS_WORDING.skillSwitchSemanticLabel}
-              selected={effectiveSkill}
-              onChanged={handleSelectSkill}
-              options={skillOptions}
-              dir={dir}
-            />
-          </div>
-
-          <div className="words-section">
-            {skillView.rows.length === 0 ? (
-              <p className={`${typeClass('body')} words-empty`}>
-                {effectiveSkill === 'listening'
-                  ? WORDS_WORDING.emptyListening
-                  : effectiveSkill === 'speaking'
-                    ? WORDS_WORDING.emptySpeaking
-                    : WORDS_WORDING.emptyReading}
-              </p>
-            ) : (
-              <div>
-                <p
-                  data-testid="words-stage-legend"
-                  className={`${typeClass('bodySmall')} words-list-legend`}
-                >
-                  {WORDS_WORDING.stageBarLegend(view.stageMax)}
+              {skillView.rows.length === 0 ? (
+                <p className={`${typeClass('body')} words-empty`}>
+                  {effectiveSkill === 'listening'
+                    ? WORDS_WORDING.emptyListening
+                    : effectiveSkill === 'speaking'
+                      ? WORDS_WORDING.emptySpeaking
+                      : WORDS_WORDING.emptyReading}
                 </p>
-                {skillView.rows.map((entry, index) => (
-                  <WordRow
-                    key={entry.record.w}
-                    entry={entry}
-                    stageMax={view.stageMax}
-                    courseLang={courseLang}
-                    divided={index < skillView.rows.length - 1}
-                    onTap={() => void openWord(entry.record.w)}
-                  />
-                ))}
+              ) : (
+                <div className="words-section">
+                  <p
+                    data-testid="words-stage-legend"
+                    className={`${typeClass('bodySmall')} words-list-legend`}
+                  >
+                    {WORDS_WORDING.stageBarLegend(view.stageMax)}
+                  </p>
+                  {skillView.rows.map((entry, index) => (
+                    <WordRow
+                      key={entry.record.w}
+                      entry={entry}
+                      stageMax={view.stageMax}
+                      courseLang={courseLang}
+                      divided={index < skillView.rows.length - 1}
+                      onTap={() => void openWord(entry.record.w)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+            {notice !== null && (
+              <div
+                key={notice.id}
+                role="status"
+                data-testid="words-notice"
+                className="words-notice"
+              >
+                <span className="words-notice__disc" aria-hidden="true">
+                  <NocheIcon icon="check" size={16} />
+                </span>
+                <p className={`${typeClass('body')} words-notice__text`}>
+                  <CourseText course={courseLang} className="words-strong">
+                    {notice.word}
+                  </CourseText>
+                  <span>{notice.tail}</span>
+                </p>
               </div>
             )}
-          </div>
-
-          {notice !== null && (
-            <div
-              key={notice.id}
-              role="status"
-              data-testid="words-notice"
-              className="words-notice"
-            >
-              <span className="words-notice__disc" aria-hidden="true">
-                <NocheIcon icon="check" size={16} />
-              </span>
-              <p className={`${typeClass('body')} words-notice__text`}>
-                <CourseText course={courseLang} className="words-strong">
-                  {notice.word}
-                </CourseText>
-                <span>{notice.tail}</span>
-              </p>
-            </div>
-          )}
         </div>
 
         <div className="words-footer">
@@ -433,7 +453,7 @@ export function WordsTab({
             close={handleCloseAdd}
             onAdded={(word) => {
               pendingAddResultRef.current.added = word;
-              setSkill('listening');
+              changeSkill('listening');
             }}
             onSee={(word) => {
               pendingAddResultRef.current.see = word;
