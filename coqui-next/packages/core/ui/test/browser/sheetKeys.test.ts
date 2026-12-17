@@ -100,6 +100,8 @@ suite("sheet keys in real Chrome", () => {
         await escapes(page, 5);
         const after = await state(page);
         expect(after.modal).toBe(true);
+        // Chrome did close it, so the fallback is what put it back.
+        expect(after.seen.closeEvents).toBeGreaterThan(0);
         expect(after.seen.onClose).toBe(0);
         expect(after.inSheet).toBe(true);
         expect(after.focusedName).toBe("Done");
