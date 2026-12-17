@@ -183,7 +183,108 @@ importers:
         specifier: 'catalog:'
         version: 5.1.2(@types/node@22.20.7)(jsdom@31.0.1)(vite@8.4.2(@types/node@22.20.7))
 
-  apps/coqui: {}
+  apps/coqui:
+    dependencies:
+      '@capacitor/core':
+        specifier: 'catalog:'
+        version: 8.6.3
+      '@coqui/content':
+        specifier: workspace:*
+        version: link:../../packages/core/content
+      '@coqui/contracts':
+        specifier: workspace:*
+        version: link:../../packages/core/contracts
+      '@coqui/feature-check':
+        specifier: workspace:*
+        version: link:../../packages/features/check
+      '@coqui/feature-library':
+        specifier: workspace:*
+        version: link:../../packages/features/library
+      '@coqui/feature-profile':
+        specifier: workspace:*
+        version: link:../../packages/features/profile
+      '@coqui/feature-review':
+        specifier: workspace:*
+        version: link:../../packages/features/review
+      '@coqui/feature-speaking':
+        specifier: workspace:*
+        version: link:../../packages/features/speaking
+      '@coqui/feature-town':
+        specifier: workspace:*
+        version: link:../../packages/features/town
+      '@coqui/feature-video':
+        specifier: workspace:*
+        version: link:../../packages/features/video
+      '@coqui/feature-words':
+        specifier: workspace:*
+        version: link:../../packages/features/words
+      '@coqui/platform':
+        specifier: workspace:*
+        version: link:../../packages/core/platform
+      '@coqui/progress':
+        specifier: workspace:*
+        version: link:../../packages/core/progress
+      '@coqui/town-overlays':
+        specifier: workspace:*
+        version: link:../../assets/town-overlays
+      '@coqui/town-scenes':
+        specifier: workspace:*
+        version: link:../../assets/town-scenes
+      '@coqui/town-stage':
+        specifier: workspace:*
+        version: link:../../packages/rendering/town-stage
+      '@coqui/ui':
+        specifier: workspace:*
+        version: link:../../packages/core/ui
+      '@coqui/wiring':
+        specifier: workspace:*
+        version: link:../../packages/core/wiring
+      '@coqui/world':
+        specifier: workspace:*
+        version: link:../../packages/core/world
+      react:
+        specifier: 'catalog:'
+        version: 19.2.9
+      react-dom:
+        specifier: 'catalog:'
+        version: 19.2.9(react@19.2.9)
+    devDependencies:
+      '@capacitor/cli':
+        specifier: 'catalog:'
+        version: 8.6.3
+      '@coqui/testing':
+        specifier: workspace:*
+        version: link:../../packages/core/testing
+      '@testing-library/dom':
+        specifier: 'catalog:'
+        version: 10.4.2
+      '@testing-library/react':
+        specifier: 'catalog:'
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.2.7(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.7
+      '@types/react':
+        specifier: 'catalog:'
+        version: 19.2.18
+      '@types/react-dom':
+        specifier: 'catalog:'
+        version: 19.2.7(@types/react@19.2.18)
+      '@vitejs/plugin-react':
+        specifier: 'catalog:'
+        version: 6.3.1(vite@8.4.2(@types/node@22.20.7))
+      jsdom:
+        specifier: 'catalog:'
+        version: 31.0.1
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.2(@types/node@22.20.7)
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@22.20.7)(jsdom@31.0.1)(vite@8.4.2(@types/node@22.20.7))
 
   assets/town-overlays: {}
 
@@ -224,6 +325,8 @@ importers:
   packages/features/words: {}
 
   packages/rendering/town-stage: {}
+
+  services/call-relay: {}
 
   services/caption-proxy: {}
 
