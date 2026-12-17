@@ -61,7 +61,12 @@ export {
   buildFamilyHouseLivingScene,
   buildFamilyHousePatioScene,
   buildFamilyHouseRoomScene,
+  FAMILY_HOUSE_INTERACTION_ANCHORS,
   FAMILY_HOUSE_ROOM_IDS,
+  type FamilyHouseRoomId,
+  getFamilyHouseInteractionAnchor,
+  getSceneInteractionAnchor,
+  GRANDPARENT_HAIR_TOKEN_ID,
 } from './rooms/family-house.ts';
 export { convertGenericTownRoom } from './rooms/generic-converter.ts';
 export {
@@ -97,6 +102,8 @@ export {
   type SceneAtmospherePreset,
   type SceneCameraConfig,
   type SceneDoorway,
+  type SceneInteractionAnchor,
+  type SceneInteractionAnchorKind,
   type SceneMaterialPreset,
   type SceneNpcAnchor,
   type SceneObstacle,

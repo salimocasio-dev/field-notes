@@ -13,6 +13,8 @@ import type {
   FloorSpaceMapping,
   SceneAtmospherePreset,
   SceneDoorway,
+  SceneInteractionAnchor,
+  SceneInteractionAnchorKind,
   SceneNpcAnchor,
   SceneObstacle,
   ScenePropPlacement,
@@ -23,6 +25,8 @@ import type {
   WalkBounds,
   WorldBox3,
 } from '../types.ts';
+
+export const GRANDPARENT_HAIR_TOKEN_ID = 'hair_silver' as const;
 
 export interface GlbPropInput {
   readonly id: string;
@@ -109,10 +113,138 @@ export interface FamilyHouseRoomConfig {
   readonly doorways: readonly SceneDoorway[];
   readonly props: readonly ScenePropPlacement[];
   readonly npcs: readonly SceneNpcAnchor[];
+  readonly interactionAnchors?: Readonly<Record<string, SceneInteractionAnchor>>;
   readonly cameraPos: Vec3;
   readonly cameraTarget: Vec3;
+  readonly cameraFov?: number;
   readonly estimatedArchitectureTriangles: number;
   readonly estimatedArchitectureDrawCalls: number;
+}
+
+export interface PropAnchorOverrides {
+  readonly kind?: SceneInteractionAnchorKind;
+  readonly itemId?: string | null;
+  readonly touchAreaId?: string | null;
+  readonly approach?: Vec3;
+  readonly facing?: Vec3;
+  readonly contact?: Vec3;
+  readonly seatRoles?: readonly string[];
+}
+
+function propCenterContact(prop: ScenePropPlacement): Vec3 {
+  return vec3(
+    (prop.bounds3d.minX + prop.bounds3d.maxX) * 0.5,
+    (prop.bounds3d.minY + prop.bounds3d.maxY) * 0.5,
+    (prop.bounds3d.minZ + prop.bounds3d.maxZ) * 0.5,
+  );
+}
+
+export function propAnchor(
+  roomId: string,
+  id: string,
+  prop: ScenePropPlacement,
+  overrides: PropAnchorOverrides = {},
+): SceneInteractionAnchor {
+  const approach = overrides.approach ?? prop.walkTo;
+  if (approach === null) {
+    throw new Error(`Interaction anchor "${id}" in "${roomId}" requires an approach vector.`);
+  }
+  return {
+    id,
+    roomId,
+    kind: overrides.kind ?? 'prop',
+    linkedPlacementId: prop.id,
+    touchAreaId: overrides.touchAreaId !== undefined ? overrides.touchAreaId : prop.touchAreaId,
+    itemId: overrides.itemId !== undefined ? overrides.itemId : prop.itemId,
+    approach,
+    facing: overrides.facing ?? prop.faceTarget,
+    contact: overrides.contact ?? propCenterContact(prop),
+    ...(overrides.seatRoles !== undefined ? { seatRoles: overrides.seatRoles } : {}),
+  };
+}
+
+export function seatAnchor(
+  roomId: string,
+  id: string,
+  prop: ScenePropPlacement,
+  options: {
+    readonly seatHeightOffset: number;
+    readonly approach?: Vec3;
+    readonly facing: Vec3;
+    readonly contactX?: number;
+    readonly contactZ?: number;
+    readonly seatRoles?: readonly string[];
+    readonly itemId?: string | null;
+  },
+): SceneInteractionAnchor {
+  const cx = options.contactX ?? prop.position.x;
+  const cz = options.contactZ ?? prop.position.z;
+  return propAnchor(roomId, id, prop, {
+    kind: 'seat',
+    ...(options.itemId !== undefined ? { itemId: options.itemId } : {}),
+    ...(options.approach !== undefined ? { approach: options.approach } : {}),
+    facing: options.facing,
+    contact: vec3(cx, prop.bounds3d.minY + options.seatHeightOffset, cz),
+    ...(options.seatRoles !== undefined ? { seatRoles: options.seatRoles } : {}),
+  });
+}
+
+export function doorAnchor(
+  roomId: string,
+  id: string,
+  doorway: SceneDoorway,
+): SceneInteractionAnchor {
+  return {
+    id,
+    roomId,
+    kind: 'door',
+    linkedPlacementId: doorway.id,
+    touchAreaId: doorway.touchAreaId ?? null,
+    itemId: doorway.itemId ?? null,
+    approach: doorway.walkTo,
+    facing: vec3(doorway.position.x, doorway.position.y + 1.05, doorway.position.z),
+    contact: vec3(doorway.position.x, doorway.position.y + 1.05, doorway.position.z + 0.04),
+  };
+}
+
+export function npcAnchor(
+  roomId: string,
+  id: string,
+  npc: SceneNpcAnchor,
+  approachOverride?: Vec3,
+): SceneInteractionAnchor {
+  return {
+    id,
+    roomId,
+    kind: 'npc',
+    linkedPlacementId: npc.id,
+    touchAreaId: null,
+    itemId: null,
+    approach: approachOverride ?? npc.walkTo,
+    facing: vec3(npc.position.x, npc.position.y + 1.35, npc.position.z),
+    contact: vec3(npc.position.x, npc.position.y + 1.0, npc.position.z),
+  };
+}
+
+export function byId<T extends { readonly id: string }>(items: readonly T[], id: string): T {
+  const found = items.find((item) => item.id === id);
+  if (found === undefined) {
+    throw new Error(`Missing authored placement "${id}".`);
+  }
+  return found;
+}
+
+export function indexInteractionAnchors(
+  anchors: readonly SceneInteractionAnchor[],
+): Readonly<Record<string, SceneInteractionAnchor>> {
+  const out: Record<string, SceneInteractionAnchor> = {};
+  for (const anchor of anchors) {
+    if (Object.hasOwn(out, anchor.id)) {
+      throw new Error(`Duplicate interaction anchor "${anchor.id}" in "${anchor.roomId}".`);
+    }
+    out[anchor.id] = anchor;
+  }
+  return out;
 }
 
 export function interiorShell(
@@ -249,10 +381,13 @@ export function buildFamilyHouseScene(
     npcs: config.npcs,
     signAnchors,
     dynamicOverlays,
+    ...(config.interactionAnchors !== undefined
+      ? { interactionAnchors: config.interactionAnchors }
+      : {}),
     camera: {
       position: config.cameraPos,
       target: config.cameraTarget,
-      fov: 45,
+      fov: config.cameraFov ?? 45,
       supportsCornerTurn: false,
     },
     guardrails: MOBILE_SCENE_GUARDRAILS,
