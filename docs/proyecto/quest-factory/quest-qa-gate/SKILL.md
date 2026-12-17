@@ -73,6 +73,7 @@ Plus each QF stage command that has merged. Report each one with its numbers in 
 - `additionalProperties: false` on every object.
 - Every property required; "optional" is `.nullable()`, never `.optional()`.
 - At most 16 union-typed parameters (nullable counts) and 24 optional parameters per request. Split bigger drafts.
+- ID enums on the wire are quest-scoped subsets, never the full manifests (the audio manifest alone is about 2,800 IDs). OpenAI strict allows at most 1,000 enum values per schema, and at most 15,000 characters for a string enum with more than 250 values. Count the emitted schema's enum budget before sending, and narrow or refuse if it is over. Validate the reply against the full manifest enums locally.
 - No recursive `$ref`.
 - Strip `minimum` / `maximum` / `minLength` / `maxLength` from the wire schema; enforce them with `.safeParse()` right after generation.
 

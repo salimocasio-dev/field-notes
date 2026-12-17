@@ -115,7 +115,7 @@ Quest drafts come from Claude, Codex/OpenAI and Gemini. The wire schema must sit
 4. **At most 16 union-typed parameters per request**, counting every nullable field, and **at most 24 optional parameters**. Past these caps Claude answers HTTP 400 "Schema is too complex for compilation". Split large drafts into several calls.
 5. **No recursive `$ref`** (Anthropic rejects it). Flatten trees into ID-linked lists.
 6. **No numeric or length keywords on the wire.** Strip `minimum`, `maximum`, `minLength`, `maxLength` (and friends) from the emitted schema. Enforce those bounds and every cross-field rule locally with Zod `.safeParse()` straight after generation, and feed failures back as field paths.
-7. ID fields are the generated manifest `z.enum(...)` values, so decoding can only produce IDs that exist.
+7. **Quest-scoped ID enums on the wire, full manifests locally.** The full generated manifest enums are too big for a wire schema: the Town audio manifest alone has about 2,800 clip IDs, and OpenAI's strict mode allows at most 1,000 enum values across the whole schema, and at most 15,000 characters in total for any single string enum with more than 250 values. Splitting the draft does not help if every call still carries the full enum. So each request's wire schema uses `z.enum(...)` subsets scoped to the quest: only the rooms, NPCs, props, doors, audio clips and vocab IDs that quest may use, picked from the manifests before the call. Before sending, count the emitted schema's enum values and characters, and narrow the selection or refuse locally if a budget is exceeded. After the reply, validate every ID again against the full manifest enums with `.safeParse()`.
 
 ### 5.2 `three-mesh-bvh` gotchas
 
