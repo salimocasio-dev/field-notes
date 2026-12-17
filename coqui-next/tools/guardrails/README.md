@@ -24,3 +24,25 @@ Boundaries, strictness, Noche, motion, pedagogy and release checks share the sam
 The pure entry point is `runCheck(name, sources, lanes, directories)` in `checks.mjs`. Supply a map of workspace-relative POSIX paths to text, the parsed lane registry and, when relevant, the directory list. Fixtures run without loading the app or calling services.
 
 The guardrails use the workspace root's pinned `typescript` devDependency. Adding a dependency to this package's manifest requires a lockfile change co-owned with `next-workspace`, outside this lane.
+
+## Quest flowchart and static lint
+
+The Quest Factory tools run locally with the dependencies pinned at the `coqui-next` workspace root. Run these commands from the repo root after `pnpm --dir coqui-next install --frozen-lockfile`.
+
+```sh
+node coqui-next/tools/guardrails/quest-flowchart.mjs quest.json
+node coqui-next/tools/guardrails/quest-flowchart.mjs --source quest.json
+node coqui-next/tools/guardrails/quest-lint.mjs --json quest.json world-manifest.json content/town/es/audio_manifest.json
+```
+
+Pass a QF02 `DeclarativeQuest` JSON file to the flowchart generator. The default stdout is a fenced Mermaid block for a pull request comment or `$GITHUB_STEP_SUMMARY`. `--source` emits the Mermaid source alone. The chart groups the start and steps by room and shows prerequisite quests, step preconditions, trigger IDs, ordered transitions and vocabulary from dialogue and `teachVocab` effects. It describes the authored step order. The solver checks reachability. `quest-flowchart.mjs` exports `questFlowchart(quest)` and `questFlowchartMarkdown(quest)`.
+
+The linter takes the quest, a QF02 `WorldManifest` and a Spanish Town `audio_manifest.json` with `schemaVersion: 1` and a `clips` object keyed by ID. Supply the quest's expected audio inventory in `WorldManifest.audioClips`, including any expected IDs that the draft omitted. The Town manifest can cover the whole game. The linter checks only the scoped inventory and uses the other world ID lists to validate the quest with the public QF02 schema, including the 80-character HUD limit.
+
+- Each spoken NPC line requires an ID. Each recorded ID must appear once, and its manifest text and speaker must match the line verbatim. Learner lines have `speakerId: null`. A learner line without a clip needs no playback, and a provided clip is checked.
+- Town entries are recorded if `metadata.recorded` is true or `recordedVoice` is nonblank. An explicit `metadata.recorded: false` takes precedence. Unrecorded entries with `metadata.wave: 2` and legacy unrecorded entries without a wave are reported in `skipped`. An unrecorded entry explicitly marked wave 1 fails. The linter checks manifest metadata and does not open MP3 files.
+- Every Unicode letter token in the Spanish dialogue, including learner dialogue, must resolve to a headword (`L`) or listed inflection (`F`) in the existing `coqui/app/assets/dictionary/es-en.tsv`. Lookup uses NFC and lowercase with accents preserved. `--dictionary <path>` supplies another TSV in the same format.
+- `--max-lemma-rank <rank>` sets the inclusive frequency cutoff and defaults to 5,000. The linter uses the best available lemma rank in the TSV's headword order, derived from FrequencyWords. This is a configurable frequency heuristic and does not assign a CEFR level or disambiguate the intended word sense.
+- Exact normalized repetitions and stemmed word bigram sets with Jaccard similarity of at least 0.8 are flagged across all NPC lines in the quest. The diagnostic identifies a previous match. Stemming only serves the repetition check.
+
+Readable diagnostics use `file:line` and include the field path. `--json` puts a single object on stdout with `diagnostics`, `skipped` and `exitCode`. Each record has `file`, `line` (one-based), `path` (an array of keys and indices), `rule` and `message`. Exit codes are 0 for a pass, 1 for quest or manifest policy violations and 2 for invocation or input errors. The async `lintQuest({ quest, world, audio, dictionary, maxLemmaRank })` export takes `{ file, text }` inputs and returns the same object. `dictionary` and `maxLemmaRank` are optional.
