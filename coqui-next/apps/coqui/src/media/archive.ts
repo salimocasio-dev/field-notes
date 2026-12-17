@@ -25,7 +25,7 @@ export function canUnpackArchives(): boolean {
   return (
     typeof DecompressionStream === 'function' &&
     typeof crypto !== 'undefined' &&
-    typeof crypto.subtle?.digest === 'function'
+    typeof (crypto as Partial<Crypto>).subtle?.digest === 'function'
   );
 }
 

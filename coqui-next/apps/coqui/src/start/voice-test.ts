@@ -5,15 +5,7 @@ import type { VoiceTestContent } from '@coqui/feature-speaking';
 
 export const VOICE_TEST_PATH = 'historia/datos/prueba-voz.json';
 
-const LABEL_NAMES = [
-  'listening',
-  'processing',
-  'unavailable',
-  'again',
-  'mic',
-  'next',
-  'progress',
-] as const;
+type LabelName = 'listening' | 'processing' | 'unavailable' | 'again' | 'mic' | 'next' | 'progress';
 
 const isRow = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -46,7 +38,7 @@ export function parseVoiceTest(source: string): VoiceTestContent {
       targets,
     };
   });
-  const read = (name: (typeof LABEL_NAMES)[number]): string => text(labels[name], `labels.${name}`);
+  const read = (name: LabelName): string => text(labels[name], `labels.${name}`);
   return {
     lines,
     labels: {

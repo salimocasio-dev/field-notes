@@ -32,7 +32,9 @@ describe('run controller', () => {
     const controller = createRunController(fakeHost().host, {
       navigator: fakeNavigator,
       run: (_host, options) => {
-        restart = options.restart;
+        restart = () => {
+          options.restart();
+        };
         return run();
       },
     });

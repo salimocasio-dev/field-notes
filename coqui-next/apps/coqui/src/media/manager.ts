@@ -75,7 +75,9 @@ export function createMediaManager(options: MediaManagerOptions): MediaManager {
   const urls = new Map<string, string>();
   const busy = new Map<MediaPackId, 'downloading' | 'verifying'>();
   const failed = new Map<MediaPackId, string>();
-  let disposed = false;
+  const state = { disposed: false };
+  // A function, so that a check after an `await` is not read as always false.
+  const isDisposed = (): boolean => state.disposed;
 
   const changed = (): void => {
     for (const listener of [...listeners]) listener();
@@ -156,19 +158,14 @@ export function createMediaManager(options: MediaManagerOptions): MediaManager {
       for (const id of MEDIA_PACK_IDS) {
         const pin = options.pins.get(id);
         if (pin === undefined) continue;
-        let stored: StoredMediaPack | null = null;
-        try {
-          stored = await options.store.read(id);
-        } catch {
-          stored = null;
-        }
-        if (disposed) return;
+        const stored = await options.store.read(id).catch(() => null);
+        if (isDisposed()) return;
         if (stored !== null && matchesPin(stored, pin)) installed.set(id, hold(stored));
       }
       changed();
     },
     urlFor(path) {
-      if (disposed) return null;
+      if (isDisposed()) return null;
       for (const [id, held] of installed) {
         const bytes = held.byPath.get(path);
         if (bytes === undefined) continue;
@@ -183,7 +180,7 @@ export function createMediaManager(options: MediaManagerOptions): MediaManager {
       return null;
     },
     dispose() {
-      disposed = true;
+      state.disposed = true;
       for (const url of urls.values()) revokeUrl(url);
       urls.clear();
       installed.clear();
@@ -200,11 +197,11 @@ export function createMediaManager(options: MediaManagerOptions): MediaManager {
       changed();
       try {
         const archive = await options.fetchBytes(`${options.base}packs/${pin.filename}`);
-        if (disposed) return;
+        if (isDisposed()) return;
         busy.set(id, 'verifying');
         changed();
         const files = await unpackPinned(archive, pin);
-        if (disposed) return;
+        if (isDisposed()) return;
         const stored: StoredMediaPack = {
           id,
           archiveBytes: archive.byteLength,
@@ -212,7 +209,7 @@ export function createMediaManager(options: MediaManagerOptions): MediaManager {
           files: files.map((file) => ({ path: file.path, bytes: file.bytes, sha256: file.sha256 })),
         };
         await options.store.replace(stored);
-        if (disposed) return;
+        if (isDisposed()) return;
         retire(id);
         installed.set(id, hold(stored));
       } catch (error) {
@@ -220,7 +217,7 @@ export function createMediaManager(options: MediaManagerOptions): MediaManager {
         throw error;
       } finally {
         busy.delete(id);
-        if (!disposed) changed();
+        if (!isDisposed()) changed();
       }
     };
   }
@@ -228,7 +225,7 @@ export function createMediaManager(options: MediaManagerOptions): MediaManager {
   manager.remove = async (packId) => {
     const { id } = pinOf(packId);
     await options.store.remove(id);
-    if (disposed) return;
+    if (isDisposed()) return;
     installed.delete(id);
     failed.delete(id);
     retire(id);
@@ -250,7 +247,7 @@ export function createMediaManager(options: MediaManagerOptions): MediaManager {
       return true;
     } finally {
       busy.delete(id);
-      if (!disposed) changed();
+      if (!isDisposed()) changed();
     }
   };
 

@@ -44,7 +44,7 @@ const ROUTES: readonly ShellRoute[] = [
 ];
 
 const intents = { take: () => () => undefined, close: () => undefined };
-let runs: CoquiRun[] = [];
+const runs: CoquiRun[] = [];
 
 async function started() {
   const made = fakeHost();
@@ -138,13 +138,15 @@ describe('the parts of the app', () => {
 describe('opening each part with the real app modules', () => {
   const open = async (route: ShellRoute) => {
     const { run, host } = await started();
-    const go = vi.fn();
+    const go = vi.fn<(route: ShellRoute) => void>();
     const context: ModuleContext = { run, host, navigator: { go, back: () => undefined } };
     const module = moduleFor(route, APP_MODULES);
     if (module === null) throw new Error('no part owns the address');
     render(
       <CoquiProvider services={run.services}>
-        <ModuleHost module={module} context={context} route={route} onHome={() => go(HOME_ROUTE)} />
+        <ModuleHost module={module} context={context} route={route} onHome={() => {
+            go(HOME_ROUTE);
+          }} />
       </CoquiProvider>,
     );
     await vi.waitFor(
@@ -183,7 +185,7 @@ describe('opening each part with the real app modules', () => {
       expect(screen.queryByRole('alert')?.textContent ?? null).toBeNull();
       expect(warn.mock.calls.filter((call) => String(call[0]).includes('did not load'))).toEqual([]);
       expect(error).not.toHaveBeenCalled();
-      expect(document.body.textContent?.length ?? 0).toBeGreaterThan(0);
+      expect(document.body.textContent.length).toBeGreaterThan(0);
     });
   }
 });

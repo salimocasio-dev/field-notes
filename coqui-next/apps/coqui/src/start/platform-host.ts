@@ -22,7 +22,7 @@ import {
 
 import { createIndexedDbMediaStore } from '../media/store.ts';
 import { createInputBackupFilePicker, createInputFilePicker } from './file-pickers.ts';
-import type { Host, OptionalMediaHost } from './host.ts';
+import type { CallSupport, Host, OptionalMediaHost } from './host.ts';
 import type { WindowChannel } from './presence.ts';
 import { fetchingReadExactText, fetchingReadText } from './read-text.ts';
 import { createPackStageFactory } from './town-stage.ts';
@@ -98,7 +98,7 @@ export function createPlatformHost(): Host {
   const base = new URL('./', document.baseURI).href;
   // There is no Firebase client in the app: nothing here can say who the learner is or prove that
   // this is our app, so calls stay off whatever server the build names.
-  const createCallSupport = (): null => null;
+  const createCallSupport = (): CallSupport | null => null;
   const callTokenUrl = __COQUI_CALL_TOKEN_URL__;
   const appInfo = appInfoOf(native, callTokenUrl !== null && createCallSupport() !== null);
   return {

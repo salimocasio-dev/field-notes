@@ -194,7 +194,7 @@ describe('the optional packs manager', () => {
     for (const over of [{ offer: false }, { canUnpack: false }]) {
       const { manager } = made(over);
       expect(manager.packs).toEqual([]);
-      expect(manager.install).toBeUndefined();
+      expect('install' in manager).toBe(false);
     }
   });
 

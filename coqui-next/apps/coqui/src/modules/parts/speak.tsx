@@ -44,9 +44,11 @@ export const speakModule: AppModule = {
         if (!isAppRoute(route)) return null;
         // The voice test's file could not be read: its address shows the missing part, not a crash.
         if (route.type === 'voiceTestRoute' && voiceTest === null) {
+          const names: Readonly<Record<string, string | undefined>> = language.tabNames;
+          const named = names['speak'];
           return (
             <MissingPart
-              title={language.tabNames['speak'] ?? language.englishName}
+              title={named ?? language.englishName}
               lang={language.code}
               dir={language.direction}
               script={language.script}
