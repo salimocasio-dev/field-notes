@@ -20,7 +20,7 @@ interface Slots {
   entries: Array<{ kind: string; id: string; expiresAtMs: number; callerId: string }>;
 }
 
-test('store offline mid-call: closed 5 s before the confirmed expiry, new call only after it', async () => {
+void test('store offline mid-call: closed 5 s before the confirmed expiry, new call only after it', async () => {
   const rig = makeRig();
   seedUsers(rig, 'alice');
   const socket = await startCall(rig);
@@ -46,7 +46,7 @@ test('store offline mid-call: closed 5 s before the confirmed expiry, new call o
   assert.equal((await callToken(rig, { bearer: 'idtoken-alice' })).status, 200);
 });
 
-test('a failed renewal keeps the call until the last confirmed expiry minus 5 s', async () => {
+void test('a failed renewal keeps the call until the last confirmed expiry minus 5 s', async () => {
   const rig = makeRig();
   seedUsers(rig, 'alice');
   const socket = await startCall(rig);
@@ -57,7 +57,7 @@ test('a failed renewal keeps the call until the last confirmed expiry minus 5 s'
   assert.equal(socket.closeReason(), 'lease_unconfirmed');
 });
 
-test('a lost lease stops the call at once', async () => {
+void test('a lost lease stops the call at once', async () => {
   const rig = makeRig();
   seedUsers(rig, 'alice');
   const socket = await startCall(rig);
@@ -70,7 +70,7 @@ test('a lost lease stops the call at once', async () => {
   assert.deepEqual(rig.pipeline.stops, ['lease_lost']);
 });
 
-test('two instances: a late renew and release from the old call never touch the new lease', async () => {
+void test('two instances: a late renew and release from the old call never touch the new lease', async () => {
   const clockRig = makeRig();
   const idTokens = new FakeIdTokens();
   const appCheck = new FakeAppCheck();

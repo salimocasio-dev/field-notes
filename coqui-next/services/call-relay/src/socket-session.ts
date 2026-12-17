@@ -37,6 +37,7 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
   logger.event({ event: 'call_ws_open', path: redactPath(requestUrl) });
 
   let closed = false;
+  const isClosed = (): boolean => closed;
   let authBegun = false;
   let started = false;
   let callerId: string | undefined;
@@ -44,13 +45,19 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
   let handle: PipelineHandle | undefined;
   let turns = 0;
   let confirmedExpiryMs = 0;
-  const timers: { auth?: TimerHandle; renew?: TimerHandle; hardStop?: TimerHandle; goodbye?: TimerHandle; end?: TimerHandle } = {};
+  const timers: {
+    auth: TimerHandle | undefined;
+    renew: TimerHandle | undefined;
+    hardStop: TimerHandle | undefined;
+    goodbye: TimerHandle | undefined;
+    end: TimerHandle | undefined;
+  } = { auth: undefined, renew: undefined, hardStop: undefined, goodbye: undefined, end: undefined };
 
   function clearTimers(): void {
     for (const key of ['auth', 'renew', 'hardStop', 'goodbye', 'end'] as const) {
       const timer = timers[key];
       if (timer !== undefined) scheduler.clearTimer(timer);
-      delete timers[key];
+      timers[key] = undefined;
     }
   }
 
@@ -63,7 +70,7 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
   }
 
   function refuse(code: number, reason: string): void {
-    if (closed) return;
+    if (isClosed()) return;
     closed = true;
     clearTimers();
     socket.close(code, reason);
@@ -71,7 +78,7 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
   }
 
   function end(reason: string, closeSocket: boolean): void {
-    if (closed) return;
+    if (isClosed()) return;
     closed = true;
     clearTimers();
     handle?.stop(reason);
@@ -87,7 +94,9 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
   function armHardStop(): void {
     if (timers.hardStop !== undefined) scheduler.clearTimer(timers.hardStop);
     const delay = Math.max(0, confirmedExpiryMs - limits.leaseSafetyMs - clock.now());
-    timers.hardStop = scheduler.setTimer(delay, () => end('lease_unconfirmed', true));
+    timers.hardStop = scheduler.setTimer(delay, () => {
+      end('lease_unconfirmed', true);
+    });
   }
 
   function armRenew(): void {
@@ -97,10 +106,10 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
   }
 
   async function renew(): Promise<void> {
-    if (closed || leaseId === undefined || callerId === undefined) return;
+    if (isClosed() || leaseId === undefined || callerId === undefined) return;
     try {
       const result = await quota.renewLease(leaseId, callerId, clock.now());
-      if (closed) return;
+      if (isClosed()) return;
       if (result.kind === 'lost') {
         end('lease_lost', true);
         return;
@@ -108,7 +117,7 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
       confirmedExpiryMs = result.expiresAtMs;
       armHardStop();
     } catch {
-      if (closed) return;
+      if (isClosed()) return;
     }
     armRenew();
   }
@@ -116,11 +125,13 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
   function startedCall(call: StartedCall): void {
     const control = {
       recordTurn: (): void => {
-        if (closed) return;
+        if (isClosed()) return;
         turns += 1;
         if (turns > limits.maxTurns) end('turn_limit', true);
       },
-      end: (reason: string): void => end(reason, true),
+      end: (reason: string): void => {
+        end(reason, true);
+      },
     };
     handle = deps.pipeline.start(call, control);
     started = true;
@@ -128,33 +139,47 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
     logger.event({ event: 'call_started', callerId: call.callerId });
     const callMs = call.maxDurationSeconds * 1000;
     timers.goodbye = scheduler.setTimer(callMs, () => {
-      if (!closed) socket.send(JSON.stringify({ type: 'goodbye' }));
+      if (!isClosed()) socket.send(JSON.stringify({ type: 'goodbye' }));
     });
-    timers.end = scheduler.setTimer(callMs + limits.goodbyeSeconds * 1000, () => end('time_limit', true));
+    timers.end = scheduler.setTimer(callMs + limits.goodbyeSeconds * 1000, () => {
+      end('time_limit', true);
+    });
     armHardStop();
     armRenew();
   }
 
   async function authenticate(ticket: string, message: AuthMessage): Promise<void> {
     const caller = await identifyCaller(message.credential, deps, config, clock.now());
-    if (closed) return;
-    if (caller.kind === 'invalid') return refuse(4401, 'auth_failed');
+    if (isClosed()) return;
+    if (caller.kind === 'invalid') {
+      refuse(4401, 'auth_failed');
+      return;
+    }
     const appCheck = await checkAppCheck(message.appCheck, null, deps, config);
-    if (closed) return;
-    if (appCheck.kind !== 'ok') return refuse(4401, 'auth_failed');
+    if (isClosed()) return;
+    if (appCheck.kind !== 'ok') {
+      refuse(4401, 'auth_failed');
+      return;
+    }
     const result = await quota.startCall(await hashTicket(ticket), caller.callerId, appCheck.appId, clock.now());
     if (result.kind !== 'ok') {
-      if (!closed) refuse(4403, 'ticket_refused');
+      if (!isClosed()) refuse(4403, 'ticket_refused');
       return;
     }
     callerId = caller.callerId;
     leaseId = result.leaseId;
-    if (closed) return release();
+    if (isClosed()) {
+      release();
+      return;
+    }
     const spec = catalog.find(result.reservation.language, result.reservation.placeId, result.reservation.callId);
-    if (spec === null) return end('unavailable', true);
+    if (spec === null) {
+      end('unavailable', true);
+      return;
+    }
     confirmedExpiryMs = result.leaseExpiresAtMs;
     if (timers.auth !== undefined) scheduler.clearTimer(timers.auth);
-    delete timers.auth;
+    timers.auth = undefined;
     startedCall({
       callerId: caller.callerId,
       appId: appCheck.appId,
@@ -174,24 +199,35 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
     refuse(4400, 'bad_ticket');
     return;
   }
-  timers.auth = scheduler.setTimer(limits.authTimeoutMs, () => refuse(4401, 'auth_timeout'));
+  timers.auth = scheduler.setTimer(limits.authTimeoutMs, () => {
+    refuse(4401, 'auth_timeout');
+  });
   socket.onClose(() => {
     if (started) end('client_closed', false);
-    else if (!closed) {
+    else if (!isClosed()) {
       closed = true;
       clearTimers();
       release();
     }
   });
   socket.onMessage((text) => {
-    if (closed || started) return;
-    if (authBegun) return refuse(4401, 'auth_failed');
+    if (isClosed() || started) return;
+    if (authBegun) {
+      refuse(4401, 'auth_failed');
+      return;
+    }
     authBegun = true;
     const message = parseAuthMessage(text);
-    if (message === null) return refuse(4401, 'auth_failed');
+    if (message === null) {
+      refuse(4401, 'auth_failed');
+      return;
+    }
     authenticate(ticket, message).catch(() => {
-      if (closed) return;
-      if (started) return end('unavailable', true);
+      if (isClosed()) return;
+      if (started) {
+        end('unavailable', true);
+        return;
+      }
       refuse(1011, 'unavailable');
     });
   });

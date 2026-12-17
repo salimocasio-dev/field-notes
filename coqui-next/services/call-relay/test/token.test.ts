@@ -25,7 +25,7 @@ function rig() {
   return r;
 }
 
-test('origin: missing, unlisted and mismatched origins are 403', async () => {
+void test('origin: missing, unlisted and mismatched origins are 403', async () => {
   const r = rig();
   for (const origin of [null, '', 'https://evil.example.test', 'https://app.example.test/']) {
     const response = await callToken(r, { origin });
@@ -39,13 +39,13 @@ test('origin: missing, unlisted and mismatched origins are 403', async () => {
   assert.equal(android.status, 200);
 });
 
-test('auth: no bearer is 401 auth_required', async () => {
+void test('auth: no bearer is 401 auth_required', async () => {
   const response = await callToken(rig(), { bearer: null });
   assert.equal(response.status, 401);
   assert.equal(await code(response), 'auth_required');
 });
 
-test('auth: bad and revoked ID tokens are 401 auth_invalid', async () => {
+void test('auth: bad and revoked ID tokens are 401 auth_invalid', async () => {
   const r = rig();
   r.idTokens.revoked.add('idtoken-bob');
   for (const bearer of ['idtoken-nobody', 'idtoken-bob']) {
@@ -55,7 +55,7 @@ test('auth: bad and revoked ID tokens are 401 auth_invalid', async () => {
   }
 });
 
-test('auth: tester codes work when valid and fail when unknown, inactive, expired or mismatched', async () => {
+void test('auth: tester codes work when valid and fail when unknown, inactive, expired or mismatched', async () => {
   const r = rig();
   const good = `coqui_t_ABCDEFGH_${'a'.repeat(24)}`;
   await addTester(r, good, { id: 'ABCDEFGH', active: true, expiresAtMs: START_MS + 1000 });
@@ -73,7 +73,7 @@ test('auth: tester codes work when valid and fail when unknown, inactive, expire
   }
 });
 
-test('auth: tester codes are refused while disabled', async () => {
+void test('auth: tester codes are refused while disabled', async () => {
   const r = makeRig({ allowTesterCodes: false });
   const good = `coqui_t_ABCDEFGH_${'a'.repeat(24)}`;
   await addTester(r, good, { id: 'ABCDEFGH', active: true, expiresAtMs: START_MS + 1000 });
@@ -82,7 +82,7 @@ test('auth: tester codes are refused while disabled', async () => {
   assert.equal(await code(response), 'auth_invalid');
 });
 
-test('app check: missing, invalid, reused and unlisted app ids are 401', async () => {
+void test('app check: missing, invalid, reused and unlisted app ids are 401', async () => {
   const r = rig();
   const reused = r.appCheck.mint(APP_IDS.web);
   assert.equal((await callToken(r, { appCheck: reused })).status, 200);
@@ -94,7 +94,7 @@ test('app check: missing, invalid, reused and unlisted app ids are 401', async (
   }
 });
 
-test('body: every refused field is 400, even null', async () => {
+void test('body: every refused field is 400, even null', async () => {
   for (const field of REFUSED_FIELDS) {
     for (const value of ['x', null]) {
       const r = rig();
@@ -105,7 +105,7 @@ test('body: every refused field is 400, even null', async () => {
   }
 });
 
-test('body: unknown call, bad json, non-object and oversized bodies are 400', async () => {
+void test('body: unknown call, bad json, non-object and oversized bodies are 400', async () => {
   const r = rig();
   const bodies: Array<{ body?: unknown; rawBody?: string }> = [
     { body: { language: 'es', placeId: 'casa', callId: 'nope' } },
@@ -124,13 +124,13 @@ test('body: unknown call, bad json, non-object and oversized bodies are 400', as
   }
 });
 
-test('body: other unknown keys are ignored', async () => {
+void test('body: other unknown keys are ignored', async () => {
   const r = rig();
   const response = await callToken(r, { body: { ...GOOD_BODY, extra: 'ok' } });
   assert.equal(response.status, 200);
 });
 
-test('200: shape, headers, own host and expiry', async () => {
+void test('200: shape, headers, own host and expiry', async () => {
   const r = rig();
   const response = await callToken(r);
   assert.equal(response.status, 200);
@@ -162,7 +162,7 @@ test('200: shape, headers, own host and expiry', async () => {
   assert.equal(body['remainingToday'], 2);
 });
 
-test('200: maxDurationSeconds is min(420, (minutes + 2) * 60)', async () => {
+void test('200: maxDurationSeconds is min(420, (minutes + 2) * 60)', async () => {
   const r = rig();
   const short = await callToken(r, { body: GOOD_BODY });
   assert.equal(((await short.json()) as { maxDurationSeconds: number }).maxDurationSeconds, 420);
@@ -170,7 +170,7 @@ test('200: maxDurationSeconds is min(420, (minutes + 2) * 60)', async () => {
   assert.equal(((await long.json()) as { maxDurationSeconds: number }).maxDurationSeconds, 420);
 });
 
-test('upstream: provider throws and offline store are 503 upstream_unavailable', async () => {
+void test('upstream: provider throws and offline store are 503 upstream_unavailable', async () => {
   const r = rig();
   r.idTokens.throwing = true;
   assert.equal(await code(await callToken(r)), 'upstream_unavailable');
@@ -188,7 +188,7 @@ test('upstream: provider throws and offline store are 503 upstream_unavailable',
   assert.equal((await callToken(tester, { bearer: t })).status, 503);
 });
 
-test('routing and preflight', async () => {
+void test('routing and preflight', async () => {
   const r = rig();
   const preflight = await callToken(r, { method: 'OPTIONS', bearer: null, appCheck: null });
   assert.equal(preflight.status, 204);

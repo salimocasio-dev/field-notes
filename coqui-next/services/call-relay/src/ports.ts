@@ -4,7 +4,7 @@ export interface Clock {
   now(): number;
 }
 
-export type TimerHandle = unknown;
+export type TimerHandle = number | object;
 
 export interface Scheduler {
   setTimer(ms: number, fn: () => void): TimerHandle;

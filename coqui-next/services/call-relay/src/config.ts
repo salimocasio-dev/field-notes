@@ -49,8 +49,9 @@ function validateBase(base: string): string {
 function toOriginMap(
   origins: ReadonlyMap<string, AppKind> | Readonly<Record<string, AppKind>>,
 ): ReadonlyMap<string, AppKind> {
-  const entries: Array<[string, AppKind]> =
-    origins instanceof Map ? [...origins.entries()] : Object.entries(origins);
+  const entries: Array<readonly [string, AppKind]> = [];
+  if (origins instanceof Map) entries.push(...origins.entries());
+  else entries.push(...Object.entries<AppKind>(origins as Readonly<Record<string, AppKind>>));
   if (entries.length === 0) throw new TypeError('at least one origin is required');
   const out = new Map<string, AppKind>();
   for (const [origin, kind] of entries) {

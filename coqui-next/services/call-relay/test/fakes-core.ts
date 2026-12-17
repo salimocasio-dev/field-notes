@@ -92,6 +92,9 @@ export class MemoryStore implements Store {
   constructor(core?: StoreCore) {
     this.core = core ?? { data: new Map(), chain: Promise.resolve() };
   }
+  isOffline(): boolean {
+    return this.offline;
+  }
   fork(): MemoryStore {
     return new MemoryStore(this.core);
   }
@@ -117,7 +120,7 @@ export class MemoryStore implements Store {
         },
       };
       const result = await fn(tx);
-      if (this.offline) throw new Error('store offline');
+      if (this.isOffline()) throw new Error('store offline');
       for (const [path, write] of writes) {
         if ('value' in write) this.core.data.set(path, write.value);
         else this.core.data.delete(path);
@@ -134,8 +137,7 @@ export class FakeIdTokens implements IdTokenVerifier {
   tokens = new Map<string, string>();
   revoked = new Set<string>();
   throwing = false;
-  verifyIdToken(token: string, checkRevoked: true): Promise<IdTokenResult> {
-    void checkRevoked;
+  verifyIdToken(token: string): Promise<IdTokenResult> {
     if (this.throwing) return Promise.reject(new Error('provider down'));
     const uid = this.tokens.get(token);
     if (uid === undefined || this.revoked.has(token)) return Promise.resolve({ kind: 'invalid' });
@@ -150,12 +152,11 @@ export class FakeAppCheck implements AppCheckVerifier {
   counter = 0;
   mint(appId: string): string {
     this.counter += 1;
-    const token = `appcheck-${this.counter}`;
+    const token = `appcheck-${String(this.counter)}`;
     this.tokens.set(token, appId);
     return token;
   }
-  verifyToken(token: string, options: { readonly consume: true }): Promise<AppCheckResult> {
-    void options;
+  verifyToken(token: string): Promise<AppCheckResult> {
     if (this.throwing) return Promise.reject(new Error('provider down'));
     const appId = this.tokens.get(token);
     if (appId === undefined) return Promise.resolve({ kind: 'invalid' });

@@ -31,7 +31,7 @@ async function openWith(r: Rig, ticket: string, message: string | null): Promise
   return socket;
 }
 
-test('malformed tickets close 4400 with no store access', async () => {
+void test('malformed tickets close 4400 with no store access', async () => {
   const r = rig();
   for (const url of [
     'wss://calls.example.test/v1/call/ws',
@@ -48,14 +48,14 @@ test('malformed tickets close 4400 with no store access', async () => {
   assert.equal(r.store.transactions, 0);
 });
 
-test('an unknown ticket closes 4403', async () => {
+void test('an unknown ticket closes 4403', async () => {
   const r = rig();
   const socket = await openWith(r, FAKE_TICKET, authMessage(r));
   assert.deepEqual(socket.closeInfo, { code: 4403, reason: 'ticket_refused' });
   assert.equal(r.pipeline.started.length, 0);
 });
 
-test('a reused ticket closes 4403', async () => {
+void test('a reused ticket closes 4403', async () => {
   const r = rig();
   const ticket = await mintTicketFor(r);
   const first = await openWith(r, ticket, authMessage(r));
@@ -67,7 +67,7 @@ test('a reused ticket closes 4403', async () => {
   assert.equal(r.pipeline.started.length, 1);
 });
 
-test('a ticket used at 61 s closes 4403 and the slot is free', async () => {
+void test('a ticket used at 61 s closes 4403 and the slot is free', async () => {
   const r = rig();
   const ticket = await mintTicketFor(r);
   await r.scheduler.advance(61_000);
@@ -78,7 +78,7 @@ test('a ticket used at 61 s closes 4403 and the slot is free', async () => {
   assert.equal(doc.calls, 0);
 });
 
-test('no first message in 5 s closes 4401', async () => {
+void test('no first message in 5 s closes 4401', async () => {
   const r = rig();
   const ticket = await mintTicketFor(r);
   const socket = new FakeSocket();
@@ -90,7 +90,7 @@ test('no first message in 5 s closes 4401', async () => {
   assert.equal(r.scheduler.timers.length, 0);
 });
 
-test('wrong first messages close 4401', async () => {
+void test('wrong first messages close 4401', async () => {
   const r = rig();
   const ticket = await mintTicketFor(r);
   const good = JSON.parse(authMessage(r)) as Record<string, unknown>;
@@ -112,7 +112,7 @@ test('wrong first messages close 4401', async () => {
   assert.equal(ok.closeInfo, null);
 });
 
-test('a second message before auth finishes closes 4401', async () => {
+void test('a second message before auth finishes closes 4401', async () => {
   const r = rig();
   const ticket = await mintTicketFor(r);
   const socket = new FakeSocket(r.pipeline.events);
@@ -127,7 +127,7 @@ test('a second message before auth finishes closes 4401', async () => {
   assert.equal(socket.sent.length, 0);
 });
 
-test('another caller is refused 4403 and the owner can still use the ticket', async () => {
+void test('another caller is refused 4403 and the owner can still use the ticket', async () => {
   const r = rig();
   const ticket = await mintTicketFor(r, 'alice');
   const thief = await openWith(r, ticket, authMessage(r, 'bob'));
@@ -138,14 +138,14 @@ test('another caller is refused 4403 and the owner can still use the ticket', as
   assert.equal(r.pipeline.started.length, 1);
 });
 
-test('a different app id with the owner credential is refused 4403', async () => {
+void test('a different app id with the owner credential is refused 4403', async () => {
   const r = rig();
   const ticket = await mintTicketFor(r, 'alice');
   const socket = await openWith(r, ticket, authMessage(r, 'alice', APP_IDS.ios));
   assert.deepEqual(socket.closeInfo, { code: 4403, reason: 'ticket_refused' });
 });
 
-test('bad credential, reused App Check token and provider outage', async () => {
+void test('bad credential, reused App Check token and provider outage', async () => {
   const r = rig();
   const ticket = await mintTicketFor(r);
   const consumed = must([...r.appCheck.consumed][0]);
@@ -164,7 +164,7 @@ test('bad credential, reused App Check token and provider outage', async () => {
   assert.deepEqual(offline.closeInfo, { code: 1011, reason: 'unavailable' });
 });
 
-test('success: ready, one counted call, a lease, server-side job and words', async () => {
+void test('success: ready, one counted call, a lease, server-side job and words', async () => {
   const r = rig();
   const socket = await startCall(r, 'alice', { language: 'es', placeId: 'casa', callId: 'casa_main', wordsHeard: ['HOLA'] });
   assert.equal(socket.closeInfo, null);
@@ -185,7 +185,7 @@ test('success: ready, one counted call, a lease, server-side job and words', asy
   assert.equal(must(slots.entries[0]).kind, 'lease');
 });
 
-test('time limit: goodbye at the limit, close 15 s later, pipeline stopped first', async () => {
+void test('time limit: goodbye at the limit, close 15 s later, pipeline stopped first', async () => {
   const r = rig();
   const socket = await startCall(r);
   await r.scheduler.advance(419_000);
@@ -204,7 +204,7 @@ test('time limit: goodbye at the limit, close 15 s later, pipeline stopped first
   assert.equal(slots.entries.length, 0);
 });
 
-test('turn 101 ends the call; end is idempotent', async () => {
+void test('turn 101 ends the call; end is idempotent', async () => {
   const r = rig();
   const socket = await startCall(r);
   const control = must(r.pipeline.controls[0]);
@@ -218,7 +218,7 @@ test('turn 101 ends the call; end is idempotent', async () => {
   assert.deepEqual(r.pipeline.stops, ['turn_limit']);
 });
 
-test('a client close stops the pipeline and releases the slot', async () => {
+void test('a client close stops the pipeline and releases the slot', async () => {
   const r = rig();
   const socket = await startCall(r);
   socket.clientClose();
@@ -228,7 +228,7 @@ test('a client close stops the pipeline and releases the slot', async () => {
   assert.equal((await callToken(r, { bearer: 'idtoken-alice' })).status, 200);
 });
 
-test('the lease is renewed every 20 s', async () => {
+void test('the lease is renewed every 20 s', async () => {
   const r = rig();
   await startCall(r);
   const expiry = (): number => {

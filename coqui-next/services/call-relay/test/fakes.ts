@@ -167,7 +167,7 @@ export async function mintTicketFor(
   body: unknown = GOOD_BODY,
 ): Promise<string> {
   const response = await callToken(rig, { bearer: `idtoken-${name}`, body });
-  if (response.status !== 200) throw new Error(`token request failed with ${response.status}`);
+  if (response.status !== 200) throw new Error(`token request failed with ${String(response.status)}`);
   return ticketOf(await response.json());
 }
 

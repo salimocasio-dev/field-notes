@@ -15,28 +15,28 @@ function parse(extra: Record<string, unknown>, limits = DEFAULT_LIMITS) {
   return result;
 }
 
-test('words use the server spelling, drop unknowns and dedupe in input order', () => {
+void test('words use the server spelling, drop unknowns and dedupe in input order', () => {
   const result = parse({ wordsOpen: ['  HOLA ', 'puerta', 'hola', 'está', 'NIÑO', 'bogus', 7, 'casa!'] });
   assert.deepEqual(result.wordsOpen, ['Hola', 'puerta', 'Está', 'niño']);
 });
 
-test('composed and decomposed forms both match', () => {
+void test('composed and decomposed forms both match', () => {
   assert.deepEqual(parse({ wordsHeard: ['niño', 'Está'] }).wordsHeard, ['niño', 'Está']);
 });
 
-test('empty wordsOpen falls back to the full list; empty wordsHeard stays empty', () => {
+void test('empty wordsOpen falls back to the full list; empty wordsHeard stays empty', () => {
   const result = parse({ wordsOpen: ['nope'], wordsHeard: ['nope'] });
   assert.deepEqual(result.wordsOpen, ALL);
   assert.deepEqual(result.wordsHeard, []);
   assert.deepEqual(parse({}).wordsOpen, ALL);
 });
 
-test('overlong entries are dropped before matching', () => {
+void test('overlong entries are dropped before matching', () => {
   const result = parse({ wordsOpen: ['hola'.padEnd(65, ' '), 'casa'] });
   assert.deepEqual(result.wordsOpen, ['casa']);
 });
 
-test('word count cap', () => {
+void test('word count cap', () => {
   const limits = { ...DEFAULT_LIMITS, maxWordsPerList: 3 };
   assert.deepEqual(parse({ wordsOpen: ['hola', 'casa', 'puerta', 'ventana'] }, limits).wordsOpen, [
     'Hola',
@@ -45,7 +45,7 @@ test('word count cap', () => {
   ]);
 });
 
-test('byte cap of 1,200 per list (80 words of 16 bytes keeps 75)', () => {
+void test('byte cap of 1,200 per list (80 words of 16 bytes keeps 75)', () => {
   const big = { language: 'es', placeId: 'mercado', callId: 'mercado_big' };
   const words = Array.from({ length: 80 }, (_, i) => `palabra${String(i).padStart(2, '0')}xxxxxxx`);
   const result = parseCallTokenBody(JSON.stringify({ ...big, wordsOpen: words }), catalog, DEFAULT_LIMITS);
@@ -58,13 +58,13 @@ test('byte cap of 1,200 per list (80 words of 16 bytes keeps 75)', () => {
   assert.equal(full.wordsOpen.length, 75);
 });
 
-test('invalid messages never echo the input', () => {
+void test('invalid messages never echo the input', () => {
   const result = parseCallTokenBody('{"language":"SECRETMARK"}', catalog, DEFAULT_LIMITS);
   assert.equal(result.kind, 'invalid');
   assert.ok(!JSON.stringify(result).includes('SECRETMARK'));
 });
 
-test('catalog validation', () => {
+void test('catalog validation', () => {
   const call = CATALOG_JSON.calls[0];
   assert.throws(() => parseCallCatalog({ calls: [call, call] }), TypeError);
   assert.throws(() => parseCallCatalog({ calls: [{ ...call, minutes: 0 }] }), TypeError);

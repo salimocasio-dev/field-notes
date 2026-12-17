@@ -17,7 +17,7 @@ import {
 const TESTER = `coqui_t_ABCDEFGH_MARKERTESTERCODE${'x'.repeat(8)}`;
 const MARKERS = ['MARKERTICKET', 'MARKERTESTERCODE', 'MARKERAPPCHECK', 'MARKERIDTOKEN', 'ticket=', '?'];
 
-test('markers never reach logs, error bodies or close reasons', async () => {
+void test('markers never reach logs, error bodies or close reasons', async () => {
   assert.equal(TESTER.length, 'coqui_t_ABCDEFGH_'.length + 24);
   const rig = makeRig({ random: new MarkedRandom('MARKERTICKET') });
   seedUsers(rig, 'alice');
@@ -80,7 +80,7 @@ test('markers never reach logs, error bodies or close reasons', async () => {
   assert.ok(rig.logger.lines.some((l) => l.includes('/v1/call/ws')));
 });
 
-test('expired tickets and failed upgrades leave no marker in logs', async () => {
+void test('expired tickets and failed upgrades leave no marker in logs', async () => {
   const rig = makeRig({ random: new MarkedRandom('MARKERTICKET') });
   seedUsers(rig, 'alice');
   const response = await callToken(rig);

@@ -21,7 +21,7 @@ const INPUT = {
   testerCodesSalt: '',
 };
 
-test('env config parses and ignores every limit-looking variable', () => {
+void test('env config parses and ignores every limit-looking variable', () => {
   const config = relayConfigFromEnv({
     ...ENV,
     PER_CALLER_DAILY: '99',
@@ -38,13 +38,13 @@ test('env config parses and ignores every limit-looking variable', () => {
   assert.ok(Object.isFrozen(config));
 });
 
-test('tester codes are enabled only by exactly "true"', () => {
+void test('tester codes are enabled only by exactly "true"', () => {
   for (const value of ['TRUE', '1', 'yes', 'true ', undefined]) {
     assert.equal(relayConfigFromEnv({ ...ENV, ALLOW_TESTER_CODES: value }).allowTesterCodes, false);
   }
 });
 
-test('rejects non-wss, wildcard origins, duplicate app ids and bad bases', () => {
+void test('rejects non-wss, wildcard origins, duplicate app ids and bad bases', () => {
   assert.throws(() => createRelayConfig({ ...INPUT, publicWsBase: 'ws://calls.example.test' }), TypeError);
   assert.throws(() => createRelayConfig({ ...INPUT, publicWsBase: 'https://calls.example.test' }), TypeError);
   assert.throws(() => createRelayConfig({ ...INPUT, publicWsBase: 'wss://u:p@calls.example.test' }), TypeError);
@@ -61,7 +61,7 @@ test('rejects non-wss, wildcard origins, duplicate app ids and bad bases', () =>
   assert.doesNotThrow(() => createRelayConfig(INPUT));
 });
 
-test('limits can only be overridden through limitsForTests', () => {
+void test('limits can only be overridden through limitsForTests', () => {
   const limits = { ...DEFAULT_LIMITS, perCallerDaily: 7 };
   assert.equal(createRelayConfig({ ...INPUT, limitsForTests: limits }).limits.perCallerDaily, 7);
   assert.equal(createRelayConfig(INPUT).limits.perCallerDaily, 3);
