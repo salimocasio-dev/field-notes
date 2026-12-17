@@ -2,6 +2,11 @@ import type { TownRoomLayout } from '@coqui/contracts';
 import { box3, box3FromCenter, vec3 } from '../helpers.ts';
 import type { ScenePropPlacement, TownSceneDescriptor } from '../types.ts';
 import {
+  buildBathroomArchitecture,
+  buildBedroomArchitecture,
+  buildPatioArchitecture,
+} from './family-house-architecture.ts';
+import {
   archProp,
   buildFamilyHouseScene,
   byId,
@@ -167,6 +172,7 @@ export function buildFamilyHouseBedroomScene(layout?: TownRoomLayout): TownScene
       hitBox: box3(-0.28, 1.64, -3.26, 0.64, 1.78, -3.02),
       walkTo: null,
     }),
+    ...buildBedroomArchitecture(),
   ];
 
   const bedroomBed = byId(props, 'bedroom_bed_prop');
@@ -209,8 +215,8 @@ export function buildFamilyHouseBedroomScene(layout?: TownRoomLayout): TownScene
       interactionAnchors,
       cameraPos: vec3(0, 6.2, 8.0),
       cameraTarget: vec3(0, 0.6, -0.3),
-      estimatedArchitectureTriangles: 2248,
-      estimatedArchitectureDrawCalls: 11,
+      estimatedArchitectureTriangles: 2416,
+      estimatedArchitectureDrawCalls: 14,
     },
     layout,
   );
@@ -358,11 +364,12 @@ export function buildFamilyHouseBathroomScene(layout?: TownRoomLayout): TownScen
       hitBox: box3(-3.24, 0, -2.96, -1.46, 0.15, -1.14),
       walkTo: null,
     }),
+    ...buildBathroomArchitecture(V_X, V_Y, V_Z),
   ];
 
   const interactionAnchors = indexInteractionAnchors([
     ...props.filter((prop) => prop.walkTo !== null).map((prop) => propAnchor(roomId, prop.id, prop)),
-    propAnchor(roomId, 'bathroom_sink', byId(props, 'bath_vanity_cabinet'), {
+    propAnchor(roomId, 'bathroom_sink', byId(props, 'bath_vanity_sink'), {
       touchAreaId: null,
       itemId: 'item_soap',
       approach: vec3(0.32, 0, -1.78),
@@ -418,8 +425,8 @@ export function buildFamilyHouseBathroomScene(layout?: TownRoomLayout): TownScen
       interactionAnchors,
       cameraPos: vec3(0, 6.2, 7.8),
       cameraTarget: vec3(0, 0.6, -0.3),
-      estimatedArchitectureTriangles: 2648,
-      estimatedArchitectureDrawCalls: 13,
+      estimatedArchitectureTriangles: 2888,
+      estimatedArchitectureDrawCalls: 21,
     },
     layout,
   );
@@ -458,6 +465,8 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
       interactive: true,
     },
   ];
+  const smallBallCenter = vec3(0.4, 0.18, 0.25);
+  const smallBallApproach = vec3(0.42, 0, -0.35);
   const props: ScenePropPlacement[] = [
         glbProp({
           id: 'patio_tree_prop',
@@ -594,7 +603,6 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
           id: 'patio_friend_marker',
           touchAreaId: 'ta_fh_patio_friend',
           itemId: 'item_friend',
-          displayKind: 'easel',
           position: vec3(1.55, 1.48, -3.52),
           surfaceGroup: 'patio_north_wall',
           hitBox: box3FromCenter(1.55, 1.18, -3.52, 0.56, 0.6, 0.16),
@@ -615,22 +623,21 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
           id: 'patio_boy_marker',
           touchAreaId: 'ta_fh_patio_boy',
           itemId: 'item_boy',
-          position: vec3(-1.32, 0.22, -0.22),
-          surfaceGroup: 'patio_boy_spot',
-      hitBox: box3FromCenter(-1.32, 0.0, -0.22, 0.48, 0.48, 0.48),
-      walkTo: vec3(-1.32, 0, -0.82),
-      faceTarget: vec3(-1.32, 0.22, -0.22),
-    }),
+          position: vec3(-4.32, 1.42, 0.15),
+          surfaceGroup: 'patio_west_wall',
+          hitBox: box3(-4.4, 1.12, -0.15, -4.24, 1.72, 0.45),
+          walkTo: vec3(-3.35, 0, 0.15),
+          faceTarget: vec3(-4.32, 1.42, 0.15),
+        }),
+        ...buildPatioArchitecture(smallBallCenter),
   ];
 
   const patioFlower = byId(props, 'patio_flower_prop');
-  const patioBallBig = byId(props, 'patio_ball_big');
-  const smallBallCenter = vec3(0.4, 0.18, 0.25);
-  const smallBallApproach = vec3(0.42, 0, -0.35);
+  const patioSmallBall = byId(props, 'patio_small_ball_sculpt');
   const interactionAnchors = indexInteractionAnchors([
     ...props.filter((prop) => prop.walkTo !== null).map((prop) => propAnchor(roomId, prop.id, prop)),
     propAnchor(roomId, 'patio_flowers', patioFlower),
-    propAnchor(roomId, 'patio_ball_small', patioBallBig, {
+    propAnchor(roomId, 'patio_ball_small', patioSmallBall, {
       touchAreaId: null,
       itemId: 'adj_small',
       approach: smallBallApproach,
@@ -679,7 +686,6 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
         { id: 'patio_planter_sw', minX: -3.82, maxX: -3.08, minZ: 1.88, maxZ: 2.62 },
         { id: 'patio_planter_se', minX: 3.12, maxX: 3.78, minZ: 1.92, maxZ: 2.58 },
         { id: 'patio_ball', minX: -0.62, maxX: 0.12, minZ: -0.12, maxZ: 0.62 },
-        { id: 'patio_boy_marker', minX: -1.58, maxX: -1.06, minZ: -0.48, maxZ: 0.04 },
         {
           id: 'patio_ball_small',
           minX: smallBallCenter.x - 0.18, maxX: smallBallCenter.x + 0.18,
@@ -695,8 +701,8 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
       interactionAnchors,
       cameraPos: vec3(0, 6.4, 8.6),
       cameraTarget: vec3(0, 0.6, -0.3),
-      estimatedArchitectureTriangles: 3000,
-      estimatedArchitectureDrawCalls: 11,
+      estimatedArchitectureTriangles: 3534,
+      estimatedArchitectureDrawCalls: 16,
     },
     layout,
   );

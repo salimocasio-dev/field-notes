@@ -2,6 +2,11 @@ import type { TownRoomLayout } from '@coqui/contracts';
 import { box3, box3FromCenter, canonicalFloorSpace, vec3 } from '../helpers.ts';
 import type { ScenePropPlacement, TownSceneDescriptor } from '../types.ts';
 import {
+  buildFrontPorchArchitecture,
+  buildKitchenArchitecture,
+  buildLivingArchitecture,
+} from './family-house-architecture.ts';
+import {
   archProp,
   buildFamilyHouseScene,
   byId,
@@ -209,6 +214,7 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       size: [0.31, 0.56, 0.68],
       walkTo: null,
     }),
+    ...buildFrontPorchArchitecture(PORCH_Y, FACADE_Z),
   ];
   const npcs = [
     {
@@ -335,10 +341,10 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
           {
             id: 'front_window_alcove',
             wall: 'north',
-            position: vec3(-2.11, 1.86, FACADE_Z + 0.15),
+            position: vec3(-2.11, 1.86, -3.1),
             width: 1.28,
             height: 1.32,
-            hasShutters: true,
+            hasShutters: false,
             touchAreaId: 'ta_fh_front_window',
           },
         ],
@@ -350,7 +356,7 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
           id: 'front_porch_deck',
           minX: -3.6,
           maxX: 3.6,
-          minZ: -2.0,
+          minZ: -3.15,
           maxZ: 0.18,
           y: PORCH_Y,
           rampSouthToY: 0,
@@ -389,8 +395,8 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       interactionAnchors,
       cameraPos: vec3(0, 6.2, 8.2),
       cameraTarget: vec3(0, 0.7, -0.4),
-      estimatedArchitectureTriangles: 3400,
-      estimatedArchitectureDrawCalls: 12,
+      estimatedArchitectureTriangles: 5150,
+      estimatedArchitectureDrawCalls: 23,
     },
     layout,
   );
@@ -560,13 +566,13 @@ export function buildFamilyHouseLivingScene(layout?: TownRoomLayout): TownSceneD
       touchAreaId: 'ta_fh_living_paper',
       itemId: 'item_paper',
       modelId: 'prop_clipboard',
-      position: vec3(-1.52, cTop, 0.06),
+      position: vec3(-1.46, cTop, 0.05),
       targetMaxDim: 0.26,
       surfaceGroup: 'living_coffee_table',
       size: [0.18, 0.26, 0.05],
       walkTo: vec3(-2.04, 0, 0.22),
-      faceTarget: vec3(-1.52, cTop, 0.06),
-      beaconPos: vec3(-1.52, cTop + 0.52, 0.06),
+      faceTarget: vec3(-1.46, cTop, 0.05),
+      beaconPos: vec3(-1.46, cTop + 0.52, 0.05),
     }),
     glbProp({
       id: 'living_chair_prop',
@@ -738,6 +744,7 @@ export function buildFamilyHouseLivingScene(layout?: TownRoomLayout): TownSceneD
       hitBox: box3(-4.13, 1.24, 0.94, -3.99, 1.34, 1.38),
       walkTo: null,
     }),
+    ...buildLivingArchitecture(),
   ];
   const npcs = [
     {
@@ -840,8 +847,8 @@ export function buildFamilyHouseLivingScene(layout?: TownRoomLayout): TownSceneD
       cameraTarget: vec3(0, 0.6, -0.3),
       // Frame the east and west door handles on the 360 × 800 follow camera.
       cameraFov: 61,
-      estimatedArchitectureTriangles: 2672,
-      estimatedArchitectureDrawCalls: 13,
+      estimatedArchitectureTriangles: 2720,
+      estimatedArchitectureDrawCalls: 15,
     },
     layout,
   );
@@ -1298,6 +1305,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           walkTo: vec3(1.59, 0, dtZ - 1.05),
       faceTarget: vec3(2.04, kTop, 0.02),
     }),
+    ...buildKitchenArchitecture(COUNTER_Y),
   ];
 
   const kitchenBanana = byId(props, 'kitchen_banana');
@@ -1352,8 +1360,8 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
       interactionAnchors,
       cameraPos: vec3(0, 6.4, 8.4),
       cameraTarget: vec3(0, 0.6, -0.4),
-      estimatedArchitectureTriangles: 3048,
-      estimatedArchitectureDrawCalls: 13,
+      estimatedArchitectureTriangles: 3156,
+      estimatedArchitectureDrawCalls: 16,
     },
     layout,
   );
