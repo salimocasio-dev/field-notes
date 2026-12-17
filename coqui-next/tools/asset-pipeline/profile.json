@@ -547,5 +547,353 @@
     "p7_s10_u08",
     "p7_s10_u09",
     "p7_s10_u10"
-  ]
+  ],
+  "extendedModels": {
+    "ani_bird_tropical": {
+      "original": "animals/ani_bird_tropical.glb",
+      "input": "original"
+    },
+    "body_casual_tee_walking": {
+      "original": "bodies/body_casual_tee_walking.glb",
+      "input": "original"
+    },
+    "body_coat_medical_walking": {
+      "original": "bodies/body_coat_medical_walking.glb",
+      "input": "original"
+    },
+    "body_formal_dress_walking": {
+      "original": "bodies/body_formal_dress_walking.glb",
+      "input": "original"
+    },
+    "body_formal_suit_walking": {
+      "original": "bodies/body_formal_suit_walking.glb",
+      "input": "original"
+    },
+    "body_hoodie_walking": {
+      "original": "bodies/body_hoodie_walking.glb",
+      "input": "original"
+    },
+    "ext_plaza_fountain": {
+      "original": "exteriors/ext_plaza_fountain.glb",
+      "input": "original"
+    },
+    "hair_long_straight": {
+      "original": "hair/hair_long_straight.glb",
+      "input": "original"
+    },
+    "prop_bandage_box": {
+      "original": "props/prop_bandage_box.glb",
+      "input": "original"
+    },
+    "prop_bills_mail": {
+      "original": "props/prop_bills_mail.glb",
+      "input": "original"
+    },
+    "prop_cake_slice": {
+      "original": "props/prop_cake_slice.glb",
+      "input": "original"
+    },
+    "prop_canned_food": {
+      "original": "props/prop_canned_food.glb",
+      "input": "original"
+    },
+    "prop_cash_register": {
+      "original": "props/prop_cash_register.glb",
+      "input": "original"
+    },
+    "prop_coffee_cup_takeaway": {
+      "original": "props/prop_coffee_cup_takeaway.glb",
+      "input": "original"
+    },
+    "prop_gift_box": {
+      "original": "props/prop_gift_box.glb",
+      "input": "original"
+    },
+    "prop_iced_drink": {
+      "original": "props/prop_iced_drink.glb",
+      "input": "original"
+    },
+    "prop_medicine_bottle": {
+      "original": "props/prop_medicine_bottle.glb",
+      "input": "original"
+    },
+    "prop_menu_board": {
+      "original": "props/prop_menu_board.glb",
+      "input": "original"
+    },
+    "prop_moving_box": {
+      "original": "props/prop_moving_box.glb",
+      "input": "original"
+    },
+    "prop_office_chair": {
+      "original": "props/prop_office_chair.glb",
+      "input": "original"
+    },
+    "prop_onion": {
+      "original": "props/prop_onion.glb",
+      "input": "original"
+    },
+    "prop_paper_grocery_bag": {
+      "original": "props/prop_paper_grocery_bag.glb",
+      "input": "original"
+    },
+    "prop_pastry_case": {
+      "original": "props/prop_pastry_case.glb",
+      "input": "original"
+    },
+    "prop_shirt_stack": {
+      "original": "props/prop_shirt_stack.glb",
+      "input": "original"
+    },
+    "prop_shoebox": {
+      "original": "props/prop_shoebox.glb",
+      "input": "original"
+    },
+    "prop_thermometer": {
+      "original": "props/prop_thermometer.glb",
+      "input": "original"
+    },
+    "veh_bus": {
+      "original": "vehicles/veh_bus.glb",
+      "input": "original"
+    },
+    "veh_car_sedan": {
+      "original": "vehicles/veh_car_sedan.glb",
+      "input": "original"
+    },
+    "veh_food_cart": {
+      "original": "vehicles/veh_food_cart.glb",
+      "input": "original"
+    }
+  },
+  "sceneRooms": {
+    "bank_lobby": {
+      "prop_bills_mail": 2,
+      "prop_cash_register": 1,
+      "prop_clipboard": 1,
+      "prop_moving_box": 1
+    },
+    "beach_shade": {
+      "prop_iced_drink": 1,
+      "prop_shirt_stack": 1,
+      "prop_shoebox": 1
+    },
+    "beach_shore": {},
+    "bus_stop_platform": {
+      "veh_bicycle": 1,
+      "veh_bus": 1,
+      "veh_car_sedan": 1
+    },
+    "clinic_reception": {
+      "prop_bandage_box": 1,
+      "prop_bistro_chair": 1,
+      "prop_clipboard": 2,
+      "prop_folders": 1,
+      "prop_medicine_bottle": 1,
+      "prop_thermometer": 1,
+      "prop_tissue_box": 1
+    },
+    "clothing_shop_interior": {
+      "prop_cash_register": 1,
+      "prop_clothes_rack": 1,
+      "prop_gift_box": 1,
+      "prop_shirt_stack": 1,
+      "prop_shoebox": 1
+    },
+    "colmado_interior": {
+      "prop_apple": 1,
+      "prop_avocado": 1,
+      "prop_banana": 1,
+      "prop_bread": 1,
+      "prop_butter": 1,
+      "prop_cake_slice": 1,
+      "prop_canned_food": 1,
+      "prop_cash_register": 1,
+      "prop_cheese": 1,
+      "prop_coffee_bag": 1,
+      "prop_egg_carton": 1,
+      "prop_glass_juice": 1,
+      "prop_iced_drink": 1,
+      "prop_milk_carton": 1,
+      "prop_moving_box": 1,
+      "prop_onion": 1,
+      "prop_orange": 1,
+      "prop_pastry_case": 1,
+      "prop_rice_bag": 1,
+      "prop_tomato": 1,
+      "prop_water_bottle": 1
+    },
+    "diner_interior": {
+      "prop_iced_drink": 1,
+      "prop_menu_board": 1,
+      "prop_soup_bowl": 1
+    },
+    "family_house_bathroom": {
+      "prop_bucket": 1,
+      "prop_mirror_stand": 1,
+      "prop_mop": 1,
+      "prop_tissue_box": 1,
+      "prop_toothbrush_soap": 2,
+      "prop_trash_bin": 1
+    },
+    "family_house_bedroom": {
+      "prop_alarm_clock": 1,
+      "prop_bed": 1,
+      "prop_blanket_folded": 1,
+      "prop_clothes_rack": 1,
+      "prop_desk_lamp": 1,
+      "prop_lightbulb": 1,
+      "prop_suitcase": 1
+    },
+    "family_house_front": {
+      "ani_coqui": 1,
+      "ani_dog": 1,
+      "body_cardigan_walking": 1,
+      "body_casual_skirt_walking": 1,
+      "ext_sidewalk_planter": 2,
+      "hair_bun": 1,
+      "hair_wavy_mid": 1,
+      "prop_bistro_chair": 2,
+      "prop_dining_table": 1,
+      "prop_glass_juice": 1,
+      "prop_houseplant": 1,
+      "prop_water_bottle": 1
+    },
+    "family_house_kitchen": {
+      "body_apron_walking": 1,
+      "body_work_shirt_walking": 1,
+      "hair_bun": 1,
+      "hair_side_part": 1,
+      "prop_apple": 1,
+      "prop_avocado": 1,
+      "prop_banana": 1,
+      "prop_bistro_chair": 2,
+      "prop_bread": 1,
+      "prop_broom": 1,
+      "prop_butter": 1,
+      "prop_cheese": 1,
+      "prop_coffee_bag": 1,
+      "prop_cooking_pot": 1,
+      "prop_cutlery": 3,
+      "prop_dining_table": 1,
+      "prop_egg_carton": 1,
+      "prop_fridge": 1,
+      "prop_frying_pan": 1,
+      "prop_milk_carton": 1,
+      "prop_mug": 1,
+      "prop_orange": 1,
+      "prop_plate": 1,
+      "prop_rice_bag": 1,
+      "prop_serving_tray": 1,
+      "prop_soup_bowl": 1,
+      "prop_stove": 1,
+      "prop_tomato": 1,
+      "prop_trash_bin": 1
+    },
+    "family_house_living": {
+      "ani_cat": 1,
+      "body_casual_skirt_walking": 1,
+      "body_work_shirt_walking": 1,
+      "hair_side_part": 1,
+      "hair_wavy_mid": 1,
+      "prop_bistro_chair": 1,
+      "prop_clipboard": 1,
+      "prop_desk_lamp": 1,
+      "prop_dining_table": 1,
+      "prop_fan": 1,
+      "prop_folders": 1,
+      "prop_houseplant": 1,
+      "prop_keys": 1,
+      "prop_laptop": 1,
+      "prop_phone": 1,
+      "prop_radio": 1,
+      "prop_sofa": 1,
+      "prop_umbrella_stand": 1
+    },
+    "family_house_patio": {
+      "ani_cat": 1,
+      "ani_coqui": 1,
+      "ani_dog": 1,
+      "body_child_walking": 1,
+      "ext_park_bench": 1,
+      "ext_sidewalk_planter": 2,
+      "ext_tree_shade": 1,
+      "hair_ponytail": 1,
+      "prop_houseplant": 2,
+      "veh_bicycle": 1
+    },
+    "garage_bay": {
+      "prop_bills_mail": 1,
+      "prop_clipboard": 1,
+      "prop_folders": 1,
+      "prop_keys": 1,
+      "prop_suitcase": 1,
+      "veh_car_sedan": 1
+    },
+    "home_doorstep": {
+      "prop_bills_mail": 1,
+      "prop_keys": 1,
+      "prop_phone": 1,
+      "veh_car_sedan": 1
+    },
+    "home_kitchen": {
+      "prop_bread": 1,
+      "prop_coffee_bag": 1,
+      "prop_cooking_pot": 1,
+      "prop_fridge": 1,
+      "prop_stove": 1,
+      "prop_trash_bin": 1,
+      "prop_water_bottle": 1
+    },
+    "home_living": {
+      "prop_bed": 1,
+      "prop_bistro_chair": 1,
+      "prop_desk_lamp": 1,
+      "prop_dining_table": 1,
+      "prop_fan": 1,
+      "prop_keys": 1,
+      "prop_moving_box": 1,
+      "prop_sofa": 1
+    },
+    "park_grounds": {
+      "ani_bird_tropical": 2,
+      "prop_bread": 1,
+      "prop_houseplant": 1
+    },
+    "park_path": {
+      "ani_cat": 1,
+      "ani_dog": 1,
+      "ext_park_bench": 1,
+      "ext_tree_shade": 1
+    },
+    "pharmacy_counter": {
+      "prop_bandage_box": 1,
+      "prop_clipboard": 1,
+      "prop_medicine_bottle": 2,
+      "prop_paper_grocery_bag": 1,
+      "prop_thermometer": 1,
+      "prop_toothbrush_soap": 2
+    },
+    "plaza_square": {
+      "ext_park_bench": 1,
+      "ext_plaza_fountain": 1,
+      "ext_street_lamp": 1,
+      "ext_tree_shade": 1,
+      "prop_houseplant": 1,
+      "prop_iced_drink": 1,
+      "prop_menu_board": 1,
+      "prop_radio": 1,
+      "veh_food_cart": 1
+    },
+    "workplace_office": {
+      "prop_alarm_clock": 1,
+      "prop_clipboard": 1,
+      "prop_coffee_cup_takeaway": 1,
+      "prop_desk_lamp": 1,
+      "prop_folders": 1,
+      "prop_laptop": 1,
+      "prop_office_chair": 1,
+      "prop_phone": 1
+    }
+  }
 }

@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspectInput, inspectModel } from "./glb.ts";
 import type { Geometry } from "./glb.ts";
-import { digest, encode, expect, fingerprint, integer, json, list, manifestRoot, object, outsideRepo, parseFingerprint, read, string } from "./io.ts";
+import { digest, encode, encodeManifest, expect, fingerprint, integer, json, list, manifestRoot, object, outsideRepo, parseFingerprint, read, string } from "./io.ts";
 import type { Fingerprint } from "./io.ts";
-import { models, mobile } from "./profile.ts";
+import { extendedModels, models, mobile } from "./profile.ts";
 
 export const modelLedgerPath = `${manifestRoot}model-provenance.json`;
 export const optimizerRelease = "gltfpack 1.0";
@@ -82,7 +82,7 @@ export function optimize(gltfpack: string, originalRoot: string, spikeRoot: stri
   const scratch = mkdtempSync(join(outsideRepo(tmpdir()), "coqui-optimize-"));
   const binaries = new Map<string, Buffer>();
   try {
-    const rows = models.map((model): ModelRow => {
+    const optimizeModel = (model: Model): ModelRow => {
       try {
         const original = read(originalRoot, model.original);
         const input = model.input === "spike" ? read(spikeRoot, `${model.id}.glb`) : original;
@@ -103,20 +103,19 @@ export function optimize(gltfpack: string, originalRoot: string, spikeRoot: stri
       } catch (cause) {
         throw new Error(`Optimization failed for ${model.id}`, { cause });
       }
-    });
-    return { ledger: { schemaVersion: 1, optimizer: settings(), optimizerBuildSha256, models: rows }, binaries };
+    };
+    const ledger = { schemaVersion: 1, optimizer: settings(), optimizerBuildSha256,
+      models: models.map(optimizeModel), extendedModels: extendedModels.map(optimizeModel) };
+    return { ledger, binaries };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
 }
 
-export function parseLedger(bytes: Buffer): ModelRow[] {
-  const ledger = object(json(bytes), "model ledger");
-  expect(ledger["schemaVersion"] === 1 && encode(ledger["optimizer"]).equals(encode(settings())), "Model ledger has stale optimizer settings");
-  expect(optimizerExecutables.has(string(ledger["optimizerBuildSha256"], "optimizer build SHA-256")), "Model ledger has an unpinned optimizer executable");
-  const rows = list(ledger["models"], "model rows");
-  expect(rows.length === models.length, "Incomplete model provenance");
-  return models.map((model, position) => {
+function parseRows(value: unknown, expected: Model[]): ModelRow[] {
+  const rows = list(value, "model rows");
+  expect(rows.length === expected.length, "Incomplete model provenance");
+  return expected.map((model, position) => {
     const row = object(rows[position], "model row");
     const id = string(row["id"], "model id");
     expect(id === model.id, `Expected model provenance for ${model.id}`);
@@ -140,6 +139,18 @@ export function parseLedger(bytes: Buffer): ModelRow[] {
       `Body must retain its rig, animation and triangle count: ${id}`);
     return { id, original, input, inputTriangles, output, triangles, textures, namedNodes, joints, animations };
   });
+}
+
+export function parseLedger(bytes: Buffer) {
+  const ledger = object(json(bytes), "model ledger");
+  const { schemaVersion, optimizer, optimizerBuildSha256 } = ledger;
+  expect(schemaVersion === 1 && encode(optimizer).equals(encode(settings())), "Model ledger has stale optimizer settings");
+  expect(optimizerExecutables.has(string(optimizerBuildSha256, "optimizer build SHA-256")), "Model ledger has an unpinned optimizer executable");
+  const starter = parseRows(ledger["models"], models);
+  const extended = parseRows(ledger["extendedModels"], extendedModels);
+  // Preserve M16's original serialized ledger digest independently of optional models.
+  const starterLedger = encodeManifest({ schemaVersion, optimizer, optimizerBuildSha256, models: starter }, ["models"]);
+  return { starter, extended, starterLedger };
 }
 
 export function checkModel(row: ModelRow, bytes: Buffer): void {

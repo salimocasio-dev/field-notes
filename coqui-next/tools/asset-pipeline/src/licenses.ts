@@ -9,7 +9,7 @@ const meshy = "LicenseRef-Coqui-Meshy-Paid-Output";
 const meshyText = "Coquí’s owner identifies these models as outputs created on a paid Meshy plan for commercial use. Paid subscribers retain ownership of qualifying private outputs, subject to Meshy’s terms and rights in any input materials. This records the project's provenance and grants no public redistribution permission.";
 const noAssertion = "NOASSERTION";
 
-interface Component {
+export interface Component {
   id: string;
   name: string;
   license: string;
@@ -90,8 +90,16 @@ export function identify(asset: Asset): AssetDigest {
   return { path: asset.path, component: asset.component, ...fingerprint(asset.bytes) };
 }
 
-export function spdx(inventory: AssetDigest[]) {
-  const packages = components.map((entry) => {
+interface ReleaseSpdx {
+  name: string;
+  components: Component[];
+  bundled: ReadonlyMap<string, readonly string[]>;
+}
+
+export function spdx(inventory: AssetDigest[], release?: ReleaseSpdx) {
+  const all = [...components, ...(release?.components ?? [])];
+  const name = release?.name ?? "Coqui Town starter asset provenance";
+  const packages = all.map((entry) => {
     const assets = inventory.filter((item) => item.component === entry.id);
     const analyzed = assets.length > 0;
     return {
@@ -112,7 +120,7 @@ export function spdx(inventory: AssetDigest[]) {
     };
   });
   const sourceFiles = inventory.map((asset) => {
-    const component = components.find((item) => item.id === asset.component);
+    const component = all.find((item) => item.id === asset.component);
     expect(component, `Missing SPDX component for ${asset.path}`);
     const SPDXID = "SPDXRef-File-" + digest(Buffer.from(asset.path));
     return {
@@ -131,7 +139,7 @@ export function spdx(inventory: AssetDigest[]) {
     spdxVersion: "SPDX-2.3",
     dataLicense: "CC0-1.0",
     SPDXID: "SPDXRef-DOCUMENT",
-    name: "Coqui Town starter asset provenance",
+    name,
     documentNamespace: `https://spdx.org/spdxdocs/coqui-town-starter-${id}`,
     creationInfo: { created: "2026-12-16T00:00:00Z", creators: ["Organization: Coqui", "Tool: @coqui/asset-pipeline-0.0.0"] },
     packages,
@@ -147,6 +155,10 @@ export function spdx(inventory: AssetDigest[]) {
       }),
       ...["meshoptimizer", "libwebp", "basis-universal"].map((id) => ({
         spdxElementId: `SPDXRef-Package-${id}`, relationshipType: "BUILD_TOOL_OF", relatedSpdxElement: "SPDXRef-Package-models",
+      })),
+      ...sourceFiles.flatMap(({ SPDXID }, index) => (release?.bundled.get(inventory[index]?.path ?? "") ?? []).map((id) => {
+        expect(all.some((component) => component.id === id), `Unknown bundled SPDX component: ${id}`);
+        return { spdxElementId: SPDXID, relationshipType: "GENERATED_FROM", relatedSpdxElement: `SPDXRef-Package-${id}` };
       })),
     ],
     hasExtractedLicensingInfos: [{ licenseId: meshy, name: "Coqui paid Meshy output terms", extractedText: meshyText, seeAlsos: [meshyTerms, meshyOwnership] }],
