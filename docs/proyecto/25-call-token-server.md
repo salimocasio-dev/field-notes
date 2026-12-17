@@ -1,101 +1,187 @@
 # Call-token server: design page
 
-Written Nov 26 2026 for story `#248` (Epic `#238`, "Danny is safe before outsiders call"; under `#3` Danny calls; splits out the call-token half of `#72`). No code and no spend in this story; defines the server design and HTTP contract for `#249` (`CallSession` signed link).
+Written Nov 26 2026 for story `#248` (Epic `#238`, "Danny is safe before outsiders call"). **Revised Dec 17 2026 for story `#1603` (M32, migration epic `#1571`)** so phones can call Danny safely without touching Danny's ElevenLabs lock. No code and no spend in this story. This page is the security design that `#1604` (M33, the call server in `coqui-next/services/call-relay/`) and `#1605` (M34, the phone call client) build from. **Salim approves this page before M33 starts.**
 
-**Current state today:** In [`call_session.dart`](../../coqui/packages/core/coqui_platform/lib/src/call/call_session.dart#L110-L129), the browser calls ElevenLabs directly using the public `agentId` (`agent_3301m795q3xtfpx8c99zc0s870vm`) and client-supplied `dynamicVariables` (`place`, `job`, `words_open`, `words_heard`, `minutes`, `opening`). Any outsider can inspect those values, send arbitrary prompts via dynamic variables, or run up ElevenLabs credits.
+## What changed on Dec 17, in one paragraph
 
----
-
-## 1. Serverless Host, Monthly Cost, and Account Ownership
-
-### Host choice
-
-- **Primary compute:** **Cloudflare Workers** paired with **SQLite-backed Durable Objects** (for atomic per-caller daily cap counters, single-use call tickets, and the thin WebSocket handshake relay) and **Workers KV** (or Durable Object SQLite) for hashed revocable tester codes.
-- **Course metadata:** Place names, call briefs, and per-place focus vocabulary are bundled as a small (~50 KB) immutable JSON snapshot at deploy time — zero runtime fetch from GitHub Pages.
-
-### Why Cloudflare Workers (and why a thin WebSocket relay is required)
-
-- **ElevenLabs `get-signed-url` limitation:** Verified against `@elevenlabs/client@1.25.0` ([`lib.iife.js`](../../coqui/packages/core/coqui_platform/assets/elevenlabs/lib.iife.js)) and ElevenLabs' `GET /v1/convai/conversation/get-signed-url` API: `get-signed-url` accepts `agent_id`, `branch_id`, `version_id`, `environment`, and `include_conversation_id` — it does **not** accept `dynamic_variables`. ElevenLabs' Conversation Initiation Client Data webhook fires only for inbound telephony/messaging channels, not SDK WebSocket sessions.
-- **Why raw signed URLs are not enough:** Handing a raw `wss://api.elevenlabs.io/...` signed URL directly to the browser would still allow a modified client to send its own `conversation_initiation_client_data` frame (tampering with `dynamic_variables` or `conversation_config_override`).
-- **Ticket + thin WebSocket relay flow:**
-  1. `POST /v1/call-token` validates the caller, atomically checks and reserves pending concurrency + daily slots (per-caller and global Durable Objects, 60-second alarm TTL), builds the server-authored `dynamic_variables`, mints a single-use 60-second ticket, and returns `signedUrl` pointing to `wss://<call-api-host>/v1/call/ws?ticket=<opaque-ticket>`.
-  2. When the client opens that WebSocket, the Worker consumes the ticket, fetches the short-lived ElevenLabs signed URL server-side (`include_conversation_id=true`), and opens the upstream WebSocket to ElevenLabs (sending the allowlisted `Origin` header and `Sec-WebSocket-Protocol: convai`). Once upstream connects, the Worker promotes the pending reservation into a confirmed daily count and active call lease; if the ticket expires (60 s) or upstream fails before connect, the pending reservation is atomically released.
-  3. The Worker **replaces** the client's initial `conversation_initiation_client_data` frame with the server-authored `dynamic_variables` — stripping any client-supplied `dynamic_variables`, `conversation_config_override`, or `custom_llm_extra_body`.
-  4. The Worker enforces a hard per-call server-side duration ceiling of `maxDurationSeconds = min(420, (minutos + 2) * 60)` (240 s for 2-minute calls; 420 s for 5–6 minute calls, matching `maxAtSeconds = 420` in `call_controller.dart`) plus a **15-second grace window** (up to 435 s) for Danny's closing line before hard socket close, and transparently proxies frames bidirectionally.
-- **Cost & ecosystem fit vs. Google Cloud Run:** Unlike Cloud Run (where an active 7-minute WebSocket bills container vCPU/RAM for full wall-clock duration), Cloudflare Workers enforces no wall-clock WebSocket timeout and bills CPU/DO activity only when handling events. It also aligns with Cloudflare as the leading candidate host for static hosting (`#76`) and R2 recordings (`#265`), while staying cleanly decoupled from both.
-- **Future-proofing:** If ElevenLabs later adds server-bound `dynamic_variables` to `get-signed-url`, the Worker can return ElevenLabs' direct `wss://api.elevenlabs.io/...` URL with zero changes to `#249`'s client contract.
-
-### Monthly cost (hosting only)
-
-> ElevenLabs voice credits are billed separately at ~650 credits/min (~$6.50/hr per [`05-build-and-tools.md`](05-build-and-tools.md)).
-
-| Stage | Traffic assumption | Plan & monthly hosting cost | Notes |
-| :--- | :--- | :--- | :--- |
-| **Early testers** (5–20 testers) | ~10–30 calls/day (~300–900 calls/mo) | **Workers Free: $0/month** *(or Workers Paid $5/mo if needed)* | Free includes 100,000 Worker req/day, 100,000 SQLite DO req/day, 13,000 DO GB-s/day, 1,000 KV writes/day. **Operational note:** Free caps standard Worker CPU at **10 ms/invocation**. Minting `POST /v1/call-token` uses ~1–2 ms, but a 7-minute relayed voice WebSocket (~1,500–4,200 audio frames) can hit the 10 ms Free CPU cap. Test on Free ($0) first and upgrade to **Workers Paid ($5/month flat base)** if 7-minute calls hit CPU limits, and **always before public launch**. |
-| **Small launch** | 100 active callers/day (~3,000 calls/mo, avg 5 min) | **~$5–$7/month** | Workers Paid $5 base covers 10M Worker reqs, 30M CPU-ms (30 s default / up to 5 min CPU per invocation), 1M DO reqs, 400k DO GB-s, 10M KV reads / 1M KV writes; minor DO message overages at $0.15/M requests depending on frame batching. |
-| **Growing launch** | 1,000 active callers/day (~30,000 calls/mo, avg 5 min) | **~$15–$35/month** | Workers Paid base + DO request/duration overages; negligible compared to ElevenLabs voice credits at that scale. |
-
-Per Salim's no-spend rule, no Cloudflare account or $5/month Paid plan is created without Salim's explicit yes first.
-
-### Account ownership & secrets hygiene
-
-Aligns with Salim's open personal-vs-Maryland-LLC decision (`00 READ FIRST`, Page 19 section 6):
-
-| Option | Trade-off | Migration path |
-| :--- | :--- | :--- |
-| **Option A (Personal Cloudflare now, move to LLC before paid subscriptions)** | Unblocks early testers immediately at $0/month without waiting 1–2 months for Maryland LLC + D-U-N-S paperwork. | Worker is 100% infrastructure-as-code in Git (`wrangler.toml`), so moving to an LLC Cloudflare account before paid subscriptions is a clean redeploy + secret re-entry with zero lock-in. |
-| **Option B (Wait for Maryland LLC Cloudflare account)** | Keeps every cloud resource under the LLC from day one. | Delays tester cut-over until incorporation completes. |
-
-- **Secrets hygiene:** `ELEVENLABS_API_KEY`, `TESTER_CODES_SALT`, `ALLOWED_ORIGINS`, and (post-`#70`) `SESSION_JWT_PUBLIC_KEY` live exclusively in Cloudflare Worker Secrets — never in Git, Flutter builds, or Google Drive.
+The Nov 26 version had our server open the ElevenLabs agent connection and send the website's address (`Origin: https://salimocasio-dev.github.io`) on behalf of phones. That is origin spoofing: it pretends a phone is the website, so it quietly goes around the origin lock that only Salim may change. It is withdrawn. Phones now **never** connect to Danny's ElevenLabs agent. They talk only to our call server, which proves who is calling and which app is calling with Google's own checks (Firebase Auth and Firebase App Check), enforces tighter limits than the agent's, and uses ElevenLabs only through its voice APIs with a restricted key. Danny's agent settings stay exactly as they are.
 
 ---
 
-## 2. Caller Authentication: Before `#70` and After `#70`
+## 1. What Salim decided
 
-The API uses one stable HTTP header (`Authorization: Bearer <credential>`) backed by a pluggable server-side verifier so `#249` does not change when accounts launch.
+- *(Standing rule, `AGENTS.md` guardrail 4)* No AI changes Danny's ElevenLabs allowlist, origin lock or rate limits.
+- *(Dec 15 2026, [page 41](41-dynamic-town-quests.md))* Google Cloud is the backend: Cloud Run, Firestore, Firebase Auth. This replaces the Cloudflare Worker host of the Nov 26 version.
+- *(Dec 16 2026)* Danny calls in the TypeScript app run on our own pipeline. ElevenLabs is the only voice company: it speaks Danny's lines and turns the learner's speech into text. The ElevenLabs agent product is not used for the new app. Danny's voice can be any Puerto Rican one. That pipeline's own design (turns, rules, test) is a separate page, still a draft.
+- *(Dec 16 2026)* No paid call runs without his yes and the amount.
 
-| Aspect | Phase 1: Pre-`#70` (Adult Early Testers 18+ per ElevenLabs ToS & `#250`) | Phase 2: Post-`#70` (Public Launch & Subscriptions) |
-| :--- | :--- | :--- |
-| **Credential** | Revocable per-person tester code issued out-of-band by Salim: `coqui_t_<8-char-id>_<24-char-random>`. | Short-lived signed user session **JWT** (Ed25519 / ES256, 15–60 min TTL) issued by `#70`'s account service. |
-| **Server verification** | Stores only `SHA-256(TESTER_CODES_SALT \|\| code)` -> `{ callerId, label, active, dailyLimitOverride?, expiresAt, createdAt }`. Plaintext codes are never stored on the server or committed to Git. | Verifies signature against `SESSION_JWT_PUBLIC_KEY`, plus `iss`, `aud`, `exp`, and `sub` (`callerId = "user:<sub>"`). |
-| **Caller identity** | Stable opaque `callerId` (e.g., `tester:salim`, `tester:01`) so daily caps bind to the person, not browser `localStorage`. | `callerId = "user:<sub>"`. |
-| **Entitlement check** | Any active tester code is permitted (within daily caps). | **Bridge to `#72`:** Verifies caller holds `Plan.courseAndCalls` ([`entitlements.dart`](../../coqui/packages/core/coqui_contracts/lib/src/entitlements.dart)) from a server-verified claim or entitlement store synced from Apple/Google/web billing — never client flags. `Plan.free` or `Plan.course` returns `403 plan_required`. |
-| **Revocation & migration** | Flipping `active: false` (or deleting the hash) revokes one tester immediately without affecting others or ElevenLabs keys. Stored locally on device (`shared_preferences` / `localStorage`) after one-time entry; never compiled into public web assets. | `coqui_t_*` and JWT verifiers can coexist briefly during rollout, then tester codes are disabled via `ALLOW_TESTER_CODES=false`. |
-
-### Origin and platform rules
-
-- **Web clients:** Strict CORS + exact `Origin` header match against `ALLOWED_ORIGINS` (no wildcard `*`). Unlisted origins receive `403 origin_not_allowed`.
-- **Native phones (iOS / Android):** Authenticate with `Authorization: Bearer <credential>` (no browser `Origin` header). The Worker supplies the allowlisted `Origin` header on its upstream ElevenLabs connection so phones work without weakening ElevenLabs' origin lock.
-  - **Trade-off & mitigation:** Because native iOS/Android clients omit the browser `Origin` header, a leaked tester code could be replayed from a non-browser script until revoked. This is mitigated now by per-person revocable hashed codes plus atomic 3/day and 1-concurrent caps, with **App Check / Play Integrity / DeviceCheck** tracked as a pre-store-launch follow-up.
-- **No anonymous calls:** Missing or invalid credentials always return `401`.
+Everything else on this page is an AI design choice, marked **(AI choice)**, for Salim to approve.
 
 ---
 
-## 3. Server-Side Course Lookup, Dynamic Variables, and HTTP Contract for `#249`
+## 2. What the provider says (checked Dec 17 2026)
 
-**Core rule:** The server — **never the app** — fills all six dynamic variables (`place`, `job`, `opening`, `minutes`, `words_open`, `words_heard`) and selects `agentId`, reading from its deploy-bundled, read-only course snapshot generated from repo data:
+From ElevenLabs' own documentation. Nothing here was tested with a live call or key.
 
-- **Places & names:** [`historia/datos/curso.json`](../../historia/datos/curso.json) (`lugares`: `id` -> `nombre`, ordered `cuentos`; staged stories not in `curso.json` are excluded, matching [`coqui/AGENTS.md`](../../coqui/AGENTS.md)).
-- **Calls:** [`historia/datos/llamadas.json`](../../historia/datos/llamadas.json) and promoted multi-call data from `#6` ([`llamadas.json`](../../coqui/packages/core/coqui_content/data/llamadas.json), supporting both legacy single-object entries and multi-call arrays: `id`, `placeId`, `job`, `opening`, `minutos`, per-language `agentId`).
-- **Per-place focus vocabulary (`placeVocab[placeId]`):** Ordered deduplicated `focus_words` of that place's stories in `curso.json` order (matching `CallController._loadWords()` in [`call_controller.dart`](../../coqui/packages/features/feature_speaking/lib/src/call_controller.dart#L260-L281)).
-
-### Dynamic variable ownership
-
-| Variable | Server source & rules |
+| Fact | Source |
 | :--- | :--- |
-| `place` | Strictly `places[placeId].name` (e.g., `"La casa"`). |
-| `job` | Strictly `calls[placeId][callId].job`. |
-| `opening` | Strictly `calls[placeId][callId].opening`. |
-| `minutes` | Strictly `String(calls[placeId][callId].minutos)`, clamped server-side to `1..7`. |
-| `words_open` & `words_heard` | **Default (when omitted by client, matching today's `CallController.start()`):** `words_open` = all canonical words in `placeVocab[placeId]` joined by `", "`; `words_heard` = `""`.<br>**Optional learner word-set selectors (`wordsOpen`, `wordsHeard` arrays in request):** Server normalizes each token using the language's rules, **intersects strictly** against `placeVocab[placeId]`, and emits ONLY the **server's canonical spelled strings** (never echoing raw client text). Unknown words, out-of-place words, punctuation/prompt-injection strings, and control characters are silently dropped. Deduplicated in canonical course order; disjoint (if in both, kept in `words_open` only); **capped at 80 words per list and 1,200 UTF-8 characters per formatted string**. If validated `words_open` is empty, falls back to the place's full canonical `placeVocab[placeId]`. Once `#70` ships server-backed `ProgressStore`, the server can read learner word progress directly and ignore client word arrays. |
+| An agent uses **one** sign-in method: signed URLs (`enable_auth`) **or** an allowlist. ElevenLabs says not to configure both on the same agent. | [Agent authentication](https://elevenlabs.io/docs/eleven-agents/customization/authentication) |
+| The allowlist compares the connecting request's origin with up to 10 hostnames, exact match only. | same page |
+| A signed URL is valid for 15 minutes; a call already open keeps going after that. ElevenLabs says signed URLs only prove the request came from an authorised source, so per-user limits are the app's job. | same page |
+| API keys can be restricted three ways: which endpoints they may use (scope), a credit quota, and IP allowlisting. Keys start restricted. | [API keys](https://elevenlabs.io/docs/overview/administration/workspaces/api-keys), [API authentication](https://elevenlabs.io/docs/api-reference/authentication) |
+| Short-lived single-use tokens exist for some endpoints, for client-side use, including realtime speech-to-text. | [API authentication](https://elevenlabs.io/docs/api-reference/authentication), [client-side realtime transcription](https://elevenlabs.io/docs/eleven-api/guides/how-to/speech-to-text/realtime/client-side-streaming) |
 
-### Exact HTTP Contract for `#249`
+What the docs do **not** say, so this design does not depend on it:
 
-- **Endpoint:** `POST https://<call-api-host>/v1/call-token`
-  - URL is injected at build time via `--dart-define=COQUI_CALL_TOKEN_URL=...` (never hardcoded to a public GitHub Pages URL).
-- **Headers:** `Content-Type: application/json`, `Authorization: Bearer <credential>`
+- how the agent treats a connection with no `Origin` header, or what the dashboard's "require origin header" switch does exactly;
+- whether a client holding a signed URL can still send its own dynamic variables or overrides.
 
-**Request JSON:**
+### What follows from that
+
+The Nov 26 plan was to switch Danny's agent to signed URLs **and** keep the allowlist on. The provider says not to combine them, and the phones' app origins (`capacitor://localhost` on iPhone, `https://localhost` on Android) are not on the allowlist. So the agent can serve phones only by (a) sending a forged `Origin`, (b) adding `localhost` origins to the allowlist, which would let any page on any developer's `localhost` call Danny, or (c) dropping the allowlist for signed URLs. (a) is spoofing, and (b) and (c) change Danny's lock, which only Salim may do. **So the phones do not use the agent at all.** (AI choice, following from Salim's Dec 16 decision.)
+
+---
+
+## 3. Danny's ElevenLabs agent: no change
+
+Target agent: **`Coquí – Danny v2`** (`agent_3301m795q3xtfpx8c99zc0s870vm`). Every setting stays exactly as it is today:
+
+| Setting | Stays |
+| :--- | :--- |
+| Allowlist | exactly `salimocasio-dev.github.io` |
+| Origin lock (origin header required) | on |
+| Authentication (`enable_auth`) | as today (off); not switched on |
+| Daily call limit | 15 a day |
+| Concurrent calls | 2 |
+| Overrides | off |
+
+The agent keeps serving only the live Flutter website from that address, until the Flutter app is retired (M40–M42). What happens to the agent after that is Salim's call. No phone, no TypeScript build and no server of ours connects to it, and nothing of ours ever sends `Origin: https://salimocasio-dev.github.io` from a server.
+
+---
+
+## 4. How a phone call is set up
+
+```text
+Phone app ──(1) POST /v1/call-token ──────────────▶ Call server (Cloud Run)
+          Authorization: Bearer <Firebase ID token>    checks who, which app, limits
+          X-Firebase-AppCheck: <limited-use token>      ◀── 60-second single-use ticket
+Phone app ──(2) WSS /v1/call/ws?ticket=<ticket> ───▶ Call server
+                                                       ──(3) ElevenLabs speech-to-text
+                                                       ──(3) ElevenLabs text-to-speech
+                                                       (restricted API key, server only)
+```
+
+1. The app asks for a call with its sign-in and app proof (section 5). The server checks the limits (section 6), reserves a slot, and returns a single-use ticket that lasts 60 seconds.
+2. The app opens the call socket on **our** server with that ticket.
+3. Only the server talks to ElevenLabs, through its speech-to-text and text-to-speech APIs, with a key no app ever sees. These APIs are opened with the key, not with an origin, so the server never sends an `Origin` header and never claims to be the website.
+
+The turn-by-turn rules (what Danny may say, how pauses work) belong to the pipeline design page, not here. This page owns who may call, how often, and for how long.
+
+### The ElevenLabs key (AI choice)
+
+- One key only for the call server, separate from every other key.
+- **Scope:** speech-to-text and text-to-speech only. No agents, no voice editing, no workspace settings.
+- **Credit quota:** set on the key, so ElevenLabs itself stops spend if our limits ever fail. Salim picks the number.
+- **IP allowlisting:** only if Salim's plan offers it and the server gets a fixed outgoing address; not required.
+- Kept in Google Secret Manager. Never in Git, an app build, Drive, a log or the board.
+- Salim creates the key himself. No AI creates or holds it.
+- ElevenLabs' single-use tokens would let a phone send its audio to realtime speech-to-text directly. Version 1 does not do that: keeping the audio on our server is what lets the server enforce call length and turns. Changing it needs this page revised first.
+
+---
+
+## 5. Who is calling, and from which app
+
+Every `POST /v1/call-token` must pass **all three** checks. Each one is verified on the server against the provider's own keys, never trusted from the app.
+
+### 5.1 Who: the person
+
+| | Before accounts ship | After accounts ship |
+| :--- | :--- | :--- |
+| **Credential** (`Authorization: Bearer …`) | A revocable tester code Salim gives each adult tester (18+): `coqui_t_<8-char id>_<24-char random>` | A Firebase Auth ID token |
+| **Server check** | Looks up `SHA-256(TESTER_CODES_SALT ‖ code)` in Firestore: `{ callerId, active, expiresAt }`. Plain codes are never stored. There is no per-code limit override: every live credential, Salim's included, gets 3 calls a day. | Firebase Admin `verifyIdToken(token, checkRevoked = true)`: Google's signature, project, issuer, expiry, and not revoked. |
+| **Caller id** | `tester:<id>` | `user:<uid>` |
+| **Turning it off** | `active: false` stops one tester at once | Revoke the user's tokens or disable the account |
+
+Tester codes are switched off (`ALLOW_TESTER_CODES=false`) once accounts ship. Missing or bad credentials always get `401`. There are no anonymous calls.
+
+### 5.2 Which app: Firebase App Check (AI choice)
+
+A browser's `Origin` header proves nothing from a phone: any script can write any origin. On phones the proof that the request comes from **our** unmodified app is Firebase App Check:
+
+| Platform | App Check provider |
+| :--- | :--- |
+| iPhone | App Attest |
+| Android | Play Integrity |
+| Web (TypeScript build) | reCAPTCHA Enterprise |
+
+- The app sends a **limited-use** App Check token in `X-Firebase-AppCheck`.
+- The server calls Firebase Admin `verifyToken(token, { consume: true })` and refuses a token that is invalid, expired, for another project, or `alreadyConsumed`. So a copied token works once at most ([Firebase: verify App Check tokens from a custom backend](https://firebase.google.com/docs/app-check/custom-resource-backend)).
+- The token's subject is the Firebase app id. The server keeps an allowlist of exactly three app ids: the iPhone app, the Android app and the web app.
+- Firebase marks this replay protection as beta. If it changes, the token is still verified, and section 6's limits still hold.
+- Debug tokens exist only in a separate development Firebase project, never in production.
+- **Required verdicts** (set in Firebase's App Check settings): on Android, Play Integrity must report the app as recognised by Play **and** the device as meeting device integrity (Firebase does not require the device verdict by default); on iPhone, App Attest (which does not run on simulators, so simulators use the development project); on the web, a reCAPTCHA Enterprise score threshold.
+- **What App Check does not promise:** the web check is a risk score, not proof, and no provider makes a determined attacker impossible. App Check raises the cost of abuse; the hard wall is section 6's limits and the key's credit quota.
+
+### 5.3 Where from: the request's origin
+
+The phone apps run inside a web view, so their requests do carry an origin. The server accepts exactly these, and each must match its App Check app id:
+
+| Origin | Must come with the App Check app id of |
+| :--- | :--- |
+| `https://salimocasio-dev.github.io` (and the production web address once chosen) | the web app |
+| `capacitor://localhost` | the iPhone app |
+| `https://localhost` | the Android app |
+
+Anything else, or a mismatch, gets `403 origin_not_allowed`. No wildcards. A request with no origin at all is refused too. This list is **our server's** list. It is not Danny's ElevenLabs allowlist, and it is never copied into ElevenLabs.
+
+### 5.4 The call socket
+
+- `WSS /v1/call/ws?ticket=<ticket>`. A browser socket cannot send headers, so the ticket is in the address.
+- **The ticket alone does not open a call.** Within 5 seconds of the socket opening, the app's first message must be `{ "type": "auth", "credential": "<same credential as section 5.1>", "appCheck": "<a new limited-use App Check token>" }`. The server checks both exactly as in sections 5.1 and 5.2, and the caller id and app id must equal the ones the ticket was made for. Only then is the ticket consumed and the call started. So someone who copies a ticket from a log cannot use it without also holding that person's credential and a fresh App Check token from our app.
+- **The ticket is kept out of logs anyway.** Cloud Run writes every request's full address to its request log, so the deploy adds a Cloud Logging exclusion that drops request-log entries for `/v1/call/ws` from every log sink, and our own code and any proxy in front of it write the path without its query. The deploy check (section 10) opens a socket with a marked test ticket, including a failed upgrade, and confirms the marker appears in no log.
+- **Single use, 60 seconds, stored only as a SHA-256 hash.** It is consumed in the same Firestore transaction that checks it. An expired, used, unknown or malformed ticket, or a missing or wrong first message, closes the socket at once, and that attempt never starts a call.
+
+---
+
+## 6. Limits (all enforced on the server, atomically)
+
+| Limit | Value | Compared with Danny's agent |
+| :--- | :--- | :--- |
+| Calls at once, per person (active or being set up) | **1** | tighter |
+| Calls a day, per person | **3**, for every credential with no exceptions (higher numbers only in tests with fakes) | tighter |
+| Calls a day, everyone together | **12** | below the agent's 15 |
+| Calls at once, everyone together **(AI choice)** | **2** | same as the agent's 2 |
+| Call length | `min(420, (minutos + 2) × 60)` seconds, plus 15 seconds for Danny's goodbye, then the server closes the call | same as before |
+| Turns per call (from the pipeline draft) | 100 | new |
+| Call-token requests, per person **(AI choice)** | 10 a day, counted even when refused | new |
+
+- **Reset:** 00:00 UTC. Refusals return `resetsAt`.
+- **Atomic, in two steps** (Firestore transactions):
+  1. **Ticket:** one transaction checks the person's and everyone's counts (including slots being set up) and reserves a slot with a 60-second expiry. Two requests at the same moment can never both pass.
+  2. **Socket opens** (after the first-message check in section 5.4): the same kind of transaction turns the reservation into a counted call and an active-call lease with its own random lease id. The lease lasts 60 seconds and the server renews it every 20 seconds. If the server dies, the lease runs out and the slot is freed.
+  - A ticket that is never used, expires, or fails before the call connects releases its slot, so a failed start never costs the learner a call.
+- **A call never outlives its lease.** The server keeps, for each call, the expiry of its last renewal that Firestore confirmed. If renewals fail (for example Firestore is unreachable but the learner and ElevenLabs are still connected), the server stops all ElevenLabs work for that call and closes the socket 5 seconds **before** that confirmed expiry. So when the slot is freed, the old call is already over, and a new call can never run alongside it.
+- **Only the matching lease is changed.** Renewing and releasing both check the lease id in the same transaction. A late renewal or release from an old call can never extend or free a newer call's lease. M33 tests this with a fake clock and two server instances, one of which loses Firestore mid-call.
+- **Fails closed:** if Firestore cannot be reached, no call starts, and calls already running end by their lease as above.
+- **Last line of defence:** the ElevenLabs key's own credit quota (section 4).
+
+---
+
+## 7. What the server decides, not the app
+
+The server, never the app, decides the call's place, job, opening, length and word lists, from a read-only course snapshot bundled at deploy time (`historia/datos/curso.json`, `llamadas.json`, and each call's `words` as in [page 36](36-town-calls.md)).
+
+- The app sends only `language`, `placeId`, `callId` and, optionally, the learner's `wordsOpen` and `wordsHeard`.
+- Learner word lists are matched word by word against that call's words. Only the server's own spellings are used, never the app's text. Unknown words, punctuation and control characters are dropped. At most 80 words and 1,200 UTF-8 bytes per list. If `wordsOpen` ends up empty, the call's full list is used.
+- These fields are refused with `400 invalid_request`: `agentId`, `place`, `job`, `opening`, `minutes`, `prompt`, `overrides`, `dynamicVariables`, `conversation_config_override`, `custom_llm_extra_body`. Other unknown fields are ignored.
+
+---
+
+## 8. HTTP contract for M33 and M34
+
+**`POST https://<call-api-host>/v1/call-token`.** The address comes from the build setting `COQUI_CALL_TOKEN_URL`, never written into the code.
+
+Headers: `Content-Type: application/json`, `Authorization: Bearer <credential>`, `X-Firebase-AppCheck: <limited-use token>`.
 
 ```json
 {
@@ -107,137 +193,93 @@ The API uses one stable HTTP header (`Authorization: Bearer <credential>`) backe
 }
 ```
 
-- `language` (required string, e.g. `"es"`), `placeId` (required string), `callId` (optional string; omitted or equal to `placeId` resolves to the place's `isMain` call), `wordsOpen` (optional `string[]`, max 80), `wordsHeard` (optional `string[]`, max 80).
-- **Forward-compatible validation:** Reject explicitly **forbidden or override fields** (`agentId`, `place`, `job`, `opening`, `minutes`, `prompt`, `overrides`, `dynamicVariables`, `conversation_config_override`, `custom_llm_extra_body`) with `400 invalid_request`; **ignore** other benign unknown top-level fields so future clients can add optional fields without breaking backward compatibility.
-
-**Success response (`200 OK`, `Cache-Control: no-store`):**
+**`200 OK`** (`Cache-Control: no-store`), the shape of `CallToken` in `@coqui/feature-speaking`:
 
 ```json
 {
-  "signedUrl": "wss://call-api.example.com/v1/call/ws?ticket=<opaque-single-use-ticket>",
+  "signedUrl": "wss://<call-api-host>/v1/call/ws?ticket=<single-use ticket>",
   "conversationToken": null,
   "connectionType": "websocket",
-  "expiresAt": "2026-11-26T18:01:00Z",
+  "expiresAt": "2026-12-17T18:01:00Z",
   "maxDurationSeconds": 420,
   "dailyLimit": 3,
   "remainingToday": 2
 }
 ```
 
-- `signedUrl` and `conversationToken` are mutually exclusive (exactly one non-null).
-- `connectionType` is `"websocket"` (matches Danny's WebSocket requirement).
-- `maxDurationSeconds` is derived server-side as `min(420, (minutos + 2) * 60)` — so 2-minute calls cap at `240` s (4 min) and 5–6 minute calls like `casa_main` (`minutos = 5`) cap at `420` s (7 min, matching `maxAtSeconds = 420` in `call_controller.dart`), plus a 15-second relay grace window for Danny's closing line.
+`signedUrl` always points at **our** server, never at `api.elevenlabs.io`. `expiresAt` is an ISO-8601 UTC string on the wire; the app's token client turns it into `CallToken.expiresAtMs` and refuses the token if it cannot be read.
 
-**Error response (`4xx` / `5xx`, `Cache-Control: no-store`):**
+**Errors** (`Cache-Control: no-store`), body `{ "error": { "code", "message", … } }`:
 
-```json
-{
-  "error": {
-    "code": "daily_limit_reached",
-    "message": "Daily call limit reached.",
-    "dailyLimit": 3,
-    "remainingToday": 0,
-    "resetsAt": "2026-11-27T00:00:00Z"
-  }
-}
-```
-
-**Status & error code mapping:**
-
-| HTTP status | Error `code` | Meaning | Extra fields / headers |
+| Status | `code` | When | App shows (`CallStartFailure`) |
 | :--- | :--- | :--- | :--- |
-| `400` | `invalid_request` | Unknown `language`/`placeId`/`callId`, malformed JSON, or forbidden override fields | — |
-| `401` | `auth_required` / `auth_invalid` | Missing, expired, revoked, or invalid Bearer credential | — |
-| `403` | `origin_not_allowed` / `plan_required` | Unlisted web `Origin`, or account lacks `Plan.courseAndCalls` | — |
-| `429` | `daily_limit_reached` | Per-caller daily cap reached | `Retry-After` header + `resetsAt`, `dailyLimit`, `remainingToday` |
-| `429` | `concurrent_call_active` | Caller already has 1 active or pending call in progress | — |
-| `503` | `service_busy` | Global daily circuit breaker reached across all callers | `Retry-After` header + `resetsAt` |
-| `502` / `503` | `upstream_unavailable` | ElevenLabs token API or relay upstream unreachable | — |
+| `400` | `invalid_request` | Bad JSON, unknown place or call, a refused field | `failed` |
+| `401` | `auth_required` / `auth_invalid` | No credential, or expired, revoked or wrong | `authRequired` |
+| `401` | `app_check_failed` | App Check token missing, invalid, used, or for an app not on the list | `failed` |
+| `403` | `origin_not_allowed` | Origin not on the list, or not matching the app id | `failed` |
+| `403` | `plan_required` | (after subscriptions) no plan with calls | `failed` |
+| `429` | `daily_limit_reached` | Person's 3 a day used (`Retry-After`, `resetsAt`, `dailyLimit`, `remainingToday`) | `dailyLimit` |
+| `429` | `concurrent_call_active` | Person already has a call open or starting | `failed` |
+| `429` | `too_many_requests` | Person's 10 call-token requests a day used | `failed` |
+| `503` | `service_busy` | Everyone's 12 a day or 2 at once reached (`Retry-After`, `resetsAt`) | `serviceBusy` |
+| `502` / `503` | `upstream_unavailable` | ElevenLabs or Firestore unreachable | `failed` |
 
-### How `#249` wires this into `CallSession`
+### Calm screens
 
-- `#249` files a contract request in `coqui/requests/` for `CallToken` and `CallTokenSource` (plus `CallStartFailure.dailyLimit`, `authRequired`, and `serviceBusy` as needed alongside [`call.dart`](../../coqui/packages/core/coqui_contracts/lib/src/call.dart#L53-L70)).
-- **When `tokenSource != null`:** `ConvCallSession.start` fetches `CallToken` and calls `library.startSession` with `signedUrl` (or `conversationToken`), `connectionType`, and `clientTools` (`show_picture`) — passing **no `agentId` and no `dynamicVariables`**.
-- **When `tokenSource == null`:** `ConvCallSession.start` keeps today's exact public-agent behavior so the live site works uninterrupted until cut-over.
-
----
-
-## 4. Per-Person Daily Cap and Calm In-App State
-
-### Cap rules (enforced atomically in SQLite Durable Objects)
-
-- **Default per-person cap:** **3 calls per UTC day** (up to 7 min each = max 21 min/day). Optional `dailyLimitOverride` lets Salim's own tester code be set higher (e.g., 10/day) for testing.
-- **Per-person concurrency cap:** **1 active or pending call at a time** (`429 concurrent_call_active`).
-- **Global daily circuit breaker:** **12 calls/day** across all callers by default (strictly below ElevenLabs' 15/day cap as a hard spend brake; configurable to stay below ElevenLabs' daily cap if Salim later raises it).
-- **Reset:** **00:00 UTC** (`resetsAt` returned in ISO-8601 UTC).
-- **Atomic two-phase slot reservation (no cap bypass race, fair counting):**
-  1. **At ticket mint (`POST /v1/call-token`):** Per-caller DO and global-breaker DO atomically verify `active + pending < 1` (concurrency), `usedToday + pendingToday < dailyLimit` (per-caller), and `globalUsedToday + globalPendingToday < globalDailyBreaker` (global, default 12/day), then **immediately reserve** a pending concurrency slot and pending daily slot (per-caller + global) bound to the ticket ID with a **60-second alarm TTL**. Parallel mint requests see the reservation immediately and fail with `429 concurrent_call_active`, `429 daily_limit_reached`, or `503 service_busy`.
-  2. **On upstream ElevenLabs connect (`GET /v1/call/ws`):** Atomically promote the pending reservation into `usedToday` + an active call lease (released on disconnect or hard ceiling).
-  3. **On ticket expiry (60 s), unused ticket, or pre-connect failure (mic denied / library failure / upstream error):** Atomically **release** the pending reservation (both concurrency and daily slot) so failed pre-connects never burn a learner's call, while parallel minting can never bypass any cap.
-- **Post-`#70`/`#72`:** Paid plans can map to `Entitlements.callMinutes(plan)` while keeping a per-person daily ceiling against runaway abuse.
-
-### Calm in-app state when reached
-
-Matches Coquí's plain tone in [`CallTexts`](../../coqui/packages/features/feature_speaking/lib/src/call_text.dart#L37-L85): no red alarm banners, no guilt countdowns, no upsell modals during the tester phase, and no self-report workaround buttons.
-
-- **Per-person daily cap (`429 daily_limit_reached`):**
-  - **Call screen:** Calm plain line: `"You've done your calls with Danny for today. Come back tomorrow."` (parameterized with `course.language.partnerName` for other languages), with a single calm `"Back to Hablar"` button (plus `X`) and no automatic retry loop.
-  - **Hablar tab** (when `remainingToday == 0` is already known until `resetsAt`): Muted line `"Danny's calls open again tomorrow."` with the Start button disabled; completed call records, stories, review, and Library stay completely open so the learner can keep studying.
-- **Global daily circuit breaker (`503 service_busy`):**
-  - **Call screen:** Honest calm line: `"Danny is busy right now. Try again later."` (parameterized with `course.language.partnerName`), so a learner who has not called today is never falsely told they used up their calls — with a single calm `"Back to Hablar"` button (plus `X`) and no automatic retry loop.
+As already ported in `@coqui/feature-speaking` (M31): a per-person limit says Danny's calls are done for today and to come back tomorrow; `service_busy` says Danny is busy and to try later, so nobody is told they used calls they did not use. One calm "Back to Hablar" button, no automatic retry, no upsell, no red banners. Stories, review and the Library stay open.
 
 ---
 
-## 5. ElevenLabs & Server Cut-Over Checklist (for Salim)
+## 9. Threats and answers
 
-> Per repo guardrails, no AI modifies Danny's ElevenLabs allowlist, origin lock, auth toggle, or rate limits — Salim flips these settings himself.
+| Threat | Answer |
+| :--- | :--- |
+| Someone reads the app's code | It holds no ElevenLabs key, agent id or prompt. The server decides everything (section 7). |
+| Someone forges a website origin from a script | Origin is only one of three checks; App Check fails without our real app on a real device. |
+| A tester code leaks | Revoke that one code. Until then it is held to 1 call at once and 3 a day, and still needs App Check. |
+| A signed-in user's token is stolen | Firebase tokens expire within an hour and can be revoked; App Check and the limits still apply. |
+| An App Check token is copied | It is consumed on first use (section 5.2). |
+| A ticket is copied from a log | It is kept out of logs, and it opens nothing without the caller's credential and a fresh App Check token in the first message; used once, 60 seconds (section 5.4). |
+| A modified or emulated app | Play Integrity (with the device verdict required) and App Attest make it fail; on the web a low risk score fails. None of these is a guarantee, so the limits still hold (section 5.2). |
+| Firestore drops out mid-call | The call ends before its last confirmed lease expires, so no second call can overlap it (section 6). |
+| Our limits have a bug | The ElevenLabs key's credit quota stops spend. |
+| Two requests race for the last slot | One Firestore transaction decides both. |
+| The server dies mid-call | The lease runs out and the slot frees (section 6). |
+| Danny's agent is reached directly | Unchanged: its allowlist, origin lock and 15-a-day / 2-at-once limits still stand. |
 
-### Step 1 — Pre-cut-over (live site untouched)
+---
 
-1. Salim approves the Cloudflare account (personal or Maryland LLC) and Paid tier ($5/month) if needed.
-2. Deploy the Worker with Secrets (`ELEVENLABS_API_KEY`, `TESTER_CODES_SALT`, `ALLOWED_ORIGINS`), the bundled course snapshot, and Salim's tester code.
-3. Ship `#249` (`CallSession` signed link) and point `--dart-define=COQUI_CALL_TOKEN_URL=...` at the Worker.
-4. Confirm ElevenLabs credit balance and cost with Salim, then run one live smoke call with Salim's tester code (verify `{{opening}}`, `show_picture`, `401` without code, and `429` past cap).
+## 10. Before the first real phone call (for Salim)
 
-### Step 2 — Settings Salim flips in ElevenLabs Dashboard
+Nothing here runs without Salim's yes.
 
-Target agent: **`Coquí – Danny v2`** (`agent_3301m795q3xtfpx8c99zc0s870vm`), **Security** tab:
+1. Salim approves this page (this story).
+2. M33 builds the call server with fakes only: no Google Cloud deploy and no ElevenLabs call.
+3. Salim sets up, himself: Firebase App Check for the iPhone, Android and web apps (and Play Integrity's app signing certificate), and the restricted ElevenLabs key with its credit quota in Secret Manager.
+4. Deploy only with Salim's yes.
+5. The first paid test call only with his yes and the amount, as the pipeline draft sets out.
+6. Checks after deploy: a request with no App Check token gets `401`, an unlisted origin `403`, a 4th call `429`, a reused ticket closes at once, a ticket with a wrong or missing first message closes at once, a marked test ticket (including a failed upgrade) appears in no log, and Danny's agent settings are unchanged.
 
-| Setting | Change | Notes |
+**No direct agent path in the new app.** Today the TypeScript web call session can still start a session straight from the call's `agentId` when it has no token source (the old Flutter behaviour, ported as-is). M34 must remove that: when `COQUI_CALL_TOKEN_URL` is not set, the app explicitly uses the unavailable call session, with a test that no ElevenLabs agent session starts.
+
+**Turning it off (under 2 minutes):** ship or serve a build without `COQUI_CALL_TOKEN_URL` (Hablar shows the safe "calls are not available" state from M31), and revoke the ElevenLabs key. Danny's agent needs no change either way.
+
+---
+
+## 11. What this server does not own
+
+| Part | Owns | Does not own |
 | :--- | :--- | :--- |
-| **Authentication (`enable_auth`)** | **OFF -> ON** | Requires signed URL; blocks direct unauthenticated `agentId` connections. |
-| **Allowlist (`allowlist`) + Require Origin Header (`require_origin_header`)** | **KEEP ON** | Keep `salimocasio-dev.github.io` plus the future production domain from `#255` ON. During the pre-cut-over smoke check, verify ElevenLabs accepts `enable_auth: true` together with `allowlist` + `require_origin_header: true`. **If they conflict in ElevenLabs, STOP the cut-over and escalate to Salim** — never weaken or drop ElevenLabs' origin lock. |
-| **Daily call limit** | **Default: keep at `15/day`** | Matches the Worker global breaker at **`12/day`** (strictly below ElevenLabs' 15/day cap). Raising ElevenLabs' daily cap at cut-over is **only** done if/when Salim explicitly chooses a higher number (see Section 7, Open Decision #3), at which point Salim updates ElevenLabs and raises the Worker breaker to stay below it. |
-| **Concurrent calls** | **Keep at `2`** | Default stays `2` (no raise prescribed; any raise is Salim's explicit decision in Section 7, Open Decision #3). The Worker enforces 1 concurrent call per caller. |
-| **Overrides (`conversation_config_override`)** | **Confirm OFF** | Dynamic variables only — never prompt, voice, or LLM overrides. |
-
-### Step 3 — Post-cut-over verification & rollback
-
-- **Verify direct block:** Confirm a direct unauthenticated WebSocket to `agent_3301m795q3xtfpx8c99zc0s870vm` fails with `401` / `403`.
-- **Verify live app call:** Confirm one real call through the live app succeeds with Salim's tester code.
-- **Rollback (< 2 min):** Flip `enable_auth` back OFF in ElevenLabs, restore the ElevenLabs daily limit to `15` (if raised), and deploy a build with `COQUI_CALL_TOKEN_URL` unset.
+| **Call server (this page, M33)** | Who may call, limits, tickets, the call socket, the ElevenLabs voice key | Story JSON, recordings, sign-up screens, payments |
+| **Turn-by-turn pipeline** (separate draft page) | What Danny says, pauses, word rules | Sign-in and limits |
+| **Accounts and progress** | Sign-up, sign-in, Firebase Auth users, `ProgressStore` sync | Call limits |
+| **Subscriptions** | Purchases and receipts | Only the verified plan is read here |
+| **Danny's ElevenLabs agent** | The live Flutter website's calls, until retirement | Anything in the new app |
 
 ---
 
-## 6. Clean Separation from `#72`'s Paid Content & Recordings Behind Sign-In
+## 12. Decision for Salim
 
-| Component | What it owns | What it does NOT own |
-| :--- | :--- | :--- |
-| **Call-token server (`#248` / `#249`)** | Call auth verification, per-person daily caps, server-side dynamic variables (from ~50 KB bundled call/vocab JSON), `ELEVENLABS_API_KEY`, and the WebSocket handshake relay. | Story JSON, `.mp3` recordings, signup/login UI, or receipt verification. Never serves or proxies audio files. |
-| **Paid course content & recordings storage (`#72` storage half / `#265`)** | Static story JSON and `.mp3` recordings (44 MB today, growing per language/level) on the storage/CDN host chosen in `#265` (after `#76`), separating free vs. paid buckets/prefixes behind signed asset URLs or edge cookies. | Live ElevenLabs credentials, call caps, or WebSocket relaying. |
-| **Accounts & progress sync (`#70`)** | Signup/login, session JWT issuance, and `ProgressStore` sync. | Call-token server only verifies `#70`'s JWT (and later reads server-verified entitlements / word progress). |
-| **Subscriptions & billing (`Entitlements`, Page 19 section 7)** | Apple/Google/web purchase flows and receipt verification. | Call-token server only reads the resulting verified tier (`Plan.courseAndCalls`). |
+**Approve this security design for M33:** phones never use Danny's ElevenLabs agent, and its settings stay exactly as they are; each call needs a sign-in (tester code now, Firebase Auth later) plus Firebase App Check plus a matching origin, checked again when the call socket opens; limits are 1 at once and 3 a day per person with no exceptions, 12 a day and 2 at once for everyone, and a call ends before its lease can lapse; and ElevenLabs is reached only by the server, with a restricted key that has its own credit quota.
 
-**Why this separation matters:** Danny becomes safe before testers arrive without blocking on `#70`, `#76`, `#265`, or store billing, and static audio traffic never competes with live voice calls.
-
----
-
-## 7. Open Decisions for Salim (Zero-Spend Reminder)
-
-Only three choices remain for Salim before the server implementation story is written (none block `#248` or `#249`):
-
-| # | Decision | Options | When needed |
-| :--- | :--- | :--- | :--- |
-| 1 | **Cloudflare account ownership** | Personal Cloudflare account now (redeploy to LLC later via `wrangler.toml`) **vs.** wait for Maryland LLC account. | Before deploying the call-token Worker. |
-| 2 | **Paid spend approval** | Explicit yes before enabling **Workers Paid ($5/month)** if 7-minute relayed calls hit the Workers Free 10 ms CPU cap, and before any live ElevenLabs smoke call. | Before paid tier activation or live smoke test. |
-| 3 | **ElevenLabs daily & concurrent limits at cut-over** | Default stays **15 calls/day, 2 concurrent** (Worker global breaker **12/day**); Salim decides if/when to raise them once auth is verified ON and more testers join. | At or after cut-over, when tester volume grows. |
+Open, for later and not blocking M33 (which uses fakes): the key's credit quota number, and the Firebase App Check setup on the Google Cloud account.
