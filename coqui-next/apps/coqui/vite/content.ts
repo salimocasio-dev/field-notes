@@ -10,7 +10,10 @@ const CONTENT: readonly { readonly folder: string; readonly file: RegExp }[] = [
   { folder: 'content/town', file: /^content\/town\/(?:es|fr|ar)\/(?:[^/]+\/)*[^/]+\.json$/u },
   { folder: 'content/lines', file: /^content\/lines\/(?:[^/]+\/)*[^/]+\.json$/u },
   { folder: 'content/games', file: /^content\/games\/[^/]+\.json$/u },
-  { folder: 'content/check', file: /^content\/check\/(?:[^/]+\/)*stage_exam_[^/]+\.json$/u },
+  {
+    folder: 'content/check',
+    file: /^content\/check\/(?:[^/]+\/)*(?:stage_exam_[^/]+|level_check_[^/]+|audio_manifest)\.json$/u,
+  },
   { folder: 'historia/datos', file: /^historia\/datos\/[^/]+\.json$/u },
   { folder: 'historia/libros', file: /^historia\/libros\/(?:word_assets\/index|[^/]+)\.json$/u },
   { folder: 'historia/cuentos', file: /^historia\/cuentos\/[^/]+\.json$/u },
@@ -21,6 +24,14 @@ const CONTENT: readonly { readonly folder: string; readonly file: RegExp }[] = [
     file: /^coqui\/app\/assets\/dictionary\/(?:es-en\.tsv|NOTICE\.md)$/u,
   },
 ];
+
+/** The level check's recordings. No other audio is the app's own. */
+const CHECK_AUDIO = /^content\/check\/es\/audio\/[\w-]+\.mp3$/u;
+const CHECK_AUDIO_FOLDER = 'content/check/es/audio';
+
+export function isCheckAudioPath(path: string): boolean {
+  return CHECK_AUDIO.test(path);
+}
 
 export function isContentPath(path: string): boolean {
   return CONTENT.some(({ file }) => file.test(path));
@@ -60,6 +71,29 @@ export function hasModels(starterPack: string | null): boolean {
   return starterPack !== null && existsSync(join(starterPack, 'models'));
 }
 
+function mp3sIn(folder: string): string[] {
+  return existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith('.mp3')).sort() : [];
+}
+
+/**
+ * The level check's recordings this build really holds, as repository paths
+ * (`content/check/es/audio/….mp3`), the empty files left out. Without a starter pack the build
+ * copies the repository's own; with one the pipeline's output rules decide, so the build emits none
+ * and has only the ones the pack holds. The app counts a clip as recorded only if its path is here.
+ */
+export function checkRecordingPaths(repoRoot: string, starterPack: string | null): readonly string[] {
+  const folder = join(starterPack === null ? repoRoot : starterPack, CHECK_AUDIO_FOLDER);
+  return mp3sIn(folder)
+    .filter((name) => statSync(join(folder, name)).size > 0)
+    .map((name) => `${CHECK_AUDIO_FOLDER}/${name}`)
+    .filter(isCheckAudioPath);
+}
+
+/** Whether the starter pack carries the pipeline's notices, which the Me tab reads at run time. */
+export function hasPipelineNotices(starterPack: string | null): boolean {
+  return starterPack !== null && isFile(join(starterPack, 'notices/README.md'));
+}
+
 export interface ContentOptions {
   readonly repoRoot: string;
   readonly starterPack: string | null;
@@ -73,7 +107,7 @@ export function contentPlugin({ repoRoot, starterPack }: ContentOptions): Plugin
       next();
       return;
     }
-    if (isContentPath(path)) {
+    if (isContentPath(path) || (starterPack === null && isCheckAudioPath(path))) {
       sendFile(response, join(repoRoot, path));
       return;
     }
@@ -93,6 +127,14 @@ export function contentPlugin({ repoRoot, starterPack }: ContentOptions): Plugin
     generateBundle() {
       for (const path of contentFiles(repoRoot)) {
         this.emitFile({ type: 'asset', fileName: path, source: readFileSync(join(repoRoot, path)) });
+      }
+      // The pipeline refuses output it does not know, so with a starter pack the recordings are
+      // left to the pack.
+      if (starterPack === null) {
+        for (const name of mp3sIn(join(repoRoot, CHECK_AUDIO_FOLDER))) {
+          const path = `${CHECK_AUDIO_FOLDER}/${name}`;
+          this.emitFile({ type: 'asset', fileName: path, source: readFileSync(join(repoRoot, path)) });
+        }
       }
     },
     writeBundle() {

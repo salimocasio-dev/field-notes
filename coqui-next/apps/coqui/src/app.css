@@ -21,24 +21,11 @@ html {
   overflow: hidden;
 }
 
-/* The Town is full bleed, behind the bar. */
-.coqui-town {
-  position: absolute;
-  inset: 0;
-}
-
-.coqui-town[data-shown='false'] {
-  visibility: hidden;
-}
-
-.coqui-stage {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  touch-action: none;
-}
-
-/* A screen: a centred column that clears the notch and the bar. */
+/*
+ * A screen: a centred column that fills the height. By default its content scrolls behind the tab
+ * bar, and the part pads its own end by the bar's room. A part may ask the shell for more
+ * (`ModuleLayout`): to end above the bar, to run edge to edge, or to have 16px side margins.
+ */
 .coqui-screen {
   position: absolute;
   inset: 0;
@@ -47,8 +34,33 @@ html {
   margin-inline: auto;
 }
 
-.coqui-screen[data-bar='true'] {
-  inset-block-end: calc(104px + env(safe-area-inset-bottom, 0px));
+.coqui-screen[data-bar='true'][data-above='true'] {
+  inset-block-end: calc(var(--noche-size-above-tab-bar) + env(safe-area-inset-bottom, 0px));
+}
+
+.coqui-screen[data-bleed='true'] {
+  max-inline-size: none;
+}
+
+.coqui-screen[data-margins='true'] {
+  padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+}
+
+/*
+ * The Town room under a shown tab bar. The caption dock pads its own end, but while nothing is being
+ * said there is no dock, and the tip banner and the target chips end flush with the bottom edge,
+ * under the bar. The scene (`.town-stage-shell`) is absolutely positioned, so end padding moves only
+ * those and the scene keeps its full height. This is the shell's stand-in until the town package pads
+ * its own end: coqui/requests/1608-next-app-needs-next-feature-town-tip-banner-bar-room.md.
+ */
+.coqui-screen[data-bar='true'][data-bleed='true'] .town-room-screen:not(:has(> .town-dock)) {
+  padding-block-end: calc(var(--noche-size-above-tab-bar) + 12px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Loading, failed and missing-part states are the shell's own: they clear the bar themselves. */
+.coqui-screen[data-bar='true'] > .state-screen,
+.coqui-screen[data-bar='true'] > .state-column {
+  padding-block-end: calc(var(--noche-size-above-tab-bar) + env(safe-area-inset-bottom, 0px));
 }
 
 .state-screen {
@@ -103,25 +115,7 @@ html {
   background: var(--noche-label);
 }
 
-/* The Town's quiet lines, over the stage. */
-.town-failed {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 20px;
-  padding: 24px 24px calc(104px + env(safe-area-inset-bottom, 0px));
-  overflow: hidden auto;
-  background: var(--noche-ground);
-  text-align: center;
-}
-
-.town-failed p {
-  margin: 0;
-}
-
+/* The Town's quiet line, over it, when what it holds is not being saved. */
 .town-unsaved {
   position: absolute;
   inset-block-start: calc(8px + env(safe-area-inset-top, 0px));
@@ -134,6 +128,8 @@ html {
   background: var(--noche-panel);
   color: var(--noche-text);
   text-align: center;
+  /* Over the Town's own layers (its HUD and dock are z-index 2), so that the words can be read. */
+  z-index: 6;
   pointer-events: none;
 }
 
@@ -146,6 +142,9 @@ html {
   margin-inline: auto;
   padding: 0 max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px))
     max(16px, env(safe-area-inset-left, 0px));
+  /* Above a part's own layers (the Town's caption dock is z-index 2, and its padding runs under the
+     bar), so the tabs can always be tapped. A caption popover (10) still sits above the bar. */
+  z-index: 5;
   pointer-events: none;
 }
 

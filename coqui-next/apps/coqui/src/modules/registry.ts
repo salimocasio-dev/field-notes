@@ -1,21 +1,38 @@
-import type { AppRoute } from '@coqui/contracts';
-
-import { HOME_ROUTE, tabRoute } from '../nav/routes.ts';
+import { HOME_ROUTE, tabRoute, type ShellRoute } from '../nav/routes.ts';
+import { checkModule } from './parts/check.tsx';
+import { libraryModule } from './parts/library.tsx';
+import { meModule } from './parts/me.tsx';
+import { reviewModule } from './parts/review.tsx';
+import { speakModule } from './parts/speak.tsx';
+import { townModule } from './parts/town.tsx';
+import { videoModule } from './parts/video.tsx';
+import { wordsModule } from './parts/words.tsx';
 import type { AppModule } from './types.ts';
 
-/** The parts in this build. Story M37 fills this with `import('@coqui/feature-…')`. */
-export const APP_MODULES: readonly AppModule[] = [];
+/** The parts of the app, in the order that decides a tie. Town, Me and the rest are one each. */
+export const APP_MODULES: readonly AppModule[] = [
+  libraryModule,
+  wordsModule,
+  speakModule,
+  meModule,
+  checkModule,
+  reviewModule,
+  townModule,
+  videoModule,
+];
 
 // One address of every kind, to find two parts claiming the same one when the app starts.
-const PROBES: readonly AppRoute[] = [
+const PROBES: readonly ShellRoute[] = [
   HOME_ROUTE,
   tabRoute('library'),
   tabRoute('words'),
   tabRoute('speak'),
   tabRoute('me'),
+  tabRoute('map'),
   { type: 'storyRoute', id: 'a', listen: false },
   { type: 'reviewRoute', practice: false },
   { type: 'levelCheckRoute' },
+  { type: 'stageExamRoute', stage: 'a1' },
   { type: 'bookRoute', id: 'a' },
   { type: 'callRoute', placeId: 'a', callId: null },
   { type: 'voiceTestRoute' },
@@ -30,7 +47,7 @@ const PROBES: readonly AppRoute[] = [
 ];
 
 /** The part that owns `route`, or null. Two owners of one address is a mistake in the app. */
-export function moduleFor(route: AppRoute, modules: readonly AppModule[]): AppModule | null {
+export function moduleFor(route: ShellRoute, modules: readonly AppModule[]): AppModule | null {
   const owners = modules.filter((module) => module.owns(route));
   if (owners.length > 1) {
     const ids = owners.map((module) => module.id).join(' and ');
@@ -44,7 +61,7 @@ export function checkModules(modules: readonly AppModule[]): void {
 }
 
 /** Whether the tab bar shows with `route`. */
-export function chromeFor(route: AppRoute, module: AppModule | null): 'tabBar' | 'full' {
+export function chromeFor(route: ShellRoute, module: AppModule | null): 'tabBar' | 'full' {
   return (
     module?.chrome ?? (route.type === 'tabRoute' || route.type === 'placeRoute' ? 'tabBar' : 'full')
   );

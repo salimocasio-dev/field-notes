@@ -57,6 +57,9 @@ export function device(
       setFault: (fault: Fault | null) => {
         memory.fault = fault;
       },
+      /** A phone's plugin only: a browser has no flush to fail and no reload. */
+      setFlushFault: ((): void => undefined) as (mode: 'once' | 'always' | null) => void,
+      setReadFault: ((): void => undefined) as (on: boolean) => void,
       /** A browser writes at once: there is nothing to hold. */
       holdWrites: () => () => undefined,
     };
@@ -64,8 +67,13 @@ export function device(
   const entries = new Map(Object.entries(seed));
   let fault: Fault | null = null;
   let held: Promise<void> | null = null;
+  let flushFault: 'once' | 'always' | null = null;
+  let readFault = false;
   const plugin = {
-    prefsGetAll: () => Promise.resolve({ entries: Object.fromEntries(entries) }),
+    prefsGetAll: () =>
+      readFault
+        ? Promise.reject(new Error('the preferences cannot be read'))
+        : Promise.resolve({ entries: Object.fromEntries(entries) }),
     prefsKeys: () => Promise.resolve({ keys: [...entries.keys()] }),
     prefsSet: async ({ key, value }: { key: string; value: string }) => {
       await pause?.();
@@ -79,7 +87,11 @@ export function device(
       entries.delete(key);
       return Promise.resolve();
     },
-    prefsFlush: () => Promise.resolve(),
+    prefsFlush: () => {
+      if (flushFault === null) return Promise.resolve();
+      if (flushFault === 'once') flushFault = null;
+      return Promise.reject(new Error('the preferences could not be flushed'));
+    },
   } as unknown as NativeStoragePlugin;
   const fake = fakeHost();
   const host: Host = { ...fake.host, openStorage: () => openNativeStorage(plugin) };
@@ -89,6 +101,14 @@ export function device(
     stored: () => Object.fromEntries(entries),
     setFault: (next: Fault | null) => {
       fault = next;
+    },
+    /** The next flush, or every one, is refused by the plugin. */
+    setFlushFault: (mode: 'once' | 'always' | null) => {
+      flushFault = mode;
+    },
+    /** Reading everything back from the device fails. */
+    setReadFault: (on: boolean) => {
+      readFault = on;
     },
     /** Holds every write on the phone until the returned function is called. */
     holdWrites: () => {

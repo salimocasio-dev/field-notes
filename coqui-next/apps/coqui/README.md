@@ -1,18 +1,19 @@
 # @coqui/app
 
 The app: a Vite and React shell, and the Capacitor hosts for Android and iOS. It starts the
-services, shows the Town behind the tab bar, and loads the feature parts. It has no features of its
-own.
+services, shows the Town behind the tab bar, and loads the eight feature parts. It has no features
+of its own.
 
 ## Layout
 
 | Path | What is there |
 |---|---|
-| `src/start/` | The composition root (`start.ts`), the run that restarts (`controller.ts`), the Town save engine (ported from the Flutter `AppTownEngine`), what comes from the phone or browser (`platform-host.ts`) |
-| `src/nav/` | The hash addresses, the same as the Flutter app's, and the rules for going back |
-| `src/shell/` | The tab bar, the Town home, loading, failure and "not in this build" screens |
-| `src/modules/` | The seam the feature packages plug into |
-| `vite/` | The dev server's content security policy, the content files, the audio worklet |
+| `src/start/` | The composition root (`start.ts`), the run that restarts (`controller.ts`), the Town save engine (ported from the Flutter `AppTownEngine`), the storage spaces, the check content, calls, what comes from the phone or browser (`platform-host.ts`) |
+| `src/nav/` | The hash addresses, the same as the Flutter app's (and `/examen/<stage>`), and the rules for going back |
+| `src/shell/` | The tab bar, loading, failure and "not in this build" screens, and the welcome |
+| `src/modules/` | The seam the feature packages plug into, and `parts/`: one file per feature |
+| `src/media/` | The optional media packs: the pins, the archive reader, the store and the manager |
+| `vite/` | The content security policy, the content files, the audio worklets |
 | `android/`, `ios/` | The hosts |
 | `tool/prepare-native.mjs` | What a fresh checkout needs before `cap sync` |
 
@@ -33,28 +34,85 @@ default loader cannot read.
 
 ## The module seam
 
-`src/modules/registry.ts` holds `APP_MODULES`, empty today. A part is:
+`src/modules/registry.ts` holds `APP_MODULES`, in this order: library, words, speak, me, check,
+review, town, video. A part is:
 
 ```ts
-{ id, owns(route), load(): Promise<{ Screen }>, chrome?: 'tabBar' | 'full' }
+{ id, owns(route: ShellRoute), load(context: { run, host, navigator }): Promise<{ Screen }>, chrome? }
 ```
 
-`load` should be a dynamic `import()`. `Screen` gets the route and takes its services from
-`CoquiProvider`. Two parts that own one address stop the app at start. A part that fails to load or
-throws shows "Try again" and "Back to Town" in its own place; the shell stays.
+`ShellRoute` is the app's routes and the stage exam's (`/examen/a1` … `/examen/c2`). `owns` is a
+static switch over every route type, with no default, so a new route type stops the build until each
+part says whether it owns it. Town and Me are imported at once; the other six load with a dynamic
+`import()` inside `load`. `Screen` gets the route and takes its services from `CoquiProvider`. Two
+parts that own one address stop the app at start. A part that fails to load or throws shows "Try
+again" and "Back to Town" in its own place; the shell stays. The voice test's address shows the
+"missing part" screen when `historia/datos/prueba-voz.json` cannot be read.
+
+The Town is the home screen and the centre tab. The welcome (`WelcomeGate`) is asked once per app.
 
 ## Content and the starter pack
 
-A build copies the text the content loaders read (`content/`, `historia/` JSON, the shell names and
-the dictionary). It copies no audio and no models.
+A build copies the text the content loaders read (`content/`, `historia/` JSON, the shell names, the
+dictionary and its notice, the level check's and the stage exam's JSON). With no starter pack it also
+copies the level check's 14 recordings from `content/check/es/audio/`. With a starter pack it copies
+no audio: the recordings are used only if the pack holds them, and a define (`__COQUI_CHECK_AUDIO__`)
+lists the ones the build really holds, as repository paths with the empty files left out. A clip
+counts as recorded only when its manifest says so and its own file is in that list, for the level
+check, its sound test and the A1 exam alike. The level check is given only when every paper of it can
+be sat (every clip it names is recorded, and the sound test too); otherwise there is none, and the
+check part shows its "not ready" page. An exam clip whose file is missing is not recorded, so the
+exam shows "not ready" too.
 
 `COQUI_STARTER_PACK_DIR=<folder> pnpm run build` also merges the folder the asset pipeline's
 `stage` command makes into `dist/`, without replacing a file of the build. The build fails when the
 variable is set and the folder is missing. The app reads `models/<id>.glb` from it. Without models
-the Town draws plain shapes.
+the Town draws plain shapes. When the pack carries `notices/README.md`, About > Licences also shows
+the pipeline's notices (`README.md`, `software.md`, `native-software.md`) with the licence texts they
+link to; a file that cannot be read is left out with a console warning.
 
 Today `stage` lays text out as `town/…` and `dictionary/…`, while the loaders read `content/town/…`
 and `coqui/app/assets/dictionary/…`. The starter-pack story (M36) has to settle that.
+
+## Build settings
+
+Settings are environment variables of the build, never `VITE_*` ones, so that the page cannot read
+them from the environment.
+
+| Setting | Meaning |
+|---|---|
+| `COQUI_STARTER_PACK_DIR` | The asset pipeline's staged folder (above) |
+| `COQUI_CALL_TOKEN_URL` | The call server's token address (below). Unset: no calls |
+| `COQUI_OPTIONAL_MEDIA` | `self` offers the optional packs from the app's own origin (below). Unset: none |
+| `COQUI_BUILD` | The build label shown in the app |
+
+## Calls
+
+Calls are on only when both are true: the build names `COQUI_CALL_TOKEN_URL`, and the host can give
+the learner's credential and a Firebase App Check token. Otherwise the call session is the one that
+says "not available", `appInfo.callsAllowed` is false and the plan is `course`; with calls on the
+plan is `courseAndCalls`. `entitlements.ts` is the only place the plan is decided.
+
+`COQUI_CALL_TOKEN_URL` is checked as strictly as the app checks it (https, `…/v1/call-token`, no
+query, no sign-in part): a wrong value fails the build. When it is set, the built page's policy gets
+exactly that origin and its `wss:` twin in `connect-src` (the dev server's policy too), and the build
+emits the call's capture worklet `assets/call/pcm-capture.worklet.js`, checked against the git blob
+the platform package expects. When it is unset the built policy is `index.html`'s, byte for byte, and
+the worklet is not emitted.
+
+The real host has no App Check client yet (request `1608-next-app-needs-next-workspace`), so calls
+stay off in a real build until it has.
+
+## Optional media
+
+Two packs, `town_extended` (3D models) and `town_audio` (recorded lines), installed from the app's
+own origin at `packs/<filename>` when the build sets `COQUI_OPTIONAL_MEDIA=self`. The pins (size,
+SHA-256 and every file) come from the build's `packs/optional-media.json`. An install checks the
+archive's size and SHA-256 before it unpacks, requires exactly the pinned files with their size and
+hash, and then replaces the stored pack in one IndexedDB transaction; any failure leaves the previous
+install usable. A stored pack is checked against the current pins when it is opened. Installed files
+are served as blob URLs, else the build's own file. Without `DecompressionStream` or `crypto.subtle`
+no install is offered. A pack never changes the plan.
 
 ## Native builds
 
@@ -65,10 +123,9 @@ pnpm run build
 pnpm run cap:sync   # prepare-native.mjs, then cap sync
 ```
 
-`prepare-native.mjs` links `@coqui/platform` into this folder's `node_modules`, so that Capacitor
-finds its eight plugins (see `coqui/requests/1593-next-app-needs-next-workspace-app-dependencies.md`),
-and unpacks the Gradle wrapper from the pinned `@capacitor/cli`. The wrapper is not committed, as in
-the Flutter host.
+`prepare-native.mjs` unpacks the Gradle wrapper from the pinned `@capacitor/cli`. The wrapper is not
+committed, as in the Flutter host. Capacitor finds its plugins through this app's own
+`@coqui/platform` dependency (`pnpm exec cap ls` lists it for both hosts).
 
 The application id and bundle id are the Flutter app's, `dev.salimocasio.coqui`, so that an update
 keeps the learner's progress.
@@ -120,9 +177,18 @@ Then build again with plain `pnpm run build` before any release.
 
 ## Not here yet
 
-- The feature parts (Biblioteca, Palabras, Hablar, Yo and the lessons).
-- Audio files and 3D models (the starter pack).
-- Calls, billing, and anything that takes what another app shares.
+- The airplane-mode run on phones and the paid Gate D1 call checks have not been run. They belong to
+  M38 and M40.
+- Audio files and 3D models for a real build (the starter pack, M36).
+- Billing, and anything that takes what another app shares (no share inbox, page scanner or document
+  worker is wired).
+- Calls in a real build: the App Check client (see Calls).
+- Video thumbnails and playback in a browser: the page policy has `frame-src 'none'` and
+  `img-src 'self' data: blob:` (request `1608-next-app-needs-orchestrator`).
+- The Town does not pause in place when the app goes to the background (request
+  `1608-next-app-needs-next-feature-town`).
+- The stage exam's audio manifest (`stage_exam_a1_form1_audio_manifest.json`) does not exist, so the
+  exam stays unavailable.
 - A service worker.
 - Carrying the Flutter app's course words in `db.extra` over to added words.
 - The app icon is the Flutter host's, which is still Flutter's placeholder.

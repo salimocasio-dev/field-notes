@@ -9,6 +9,7 @@ import { installNativeBack } from './native-back.ts';
 import { App } from './shell/App.tsx';
 import { createRunController } from './start/controller.ts';
 import { createPlatformHost } from './start/platform-host.ts';
+import { releaseNativePlayers } from './start/youtube-bridge.ts';
 
 // Everything with a life of its own is made once, outside React: a double mount starts nothing twice.
 checkModules(APP_MODULES);
@@ -35,4 +36,5 @@ createRoot(root).render(
     <App host={host} controller={controller} router={router} modules={APP_MODULES} />
   </StrictMode>,
 );
+void releaseNativePlayers(host);
 controller.start();

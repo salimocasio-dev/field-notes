@@ -7,10 +7,23 @@ import {
   SPANISH,
   type AppNavigator,
   type BackupFileSaver,
+  type CallSession,
+  type ClipInfo,
   type CourseCatalog,
+  type KeyValueStore,
   type Language,
   type ProgressBackup,
+  type TownStageAssetResolver,
 } from '@coqui/contracts';
+import { createVideoShelfSource } from '@coqui/feature-video';
+import {
+  BUNDLED_SPDX_NOTICES,
+  type BackupFilePicker,
+  type DictionaryExportSource,
+  type DictionaryFileSaver,
+  type LicenseNoticeEntry,
+} from '@coqui/feature-profile';
+import type { VoiceTestContent } from '@coqui/feature-speaking';
 import {
   ProgressStorage,
   RestoreFailedError,
@@ -23,15 +36,23 @@ import { ProgressStores } from '@coqui/progress';
 import { prepareActiveTownPack } from '@coqui/town-overlays';
 import type { CoquiServices } from '@coqui/wiring';
 
+import { createMediaManager, type MediaManager } from '../media/manager.ts';
+import { parsePins, PINS_PATH } from '../media/pins.ts';
+import type { MediaBlobStore } from '../media/store.ts';
 import { GuardedProgressBackup, isOwnRecord, readableWords } from './backup.ts';
+import { callSetupOf, createCallSessionFor } from './call-session.ts';
+import { loadCheckContent, withCheckClips, type CheckContent } from './check-content.ts';
+import { createDictionaryExport } from './dictionary-export.ts';
 import { preBillingEntitlements } from './entitlements.ts';
 import type { Host } from './host.ts';
 import type { IntentInbox } from './intents.ts';
 import { languageOnlyCatalog } from './language-catalog.ts';
+import { readPipelineNotices } from './licence-notices.ts';
 import { createPresence, type Presence } from './presence.ts';
 import { NO_SHELL_NAMES, parseShellNames, SHELL_NAMES_PATH, type ShellNames } from './shell-names.ts';
+import { createStorageSpaces } from './storage-spaces.ts';
 import { appStorageLock, refusingWhileRestoring } from './storage-lock.ts';
-import { AppTownEngine, encode, TOWN_SAVE_KEY } from './town-engine.ts';
+import { AppTownEngine, encode, TOWN_SAVE_KEY, type SaveFailedState } from './town-engine.ts';
 import {
   mergeTownItemIdWords,
   storeLanguageForPack,
@@ -39,6 +60,7 @@ import {
   tryNormalizeTownPackCode,
   type TownPackCode,
 } from './town-packs.ts';
+import { VOICE_TEST_PATH, parseVoiceTest } from './voice-test.ts';
 import { createWriteGate, type WriteGate } from './write-gate.ts';
 
 /** The services the app builds that are not yet part of `CoquiServices`. */
@@ -50,6 +72,26 @@ export interface ExtraServices {
   readonly intents: IntentInbox;
   readonly audio: AudioCoordinator;
   readonly townPack: LoadedTownPack;
+  /** The features' stores by name; the Town's is the active pack's own. */
+  readonly storageSpace: (name: string) => KeyValueStore;
+  /** The level check and the A1 exam, as far as they could be read. */
+  readonly check: CheckContent;
+  /** The voice test's lines; null when its file could not be read. */
+  readonly voiceTest: VoiceTestContent | null;
+  readonly callSession: CallSession;
+  /** Whether calls are on: the one decision that `appInfo` and the plan follow. */
+  readonly callsOn: boolean;
+  readonly backupFilePicker: BackupFilePicker;
+  readonly dictionaryExport: DictionaryExportSource;
+  /** A phone only: never the backup's saver. */
+  readonly dictionaryFileSaver: DictionaryFileSaver | null;
+  /** Every language the app offers, each with its own catalog or the language alone. */
+  readonly availableCourses: readonly CourseCatalog[];
+  /** The notices of the app and of this build, for About > Licences. */
+  readonly licenseNotices: readonly LicenseNoticeEntry[];
+  readonly media: MediaManager;
+  /** Where a Town model is: an installed one, else the build's own. */
+  readonly stageAssets: TownStageAssetResolver;
 }
 
 /** One run of the app, from a cold start to a restart. */
@@ -58,6 +100,12 @@ export interface CoquiRun {
   readonly extras: ExtraServices;
   readonly engine: AppTownEngine;
   readonly shellNames: ShellNames;
+  /**
+   * Whether a language the learner chose was refused because this device is not saving what they
+   * have: the run kept its language. It clears when the next choice starts, or once nothing is
+   * unsaved.
+   */
+  readonly languageRefused: SaveFailedState;
   /** Writes everything that is being held back. Does nothing after `dispose`. */
   flush(): Promise<void>;
   /** Ends the run. Nothing of it writes afterwards, whatever still holds it. */
@@ -77,6 +125,50 @@ async function readShellNames(host: Host): Promise<ShellNames> {
   } catch {
     // Words only: the app starts without them.
     return NO_SHELL_NAMES;
+  }
+}
+
+const NO_MEDIA_STORE: MediaBlobStore = {
+  read: () => Promise.resolve(null),
+  replace: () => Promise.reject(new Error('This build has no optional media.')),
+  remove: () => Promise.resolve(),
+};
+
+/** The optional media packs: the build's pins, and what is installed that still matches them. */
+async function openMedia(host: Host): Promise<MediaManager> {
+  let pins = parsePins('');
+  // Only a build with the starter pack holds the pins file: any other has no optional media, and
+  // does not ask for it.
+  if (host.build.starterPack) {
+    try {
+      pins = parsePins(await host.readText(PINS_PATH));
+    } catch {
+      // No pins file: no optional media.
+    }
+  }
+  const media = createMediaManager({
+    pins,
+    store: pins.size === 0 ? NO_MEDIA_STORE : host.optionalMedia.openStore(),
+    offer: host.optionalMedia.enabled,
+    starterBundled: host.build.starterPack,
+    base: host.base,
+    fetchBytes: (url) => host.optionalMedia.fetchBytes(url),
+  });
+  try {
+    await media.open();
+  } catch (error) {
+    // What is installed is only an extra: the app starts without it.
+    console.warn('the installed media could not be read', error);
+  }
+  return media;
+}
+
+/** The voice test's lines; null when the file cannot be read (the voice test alone is left out). */
+async function readVoiceTest(host: Host): Promise<VoiceTestContent | null> {
+  try {
+    return parseVoiceTest(await host.readText(VOICE_TEST_PATH));
+  } catch {
+    return null;
   }
 }
 
@@ -160,9 +252,34 @@ function restartRequests(lifecycle: AppLifecycle, restart: () => void) {
       queueMicrotask(ifShown);
     },
     shown: ifShown,
+    /** Whether the run has been told to end, or has started to. */
+    over: (): boolean => over,
     end: (): void => {
       over = true;
     },
+  };
+}
+
+/** One yes/no state that can be read and followed, as `engine.saveFailed` is. */
+function flag() {
+  let value = false;
+  const listeners = new Set<(failed: boolean) => void>();
+  return {
+    get: (): boolean => value,
+    set: (next: boolean): void => {
+      if (value === next) return;
+      value = next;
+      for (const listener of [...listeners]) listener(next);
+    },
+    state: {
+      get: (): boolean => value,
+      subscribe: (listener: (failed: boolean) => void): (() => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    } satisfies SaveFailedState,
   };
 }
 
@@ -299,15 +416,34 @@ async function assemble(
     clock: host.clock,
     rng: host.rng,
     townStore: gate.wrap(townSpace),
+    familyHouse: true,
   });
   made.push(() => engine.dispose());
+  const storageSpace = createStorageSpaces(storage, gate, packCode, engine);
+  const media = await openMedia(host);
+  made.push(() => {
+    media.dispose();
+  });
+  // The level check and the voice test are read together; each failing leaves out only itself.
+  const [check, voiceTest] = await Promise.all([
+    loadCheckContent(host.readText, language.code, { recordings: host.build.checkRecordings }),
+    readVoiceTest(host),
+  ]);
+  const licenseNotices: readonly LicenseNoticeEntry[] = [
+    ...BUNDLED_SPDX_NOTICES,
+    ...(host.build.pipelineNotices ? await readPipelineNotices(host.readText) : []),
+  ];
+  const callSetup = callSetupOf(host);
+  const callsOn = callSetup !== null;
 
   // Last, so that a load that fails leaves no audio graph behind.
   const audio = host.createAudio({
     base: host.base,
     lifecycle: host.lifecycle,
     native: !host.appInfo.isWeb,
-    clipInfo: (clipId) => {
+    // The Town's recordings first (an installed one before the build's own file), then the
+    // course's, then the level check's and the exam's.
+    clipInfo: withCheckClips((clipId): ClipInfo | null => {
       const town = pack.audioManifest[clipId];
       if (town?.metadata['recorded'] === true) {
         const { speakerId, text, assetPath } = town;
@@ -318,36 +454,96 @@ async function assemble(
           habla: null,
           startMs: 0,
           endMs: 0,
-          url: assetPath,
+          url: media.urlFor(assetPath) ?? assetPath,
         };
       }
       const clip = catalog.clip(clipId);
       return clip === null ? null : { ...clip, url: `historia/${clip.url}` };
-    },
+    }, check),
   });
   made.push(() => {
     audio.dispose();
   });
+  const callSession = createCallSessionFor(callSetup, language.code, audio, host.base);
+  const installedModels = media.packs.some(
+    ({ id, status }) => id === 'town_extended' && status === 'installed',
+  );
+  const stageAssets: TownStageAssetResolver = (assetId) =>
+    media.urlFor(`models/${assetId}.glb`) ?? host.stageAssets(assetId);
+  const availableCourses: CourseCatalog[] = shellNames.languages.map((offered) =>
+    offered.code === language.code ? catalog : languageOnlyCatalog(offered),
+  );
+  if (!availableCourses.includes(catalog)) availableCourses.push(catalog);
+  // Whether a language is being changed, and the line that says the device did not take the choice.
+  const refusal = flag();
+  let choosing = false;
+  // Set by a flush that failed and cleared by the next one that did not: while it is set the run
+  // cannot say that everything it holds is saved.
+  let flushFailed = false;
   const flush = async (): Promise<void> => {
     if (gate.retired) return;
-    await stores.flush();
-    await engine.flushWrites();
-    await storage.flush();
+    try {
+      await stores.flush();
+      await engine.flushWrites();
+      // A refused write is asked for again by nothing that does not change: a device that has room
+      // by now takes every record this run still holds, from here. What another tab saved since is
+      // never written over: the gate leaves that key alone, and so does the Town's retry. A
+      // feature's own records are its feature's to ask for again, not the run's.
+      await gate.rewriteUnsaved(isOwnRecord);
+      if (!gate.overtaken(`${townSpace.prefix}${TOWN_SAVE_KEY}`)) await engine.saveAgain();
+      await storage.flush();
+      // A key the device did not hold when it was read back is found, or not, by reading it again.
+      if (!host.appInfo.isWeb && gate.waitsForDevice()) {
+        await storage.reload();
+        gate.confirmAgainstStorage(isOwnRecord, true);
+      }
+    } catch (error) {
+      flushFailed = true;
+      throw error;
+    }
+    flushFailed = false;
+    clearRefusalIfSaved();
   };
   // A language, shared or Town record that the device has not taken is held in memory only: a run
   // that ended would lose it. A feature's own records are its feature's to keep.
   const holdsUnsaved = (): boolean =>
     !gate.retired &&
-    ([...gate.unsaved().keys()].some(isOwnRecord) ||
+    (flushFailed ||
+      [...gate.unsaved().keys()].some(isOwnRecord) ||
       (engine.characterCreated && engine.saveFailed.get()));
-  aside.mayEnd = async () => {
-    try {
-      await flush();
-    } catch (error) {
-      console.error('could not save before stepping aside', error);
+  // The line about a language that did not change goes once nothing is held, except while a change
+  // is being checked: that check says what it found itself.
+  const clearRefusalIfSaved = (): void => {
+    if (!choosing && refusal.get() && !holdsUnsaved()) refusal.set(false);
+  };
+  made.push(engine.saveFailed.subscribe(clearRefusalIfSaved));
+  // Saves what is held, then says whether the run holds nothing that would be lost if it ended. A
+  // phone's storage holds a value as soon as the plugin has answered, so a plugin that dropped a
+  // write looks as if it had taken it: after the flush the device is read again, and what it does
+  // not hold is held here and asked for once more.
+  const endsWithoutLoss = async (): Promise<boolean> => {
+    const phone = !host.appInfo.isWeb;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await flush();
+      } catch (error) {
+        console.error('could not save before ending the run', error);
+        return false;
+      }
+      if (!phone) break;
+      let readable = true;
+      try {
+        await storage.reload();
+      } catch (error) {
+        readable = false;
+        console.error('could not read what the device holds', error);
+      }
+      const missing = gate.confirmAgainstStorage(isOwnRecord, readable);
+      if (missing === 0 || !readable) break;
     }
     return !holdsUnsaved();
   };
+  aside.mayEnd = endsWithoutLoss;
   const stopLifecycle = host.lifecycle.onStateChange((state) => {
     if (state !== 'background') {
       restarts.shown();
@@ -360,9 +556,39 @@ async function assemble(
   made.push(stopLifecycle);
   // A tab that was hidden when it went stale can be on screen by now.
   restarts.shown();
-  // A new language is a new course, pack and dictionary: the app starts again with them.
+  // A new language is a new course, pack and dictionary: the app starts again with them. Only when
+  // nothing would be lost: a device that is not taking this run's saves keeps the run in its
+  // language, and says so. One check at a time; it reads the choice again once it has waited.
+  const chooseLanguage = async (): Promise<void> => {
+    refusal.set(false);
+    const ends = await endsWithoutLoss();
+    if (gate.retired || restarts.over()) return;
+    if (stores.currentLanguageCode === language.code) return;
+    if (ends) {
+      restarts.now();
+      return;
+    }
+    stores.currentLanguageCode = language.code;
+    refusal.set(true);
+  };
   stores.changes.subscribe(() => {
-    if (stores.currentLanguageCode !== language.code) restarts.now();
+    if (stores.currentLanguageCode === language.code) {
+      // Anything that is saved by now takes the line away.
+      clearRefusalIfSaved();
+      return;
+    }
+    if (choosing) return;
+    choosing = true;
+    chooseLanguage().then(
+      () => {
+        choosing = false;
+        clearRefusalIfSaved();
+      },
+      (error: unknown) => {
+        choosing = false;
+        console.error('could not check a change of language', error);
+      },
+    );
   });
   // After a rollback that was verified the run carries on. After any other failure the package may
   // be refusing writes, or what is stored is no longer what the run holds.
@@ -403,12 +629,13 @@ async function assemble(
   return {
     engine,
     shellNames,
+    languageRefused: refusal.state,
     flush,
     services: {
       courseCatalog: catalog,
       language,
       appNavigator: options.navigator,
-      entitlements: preBillingEntitlements(host.appInfo.callsAllowed),
+      entitlements: preBillingEntitlements(callsOn),
       wordDictionary: dictionary,
       progressStore: progress,
       townEngine: engine,
@@ -416,13 +643,34 @@ async function assemble(
       clock: host.clock,
       rng: host.rng,
       haptics: host.haptics,
-      appInfo: host.appInfo,
+      appInfo: { ...host.appInfo, callsAllowed: callsOn },
       clipPlayer: audio.clips,
       speechListener: audio.speech,
       phoneVoice: audio.voice,
       externalUrlOpener: host.openExternal,
       bookFileStore: gate.wrapBooks(books),
-      townStageFactory: host.stageFactory,
+      townStageFactory: host.createStageFactory(pack, installedModels),
+      progressBackup,
+      backupFileSaver: backupSaver.saver,
+      progressStores: stores,
+      storageSpace,
+      credentials,
+      intents: options.intents,
+      townPack: pack,
+      microphone: audio.mic,
+      callSession,
+      filePicker: host.createFilePicker(),
+      videoShelf: createVideoShelfSource({
+        storage: storageSpace,
+        progress,
+        languageCode: () => language.code,
+      }),
+      ...(host.createWebPageFetcher === undefined
+        ? {}
+        : { webPageFetcher: host.createWebPageFetcher() }),
+      ...(host.createNativeHttpGet === undefined
+        ? {}
+        : { nativeHttpGet: host.createNativeHttpGet() }),
     },
     extras: {
       progressStores: stores,
@@ -432,6 +680,18 @@ async function assemble(
       intents: options.intents,
       audio,
       townPack: pack,
+      storageSpace,
+      check,
+      voiceTest,
+      callSession,
+      callsOn,
+      backupFilePicker: host.createBackupFilePicker(),
+      dictionaryExport: createDictionaryExport(host.readExactText),
+      dictionaryFileSaver: host.createDictionaryFileSaver?.() ?? null,
+      availableCourses,
+      licenseNotices,
+      media,
+      stageAssets,
     },
     async dispose() {
       restarts.end();
@@ -455,6 +715,7 @@ async function assemble(
         await engine.dispose();
         stores.dispose();
         audio.dispose();
+        media.dispose();
       } finally {
         // Last: another window's restore may start the moment this is let go.
         presence.leave();

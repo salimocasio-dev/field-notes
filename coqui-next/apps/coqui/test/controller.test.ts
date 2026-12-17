@@ -1,3 +1,6 @@
+import { SPANISH } from '@coqui/contracts';
+import { ProgressStores } from '@coqui/progress';
+import { FakeClock, FakeKeyValueStore } from '@coqui/testing';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createRunController, type RunState } from '../src/start/controller.ts';
@@ -6,12 +9,46 @@ import type { CoquiRun, StartOptions } from '../src/start/start.ts';
 import { fakeHost, fakeLifecycle, fakeNavigator } from './fake-host.ts';
 
 const fakeRun = (dispose = vi.fn(() => Promise.resolve())) =>
-  ({ dispose }) as unknown as CoquiRun;
+  ({
+    dispose,
+    services: { progressStore: new ProgressStores(new FakeKeyValueStore(), new FakeClock(0)).forLanguage(SPANISH) },
+  }) as unknown as CoquiRun;
 
 const settle = () => new Promise((done) => setTimeout(done, 0));
 const phase = (state: RunState) => state.phase;
 
 describe('run controller', () => {
+  it('asks the welcome once: a later run takes the finished setting before the shell renders', async () => {
+    const stores = new ProgressStores(new FakeKeyValueStore(), new FakeClock(0));
+    const first = stores.forLanguage(SPANISH);
+    const second = stores.forLanguage({ ...SPANISH, code: 'fr' });
+    const runOf = (progressStore: typeof first) =>
+      ({ dispose: () => Promise.resolve(), services: { progressStore } }) as unknown as CoquiRun;
+    const run = vi
+      .fn<() => Promise<CoquiRun>>()
+      .mockResolvedValueOnce(runOf(first))
+      .mockResolvedValueOnce(runOf(second));
+    let restart = (): void => undefined;
+    const controller = createRunController(fakeHost().host, {
+      navigator: fakeNavigator,
+      run: (_host, options) => {
+        restart = () => {
+          options.restart();
+        };
+        return run();
+      },
+    });
+    controller.start();
+    await settle();
+    first.setSetting('bienvenida', 1);
+    expect(second.setting('bienvenida')).toBeFalsy();
+    restart();
+    await settle();
+    await settle();
+    expect(second.setting('bienvenida')).toBeTruthy();
+    expect(phase(controller.get())).toBe('ready');
+  });
+
   it('starts one run, however often it is asked', async () => {
     const run = vi.fn(() => Promise.resolve(fakeRun()));
     const controller = createRunController(fakeHost().host, { navigator: fakeNavigator, run });

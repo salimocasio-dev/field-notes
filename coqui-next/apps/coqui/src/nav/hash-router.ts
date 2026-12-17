@@ -1,8 +1,6 @@
-import type { AppRoute } from '@coqui/contracts';
-
 import { routeOf } from './addresses.ts';
 import { ShellNavigator } from './navigator.ts';
-import { HOME_ROUTE, sameRoute } from './routes.ts';
+import { HOME_ROUTE, sameRoute, type ShellRoute } from './routes.ts';
 
 /** The window parts the router uses. */
 export interface RouterWindow {
@@ -19,7 +17,7 @@ export interface RouterWindow {
 export interface HashRouter {
   readonly navigator: ShellNavigator;
   /** The route on screen. */
-  readonly get: () => AppRoute;
+  readonly get: () => ShellRoute;
   readonly subscribe: (listener: () => void) => () => void;
   /**
    * Hears the address now, and then every address the router handles, also one that names the
@@ -32,11 +30,11 @@ export interface HashRouter {
 /** Hash addresses: the same files work from a web folder and from a Capacitor host. */
 export function createHashRouter(
   win: RouterWindow,
-  answers: (route: AppRoute) => boolean,
+  answers: (route: ShellRoute) => boolean,
 ): HashRouter {
   const listeners = new Set<() => void>();
   const heard = new Set<(address: string) => void>();
-  let route: AppRoute = HOME_ROUTE;
+  let route: ShellRoute = HOME_ROUTE;
 
   const sync = (): void => {
     const next = navigator.arrive(routeOf(win.location.hash) ?? HOME_ROUTE);

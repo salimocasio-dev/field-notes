@@ -7,7 +7,11 @@ import {
   createNativeBackupFileSaver,
   createNativeBookFileStore,
   createNativeCredentialStore,
+  createNativeHttpGet,
   createNativeRestoreJournal,
+  createNativeTextFileSaver,
+  createNativeWebPageFetcher,
+  createNativeYouTubePlayerBridge,
   createWebBackupFileSaver,
   createWebBookFileStore,
   createWebRestoreJournal,
@@ -15,14 +19,15 @@ import {
   openNativeStorage,
   openWebStorage,
 } from '@coqui/platform';
-import { getTownScene } from '@coqui/town-scenes';
-import { createTownStageFactory } from '@coqui/town-stage';
 
-import type { Host } from './host.ts';
+import { createIndexedDbMediaStore } from '../media/store.ts';
+import { createInputBackupFilePicker, createInputFilePicker } from './file-pickers.ts';
+import type { CallSupport, Host, OptionalMediaHost } from './host.ts';
 import type { WindowChannel } from './presence.ts';
-import { fetchingReadText } from './read-text.ts';
+import { fetchingReadExactText, fetchingReadText } from './read-text.ts';
+import { createPackStageFactory } from './town-stage.ts';
 
-function appInfoOf(native: boolean): AppInfo {
+function appInfoOf(native: boolean, callsAllowed: boolean): AppInfo {
   const platform = Capacitor.getPlatform();
   const agent = navigator.userAgent;
   return {
@@ -31,8 +36,7 @@ function appInfoOf(native: boolean): AppInfo {
     isIos: native ? platform === 'ios' : /iPad|iPhone|iPod/u.test(agent),
     isAndroid: native ? platform === 'android' : /Android/u.test(agent),
     installed: native || window.matchMedia('(display-mode: standalone)').matches,
-    // No calls until there is a token server.
-    callsAllowed: false,
+    callsAllowed,
   };
 }
 
@@ -74,10 +78,29 @@ function windowChannel(): WindowChannel {
   };
 }
 
+/** The optional packs come from the app's own origin and from nowhere else. */
+function optionalMediaOf(base: string): OptionalMediaHost {
+  const origin = new URL(base).origin;
+  return {
+    enabled: __COQUI_OPTIONAL_MEDIA__,
+    openStore: () => createIndexedDbMediaStore(),
+    fetchBytes: async (url) => {
+      if (new URL(url).origin !== origin) throw new Error('A pack comes from the app itself only.');
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`${url}: ${String(response.status)}`);
+      return new Uint8Array(await response.arrayBuffer());
+    },
+  };
+}
+
 export function createPlatformHost(): Host {
   const native = isNativeHost();
-  const appInfo = appInfoOf(native);
   const base = new URL('./', document.baseURI).href;
+  // There is no Firebase client in the app: nothing here can say who the learner is or prove that
+  // this is our app, so calls stay off whatever server the build names.
+  const createCallSupport = (): CallSupport | null => null;
+  const callTokenUrl = __COQUI_CALL_TOKEN_URL__;
+  const appInfo = appInfoOf(native, callTokenUrl !== null && createCallSupport() !== null);
   return {
     appInfo,
     base,
@@ -91,13 +114,18 @@ export function createPlatformHost(): Host {
       return Promise.resolve(web);
     },
     readText: fetchingReadText(base),
-    stageFactory: createTownStageFactory({
-      sceneResolver: getTownScene,
-      // Without the starter pack there is no model to ask for: the stage draws plain shapes.
-      ...(__COQUI_MODELS__
-        ? {}
-        : { loadGltf: () => Promise.reject(new Error('no models in this build')) }),
-    }),
+    readExactText: fetchingReadExactText(base),
+    // Without the starter pack there is no model to ask for: the stage draws plain shapes.
+    createStageFactory: (pack, installedModels) =>
+      createPackStageFactory(pack, __COQUI_MODELS__ || installedModels),
+    callTokenUrl,
+    createCallSupport,
+    optionalMedia: optionalMediaOf(base),
+    build: {
+      starterPack: __COQUI_STARTER__,
+      checkRecordings: __COQUI_CHECK_AUDIO__,
+      pipelineNotices: __COQUI_NOTICES__,
+    },
     stageAssets: (assetId) => new URL(`models/${assetId}.glb`, base).href,
     ...(native ? {} : { windows: windowChannel() }),
     openStorage: async () => (native ? openNativeStorage() : openWebStorage()),
@@ -120,5 +148,16 @@ export function createPlatformHost(): Host {
       return { saver, staging: saver };
     },
     createAudio: createAudioCoordinator,
+    createFilePicker: () => createInputFilePicker(),
+    createBackupFilePicker: () => createInputBackupFilePicker(),
+    // A browser may not fetch other sites' pages or keep a file under its own name: a phone does.
+    ...(native
+      ? {
+          createWebPageFetcher: () => createNativeWebPageFetcher(),
+          createNativeHttpGet: () => createNativeHttpGet(),
+          createDictionaryFileSaver: () => createNativeTextFileSaver(),
+          createYouTubeBridge: () => createNativeYouTubePlayerBridge(),
+        }
+      : {}),
   };
 }

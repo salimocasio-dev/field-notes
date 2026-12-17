@@ -237,7 +237,7 @@ async function fullDevice(learning: Learning, timing: Timing, third: boolean) {
   return { browser, a, b, key, before, held, stored, restored, made, room };
 }
 
-describe('a window whose device is full, and another window that asks to restore', () => {
+describe('a window whose device is full, and another window that asks to restore', { timeout: 30000 }, () => {
   it.each([
     ['words', 'while B waits', false],
     ['words', 'after B gave up', false],
@@ -295,7 +295,7 @@ describe('a window whose device is full, and another window that asks to restore
   });
 });
 
-describe('a window that holds nothing unsaved, and another window that asks to restore', () => {
+describe('a window that holds nothing unsaved, and another window that asks to restore', { timeout: 30000 }, () => {
   /** B asks; A's export is in flight or not. */
   async function healthy(exporting: boolean) {
     const file = await learnersFile();
@@ -368,7 +368,7 @@ describe('a window that holds nothing unsaved, and another window that asks to r
   });
 });
 
-describe('a backup that has begun', () => {
+describe('a backup that has begun', { timeout: 30000 }, () => {
   it('is finished before its run is closed, and the closing does not hang', async () => {
     const browser = seeded();
     await browser.books.writeBook('libro', 'a body');

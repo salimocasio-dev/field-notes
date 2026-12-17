@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createHashRouter } from '../src/nav/hash-router.ts';
 import { ShellNavigator } from '../src/nav/navigator.ts';
-import { HOME_ROUTE, tabRoute } from '../src/nav/routes.ts';
+import { HOME_ROUTE, tabRoute, type ShellRoute } from '../src/nav/routes.ts';
 import { installNativeBack } from '../src/native-back.ts';
 import { FakeWindow } from './fake-window.ts';
 
@@ -22,7 +22,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const open = (at = '', answers: (route: AppRoute) => boolean = () => true) => {
+const open = (at = '', answers: (route: ShellRoute) => boolean = () => true) => {
   const win = new FakeWindow(at);
   const router = createHashRouter(win, answers);
   return { win, router, nav: router.navigator };

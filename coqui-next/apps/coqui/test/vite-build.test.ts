@@ -1,0 +1,248 @@
+// @vitest-environment node
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+import { PCM_CAPTURE_WORKLET_ASSET, PCM_CAPTURE_WORKLET_GIT_BLOB } from '@coqui/platform';
+import type { Plugin, UserConfig } from 'vite';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+
+import config from '../vite.config.ts';
+import {
+  contentFiles,
+  contentPlugin,
+  checkRecordingPaths,
+  hasPipelineNotices,
+  isCheckAudioPath,
+  isContentPath,
+} from '../vite/content.ts';
+import {
+  allowCallServer,
+  callServerOrigins,
+  callServerPolicy,
+  callTokenUrlSetting,
+  DEV_CSP,
+  devContentSecurityPolicy,
+  devPolicy,
+} from '../vite/csp.ts';
+import { CALL_WORKLET_SOURCE, gitBlobHash, workletPlugin } from '../vite/worklet.ts';
+import { repoRoot } from './helpers.ts';
+
+const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
+const TOKEN_URL = 'https://calls.example.test/v1/call-token';
+const POLICY = /http-equiv="Content-Security-Policy"\s+content="([^"]*)"/u;
+const connectOf = (page: string): string => /connect-src ([^;"]*)/u.exec(POLICY.exec(page)?.[1] ?? '')?.[1] ?? '';
+
+describe('the call server setting', () => {
+  it('is no server when unset or empty', () => {
+    expect(callTokenUrlSetting(undefined)).toBeNull();
+    expect(callTokenUrlSetting('')).toBeNull();
+  });
+
+  it('takes an https token address, and nothing else', () => {
+    expect(callTokenUrlSetting(TOKEN_URL)).toBe(TOKEN_URL);
+    for (const bad of [
+      'http://calls.example.test/v1/call-token',
+      'https://calls.example.test/v1/other',
+      'https://calls.example.test/v1/call-token?x=1',
+      'https://user:pass@calls.example.test/v1/call-token',
+      'calls.example.test/v1/call-token',
+      'not a url',
+    ]) {
+      expect(() => callTokenUrlSetting(bad), bad).toThrow(/COQUI_CALL_TOKEN_URL is not usable/u);
+    }
+  });
+
+  it('names the one https origin and its wss equivalent', () => {
+    expect(callServerOrigins(TOKEN_URL)).toEqual(['https://calls.example.test', 'wss://calls.example.test']);
+  });
+});
+
+describe('the page policy with a call server', () => {
+  it('adds exactly the two origins to connect-src, and changes nothing else', () => {
+    const built = allowCallServer(html, TOKEN_URL);
+    expect(connectOf(built)).toBe(`'self' blob: data: https://calls.example.test wss://calls.example.test`);
+    const origins = ' https://calls.example.test wss://calls.example.test';
+    expect(built.replace(origins, '')).toBe(html);
+  });
+
+  it('is refused when the page has no policy or no connect-src to add to', () => {
+    expect(() => allowCallServer('<html></html>', TOKEN_URL)).toThrow(/no connect-src/u);
+    expect(() =>
+      allowCallServer('<meta http-equiv="Content-Security-Policy" content="default-src \'none\'" />', TOKEN_URL),
+    ).toThrow(/no connect-src/u);
+  });
+
+  it('is applied only to a build, by its own plugin', () => {
+    const plugin = callServerPolicy(TOKEN_URL);
+    expect(plugin.apply).toBe('build');
+    expect((plugin.transformIndexHtml as (page: string) => string)(html)).toBe(allowCallServer(html, TOKEN_URL));
+  });
+
+  it('is the dev policy as it was when there is none, and with the origins when there is', () => {
+    expect(devPolicy(null)).toBe(DEV_CSP);
+    expect(devPolicy(TOKEN_URL)).toContain('https://calls.example.test wss://calls.example.test');
+    const transform = devContentSecurityPolicy(TOKEN_URL).transformIndexHtml as (page: string) => string;
+    expect(transform(html)).toContain(`content="${devPolicy(TOKEN_URL)}"`);
+  });
+});
+
+describe('the call worklet', () => {
+  const options = {
+    repoRoot,
+    asset: PCM_CAPTURE_WORKLET_ASSET,
+    gitBlob: PCM_CAPTURE_WORKLET_GIT_BLOB,
+    source: CALL_WORKLET_SOURCE,
+    license: false,
+    name: 'coqui-call-worklet',
+  };
+  type Generate = (this: { emitFile: (file: { fileName: string; source: Buffer }) => void }) => void;
+  const emitted = (plugin: Plugin) => {
+    const files: { fileName: string; source: Buffer }[] = [];
+    (plugin.generateBundle as unknown as Generate).call({ emitFile: (file) => files.push(file) });
+    return files;
+  };
+
+  it('is the committed file, at the blob the platform package expects', () => {
+    const files = emitted(workletPlugin({ ...options, emit: true }));
+    expect(files.map((file) => file.fileName)).toEqual([PCM_CAPTURE_WORKLET_ASSET]);
+    expect(gitBlobHash(files[0]?.source ?? Buffer.alloc(0))).toBe('9b7d1118b200ba1d05fe57bec4a6a6dabc8362ff');
+  });
+
+  it('is emitted by a build only when asked to be', () => {
+    expect(emitted(workletPlugin({ ...options, emit: false }))).toEqual([]);
+  });
+
+  it('is refused when its bytes are not the expected ones', () => {
+    expect(() => emitted(workletPlugin({ ...options, emit: true, gitBlob: '0'.repeat(40) }))).toThrow(/git blob/u);
+  });
+});
+
+describe('the build configuration', () => {
+  const settings = ['COQUI_CALL_TOKEN_URL', 'COQUI_OPTIONAL_MEDIA', 'COQUI_STARTER_PACK_DIR'] as const;
+  const saved = Object.fromEntries(settings.map((name) => [name, process.env[name]]));
+  afterEach(() => {
+    for (const name of settings) {
+      const value = saved[name];
+      if (value === undefined) Reflect.deleteProperty(process.env, name);
+      else process.env[name] = value;
+    }
+  });
+
+  const resolved = (env: Partial<Record<(typeof settings)[number], string>>): UserConfig => {
+    for (const name of settings) Reflect.deleteProperty(process.env, name);
+    Object.assign(process.env, env);
+    const make = config as unknown as (env: object) => UserConfig;
+    return make({ command: 'build', mode: 'production' });
+  };
+  const names = (built: UserConfig): string[] =>
+    (built.plugins ?? []).flat().map((plugin) => (plugin as Plugin | null)?.name ?? '');
+
+  it('has no call server, no policy change and no worklet without the setting', () => {
+    const built = resolved({});
+    expect(built.define?.['__COQUI_CALL_TOKEN_URL__']).toBe('null');
+    expect(names(built)).not.toContain('coqui-call-csp');
+    expect(names(built)).toContain('coqui-call-worklet');
+  });
+
+  it('passes the setting as a define, with the policy plugin, and never as a VITE_ variable', () => {
+    const built = resolved({ COQUI_CALL_TOKEN_URL: TOKEN_URL });
+    expect(built.define?.['__COQUI_CALL_TOKEN_URL__']).toBe(JSON.stringify(TOKEN_URL));
+    expect(names(built)).toContain('coqui-call-csp');
+    expect(Object.keys(process.env).filter((name) => name.startsWith('VITE_') && name.includes('CALL'))).toEqual([]);
+  });
+
+  it('stops for a setting that is wrong', () => {
+    expect(() => resolved({ COQUI_CALL_TOKEN_URL: 'http://calls.example.test/v1/call-token' })).toThrow(
+      /COQUI_CALL_TOKEN_URL/u,
+    );
+    expect(() => resolved({ COQUI_OPTIONAL_MEDIA: 'cdn' })).toThrow(/COQUI_OPTIONAL_MEDIA/u);
+  });
+
+  it('offers the optional packs from the app’s own origin only when told to', () => {
+    expect(resolved({}).define?.['__COQUI_OPTIONAL_MEDIA__']).toBe('false');
+    expect(resolved({ COQUI_OPTIONAL_MEDIA: 'self' }).define?.['__COQUI_OPTIONAL_MEDIA__']).toBe('true');
+  });
+});
+
+describe('the level check recordings in a build', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'coqui-check-audio-'));
+  afterAll(() => {
+    rmSync(temp, { recursive: true, force: true });
+  });
+
+  it('are the repository’s own files when there is no starter pack', () => {
+    const paths = checkRecordingPaths(repoRoot, null);
+    expect(paths).toHaveLength(14);
+    expect(paths.every((path) => /^content\/check\/es\/audio\/[\w-]+\.mp3$/u.test(path))).toBe(true);
+    expect(paths).toContain('content/check/es/audio/lc_es_sound_test.mp3');
+  });
+
+  it('are the starter pack’s files, by repository path, and only what it holds', () => {
+    expect(checkRecordingPaths(repoRoot, temp)).toEqual([]);
+    mkdirSync(join(temp, 'content/check/es/audio'), { recursive: true });
+    expect(checkRecordingPaths(repoRoot, temp)).toEqual([]);
+    writeFileSync(join(temp, 'content/check/es/audio/a.mp3'), 'x');
+    writeFileSync(join(temp, 'content/check/es/audio/b.mp3'), 'x');
+    writeFileSync(join(temp, 'content/check/es/audio/notes.txt'), 'x');
+    expect(checkRecordingPaths(repoRoot, temp)).toEqual([
+      'content/check/es/audio/a.mp3',
+      'content/check/es/audio/b.mp3',
+    ]);
+  });
+
+  it('leave out an empty file', () => {
+    writeFileSync(join(temp, 'content/check/es/audio/empty.mp3'), '');
+    expect(checkRecordingPaths(repoRoot, temp)).not.toContain('content/check/es/audio/empty.mp3');
+    expect(checkRecordingPaths(repoRoot, temp)).toContain('content/check/es/audio/a.mp3');
+  });
+
+  it('count the pipeline’s notices only from a starter pack that carries them', () => {
+    expect(hasPipelineNotices(null)).toBe(false);
+    expect(hasPipelineNotices(temp)).toBe(false);
+    mkdirSync(join(temp, 'notices'), { recursive: true });
+    writeFileSync(join(temp, 'notices/README.md'), 'x');
+    expect(hasPipelineNotices(temp)).toBe(true);
+  });
+
+  it('are copied by a build with no starter pack, and not by one with a pack', () => {
+    type Generate = (this: { emitFile: (file: { fileName: string }) => void }) => void;
+    const emittedBy = (starterPack: string | null) => {
+      const files: string[] = [];
+      const plugin = contentPlugin({ repoRoot, starterPack });
+      (plugin.generateBundle as unknown as Generate).call({ emitFile: (file) => files.push(file.fileName) });
+      return files;
+    };
+    expect(emittedBy(null).filter(isCheckAudioPath).length).toBe(14);
+    expect(emittedBy(temp).filter(isCheckAudioPath)).toEqual([]);
+    // The text is copied either way.
+    expect(emittedBy(temp)).toEqual(contentFiles(repoRoot));
+  });
+
+  it('are the only audio the app copies, and only its own folder’s', () => {
+    expect(isCheckAudioPath('content/check/es/audio/a1-form1_clip.mp3')).toBe(true);
+    for (const bad of [
+      'content/check/es/audio/../x.mp3',
+      'content/check/fr/audio/a.mp3',
+      'content/check/es/audio/a.wav',
+      'content/town/es/audio/a.mp3',
+      'content/check/es/audio/dir/a.mp3',
+    ]) {
+      expect(isCheckAudioPath(bad), bad).toBe(false);
+    }
+  });
+
+  it('are listed with the text of the exam and the level check, and nothing else of the folder', () => {
+    for (const path of [
+      'content/check/es/stage_exam_a1_form1.json',
+      'content/check/es/stage_exam_a1_form1_scripts.json',
+      'content/check/es/level_check_form1.json',
+      'content/check/es/audio_manifest.json',
+    ]) {
+      expect(isContentPath(path), path).toBe(true);
+    }
+    for (const path of ['content/check/es/check_level_check.py', 'content/check/es/verify_with_contracts.dart']) {
+      expect(isContentPath(path), path).toBe(false);
+    }
+  });
+});

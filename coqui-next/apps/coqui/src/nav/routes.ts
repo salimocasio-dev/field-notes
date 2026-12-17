@@ -1,6 +1,9 @@
-import type { AppRoute } from '@coqui/contracts';
+import type { AppRoute, StageExamRoute } from '@coqui/contracts';
 
 import { jsonEqual } from '../start/json-equal.ts';
+
+/** Everything the shell can show: the app's routes, and the exam that ends a stage. */
+export type ShellRoute = AppRoute | StageExamRoute;
 
 export type TabRoute = Extract<AppRoute, { readonly type: 'tabRoute' }>;
 
@@ -19,6 +22,6 @@ export const HOME_ROUTE: TabRoute = tabRoute(HOME_TAB);
 export const isTabId = (id: string): id is TabId => (TAB_IDS as readonly string[]).includes(id);
 
 /** The same screen: route objects are compared by value. */
-export const sameRoute = (a: AppRoute | null, b: AppRoute | null): boolean => jsonEqual(a, b);
+export const sameRoute = (a: ShellRoute | null, b: ShellRoute | null): boolean => jsonEqual(a, b);
 
-export const isHome = (route: AppRoute): boolean => sameRoute(route, HOME_ROUTE);
+export const isHome = (route: ShellRoute): boolean => sameRoute(route, HOME_ROUTE);

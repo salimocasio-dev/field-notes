@@ -9,10 +9,19 @@ const LIFE_STAGE = 'lifeStage';
 const MOVED_OUT = 'movedOut';
 const A1_STAGE = 'a1Stage';
 const STAGE_KEYS: readonly string[] = [LIFE_STAGE, MOVED_OUT, A1_STAGE];
+/** Where the world engine keeps the Family House's place, when it plays the house. */
+const FAMILY_HOUSE_FLAG = 'quest.family_house';
 
-/** Whether the world engine owns the world flag `key`; every other flag is its feature's. */
-export function isEngineOwnedFlag(key: string): boolean {
-  return key.startsWith('world.') || STAGE_KEYS.includes(key);
+/**
+ * Whether the world engine owns the world flag `key`; every other flag is its feature's. The
+ * Family House's flag is the engine's only when the engine plays the house.
+ */
+export function isEngineOwnedFlag(key: string, familyHouse = false): boolean {
+  return (
+    key.startsWith('world.') ||
+    STAGE_KEYS.includes(key) ||
+    (familyHouse && key === FAMILY_HOUSE_FLAG)
+  );
 }
 
 export interface ExternalChange {
@@ -30,7 +39,12 @@ export function isMove(change: ExternalChange): boolean {
 }
 
 /** The change `parsed` makes to `base`. Pure. */
-export function changeOf(parsed: TownSave, base: TownSave, wasCreated: boolean): ExternalChange {
+export function changeOf(
+  parsed: TownSave,
+  base: TownSave,
+  wasCreated: boolean,
+  familyHouse = false,
+): ExternalChange {
   // The engine alone computes a1Stage once the character exists; growing up is one way, so a late
   // room save built on an older snapshot must not undo it.
   const movedOut =
@@ -40,7 +54,7 @@ export function changeOf(parsed: TownSave, base: TownSave, wasCreated: boolean):
     ...(wasCreated ? [] : [A1_STAGE]),
   ];
   const owned = (key: string): boolean =>
-    stageKeys.includes(key) || (!isEngineOwnedFlag(key) && !STAGE_KEYS.includes(key));
+    stageKeys.includes(key) || (!isEngineOwnedFlag(key, familyHouse) && !STAGE_KEYS.includes(key));
   const set: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(parsed.worldFlags)) {
     if (!owned(key)) continue;

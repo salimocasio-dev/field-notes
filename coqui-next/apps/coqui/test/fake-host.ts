@@ -7,6 +7,7 @@ import {
   type AppState,
   type AudioCoordinator,
   type AudioCoordinatorOptions,
+  type IsolatedYouTubePlayerBridge,
 } from '@coqui/platform';
 import {
   FakeAudioCoordinator,
@@ -19,8 +20,9 @@ import {
 import { Mulberry32 } from '@coqui/contracts';
 import { vi } from 'vitest';
 
-import type { Host } from '../src/start/host.ts';
+import type { BuildFacts, CallSupport, Host } from '../src/start/host.ts';
 import type { WindowChannel } from '../src/start/presence.ts';
+import { MemoryMediaStore } from './fake-media.ts';
 import { readRepo, SEED_NOW } from './helpers.ts';
 
 /** A browser's storage that stays in memory. */
@@ -237,6 +239,18 @@ export function fakeHost(
     readonly browser?: FakeBrowser;
     /** A window of an older build: it holds no place and hears no one. */
     readonly unaware?: boolean;
+    /** The call server the build names (`COQUI_CALL_TOKEN_URL`). */
+    readonly callTokenUrl?: string;
+    /** Who the learner is and the proof that this is our app: a host that has them. */
+    readonly callSupport?: CallSupport;
+    /** What the build holds. */
+    readonly build?: Partial<BuildFacts>;
+    /** The build offers the optional packs from its own origin. */
+    readonly optionalMedia?: boolean;
+    /** The files of the app that are not in the repository: the pins and the packs. */
+    readonly files?: ReadonlyMap<string, string>;
+    /** What a download of `url` gives. */
+    readonly downloads?: ReadonlyMap<string, Uint8Array>;
   } = {},
 ) {
   // A tab of a browser, or else a phone.
@@ -248,6 +262,21 @@ export function fakeHost(
   const audioDispose = vi.fn();
   const audioOptions: AudioCoordinatorOptions[] = [];
   const coordinator = new FakeAudioCoordinator();
+  const stages = new FakeTownStageFactory<HTMLElement>();
+  const mediaStore = new MemoryMediaStore();
+  const downloads: string[] = [];
+  const stageRequests: { installedModels: boolean }[] = [];
+  const pickers = { files: vi.fn(() => Promise.resolve(null)), backups: vi.fn(() => Promise.resolve(null)) };
+  const native = {
+    webPages: vi.fn(() => ({ fetch: () => Promise.reject(new Error('no pages')) })),
+    http: vi.fn(() => () => Promise.reject(new Error('no http'))),
+    dictionarySaver: vi.fn(() => ({ save: () => Promise.resolve(null) })),
+    destroyAll: vi.fn(() => Promise.resolve()),
+  };
+  const readFile: Host['readText'] = (path) => {
+    const own = seed.files?.get(path);
+    return own === undefined ? readRepo(path) : Promise.resolve(own);
+  };
   const host: Host = {
     appInfo: {
       build: 'test',
@@ -263,8 +292,29 @@ export function fakeHost(
     haptics: { tick: () => undefined, unlock: () => undefined },
     openExternal: () => Promise.resolve(false),
     base: 'http://localhost/',
-    readText: readRepo,
-    stageFactory: new FakeTownStageFactory<HTMLElement>(),
+    readText: readFile,
+    readExactText: readFile,
+    createStageFactory: (_pack, installedModels) => {
+      stageRequests.push({ installedModels });
+      return stages;
+    },
+    callTokenUrl: seed.callTokenUrl ?? null,
+    createCallSupport: () => seed.callSupport ?? null,
+    optionalMedia: {
+      enabled: seed.optionalMedia ?? false,
+      openStore: () => mediaStore,
+      fetchBytes: (url) => {
+        downloads.push(url);
+        const bytes = seed.downloads?.get(url);
+        return bytes === undefined ? Promise.reject(new Error(`${url}: 404`)) : Promise.resolve(bytes);
+      },
+    },
+    build: {
+      starterPack: false,
+      checkRecordings: [],
+      pipelineNotices: false,
+      ...seed.build,
+    },
     stageAssets: (assetId) => `models/${assetId}.glb`,
     ...(tab === undefined || seed.unaware === true ? {} : { windows: tab.windows }),
     openStorage: () => Promise.resolve(openWebStorage(tab?.storage ?? memory)),
@@ -284,9 +334,37 @@ export function fakeHost(
         clips: new FakeClipPlayer(coordinator),
         speech: new FakeSpeechListener(coordinator),
         voice: new FakePhoneVoice(coordinator),
+        mic: { start: () => Promise.reject(new Error('no microphone')) },
+        call: { start: () => Promise.reject(new Error('no call audio')) },
         dispose: audioDispose,
       } as unknown as AudioCoordinator;
     },
+    createFilePicker: () => ({ pick: pickers.files }),
+    createBackupFilePicker: () => ({ pickJson: pickers.backups }),
+    // A phone only.
+    ...(tab === undefined
+      ? {
+          createWebPageFetcher: native.webPages,
+          createNativeHttpGet: native.http,
+          createDictionaryFileSaver: native.dictionarySaver,
+          createYouTubeBridge: () => ({ destroyAll: native.destroyAll }) as unknown as IsolatedYouTubePlayerBridge,
+        }
+      : {}),
   };
-  return { host, memory, books, journal, lifecycle, audioDispose, audioOptions, tab };
+  return {
+    host,
+    memory,
+    books,
+    journal,
+    lifecycle,
+    audioDispose,
+    audioOptions,
+    tab,
+    stages,
+    mediaStore,
+    downloads,
+    stageRequests,
+    pickers,
+    native,
+  };
 }

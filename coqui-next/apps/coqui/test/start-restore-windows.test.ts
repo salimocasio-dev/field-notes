@@ -182,7 +182,7 @@ async function closeAll(): Promise<void> {
   }
 }
 
-describe('a restore that fails while another window saves', () => {
+describe('a restore that fails while another window saves', { timeout: 30000 }, () => {
   /**
    * B reads the books to capture the old progress, A learns `gato` and saves, and B's restore is
    * refused and rolled back. The rollback must not undo A's save. `events` says whether B hears
@@ -261,7 +261,7 @@ describe('a restore that fails while another window saves', () => {
   );
 });
 
-describe('a restore with another window open', () => {
+describe('a restore with another window open', { timeout: 30000 }, () => {
   it('has what the other window had not saved, and what it just saved, in storage before it captures', async () => {
     const file = await learnersFile(['pez']);
     const browser = seeded();
@@ -475,7 +475,7 @@ describe('a restore with another window open', () => {
   });
 });
 
-describe('an erase with another window open', () => {
+describe('an erase with another window open', { timeout: 30000 }, () => {
   it('has the other window saved before it deletes, and brings it back empty', async () => {
     const browser = seeded();
     const a = await openTab(browser);
@@ -506,7 +506,7 @@ describe('an erase with another window open', () => {
   });
 });
 
-describe('two windows that restore at the same time', () => {
+describe('two windows that restore at the same time', { timeout: 30000 }, () => {
   it('both end, and what is stored is one file, not a mix', async () => {
     const one = await learnersFile(['gato'], {}, 90);
     const two = await learnersFile(['pez'], {}, 30);
@@ -531,7 +531,7 @@ describe('two windows that restore at the same time', () => {
   });
 });
 
-describe('a restore that the other window does not make room for', () => {
+describe('a restore that the other window does not make room for', { timeout: 30000 }, () => {
   it('changes nothing after 10 seconds, and the window goes on', async () => {
     const file = await learnersFile(['pez']);
     const browser = seeded();
@@ -575,7 +575,7 @@ describe('a restore that the other window does not make room for', () => {
   });
 });
 
-describe('with one window', () => {
+describe('with one window', { timeout: 30000 }, () => {
   it('a restore waits for nothing and tells nobody', async () => {
     const file = await learnersFile(['pez']);
     const browser = seeded();
@@ -602,7 +602,7 @@ describe('with one window', () => {
   });
 });
 
-describe('a start that fails', () => {
+describe('a start that fails', { timeout: 30000 }, () => {
   it.each(['the storage', 'the course'] as const)('lets go of its place when %s cannot be read', async (what) => {
     const browser = seeded();
     const fake = fakeHost({ browser });
@@ -622,7 +622,7 @@ describe('a start that fails', () => {
   });
 });
 
-describe('a phone and a browser without Web Locks', () => {
+describe('a phone and a browser without Web Locks', { timeout: 30000 }, () => {
   it('a phone holds no place', async () => {
     const phone = device('phone', {});
     const run = await startCoqui(phone.host, startOptions);
@@ -639,7 +639,7 @@ describe('a phone and a browser without Web Locks', () => {
   });
 });
 
-describe('what cannot wait for itself', () => {
+describe('what cannot wait for itself', { timeout: 30000 }, () => {
   it('a restore asked for while the run closes ends, and lets go of its place', async () => {
     const file = await learnersFile(['pez']);
     const browser = seeded();

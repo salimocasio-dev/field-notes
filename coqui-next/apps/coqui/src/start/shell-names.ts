@@ -11,6 +11,8 @@ interface Names {
 }
 
 export interface ShellNames {
+  /** Every language the file names, in its order. Spanish alone when it names none. */
+  readonly languages: readonly Language[];
   /** The language `code` names; Spanish for one the file does not have. */
   language(code: string): Language;
   /** The Town's name in `language`, else its map tab's name. */
@@ -62,7 +64,9 @@ function languageOf(code: string, value: unknown): Language | null {
 }
 
 function namesOf(byCode: ReadonlyMap<string, Names>): ShellNames {
+  const named = [...byCode.values()].flatMap(({ language }) => (language === null ? [] : [language]));
   return {
+    languages: named.length === 0 ? [SPANISH] : named,
     language: (code) => byCode.get(baseOf(code))?.language ?? SPANISH,
     town: (language) =>
       byCode.get(baseOf(language.code))?.town ?? language.tabNames.map,
