@@ -91,7 +91,7 @@ export function AvatarPreview3D({
     let drag: { readonly pointerId: number; x: number } | null = null;
     const onPointerDown = (event: PointerEvent): void => {
       drag = { pointerId: event.pointerId, x: event.clientX };
-      canvas.setPointerCapture?.(event.pointerId);
+      canvas.setPointerCapture(event.pointerId);
     };
     const onPointerMove = (event: PointerEvent): void => {
       if (drag === null || drag.pointerId !== event.pointerId) return;

@@ -673,7 +673,8 @@ export function TownRoomScreen({
 
   const handleSubmitSpeech = useCallback(async (): Promise<void> => {
     const attempt = speechAttemptRef.current;
-    if (!runningRef.current) return;
+    const stillRunning = (): boolean => runningRef.current;
+    if (!stillRunning()) return;
     let available: boolean;
     try {
       available = await speechListener.available();
@@ -681,7 +682,7 @@ export function TownRoomScreen({
       available = false;
     }
     // The screen went to the background (or closed) while the mic check was pending.
-    if (attempt !== speechAttemptRef.current || !runningRef.current) return;
+    if (attempt !== speechAttemptRef.current || !stillRunning()) return;
     if (!available) {
       setSpeechUnavailableMessage(TOWN_WORDING.micUnavailable);
       if (familyHouse?.canSpeak === true) {

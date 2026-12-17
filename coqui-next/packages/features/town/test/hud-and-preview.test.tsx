@@ -310,7 +310,7 @@ function partSummary(scene: THREE.Scene): { names: string[]; meshes: number } {
   let meshes = 0;
   scene.traverse((obj) => {
     if (/^(hair|outfit|gear):/.test(obj.name)) names.push(`${obj.name}#${String(obj.children.length)}`);
-    if ((obj as THREE.Mesh).isMesh) meshes += 1;
+    if ((obj as { isMesh?: boolean }).isMesh === true) meshes += 1;
   });
   return { names: names.sort(), meshes };
 }
@@ -400,7 +400,7 @@ describe('Plain-figure preview parts', () => {
 
 describe('Preview lifecycle', () => {
   it('follows reduced motion without rebuilding the scene', () => {
-    const original = window.matchMedia;
+    const original = window.matchMedia.bind(window);
     let reduced = false;
     const listeners = new Set<() => void>();
     window.matchMedia = ((query: string) =>
@@ -412,7 +412,7 @@ describe('Preview lifecycle', () => {
         addEventListener: (_: string, listener: () => void) => listeners.add(listener),
         removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
         dispatchEvent: () => false,
-      }) as unknown as MediaQueryList) as typeof window.matchMedia;
+      }) as unknown as MediaQueryList);
     const setReduced = vi.spyOn(AvatarPreviewScene.prototype, 'setReducedMotion');
     const disposed = vi.spyOn(AvatarPreviewScene.prototype, 'dispose');
     try {
