@@ -283,9 +283,10 @@ describe('a backup made in a tab whose saves were refused after another tab dele
     const { browser, a, b, before } = await refusedThenDeleted();
     // A file of this same learner's words, with no shared record and no Town save.
     const parsed = JSON.parse(before) as { keys: Record<string, string> };
-    delete parsed.keys[SHARED_PROGRESS_KEY];
-    delete parsed.keys[saveKey];
-    await b.extras.progressBackup.restore(JSON.stringify(parsed));
+    const keys = Object.fromEntries(
+      Object.entries(parsed.keys).filter(([key]) => key !== SHARED_PROGRESS_KEY && key !== saveKey),
+    );
+    await b.extras.progressBackup.restore(JSON.stringify({ ...parsed, keys }));
     expect(browser.memory.getItem(SHARED_PROGRESS_KEY)).toBeNull();
     const exported = await a.extras.progressBackup.makeFile();
     holdsNothingOfA(a, exported);
