@@ -289,16 +289,28 @@ export function resolveHairColor(hairColorId: string): THREE.Color {
 }
 
 const GARMENT_COLORS: Readonly<Record<string, () => THREE.Color>> = {
+  // Creator top swatches (matching creator-catalog.ts PRIMARY_COLOR_SWATCHES)
   shirt_teal: () => blendToken(nocheColors.right, nocheColors.listening, 0.38),
+  shirt_coral: () => clampSafeHue(new THREE.Color(nocheColors.other)),
+  shirt_gold: () => blendToken(nocheColors.sepiaLit, nocheColors.next, 0.32),
+  shirt_indigo: () => blendToken(nocheColors.listening, nocheColors.other, 0.25),
+  shirt_sage: () => blendToken(nocheColors.right, nocheColors.sepiaLit, 0.42),
+  // Additional stage / NPC top colours
   shirt_blue: () => blendToken(nocheColors.listening, nocheColors.bar, 0.4),
   shirt_navy: () => blendToken(nocheColors.chip, nocheColors.ground, 0.35),
   shirt_amber: () => blendToken(nocheColors.next, nocheColors.sepiaLit, 0.25),
   shirt_plum: () => blendToken(nocheColors.other, nocheColors.otherSoft, 0.35),
   shirt_cream: () => blendToken(nocheColors.sepiaPage, nocheColors.dayLit, 0.45),
   shirt_emerald: () => clampSafeHue(new THREE.Color(nocheColors.right)),
+  // Creator bottom swatches (matching creator-catalog.ts ACCENT_COLOR_SWATCHES)
+  accent_navy: () => clampSafeHue(new THREE.Color(nocheColors.chip)),
+  accent_charcoal: () => blendToken(nocheColors.lessonBorder, nocheColors.dayLabel, 0.45),
+  accent_khaki: () => clampSafeHue(new THREE.Color(nocheColors.sepiaRule)),
+  accent_plum: () => blendToken(nocheColors.otherSoft, nocheColors.other, 0.35),
+  accent_olive: () => blendToken(nocheColors.right, nocheColors.sepiaLabel, 0.58),
+  // Additional stage / NPC accent colours
   accent_gold: () => clampSafeHue(new THREE.Color(nocheColors.next)),
   accent_sky: () => clampSafeHue(new THREE.Color(nocheColors.listening)),
-  accent_plum: () => clampSafeHue(new THREE.Color(nocheColors.other)),
 };
 
 export function resolveGarmentColor(colorId: string): THREE.Color {
