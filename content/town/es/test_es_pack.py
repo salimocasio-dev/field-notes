@@ -166,7 +166,7 @@ class SpanishTownPackTest(unittest.TestCase):
     for rel in self.manifest["files"].values():
       self.assertTrue((PACK_DIR / rel).is_file(), f"missing declared file {rel}")
     lang = self.manifest["language"]
-    for k, v in [("code","es-PR"),("recognitionLocale","es-PR"),("direction","ltr"),("script","Latn"),("partnerName","Danny"),("callAgentId","agent_3301m795q3xtfpx8c99zc0s870vm")]:
+    for k, v in [("code","es-PR"),("recognitionLocale","es-PR"),("direction","ltr"),("script","Latn"),("partnerName","Juan"),("callAgentId","agent_3301m795q3xtfpx8c99zc0s870vm")]:
       self.assertEqual(lang[k], v)
     self.assertEqual(len(self.manifest["rooms"]), 25)
 
