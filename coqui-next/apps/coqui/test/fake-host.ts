@@ -165,6 +165,13 @@ export function fakeBrowser(memory = new MemoryStorage()) {
       waiting = [];
       for (const event of events) event();
     },
+    /** How many storage events wait. */
+    waitingEvents: (): number => waiting.length,
+    /** Hands over the event at `index` of those waiting. */
+    deliverOne(index: number): void {
+      const [event] = waiting.splice(index, 1);
+      event?.();
+    },
     open() {
       const listeners = new Set<StorageListener>();
       tabs.add(listeners);

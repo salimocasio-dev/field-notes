@@ -39,7 +39,12 @@ class FaultyStorage extends MemoryStorage {
   }
 }
 
-export function device(kind: DeviceKind, seed: Readonly<Record<string, string>>) {
+/** `pause` is waited for before each write a phone makes. */
+export function device(
+  kind: DeviceKind,
+  seed: Readonly<Record<string, string>>,
+  pause?: () => Promise<void>,
+) {
   if (kind === 'browser') {
     // Without Web Locks a browser restores nothing.
     vi.stubGlobal('navigator', {
@@ -65,6 +70,7 @@ export function device(kind: DeviceKind, seed: Readonly<Record<string, string>>)
     prefsGetAll: () => Promise.resolve({ entries: Object.fromEntries(entries) }),
     prefsKeys: () => Promise.resolve({ keys: [...entries.keys()] }),
     prefsSet: async ({ key, value }: { key: string; value: string }) => {
+      await pause?.();
       if (held !== null) await held;
       const total = [...entries.values()].reduce((sum, text) => sum + text.length, 0);
       const verdict = fault?.({ key, value, total, before: entries.get(key)?.length ?? 0 }) ?? null;

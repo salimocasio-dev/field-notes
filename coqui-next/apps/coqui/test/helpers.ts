@@ -17,10 +17,14 @@ import { AppTownEngine, TOWN_SAVE_KEY } from '../src/start/town-engine.ts';
 
 export const repoRoot = resolve(process.cwd(), '../../..');
 
-/** The repository's own files, as the app reads them. */
+const repoTexts = new Map<string, string>();
+
+/** The repository's own files, as the app reads them. They do not change during a test run. */
 export const readRepo: ReadText = (path) =>
   new Promise((done) => {
-    done(readFileSync(resolve(repoRoot, path), 'utf8'));
+    const text = repoTexts.get(path) ?? readFileSync(resolve(repoRoot, path), 'utf8');
+    repoTexts.set(path, text);
+    done(text);
   });
 
 export const loadPack = (code: string): Promise<LoadedTownPack> =>

@@ -4,11 +4,13 @@ import {
   type BookFileStore,
   type Clock,
   type DeletableKeyValueStore,
+  isBackupKey,
   type KeyValueStore,
   type ListableBookFileStore,
   type ListableKeyValueStore,
   type ProgressBackup,
   SHARED_PROGRESS_KEY,
+  supportsKeyListing,
 } from '@coqui/contracts';
 import type { RestoreJournal, StorageSnapshot } from '@coqui/platform';
 import { AppProgressBackup, type AppProgressBackupOptions, PalabrasStore } from '@coqui/progress';
@@ -53,6 +55,19 @@ export interface GuardedProgressBackupOptions extends AppProgressBackupOptions {
   readonly snapshot: () => Promise<StorageSnapshot>;
   /** The journal `ProgressStorage` writes a restore to. */
   readonly journal: Pick<RestoreJournal, 'read'>;
+}
+
+/** How often a file waits for the progress to stand still while its books are read. */
+const SNAPSHOT_TRIES = 5;
+
+/** Whether a snapshot's keys are the keys the storage holds now: the same set, the same text. */
+function stillStored(
+  keys: Readonly<Record<string, string>>,
+  storage: ListableKeyValueStore & KeyValueStore,
+): boolean {
+  const now = [...storage.keys()].filter(isBackupKey);
+  const same = (key: string) => storage.read(key) === keys[key];
+  return now.length === Object.keys(keys).length && now.every((key) => key in keys && same(key));
 }
 
 /** Whether every word of a language's record can be read, as a start and the word lists do. */
@@ -122,6 +137,8 @@ export class GuardedProgressBackup implements ProgressBackup {
   async makeFile(): Promise<string> {
     const { options } = this;
     const unsaved = options.unsaved ?? NOTHING_UNSAVED;
+    const { keys: live } = options;
+    if (!supportsKeyListing(live)) throw new TypeError('keys must be listable');
     let values = new Map<string, string>();
     let books: Readonly<Record<string, string>> = {};
     const refuse = () => Promise.reject(new Error('an export writes nothing'));
@@ -143,8 +160,15 @@ export class GuardedProgressBackup implements ProgressBackup {
       books: bookFiles,
       flush: async () => {
         await options.flush();
-        const snapshot = await options.snapshot();
-        // Before any other await: this run's newer saves are not replaced by older ones.
+        // The keys are read before the books, and a save can land in between: a snapshot counts
+        // only if the storage still holds its keys. Then, in one step, snapshot, storage and what
+        // this run holds unsaved belong together.
+        let snapshot = await options.snapshot();
+        for (let tries = 1; !stillStored(snapshot.keys, live); tries += 1) {
+          if (tries === SNAPSHOT_TRIES) throw new Error('no file was made: progress kept changing');
+          snapshot = await options.snapshot();
+        }
+        // No await from the comparison to here: this run's newer saves are not replaced by older.
         values = exportValues(snapshot.keys, unsaved);
         books = snapshot.books;
         if ((await options.journal.read()) !== null) {
