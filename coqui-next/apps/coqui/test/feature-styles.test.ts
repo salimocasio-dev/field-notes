@@ -1,5 +1,6 @@
 // @vitest-environment node
 import react from '@vitejs/plugin-react';
+import { resolve } from 'node:path';
 import { build, type Plugin, type Rolldown } from 'vite';
 import { describe, expect, it } from 'vitest';
 
@@ -20,24 +21,23 @@ const FEATURES = [
 const ENTRY = 'virtual:features';
 
 /** A page that uses one export of each feature, as the app does. */
-const entry = (): Plugin => ({
+const featuresPage = FEATURES.map(
+  ({ name, use }) =>
+    `import { ${use} as f_${name} } from '@coqui/feature-${name}';\nglobalThis.__${name} = f_${name};`,
+).join('\n');
+
+const entry = (source: string): Plugin => ({
   name: 'test-entry',
   resolveId: (id) => (id === ENTRY ? `\0${ENTRY}` : null),
-  load: (id) =>
-    id === `\0${ENTRY}`
-      ? FEATURES.map(
-          ({ name, use }) =>
-            `import { ${use} as f_${name} } from '@coqui/feature-${name}';\nglobalThis.__${name} = f_${name};`,
-        ).join('\n')
-      : null,
+  load: (id) => (id === `\0${ENTRY}` ? source : null),
 });
 
-async function builtCss(plugins: Plugin[]): Promise<string> {
+async function builtCss(plugins: Plugin[], source = featuresPage): Promise<string> {
   const result = await build({
     configFile: false,
     logLevel: 'silent',
     root: process.cwd(),
-    plugins: [react(), entry(), ...plugins],
+    plugins: [react(), entry(source), ...plugins],
     build: {
       write: false,
       assetsInlineLimit: 0,
@@ -64,5 +64,21 @@ describe('the stylesheets of the features in a production build', () => {
     const css = await builtCss([]);
     // The reason for the plugin: Me's stylesheet is imported from its entry file alone.
     expect(css).not.toContain('.profile-page');
+  });
+});
+
+describe('the shell stylesheet in a production build', () => {
+  it('keeps the rule that lifts the Town room above the tab bar', { timeout: 60_000 }, async () => {
+    const css = await builtCss([], `import ${JSON.stringify(resolve(process.cwd(), 'src/app.css'))};`);
+    // Only while the bar is shown and no dock is on screen (the dock pads its own end).
+    expect(css).toMatch(/\.town-room-screen:not\(:has\(> ?\.town-dock\)\)\s*\{[^}]*padding-block-end:[^}]*--noche-size-above-tab-bar/u);
+    expect(css).toMatch(/\[data-bar=["']?true["']?\]\[data-bleed=["']?true["']?\] \.town-room-screen/u);
+  });
+
+  it('keeps the tab bar above the Town dock (z-index 2), whose padding runs under the bar', { timeout: 60_000 }, async () => {
+    const css = await builtCss([], `import ${JSON.stringify(resolve(process.cwd(), 'src/app.css'))};`);
+    const z = /\.tab-bar\s*\{[^}]*z-index:\s*(\d+)/u.exec(css);
+    expect(z, 'the .tab-bar rule has a z-index').not.toBeNull();
+    expect(Number(z?.[1])).toBeGreaterThan(2);
   });
 });

@@ -46,6 +46,17 @@ html {
   padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
 }
 
+/*
+ * The Town room under a shown tab bar. The caption dock pads its own end, but while nothing is being
+ * said there is no dock, and the tip banner and the target chips end flush with the bottom edge,
+ * under the bar. The scene (`.town-stage-shell`) is absolutely positioned, so end padding moves only
+ * those and the scene keeps its full height. This is the shell's stand-in until the town package pads
+ * its own end: coqui/requests/1608-next-app-needs-next-feature-town-tip-banner-bar-room.md.
+ */
+.coqui-screen[data-bar='true'][data-bleed='true'] .town-room-screen:not(:has(> .town-dock)) {
+  padding-block-end: calc(var(--noche-size-above-tab-bar) + 12px + env(safe-area-inset-bottom, 0px));
+}
+
 /* Loading, failed and missing-part states are the shell's own: they clear the bar themselves. */
 .coqui-screen[data-bar='true'] > .state-screen,
 .coqui-screen[data-bar='true'] > .state-column {
@@ -129,6 +140,9 @@ html {
   margin-inline: auto;
   padding: 0 max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px))
     max(16px, env(safe-area-inset-left, 0px));
+  /* Above a part's own layers (the Town's caption dock is z-index 2, and its padding runs under the
+     bar), so the tabs can always be tapped. A caption popover (10) still sits above the bar. */
+  z-index: 5;
   pointer-events: none;
 }
 
