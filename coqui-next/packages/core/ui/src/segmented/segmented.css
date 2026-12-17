@@ -12,9 +12,13 @@
   border-radius: 25px;
 }
 
+/* An equal grid, not flex: a label's padding must not make its slot wider than an icon's, or the
+   thumb (one slot wide) would overlap a neighbour's hit area. */
 .noche-segmented__track {
   position: relative;
-  display: flex;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
 }
 
 /* The thumb is one slot wide and sits at its index from the inline start, so it mirrors in rtl. */
@@ -31,8 +35,8 @@
 
 .noche-segmented__option.noche-pressable {
   position: relative;
-  flex: 1 1 0;
   gap: 6px;
+  inline-size: 100%;
   min-inline-size: 0;
   block-size: 48px;
   padding-inline: 0;

@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { NocheTabBar, nocheTabs } from "../src/tabbar/NocheTabBar.tsx";
 import type { NocheTabId } from "../src/tabbar/NocheTabBar.tsx";
@@ -82,6 +82,60 @@ describe("NocheTabBar", () => {
       expect(screen.getAllByRole("tab").map((tab) => tab.getAttribute("tabindex"))).toEqual(["-1", "-1", "-1", "0", "-1"]);
       rerender(<NocheTabBar selected={null} names={names} course={spanish} onSelect={vi.fn()} />);
       expect(screen.getAllByRole("tab").map((tab) => tab.getAttribute("tabindex"))).toEqual(["-1", "-1", "0", "-1", "-1"]);
+    });
+
+    const stops = (): (string | null)[] => screen.getAllByRole("tab").map((tab) => tab.getAttribute("tabindex"));
+
+    it("the tab stop follows the focus after arrows, Home and End, and nothing is selected by them", () => {
+      const onSelect = vi.fn();
+      renderScreen(<NocheTabBar selected="words" names={names} course={spanish} onSelect={onSelect} />);
+      const tab = (name: string): HTMLElement => screen.getByRole("tab", { name });
+      act(() => { tab("Palabras").focus(); });
+      fireEvent.keyDown(tab("Palabras"), { key: "ArrowLeft" });
+      expect(stops()).toEqual(["0", "-1", "-1", "-1", "-1"]);
+      fireEvent.keyDown(tab("Biblioteca"), { key: "End" });
+      expect(stops()).toEqual(["-1", "-1", "-1", "-1", "0"]);
+      fireEvent.keyDown(tab("Yo"), { key: "Home" });
+      expect(stops()).toEqual(["0", "-1", "-1", "-1", "-1"]);
+      expect(onSelect).not.toHaveBeenCalled();
+      expect(tab("Palabras")).toHaveAttribute("aria-selected", "true");
+    });
+
+    it("when the focus leaves the bar the tab stop goes back to the selected tab", () => {
+      renderScreen(
+        <>
+          <button type="button">outside</button>
+          <NocheTabBar selected="words" names={names} course={spanish} onSelect={vi.fn()} />
+        </>,
+      );
+      act(() => { screen.getByRole("tab", { name: "Palabras" }).focus(); });
+      fireEvent.keyDown(screen.getByRole("tab", { name: "Palabras" }), { key: "ArrowRight" });
+      expect(stops()).toEqual(["-1", "-1", "0", "-1", "-1"]);
+      act(() => { screen.getByRole("button", { name: "outside" }).focus(); });
+      expect(stops()).toEqual(["-1", "0", "-1", "-1", "-1"]);
+    });
+
+    it("moving the focus from one tab to another inside the bar keeps the stop on the focused one", () => {
+      renderScreen(<NocheTabBar selected="words" names={names} course={spanish} onSelect={vi.fn()} />);
+      act(() => { screen.getByRole("tab", { name: "Yo" }).focus(); });
+      expect(stops()).toEqual(["-1", "-1", "-1", "-1", "0"]);
+      act(() => { screen.getByRole("tab", { name: "Hablar" }).focus(); });
+      expect(stops()).toEqual(["-1", "-1", "-1", "0", "-1"]);
+    });
+
+    it("with nothing selected the stop is the Map, follows the focus, and returns to the Map", () => {
+      renderScreen(
+        <>
+          <NocheTabBar selected={null} names={names} course={spanish} onSelect={vi.fn()} />
+          <button type="button">outside</button>
+        </>,
+      );
+      expect(stops()).toEqual(["-1", "-1", "0", "-1", "-1"]);
+      act(() => { screen.getByRole("tab", { name: "Mapa" }).focus(); });
+      fireEvent.keyDown(screen.getByRole("tab", { name: "Mapa" }), { key: "ArrowRight" });
+      expect(stops()).toEqual(["-1", "-1", "-1", "0", "-1"]);
+      act(() => { screen.getByRole("button", { name: "outside" }).focus(); });
+      expect(stops()).toEqual(["-1", "-1", "0", "-1", "-1"]);
     });
 
     it("arrows, Home and End move the focus only, and wrap, in the drawn order", () => {

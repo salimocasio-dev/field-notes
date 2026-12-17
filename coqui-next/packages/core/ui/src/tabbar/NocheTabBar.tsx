@@ -1,5 +1,5 @@
-import { useRef } from "react";
-import type { CSSProperties, KeyboardEvent } from "react";
+import { useRef, useState } from "react";
+import type { CSSProperties, FocusEvent, KeyboardEvent } from "react";
 import { nocheA11yEnglish } from "../a11y/labels.ts";
 import { NocheIcon } from "../icons/NocheIcon.tsx";
 import type { NocheIconName } from "../icons/icons.ts";
@@ -48,7 +48,14 @@ export function NocheTabBar({ selected, names, course, onSelect }: NocheTabBarPr
   // The pill keeps the last column it showed in while it is hidden.
   const last = useRef(0);
   if (pill) last.current = index;
-  const focusable: NocheTabId = selected ?? mapTab;
+  // The tab stop follows the focus, so Tab after an arrow leaves the bar. Arrows never select.
+  const [focused, setFocused] = useState<NocheTabId | null>(null);
+  const focusable: NocheTabId = focused ?? selected ?? mapTab;
+
+  const leave = (event: FocusEvent<HTMLElement>): void => {
+    const next = event.relatedTarget;
+    if (!(next instanceof Node && event.currentTarget.contains(next))) setFocused(null);
+  };
 
   const move = (event: KeyboardEvent, from: number): void => {
     const count = nocheTabs.length;
@@ -72,7 +79,7 @@ export function NocheTabBar({ selected, names, course, onSelect }: NocheTabBarPr
             </span>
           </div>
         </div>
-        <div className="noche-tab-bar__row" role="tablist" aria-label={nocheA11yEnglish.tabs}>
+        <div className="noche-tab-bar__row" role="tablist" aria-label={nocheA11yEnglish.tabs} onBlur={leave}>
           {nocheTabs.map((tab, at) => {
             const on = tab === selected;
             const isMap = tab === mapTab;
@@ -89,6 +96,9 @@ export function NocheTabBar({ selected, names, course, onSelect }: NocheTabBarPr
                 aria-selected={on}
                 tabIndex={tab === focusable ? 0 : -1}
                 data-tab={tab}
+                onFocus={() => {
+                  setFocused(tab);
+                }}
                 onClick={() => {
                   onSelect(tab);
                 }}
