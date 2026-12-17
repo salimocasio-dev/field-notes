@@ -12,7 +12,6 @@ import {
   makeRig,
   must,
   seedUsers,
-  settle,
   startCall,
 } from './fakes.ts';
 
@@ -102,7 +101,6 @@ void test('two instances: a late renew and release from the old call never touch
   await quota.releaseLease(leaseA.id, 'user:alice', rig2Now(b));
   await quota.releaseLease(leaseB.id, 'user:bob', rig2Now(b));
   assert.deepEqual(must((storeB.peek('slots') as Slots).entries[0]), leaseB);
-  await settle();
 });
 
 function rig2Now(rig: { clock: { now(): number } }): number {

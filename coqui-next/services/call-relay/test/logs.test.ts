@@ -9,7 +9,8 @@ import {
   callToken,
   makeRig,
   seedUsers,
-  settle,
+  socketActive,
+  waitFor,
   socketUrl,
   START_MS,
 } from './fakes.ts';
@@ -50,7 +51,7 @@ void test('markers never reach logs, error bodies or close reasons', async () =>
     const socket = new FakeSocket();
     rig.relay.openCallSocket(url, socket);
     if (message !== null) socket.deliver(message);
-    await settle();
+    await waitFor(() => socketActive(socket), 'socket outcome');
     watchSocket(socket);
     return socket;
   };
@@ -58,7 +59,6 @@ void test('markers never reach logs, error bodies or close reasons', async () =>
   await open(socketUrl(`MARKERTICKET${'u'.repeat(31)}`), marked('MARKERIDTOKEN', 'MARKERAPPCHECK'));
   const good = await open(socketUrl(ticket), marked('MARKERIDTOKEN', 'MARKERAPPCHECK'));
   good.clientClose();
-  await settle();
   await open(socketUrl(ticket), marked('MARKERIDTOKEN', 'MARKERAPPCHECK'));
   const timeout = new FakeSocket();
   rig.relay.openCallSocket(socketUrl(ticket), timeout);
@@ -89,7 +89,7 @@ void test('expired tickets and failed upgrades leave no marker in logs', async (
   const socket = new FakeSocket();
   rig.relay.openCallSocket(socketUrl(ticket), socket);
   socket.deliver(JSON.stringify({ type: 'auth', credential: 'idtoken-alice', appCheck: rig.appCheck.mint(APP_IDS.web) }));
-  await settle();
+  await waitFor(() => socket.closeInfo !== null, 'ticket refused');
   assert.equal(socket.closeInfo === null ? 0 : socket.closeInfo.code, 4403);
   for (const line of rig.logger.lines) {
     assert.ok(!line.includes('MARKERTICKET'));

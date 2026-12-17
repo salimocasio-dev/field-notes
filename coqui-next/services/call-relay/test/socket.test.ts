@@ -10,6 +10,9 @@ import {
   must,
   seedUsers,
   settle,
+  slotCount,
+  socketActive,
+  waitFor,
   socketUrl,
   startCall,
   type Rig,
@@ -27,7 +30,7 @@ async function openWith(r: Rig, ticket: string, message: string | null): Promise
   const socket = new FakeSocket(r.pipeline.events);
   r.relay.openCallSocket(socketUrl(ticket), socket);
   if (message !== null) socket.deliver(message);
-  await settle();
+  if (message !== null) await waitFor(() => socketActive(socket), 'socket outcome');
   return socket;
 }
 
@@ -42,9 +45,10 @@ void test('malformed tickets close 4400 with no store access', async () => {
     const socket = new FakeSocket();
     r.relay.openCallSocket(url, socket);
     socket.deliver(authMessage(r));
-    await settle();
+    await waitFor(() => socket.closeInfo !== null, 'bad ticket close');
     assert.deepEqual(socket.closeInfo, { code: 4400, reason: 'bad_ticket' });
   }
+  await settle();
   assert.equal(r.store.transactions, 0);
 });
 
@@ -61,7 +65,7 @@ void test('a reused ticket closes 4403', async () => {
   const first = await openWith(r, ticket, authMessage(r));
   assert.equal(first.closeInfo, null);
   first.clientClose();
-  await settle();
+  await waitFor(() => slotCount(r.store) === 0, 'lease released');
   const second = await openWith(r, ticket, authMessage(r));
   assert.deepEqual(second.closeInfo, { code: 4403, reason: 'ticket_refused' });
   assert.equal(r.pipeline.started.length, 1);
@@ -119,6 +123,7 @@ void test('a second message before auth finishes closes 4401', async () => {
   r.relay.openCallSocket(socketUrl(ticket), socket);
   socket.deliver(authMessage(r));
   socket.deliver(authMessage(r));
+  await waitFor(() => socket.closeInfo !== null, 'second message close');
   await settle();
   assert.deepEqual(socket.closeInfo, { code: 4401, reason: 'auth_failed' });
   assert.equal(r.pipeline.started.length, 0);
@@ -222,7 +227,7 @@ void test('a client close stops the pipeline and releases the slot', async () =>
   const r = rig();
   const socket = await startCall(r);
   socket.clientClose();
-  await settle();
+  await waitFor(() => r.pipeline.stops.length > 0 && slotCount(r.store) === 0, 'client close handled');
   assert.deepEqual(r.pipeline.stops, ['client_closed']);
   assert.equal(socket.closeInfo, null);
   assert.equal((await callToken(r, { bearer: 'idtoken-alice' })).status, 200);

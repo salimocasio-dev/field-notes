@@ -8,7 +8,8 @@ import {
   makeRig,
   mintTicketFor,
   seedUsers,
-  settle,
+  slotCount,
+  waitFor,
   startCall,
   type Rig,
 } from './fakes.ts';
@@ -30,7 +31,7 @@ function rigWith(limits = DEFAULT_LIMITS): Rig {
 async function fullCall(rig: Rig, name: string): Promise<void> {
   const socket = await startCall(rig, name);
   socket.clientClose();
-  await settle();
+  await waitFor(() => slotCount(rig.store) === 0, 'lease released');
 }
 
 void test('the 4th call of the day is 429 daily_limit_reached, then resets at 00:00 UTC', async () => {

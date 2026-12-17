@@ -21,7 +21,8 @@ import {
   SALT,
   WEB_ORIGIN,
   must,
-  settle,
+  socketActive,
+  waitFor,
 } from './fakes-core.ts';
 
 export * from './fakes-core.ts';
@@ -86,6 +87,7 @@ export function makeRig(options: RigOptions = {}): Rig {
   const clock = options.clock ?? new FakeClock();
   const scheduler = options.scheduler ?? new FakeScheduler(clock);
   const store = options.store ?? new MemoryStore();
+  scheduler.watch(store);
   const logger = new CapturingLogger();
   const pipeline = new FakePipeline();
   const idTokens = options.idTokens ?? new FakeIdTokens();
@@ -192,6 +194,6 @@ export async function startCall(
   const socket = new FakeSocket(rig.pipeline.events);
   rig.relay.openCallSocket(socketUrl(ticket), socket);
   socket.deliver(authMessage(rig, name));
-  await settle();
+  await waitFor(() => socketActive(socket), 'call start');
   return socket;
 }
