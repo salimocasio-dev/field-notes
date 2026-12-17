@@ -18,6 +18,7 @@ const SCENARIOS = [
   'hablar-low',
   'hablar-empty',
   'call-live',
+  'call-long',
   'call-error',
   'call-done',
 ] as const;
@@ -51,8 +52,12 @@ function catalog(): FakeCourseCatalog {
 
 type Context = ReturnType<typeof createTestContext>;
 
-function build(scenario: Scenario): Context {
-  const ctx = createTestContext({ callsAllowed: true, courseCatalog: catalog() });
+function build(scenario: Scenario, reduceMotion: boolean): Context {
+  const ctx = createTestContext({
+    callsAllowed: true,
+    courseCatalog: catalog(),
+    ...(reduceMotion ? { speakingOptions: { reduceMotion: true } } : {}),
+  });
   const openWords = (due: 'dueMouth' | 'dueEar') => {
     for (const word of REVIEW_WORDS) {
       ctx.progressStore.seedWord(word, { openForSpeaking: true, [due]: true });
@@ -81,6 +86,7 @@ function build(scenario: Scenario): Context {
       ctx.callSession.startError = new CallStartError('serviceBusy', '503');
       break;
     case 'call-live':
+    case 'call-long':
     case 'call-done':
       ctx.progressStore.seedUnlockedWords(22);
       openWords('dueEar');
@@ -130,6 +136,19 @@ async function drive(scenario: Scenario, ctx: Context): Promise<void> {
       session.emit({ type: 'agentLine', text: '¿Con leche o sin leche?' });
       await tick();
       session.emit({ type: 'mode', mode: 'listening' });
+      await tick();
+      break;
+    case 'call-long':
+      await startCall();
+      session.emit({ type: 'connected' });
+      session.emit({ type: 'mode', mode: 'speaking' });
+      session.emit({
+        type: 'agentLine',
+        text: '¡Buenos días! Bienvenido a la casa. Hoy tenemos agua fresca, café caliente con leche y pan en la mesa de la cocina. Si quieres, puedes sentarte en la silla junto a la ventana o descansar un poco cerca de la cama. También abrimos la puerta para que entre aire fresco por la mañana mientras preparamos el café con leche y el pan caliente. ¿Prefieres tomar agua fría primero, un café con leche caliente en la cocina, o un poco de pan en la mesa junto a la ventana? Cuéntame qué quieres tomar hoy en la casa y si prefieres sentarte en la silla de la cocina o cerca de la puerta.',
+      });
+      await tick();
+      session.emit({ type: 'mode', mode: 'listening' });
+      session.emit({ type: 'heard', text: 'agua y café con leche' });
       await tick();
       break;
     case 'call-done': {
@@ -187,11 +206,13 @@ function Scene({ scenario, ctx }: { readonly scenario: Scenario; readonly ctx: C
   );
 }
 
-const requested = new URLSearchParams(window.location.search).get('scenario');
+const params = new URLSearchParams(window.location.search);
+const requested = params.get('scenario');
+const reduceMotion = params.get('reduceMotion') === '1';
 const scenario = SCENARIOS.find((name) => name === requested);
 const mount = document.getElementById('app');
 if (mount && scenario !== undefined) {
-  const ctx = build(scenario);
+  const ctx = build(scenario, reduceMotion);
   // No StrictMode: the driver clicks and emits once per page.
   createRoot(mount).render(<Scene scenario={scenario} ctx={ctx} />);
 } else if (mount) {

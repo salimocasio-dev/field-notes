@@ -99,6 +99,7 @@ export function HablarTab(props: HablarTabProps) {
   const completedCallIds =
     props.completedCallIds ?? options.completedCallIds ?? EMPTY_COMPLETED_CALL_IDS;
   const shortCallsEnabled = props.shortCallsEnabled ?? options.shortCallsEnabled ?? false;
+  const reduceMotion = options.reduceMotion ?? false;
 
   const language = courseLanguage(course);
   const title = language.tabNames.speak;
@@ -281,7 +282,11 @@ export function HablarTab(props: HablarTabProps) {
 
   return (
     <NocheScreen>
-      <div className="coqui-speak-shell" dir={language.direction}>
+      <div
+        className="coqui-speak-shell"
+        data-reduce={reduceMotion ? 'true' : 'false'}
+        dir={language.direction}
+      >
         <header className="coqui-speak-header">
           <CourseText
             course={toCourseLanguage(language)}
