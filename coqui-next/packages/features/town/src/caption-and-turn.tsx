@@ -1,0 +1,362 @@
+import type {
+  SpeechListener,
+  TownActivePrompt,
+  TownPack,
+  WordDictionary,
+} from '@coqui/contracts';
+import {
+  CourseText,
+  NocheCaption,
+  NocheIconButton,
+  NocheMic,
+  NocheNextButton,
+  NocheOutlineButton,
+  NochePill,
+  type CaptionWord,
+  type CourseLanguage,
+  type NocheMicState,
+  typeClass,
+} from '@coqui/ui';
+import type { FamilyHouseView, HouseChoice } from '@coqui/world';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { resolveItemLabel, resolveNpcName } from './labels.ts';
+import {
+  buildCaptionWords,
+  buildPackCaptionWords,
+  resolveWordClipId,
+} from './word-lookup.ts';
+import { TOWN_WORDING } from './wording.ts';
+
+export interface CaptionAndTurnDockProps {
+  readonly pack: TownPack;
+  readonly dictionary: WordDictionary | null;
+  readonly roomId: string | null;
+  readonly quietMode: boolean;
+  readonly activePrompt: TownActivePrompt | null;
+  readonly activeCaptionText: string | null;
+  readonly activeSpeakerId: string | null;
+  readonly activeClipId: string | null;
+  readonly familyHouse: FamilyHouseView | null;
+  readonly speechListener: SpeechListener;
+  readonly speechUnavailableMessage: string | null;
+  readonly micFeedbackState: 'right' | 'notYet' | null;
+  readonly onPlayClip: (clipId: string) => void;
+  readonly onReplayLine: () => void;
+  readonly onWalkAway: () => void;
+  readonly onSelectListeningOption: (itemId: string) => void;
+  readonly onSelectQuietBubble: (optionId: string) => void;
+  readonly onConfirmWrongItem: () => void;
+  readonly onRetrySpeaking: () => void;
+  readonly onSubmitSpeech: () => Promise<void>;
+  readonly onFamilyHouseChoice: (option: HouseChoice) => void;
+  readonly onUseHeldItem: () => void;
+  readonly onSleepAtBedtime: () => void;
+  readonly onReturnToMap: () => void;
+}
+
+export function CaptionAndTurnDock({
+  pack,
+  dictionary,
+  roomId,
+  quietMode,
+  activePrompt,
+  activeCaptionText,
+  activeSpeakerId,
+  activeClipId,
+  familyHouse,
+  speechUnavailableMessage,
+  micFeedbackState,
+  onPlayClip,
+  onReplayLine,
+  onWalkAway,
+  onSelectListeningOption,
+  onSelectQuietBubble,
+  onConfirmWrongItem,
+  onRetrySpeaking,
+  onSubmitSpeech,
+  onFamilyHouseChoice,
+  onUseHeldItem,
+  onSleepAtBedtime,
+  onReturnToMap,
+}: CaptionAndTurnDockProps) {
+  const [micPhase, setMicPhase] = useState<'ready' | 'listening' | 'thinking'>('ready');
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const course: CourseLanguage = useMemo(
+    () => ({
+      lang: pack.language.code,
+      dir: pack.language.direction,
+      script: pack.language.script,
+    }),
+    [pack.language.code, pack.language.direction, pack.language.script],
+  );
+
+  const captionText = activeCaptionText ?? activePrompt?.text ?? null;
+  const speakerId = activeSpeakerId ?? activePrompt?.speakerId ?? null;
+  const speakerName = resolveNpcName(pack, speakerId);
+  const canReplay = activeClipId !== null || activePrompt?.clipId != null;
+
+  const initialWords = useMemo<readonly CaptionWord[]>(() => {
+    if (captionText === null || captionText.trim() === '') return [];
+    return buildPackCaptionWords(captionText, {
+      pack,
+      roomId,
+      speakerId,
+    });
+  }, [captionText, pack, roomId, speakerId]);
+
+  const [captionWords, setCaptionWords] = useState<readonly CaptionWord[]>(initialWords);
+
+  useEffect(() => {
+    setCaptionWords(initialWords);
+    if (captionText === null || captionText.trim() === '') return;
+    let cancelled = false;
+    void buildCaptionWords(captionText, {
+      pack,
+      dictionary,
+      roomId,
+      speakerId,
+    }).then((resolved) => {
+      if (!cancelled) setCaptionWords(resolved);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [captionText, pack, dictionary, roomId, speakerId, initialWords]);
+
+  const showSpeakingMic =
+    !quietMode &&
+    (activePrompt?.kind === 'speaking' || familyHouse?.canSpeak === true) &&
+    familyHouse?.needsSleep !== true;
+
+  const effectiveMicState: NocheMicState =
+    micPhase !== 'ready'
+      ? micPhase
+      : micFeedbackState ?? 'ready';
+
+  const handleMicPress = (): void => {
+    if (micPhase !== 'ready') return;
+    setMicPhase('listening');
+    void onSubmitSpeech().finally(() => {
+      if (mountedRef.current) setMicPhase('ready');
+    });
+  };
+
+  const showListeningOptions =
+    activePrompt?.kind === 'listening' && activePrompt.options.length > 0;
+  const showQuietBubbles =
+    activePrompt !== null &&
+    activePrompt.allowQuietBubbles &&
+    quietMode &&
+    activePrompt.options.length > 0 &&
+    activePrompt.kind !== 'listening' &&
+    activePrompt.kind !== 'wrongItemConfirm';
+  const showWrongItemConfirm = activePrompt?.kind === 'wrongItemConfirm';
+  const showHouseChoices =
+    familyHouse !== null && familyHouse.choices.length > 0 && !familyHouse.needsSleep;
+  const showHeldBar =
+    familyHouse !== null && familyHouse.heldItemId !== null && !familyHouse.needsSleep;
+  const showSleepCard = familyHouse?.needsSleep === true;
+
+  const heldItemLabel =
+    familyHouse?.heldItemId != null ? resolveItemLabel(pack, familyHouse.heldItemId) : null;
+  const heldConsumeLabel =
+    familyHouse?.heldItemId === 'item_banana'
+      ? TOWN_WORDING.eatActionSemantic
+      : TOWN_WORDING.drinkActionButton;
+
+  if (
+    captionWords.length === 0 &&
+    !showSpeakingMic &&
+    !showListeningOptions &&
+    !showQuietBubbles &&
+    !showWrongItemConfirm &&
+    !showHouseChoices &&
+    !showHeldBar &&
+    !showSleepCard &&
+    speechUnavailableMessage === null
+  ) {
+    return null;
+  }
+
+  return (
+    <section className="town-dock" aria-label="Town dialogue and turn controls">
+      {showHeldBar && heldItemLabel !== null ? (
+        <div className="town-held-pill" data-testid="town-held-pill">
+          <CourseText course={course} type="buttonStrong">
+            {heldItemLabel}
+          </CourseText>
+          {familyHouse.heldCanDrink ? (
+            <NochePill
+              label={heldConsumeLabel}
+              ariaLabel={
+                familyHouse.heldItemId === 'item_banana'
+                  ? TOWN_WORDING.eatActionSemantic
+                  : TOWN_WORDING.drinkActionSemantic
+              }
+              onPress={onUseHeldItem}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {showSleepCard ? (
+        <div className="town-sleep-card" data-testid="town-sleep-card">
+          <h2 className={`${typeClass('cardTitle')} town-sleep-card__title`}>
+            {TOWN_WORDING.bedtimeDoneTitle}
+          </h2>
+          <p className={`${typeClass('bodySmall')} town-sleep-card__subtitle`}>
+            {TOWN_WORDING.bedtimeDoneSubtitle}
+          </p>
+          <div className="town-sleep-card__actions">
+            <NocheNextButton label={TOWN_WORDING.sleepButton} onPress={onSleepAtBedtime} />
+            <NocheOutlineButton label={TOWN_WORDING.returnToMapButton} onPress={onReturnToMap} />
+          </div>
+        </div>
+      ) : null}
+
+      {captionWords.length > 0 ? (
+        <div className="town-caption-card" data-testid="town-caption-card">
+          <div className="town-caption-card__header">
+            {speakerName !== null ? (
+              <CourseText course={course} type="labelStrong" className="town-caption-speaker">
+                {speakerName}
+              </CourseText>
+            ) : (
+              <span />
+            )}
+            <div className="town-caption-card__actions">
+              {canReplay ? (
+                <NocheIconButton
+                  icon="sentenceAgain"
+                  label={TOWN_WORDING.replayLineSemantic}
+                  onPress={onReplayLine}
+                />
+              ) : null}
+              {activePrompt !== null ? (
+                <NocheOutlineButton
+                  label={TOWN_WORDING.walkAwayButton}
+                  onPress={onWalkAway}
+                />
+              ) : null}
+            </div>
+          </div>
+
+          <NocheCaption
+            course={course}
+            words={captionWords}
+            size="line"
+            replayLabel={TOWN_WORDING.wordBubbleReplaySemantic}
+            onReplayWord={(index, word) => {
+              const clipId = resolveWordClipId(
+                pack,
+                word.text,
+                captionText ?? undefined,
+                index,
+              );
+              if (clipId !== null) onPlayClip(clipId);
+            }}
+          />
+        </div>
+      ) : null}
+
+      {showListeningOptions ? (
+        <div className="town-turn-options" role="group" aria-label={TOWN_WORDING.a1ListenQuestion}>
+          <p className={`${typeClass('bodySmall')} town-turn-options__prompt`}>
+            {TOWN_WORDING.a1ListenQuestion}
+          </p>
+          <div className="town-turn-options__row">
+            {activePrompt.options.map((option) => (
+              <NochePill
+                key={option.id}
+                label={option.label}
+                course={course}
+                onPress={() => {
+                  if (option.itemId !== null) {
+                    onSelectListeningOption(option.itemId);
+                  }
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {showQuietBubbles ? (
+        <div className="town-turn-options" data-testid="town-quiet-bubbles">
+          <div className="town-turn-options__row">
+            {activePrompt.options.map((option) => (
+              <NochePill
+                key={option.id}
+                label={option.label}
+                course={course}
+                onPress={() => {
+                  onSelectQuietBubble(option.id);
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {showWrongItemConfirm ? (
+        <div className="town-turn-options" data-testid="town-wrong-item-confirm">
+          <div className="town-turn-options__row">
+            {activePrompt.options.map((option, index) => (
+              <NocheOutlineButton
+                key={option.id}
+                label={option.label}
+                course={course}
+                onPress={index === 0 ? onConfirmWrongItem : onRetrySpeaking}
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {showHouseChoices ? (
+        <div className="town-turn-options" data-testid="town-house-choices">
+          <div className="town-turn-options__row">
+            {familyHouse.choices.map((option) => (
+              <NochePill
+                key={option}
+                label={
+                  option === 'yes'
+                    ? TOWN_WORDING.choiceNodSemantic
+                    : TOWN_WORDING.choiceDeclineSemantic
+                }
+                onPress={() => {
+                  onFamilyHouseChoice(option);
+                }}
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {speechUnavailableMessage !== null ? (
+        <p className={`${typeClass('bodySmall')} town-mic-unavailable`} role="status">
+          {speechUnavailableMessage}
+        </p>
+      ) : null}
+
+      {showSpeakingMic ? (
+        <div className="town-mic-wrap" data-testid="town-mic-wrap">
+          <NocheMic
+            state={effectiveMicState}
+            words={pack.language.micWords}
+            course={course}
+            onPress={handleMicPress}
+          />
+        </div>
+      ) : null}
+    </section>
+  );
+}

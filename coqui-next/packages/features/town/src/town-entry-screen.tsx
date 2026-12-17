@@ -1,0 +1,473 @@
+import {
+  markA1Done,
+  type AppRoute,
+  type CharacterAppearance,
+  type TownPack,
+  type TownSave,
+  type TownStageAssetResolver,
+} from '@coqui/contracts';
+import {
+  CourseText,
+  NocheIconButton,
+  NocheNextButton,
+  NocheScreen,
+  type CourseLanguage,
+  typeClass,
+} from '@coqui/ui';
+import {
+  useClock,
+  useKeyValueStore,
+  useProgressStore,
+  useStorageSpace,
+  useTownEngine,
+  useTownPack,
+} from '@coqui/wiring';
+import {
+  findCompanionNpc,
+  shouldTriggerGrowUp,
+  TownWorldEngine,
+  type A1StageExamHandoff,
+} from '@coqui/world';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { CharacterCreatorScreen } from './character-creator.tsx';
+import {
+  defaultAppearanceForLevel,
+  normalizePlayerAppearance,
+  transitionKidToAdultAppearance,
+} from './creator-catalog.ts';
+import {
+  hasCreatedCharacter,
+  hasMovedOut,
+  isMapOpen,
+  LIFE_STAGE_ADULT,
+  LIFE_STAGE_KID,
+  lifeStageOf,
+  persistAppearance,
+  persistMapOpen,
+  readQuietMode,
+  readTownSave,
+  resolveTownStore,
+  TOWN_STORAGE_SPACE,
+} from './save-store.ts';
+import { TownMapScreen } from './town-map.tsx';
+import { TownRoomScreen } from './town-room-screen.tsx';
+import { TOWN_WORDING } from './wording.ts';
+
+export type TownEntryMode =
+  | 'firstCreator'
+  | 'room'
+  | 'map'
+  | 'editCreator'
+  | 'growUpSendOff'
+  | 'growUpCreator';
+
+export interface TownEntryScreenProps {
+  readonly route: AppRoute;
+  readonly pack?: TownPack | undefined;
+  readonly assets?: TownStageAssetResolver | undefined;
+  readonly onStartStageExam?: ((handoff: A1StageExamHandoff) => void) | undefined;
+}
+
+const DEFAULT_ASSETS: TownStageAssetResolver = (assetId: string) => assetId;
+
+function GrowUpSendOffScreen({
+  pack,
+  onBack,
+  onContinue,
+}: {
+  readonly pack: TownPack;
+  readonly onBack: () => void;
+  readonly onContinue: () => void;
+}) {
+  const engine = useTownEngine();
+  const course: CourseLanguage = useMemo(
+    () => ({
+      lang: pack.language.code,
+      dir: pack.language.direction,
+      script: pack.language.script,
+    }),
+    [pack.language.code, pack.language.direction, pack.language.script],
+  );
+
+  const companion = findCompanionNpc(pack);
+  const currentBuildingId = engine.state.currentBuildingId;
+  const gatheredNpcs = useMemo(
+    () =>
+      Object.values(pack.npcs)
+        .filter((npc) => npc.homeBuildingId === currentBuildingId || npc.id === companion?.id)
+        .sort((a, b) => a.id.localeCompare(b.id)),
+    [companion?.id, currentBuildingId, pack.npcs],
+  );
+
+  const sendOffLine = useMemo(() => {
+    const rule = pack.dialogueRules.find((r) => r.criteria['event'] === 'grow_up_sendoff');
+    return rule?.template.trim() || null;
+  }, [pack.dialogueRules]);
+
+  return (
+    <NocheScreen className="town-grow-up-screen" as="main">
+      <header className="town-creator-header">
+        <NocheIconButton icon="back" label={TOWN_WORDING.back} onPress={onBack} />
+        <h1 className={`${typeClass('pageTitle')} town-creator-header__title`}>
+          {TOWN_WORDING.growUpTitle}
+        </h1>
+      </header>
+
+      <p className={`${typeClass('bodyLarge')} town-grow-up__subtitle`}>
+        {TOWN_WORDING.growUpSubtitle}
+      </p>
+
+      {gatheredNpcs.length > 0 ? (
+        <div className="town-grow-up__cast" role="list">
+          {gatheredNpcs.map((npc) => (
+            <span key={npc.id} role="listitem" className="town-grow-up__npc-chip">
+              <CourseText course={course} type="labelStrong">
+                {npc.name}
+              </CourseText>
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      {sendOffLine !== null ? (
+        <blockquote className="town-grow-up__line">
+          <CourseText course={course} type="lessonPrompt">
+            {sendOffLine}
+          </CourseText>
+        </blockquote>
+      ) : null}
+
+      <footer className="town-creator-footer">
+        <NocheNextButton
+          label={TOWN_WORDING.growUpChooseOutfitButton}
+          onPress={onContinue}
+        />
+      </footer>
+    </NocheScreen>
+  );
+}
+
+export function TownEntryScreen({
+  route,
+  pack: packOverride,
+  assets = DEFAULT_ASSETS,
+  onStartStageExam,
+}: TownEntryScreenProps) {
+  const wiredPack = useTownPack();
+  const pack = packOverride ?? wiredPack;
+  const engine = useTownEngine();
+  const worldEngine = engine instanceof TownWorldEngine ? engine : null;
+  const progress = useProgressStore();
+  const clock = useClock();
+  const fallbackStore = useKeyValueStore();
+  const scopedStorage = useStorageSpace(TOWN_STORAGE_SPACE);
+
+  const packCode = pack?.language.code ?? 'es';
+  const townStore = useMemo(
+    () => resolveTownStore(scopedStorage, fallbackStore, packCode),
+    [scopedStorage, fallbackStore, packCode],
+  );
+
+  const initialSave = useMemo(() => readTownSave(townStore), [townStore]);
+  const initializedRef = useRef(false);
+
+  useLayoutEffect(() => {
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+    if (initialSave !== null) {
+      engine.loadSave(initialSave);
+    }
+    const quiet = readQuietMode(townStore);
+    if (quiet !== null) {
+      engine.dispatch({ type: 'setQuietMode', enabled: quiet });
+    }
+  }, [engine, initialSave, townStore]);
+
+  const snapshot = useSyncExternalStore(
+    useCallback((cb: () => void) => engine.changes.subscribe(cb), [engine]),
+    useCallback(() => engine.state, [engine]),
+  );
+
+  const [latestSave, setLatestSave] = useState<TownSave | null>(initialSave);
+  const [lifeStage, setLifeStage] = useState(() =>
+    lifeStageOf(initialSave, engine.state.learnerLevel),
+  );
+  const [movedOut, setMovedOut] = useState(() => hasMovedOut(initialSave));
+  const [growUpHandledInSession, setGrowUpHandledInSession] = useState(false);
+  const [growUpErrorText, setGrowUpErrorText] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [examStatusNote, setExamStatusNote] = useState<string | null>(null);
+
+  const [mode, setMode] = useState<TownEntryMode>(() => {
+    if (!hasCreatedCharacter(initialSave)) return 'firstCreator';
+    if (
+      shouldTriggerGrowUp(
+        { learnerLevel: engine.state.learnerLevel },
+        progress,
+        initialSave,
+        false,
+      )
+    ) {
+      return 'growUpSendOff';
+    }
+    if (route.type === 'placeRoute') {
+      return 'room';
+    }
+    if (route.type === 'tabRoute' && route.tab === 'map') {
+      return 'map';
+    }
+    if (isMapOpen(townStore)) return 'map';
+    return 'room';
+  });
+
+  const characterCreated = hasCreatedCharacter(latestSave);
+  const routePlaceId = route.type === 'placeRoute' ? route.placeId : null;
+  const routeTab = route.type === 'tabRoute' ? route.tab : null;
+
+  // React to incoming route changes (`placeRoute` or `tabRoute('map')`).
+  useEffect(() => {
+    if (!characterCreated) return;
+    if (routePlaceId !== null) {
+      engine.dispatch({ type: 'travelTo', buildingId: routePlaceId, roomId: null });
+      void persistMapOpen(townStore, false);
+      setMode('room');
+    } else if (routeTab === 'map') {
+      void persistMapOpen(townStore, true);
+      setMode('map');
+    }
+  }, [characterCreated, engine, routePlaceId, routeTab, townStore]);
+
+  // Trigger Grow-Up if progress crosses into graduation during an active session.
+  useEffect(() => {
+    return progress.changes.subscribe(() => {
+      if (
+        hasCreatedCharacter(latestSave) &&
+        mode === 'room' &&
+        shouldTriggerGrowUp(
+          { learnerLevel: engine.state.learnerLevel },
+          progress,
+          latestSave,
+          growUpHandledInSession,
+        )
+      ) {
+        setMode('growUpSendOff');
+      }
+    });
+  }, [engine, growUpHandledInSession, latestSave, mode, progress]);
+
+  const effectiveCreatorLevel =
+    lifeStage === LIFE_STAGE_ADULT || movedOut
+      ? engine.state.learnerLevel === 'a1'
+        ? 'a2'
+        : engine.state.learnerLevel
+      : engine.state.learnerLevel;
+
+  const isA1KidMode = worldEngine?.isA1KidMode ?? lifeStage === LIFE_STAGE_KID;
+  const activeHomeBuildingId = worldEngine?.activeHomeBuildingId ?? 'home';
+
+  const openMap = useCallback(() => {
+    void persistMapOpen(townStore, true);
+    setMode('map');
+  }, [townStore]);
+
+  const openRoom = useCallback(() => {
+    void persistMapOpen(townStore, false);
+    setMode('room');
+  }, [townStore]);
+
+  const handleFirstOrEditConfirm = useCallback(
+    async (appearance: CharacterAppearance) => {
+      setSaving(true);
+      setGrowUpErrorText(null);
+      try {
+        const normalized = normalizePlayerAppearance(appearance);
+        engine.dispatch({ type: 'updateAppearance', appearance: normalized });
+        const saved = await persistAppearance({
+          store: townStore,
+          appearance: normalized,
+          engine,
+          clock,
+          lifeStage,
+          movedOut,
+        });
+        setLatestSave(saved);
+        openRoom();
+      } catch {
+        setGrowUpErrorText(TOWN_WORDING.growUpSaveError);
+      } finally {
+        setSaving(false);
+      }
+    },
+    [clock, engine, lifeStage, movedOut, openRoom, townStore],
+  );
+
+  const handleGrowUpConfirm = useCallback(
+    async (appearance: CharacterAppearance) => {
+      setSaving(true);
+      setGrowUpErrorText(null);
+      try {
+        const adultAppearance = normalizePlayerAppearance(appearance);
+        if (worldEngine !== null) {
+          markA1Done(progress);
+          const result = worldEngine.completeMoveOut(adultAppearance);
+          if (result === null) {
+            engine.dispatch({ type: 'updateAppearance', appearance: adultAppearance });
+          }
+        } else {
+          markA1Done(progress);
+          engine.dispatch({ type: 'updateAppearance', appearance: adultAppearance });
+        }
+        const saved = await persistAppearance({
+          store: townStore,
+          appearance: adultAppearance,
+          engine,
+          clock,
+          lifeStage: LIFE_STAGE_ADULT,
+          movedOut: true,
+        });
+        setLatestSave(saved);
+        setLifeStage(LIFE_STAGE_ADULT);
+        setMovedOut(true);
+        setGrowUpHandledInSession(true);
+        openRoom();
+      } catch {
+        setGrowUpErrorText(TOWN_WORDING.growUpSaveError);
+      } finally {
+        setSaving(false);
+      }
+    },
+    [clock, engine, openRoom, progress, townStore, worldEngine],
+  );
+
+  if (pack === undefined) {
+    return (
+      <NocheScreen className="town-empty-screen" as="main">
+        <p className={typeClass('bodyLarge')} role="status">
+          {TOWN_WORDING.noRoomAvailable}
+        </p>
+      </NocheScreen>
+    );
+  }
+
+  if (mode === 'firstCreator') {
+    const initial = normalizePlayerAppearance(
+      latestSave?.appearance ?? defaultAppearanceForLevel(effectiveCreatorLevel),
+    );
+    return (
+      <CharacterCreatorScreen
+        mode="firstCreator"
+        learnerLevel={effectiveCreatorLevel}
+        initialAppearance={initial}
+        errorText={growUpErrorText}
+        saving={saving}
+        onConfirm={(appearance) => {
+          void handleFirstOrEditConfirm(appearance);
+        }}
+      />
+    );
+  }
+
+  if (mode === 'editCreator') {
+    return (
+      <CharacterCreatorScreen
+        mode="editCreator"
+        learnerLevel={effectiveCreatorLevel}
+        initialAppearance={normalizePlayerAppearance(engine.state.appearance)}
+        errorText={growUpErrorText}
+        saving={saving}
+        onBack={openRoom}
+        onConfirm={(appearance) => {
+          void handleFirstOrEditConfirm(appearance);
+        }}
+      />
+    );
+  }
+
+  if (mode === 'growUpSendOff') {
+    return (
+      <GrowUpSendOffScreen
+        pack={pack}
+        onBack={() => {
+          setGrowUpHandledInSession(true);
+          openRoom();
+        }}
+        onContinue={() => {
+          setGrowUpErrorText(null);
+          setMode('growUpCreator');
+        }}
+      />
+    );
+  }
+
+  if (mode === 'growUpCreator') {
+    const adultInitial = transitionKidToAdultAppearance(engine.state.appearance);
+    return (
+      <CharacterCreatorScreen
+        mode="growUpCreator"
+        learnerLevel="a2"
+        initialAppearance={adultInitial}
+        errorText={growUpErrorText}
+        saving={saving}
+        onBack={() => {
+          setMode('growUpSendOff');
+        }}
+        onConfirm={(appearance) => {
+          void handleGrowUpConfirm(appearance);
+        }}
+      />
+    );
+  }
+
+  if (mode === 'map') {
+    return (
+      <TownMapScreen
+        pack={pack}
+        snapshot={snapshot}
+        isA1KidMode={isA1KidMode}
+        activeHomeBuildingId={activeHomeBuildingId}
+        onTravel={(buildingId) => {
+          const event = engine.dispatch({ type: 'travelTo', buildingId, roomId: null });
+          if (event.type === 'townTravelledEvent') {
+            openRoom();
+          }
+        }}
+        onSleep={() => {
+          engine.dispatch({ type: 'sleepAtHome' });
+        }}
+        onBackToRoom={openRoom}
+      />
+    );
+  }
+
+  return (
+    <div className="town-entry-host">
+      {examStatusNote !== null ? (
+        <p className={`${typeClass('bodySmall')} town-exam-status`} role="status">
+          {examStatusNote}
+        </p>
+      ) : null}
+      <TownRoomScreen
+        pack={pack}
+        packCode={packCode}
+        assets={assets}
+        active={true}
+        onOpenMap={openMap}
+        onOpenCloset={() => {
+          setGrowUpErrorText(null);
+          setMode('editCreator');
+        }}
+        onStartStageExam={(handoff) => {
+          if (onStartStageExam !== undefined) {
+            onStartStageExam(handoff);
+          } else {
+            setExamStatusNote(`${TOWN_WORDING.takeA1DeleExamButton}: ${handoff.stage.toUpperCase()}`);
+          }
+        }}
+        onStartGrowUp={() => {
+          setGrowUpErrorText(null);
+          setMode('growUpSendOff');
+        }}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,831 @@
+/* @coqui/feature-town styles: Noche CSS tokens, logical layout, and reduced-motion guards. */
+
+.town-entry-host {
+  position: relative;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.town-empty-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  color: var(--noche-label);
+}
+
+/* --- Character Creator & Grow-Up --- */
+
+.town-creator-screen,
+.town-grow-up-screen,
+.town-map-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  inline-size: 100%;
+  max-inline-size: 640px;
+  margin-inline: auto;
+  padding-block: 16px calc(var(--noche-size-above-tab-bar) + 24px);
+  padding-inline: 16px;
+  color: var(--noche-text);
+}
+
+.town-creator-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.town-creator-header__title {
+  margin: 0;
+  color: var(--noche-text);
+}
+
+.town-creator-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--noche-line);
+  border-radius: var(--noche-size-card-radius);
+  background: var(--noche-panel);
+}
+
+.town-creator-preview__controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.town-creator-pose-group {
+  display: flex;
+  gap: 8px;
+}
+
+.town-mannequin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 140px;
+  block-size: 180px;
+  border-radius: var(--noche-size-tile-radius);
+  background: var(--noche-ground);
+  --town-skin: var(--noche-sepia-rule);
+  --town-hair: var(--noche-sepia-text);
+  --town-primary: var(--noche-right);
+  --town-accent: var(--noche-chip);
+}
+
+.town-mannequin[data-skin="skin_light"] { --town-skin: var(--noche-sepia-page); }
+.town-mannequin[data-skin="skin_warm"] { --town-skin: var(--noche-sepia-lit); }
+.town-mannequin[data-skin="skin_tan"] { --town-skin: var(--noche-sepia-rule); }
+.town-mannequin[data-skin="skin_brown"] { --town-skin: var(--noche-sepia-label); }
+.town-mannequin[data-skin="skin_deep"] { --town-skin: var(--noche-sepia-text); }
+
+.town-mannequin[data-hair-color="hair_espresso"] { --town-hair: var(--noche-sepia-text); }
+.town-mannequin[data-hair-color="hair_black"] { --town-hair: var(--noche-on-accent); }
+.town-mannequin[data-hair-color="hair_chestnut"] { --town-hair: var(--noche-sepia-label); }
+.town-mannequin[data-hair-color="hair_auburn"] { --town-hair: var(--noche-other); }
+.town-mannequin[data-hair-color="hair_blonde"] { --town-hair: var(--noche-sepia-lit); }
+
+.town-mannequin[data-primary="shirt_teal"] { --town-primary: var(--noche-right); }
+.town-mannequin[data-primary="shirt_coral"] { --town-primary: var(--noche-other); }
+.town-mannequin[data-primary="shirt_gold"] { --town-primary: var(--noche-sepia-lit); }
+.town-mannequin[data-primary="shirt_indigo"] { --town-primary: var(--noche-listening); }
+.town-mannequin[data-primary="shirt_sage"] { --town-primary: color-mix(in srgb, var(--noche-right) 60%, var(--noche-text) 40%); }
+
+.town-mannequin[data-accent="accent_navy"] { --town-accent: var(--noche-chip); }
+.town-mannequin[data-accent="accent_charcoal"] { --town-accent: var(--noche-lesson-line); }
+.town-mannequin[data-accent="accent_khaki"] { --town-accent: var(--noche-sepia-rule); }
+.town-mannequin[data-accent="accent_plum"] { --town-accent: var(--noche-other-soft); }
+.town-mannequin[data-accent="accent_olive"] { --town-accent: color-mix(in srgb, var(--noche-right) 45%, var(--noche-panel) 55%); }
+
+.town-mannequin__svg {
+  inline-size: 120px;
+  block-size: 160px;
+}
+
+.town-mannequin[data-pose="walk"] .town-mannequin__svg {
+  animation: town-mannequin-walk 700ms ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .town-mannequin[data-pose="walk"] .town-mannequin__svg {
+    animation: none;
+  }
+}
+
+@keyframes town-mannequin-walk {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-4px);
+  }
+}
+
+.town-mannequin__skin { fill: var(--town-skin); }
+.town-mannequin__hair { fill: var(--town-hair); }
+.town-mannequin__primary { fill: var(--town-primary); }
+.town-mannequin__accent { fill: var(--town-accent); }
+.town-mannequin__feature { fill: var(--noche-ground); }
+.town-mannequin__glasses {
+  fill: none;
+  stroke: var(--noche-text);
+  stroke-width: 2;
+}
+.town-mannequin__gear-cap { fill: var(--noche-listening); }
+.town-mannequin__gear-pack { fill: var(--noche-bar); }
+
+.town-creator-options {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.town-creator-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.town-creator-section__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.town-creator-section__label {
+  margin: 0;
+  color: var(--noche-label);
+}
+
+.town-creator-section__hint {
+  color: var(--noche-dim-line);
+}
+
+.town-creator-chip-row,
+.town-swatch-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.town-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--noche-size-touch);
+  min-block-size: var(--noche-size-touch);
+  border-radius: 50%;
+  border: 2px solid var(--noche-line);
+  color: var(--noche-on-accent);
+  cursor: pointer;
+}
+
+.town-swatch[data-selected="true"] {
+  border-color: var(--noche-text);
+  box-shadow: 0 0 0 2px var(--noche-listening);
+}
+
+.town-swatch--skin-light { background: var(--noche-sepia-page); }
+.town-swatch--skin-warm { background: var(--noche-sepia-lit); }
+.town-swatch--skin-tan { background: var(--noche-sepia-rule); }
+.town-swatch--skin-brown { background: var(--noche-sepia-label); }
+.town-swatch--skin-deep { background: var(--noche-sepia-text); color: var(--noche-text); }
+
+.town-swatch--hair-espresso { background: var(--noche-sepia-text); color: var(--noche-text); }
+.town-swatch--hair-black { background: var(--noche-on-accent); color: var(--noche-text); }
+.town-swatch--hair-chestnut { background: var(--noche-sepia-label); }
+.town-swatch--hair-auburn { background: var(--noche-other); }
+.town-swatch--hair-blonde { background: var(--noche-sepia-lit); }
+
+.town-swatch--shirt-teal { background: var(--noche-right); }
+.town-swatch--shirt-coral { background: var(--noche-other); }
+.town-swatch--shirt-gold { background: var(--noche-sepia-lit); }
+.town-swatch--shirt-indigo { background: var(--noche-listening); }
+.town-swatch--shirt-sage { background: color-mix(in srgb, var(--noche-right) 60%, var(--noche-text) 40%); }
+
+.town-swatch--accent-navy { background: var(--noche-chip); color: var(--noche-text); }
+.town-swatch--accent-charcoal { background: var(--noche-lesson-line); color: var(--noche-text); }
+.town-swatch--accent-khaki { background: var(--noche-sepia-rule); }
+.town-swatch--accent-plum { background: var(--noche-other-soft); color: var(--noche-text); }
+.town-swatch--accent-olive { background: color-mix(in srgb, var(--noche-right) 45%, var(--noche-panel) 55%); }
+
+.town-creator-error,
+.town-exam-status {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: var(--noche-size-tile-radius);
+  border: 1px solid var(--noche-other);
+  background: var(--noche-other-soft);
+  color: var(--noche-text);
+}
+
+.town-creator-footer {
+  padding-block-start: 8px;
+}
+
+.town-grow-up__subtitle {
+  margin: 0;
+  color: var(--noche-label);
+}
+
+.town-grow-up__cast {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.town-grow-up__npc-chip {
+  padding: 8px 12px;
+  border-radius: var(--noche-size-chip-radius);
+  border: 1px solid var(--noche-line);
+  background: var(--noche-panel);
+  color: var(--noche-text);
+}
+
+.town-grow-up__line {
+  margin: 0;
+  padding: 16px;
+  border-radius: var(--noche-size-card-radius);
+  border: 1px solid var(--noche-line);
+  background: var(--noche-panel);
+}
+
+/* --- Town Room & Stage --- */
+
+.town-room-screen {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 480px;
+  overflow: hidden;
+  background: var(--noche-ground);
+  color: var(--noche-text);
+}
+
+.town-stage-shell {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.town-stage-canvas {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.town-stage-status {
+  position: absolute;
+  inset-block-start: 72px;
+  inset-inline: 16px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.town-stage-status > span {
+  padding: 6px 12px;
+  border-radius: var(--noche-size-chip-radius);
+  border: 1px solid var(--noche-line);
+  background: var(--noche-panel);
+  color: var(--noche-text);
+}
+
+.town-stage-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  padding: 88px 16px 140px;
+  background: var(--noche-ground);
+  overflow-y: auto;
+}
+
+.town-stage-fallback__notice {
+  margin: 0;
+  color: var(--noche-label);
+}
+
+.town-stage-fallback__title {
+  margin: 0;
+  color: var(--noche-text);
+}
+
+.town-stage-fallback__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.town-fallback-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: var(--noche-size-touch);
+  padding: 8px 16px;
+  border-radius: var(--noche-size-pill-radius);
+  border: 1px solid var(--noche-line);
+  background: var(--noche-panel);
+  color: var(--noche-text);
+  cursor: pointer;
+}
+
+.town-fallback-button--door {
+  border-color: var(--noche-listening);
+}
+
+/* --- Room Top HUD --- */
+
+.town-hud-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 0;
+  pointer-events: none;
+}
+
+.town-hud-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.town-hud-location,
+.town-hud-actions,
+.town-hud-cues {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.town-room-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: var(--noche-size-touch);
+  padding-inline: 14px;
+  border-radius: var(--noche-size-pill-radius);
+  border: 1px solid var(--noche-line);
+  background: var(--noche-panel);
+  color: var(--noche-text);
+  cursor: pointer;
+}
+
+.town-room-pill--static {
+  cursor: default;
+}
+
+.town-clock-pill,
+.town-coins-pill,
+.town-need-pill {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--noche-size-chip-height);
+  padding-inline: 12px;
+  border-radius: var(--noche-size-chip-radius);
+  border: 1px solid var(--noche-line);
+  background: var(--noche-panel);
+  color: var(--noche-label);
+}
+
+.town-need-pill {
+  border-color: var(--noche-listening);
+  background: var(--noche-listening-soft);
+  color: var(--noche-text);
+}
+
+.town-goal-ring {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--noche-size-touch);
+  block-size: var(--noche-size-touch);
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--noche-panel);
+  color: var(--noche-text);
+  cursor: pointer;
+}
+
+.town-goal-ring__svg {
+  inline-size: 40px;
+  block-size: 40px;
+}
+
+.town-goal-ring__track {
+  fill: none;
+  stroke: var(--noche-line);
+  stroke-width: 3;
+}
+
+.town-goal-ring__progress {
+  fill: none;
+  stroke: var(--noche-listening);
+  stroke-width: 3;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 220ms ease;
+}
+
+.town-goal-ring[data-done="true"] .town-goal-ring__progress {
+  stroke: var(--noche-right);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .town-goal-ring__progress {
+    transition: none;
+  }
+}
+
+.town-goal-ring__center {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--noche-right);
+}
+
+/* --- Accessible Room Target Strip --- */
+
+.town-room-targets {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-inline: 16px;
+  margin-block-start: auto;
+}
+
+.town-target-chip {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--noche-size-chip-height);
+  padding: 4px 12px;
+  border-radius: var(--noche-size-chip-radius);
+  border: 1px solid var(--noche-line);
+  background: color-mix(in srgb, var(--noche-panel) 90%, var(--noche-ground) 10%);
+  color: var(--noche-text);
+  cursor: pointer;
+}
+
+.town-target-chip--door {
+  border-color: var(--noche-listening);
+}
+
+/* --- Bottom Caption & Turn Dock --- */
+
+.town-dock {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px calc(var(--noche-size-above-tab-bar) + 12px);
+}
+
+.town-held-pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: var(--noche-size-pill-radius);
+  border: 1px solid var(--noche-listening);
+  background: var(--noche-panel);
+}
+
+.town-caption-card,
+.town-sleep-card,
+.town-turn-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--noche-size-card-radius);
+  border: 1px solid var(--noche-line);
+  background: color-mix(in srgb, var(--noche-panel) 94%, var(--noche-ground) 6%);
+}
+
+.town-caption-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.town-caption-speaker {
+  color: var(--noche-label);
+}
+
+.town-caption-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.town-turn-options__prompt {
+  margin: 0;
+  color: var(--noche-label);
+}
+
+.town-turn-options__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.town-mic-wrap {
+  display: flex;
+  justify-content: center;
+}
+
+.town-mic-unavailable {
+  margin: 0;
+  text-align: center;
+  color: var(--noche-label);
+}
+
+.town-sleep-card__title {
+  margin: 0;
+  color: var(--noche-text);
+}
+
+.town-sleep-card__subtitle {
+  margin: 0;
+  color: var(--noche-label);
+}
+
+.town-sleep-card__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* --- First-Quest Tip Banner --- */
+
+.town-tip-banner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-inline: 16px;
+  margin-block-start: 8px;
+  padding: 8px 12px;
+  border-radius: var(--noche-size-tile-radius);
+  border: 1px solid var(--noche-listening);
+  background: var(--noche-listening-soft);
+}
+
+.town-tip-banner__text {
+  margin: 0;
+  color: var(--noche-text);
+}
+
+.town-tip-banner__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* --- Quest Sheet & Room Switcher & Items Drawer --- */
+
+.town-quest-sheet,
+.town-items-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.town-quest-sheet__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.town-quest-list,
+.town-room-switcher,
+.town-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.town-quest-card,
+.town-items-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--noche-size-tile-radius);
+  border: 1px solid var(--noche-line);
+  background: var(--noche-panel);
+}
+
+.town-items-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.town-items-row__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.town-items-row__price,
+.town-items-empty,
+.town-items-feedback,
+.town-quest-sheet__empty {
+  margin: 0;
+  color: var(--noche-label);
+}
+
+.town-quest-card[data-active="true"] {
+  border-color: var(--noche-listening);
+}
+
+.town-quest-card__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.town-quest-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--noche-size-chip-radius);
+  border: 1px solid var(--noche-line);
+  color: var(--noche-label);
+}
+
+.town-quest-badge--done {
+  border-color: var(--noche-right);
+  color: var(--noche-right);
+}
+
+.town-quest-badge--active {
+  border-color: var(--noche-listening);
+  color: var(--noche-listening);
+}
+
+.town-quest-card__caption[data-done="true"] {
+  text-decoration: line-through;
+  color: var(--noche-label);
+}
+
+.town-quest-card__plan {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.town-quest-instructions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding-inline-start: 20px;
+}
+
+.town-quest-instructions__item {
+  color: var(--noche-text);
+}
+
+.town-room-switcher__tile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-block-size: var(--noche-size-touch);
+  padding: 10px 14px;
+  border-radius: var(--noche-size-tile-radius);
+  border: 1px solid var(--noche-line);
+  background: var(--noche-panel);
+  color: var(--noche-text);
+  cursor: pointer;
+}
+
+.town-room-switcher__tile[data-current="true"] {
+  border-color: var(--noche-right);
+}
+
+.town-room-switcher__tile[data-target="true"] {
+  border-color: var(--noche-listening);
+}
+
+.town-room-switcher__meta {
+  color: var(--noche-listening);
+}
+
+/* --- Town Map --- */
+
+.town-map-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.town-map-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.town-map-clock {
+  color: var(--noche-label);
+}
+
+.town-map-title {
+  margin: 0;
+  color: var(--noche-text);
+}
+
+.town-map-status {
+  margin: 0;
+  color: var(--noche-listening);
+}
+
+.town-map-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.town-map-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-block-size: 88px;
+  padding: 14px 16px;
+  border-radius: var(--noche-size-card-radius);
+  border: 1px solid var(--noche-line);
+  background: var(--noche-panel);
+  color: var(--noche-text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.town-map-card[data-current="true"] {
+  border-color: var(--noche-right);
+}
+
+.town-map-card[data-locked="true"] {
+  border-style: dashed;
+  color: var(--noche-label);
+}
+
+.town-map-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  inline-size: 100%;
+  gap: 8px;
+}
+
+.town-map-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.town-map-badge {
+  padding: 2px 8px;
+  border-radius: var(--noche-size-chip-radius);
+  border: 1px solid var(--noche-line);
+  color: var(--noche-label);
+}
+
+.town-map-badge--need,
+.town-map-badge--plan {
+  border-color: var(--noche-listening);
+  color: var(--noche-listening);
+}

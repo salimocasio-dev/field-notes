@@ -1,0 +1,190 @@
+import type {
+  CharacterSex,
+  NeedArea,
+  TownBuilding,
+  TownDialogueRule,
+  TownPack,
+  TownRoomLayout,
+  TownSnapshot,
+} from '@coqui/contracts';
+import {
+  FAMILY_HOUSE_GRAPH,
+  houseQuestNumber,
+  type FamilyHouseView,
+} from '@coqui/world';
+import { TOWN_WORDING } from './wording.ts';
+
+const ROOM_SIGN_KEYS: Readonly<Record<string, string>> = {
+  family_house_front: 'sign_family_front',
+  family_house_living: 'sign_family_living',
+  family_house_kitchen: 'sign_family_kitchen',
+  family_house_patio: 'sign_family_patio',
+  family_house_bedroom: 'sign_family_bedroom',
+  family_house_bathroom: 'sign_family_bathroom',
+};
+
+export interface FamilyHouseQuestDef {
+  readonly id: string;
+  readonly questNumber: number;
+  readonly labelKey: string;
+  readonly iconItemIds: readonly string[];
+  readonly stepsTotal: number;
+}
+
+export const FAMILY_HOUSE_QUEST_DEFS: readonly FamilyHouseQuestDef[] = Object.freeze([
+  { id: 'quest_house_00', questNumber: 0, labelKey: 'q00_1_u1', iconItemIds: ['item_mom'], stepsTotal: 1 },
+  { id: 'quest_house_01', questNumber: 1, labelKey: 'q01_1_u2', iconItemIds: ['item_door', 'item_window'], stepsTotal: 4 },
+  { id: 'quest_house_02', questNumber: 2, labelKey: 'q02_1_u1', iconItemIds: ['adv_well', 'item_door'], stepsTotal: 3 },
+  { id: 'quest_house_03', questNumber: 3, labelKey: 'q03_1_u1', iconItemIds: ['item_water', 'item_drinking_glass'], stepsTotal: 4 },
+  { id: 'quest_house_04', questNumber: 4, labelKey: 'q04_1_u1', iconItemIds: ['item_juice'], stepsTotal: 6 },
+  { id: 'quest_house_05', questNumber: 5, labelKey: 'q05_1_u1', iconItemIds: ['adj_big', 'adj_small'], stepsTotal: 5 },
+  { id: 'quest_house_06', questNumber: 6, labelKey: 'q06_2_u1', iconItemIds: ['phrase_please', 'item_water'], stepsTotal: 5 },
+  { id: 'quest_house_07', questNumber: 7, labelKey: 'q07_1_u1', iconItemIds: ['verb_close', 'phrase_goodbye'], stepsTotal: 7 },
+  { id: 'quest_house_08', questNumber: 8, labelKey: 'q08_1_u1', iconItemIds: ['item_house', 'item_door'], stepsTotal: 5 },
+  { id: 'quest_house_09', questNumber: 9, labelKey: 'q09_1_u1', iconItemIds: ['adv_yes', 'adv_no'], stepsTotal: 7 },
+  { id: 'quest_house_10', questNumber: 10, labelKey: 'q10_1_u2', iconItemIds: ['item_juice', 'phrase_youre_welcome'], stepsTotal: 4 },
+  { id: 'quest_house_11', questNumber: 11, labelKey: 'q11_2_u1', iconItemIds: ['item_chair', 'verb_sit_down'], stepsTotal: 4 },
+  { id: 'quest_house_12', questNumber: 12, labelKey: 'q12_1_u1', iconItemIds: ['adj_big', 'adj_small'], stepsTotal: 10 },
+  { id: 'quest_house_13', questNumber: 13, labelKey: 'q13_1_u1', iconItemIds: ['item_soap', 'item_banana'], stepsTotal: 4 },
+  { id: 'quest_house_14', questNumber: 14, labelKey: 'q14_1_u1', iconItemIds: ['item_house', 'item_chair'], stepsTotal: 10 },
+  { id: 'quest_house_15', questNumber: 15, labelKey: 'q15_1_u1', iconItemIds: ['item_chair'], stepsTotal: 5 },
+]);
+
+export function resolveBuildingLabel(building: TownBuilding, pack: TownPack): string {
+  const signText = pack.signs[`sign_${building.id}`]?.trim();
+  if (signText !== undefined && signText !== '') return signText;
+  const entryRoom = pack.rooms[building.entryRoomId];
+  if (entryRoom !== undefined) {
+    for (const anchor of entryRoom.signAnchors) {
+      const candidate = pack.signs[anchor.textKey]?.trim();
+      if (candidate !== undefined && candidate !== '') return candidate;
+    }
+  }
+  return TOWN_WORDING.buildingFallbackLabel(building.id);
+}
+
+export function resolveRoomLabel(
+  pack: TownPack,
+  roomId: string | null,
+  buildingId?: string,
+): string {
+  if (roomId !== null) {
+    const mappedKey = ROOM_SIGN_KEYS[roomId];
+    if (mappedKey !== undefined) {
+      const mapped = pack.signs[mappedKey]?.trim();
+      if (mapped !== undefined && mapped !== '') return mapped;
+    }
+    const direct = pack.signs[`sign_${roomId}`]?.trim();
+    if (direct !== undefined && direct !== '') return direct;
+
+    const room: TownRoomLayout | undefined = pack.rooms[roomId];
+    if (room !== undefined) {
+      for (const anchor of room.signAnchors) {
+        const candidate = pack.signs[anchor.textKey]?.trim();
+        if (candidate !== undefined && candidate !== '') return candidate;
+      }
+      const building = pack.layout.buildings.find((b) => b.id === room.buildingId);
+      if (building !== undefined && building.entryRoomId === roomId) {
+        return resolveBuildingLabel(building, pack);
+      }
+    }
+    return TOWN_WORDING.roomFallbackLabel(roomId);
+  }
+  if (buildingId !== undefined) {
+    const building = pack.layout.buildings.find((b) => b.id === buildingId);
+    if (building !== undefined) return resolveBuildingLabel(building, pack);
+    return TOWN_WORDING.buildingFallbackLabel(buildingId);
+  }
+  return TOWN_WORDING.noRoomAvailable;
+}
+
+export function resolveItemLabel(pack: TownPack, itemId: string): string {
+  const item = pack.items[itemId];
+  if (item !== undefined && item.lemma.trim() !== '') {
+    return item.lemma;
+  }
+  return TOWN_WORDING.itemFallbackLabel(itemId);
+}
+
+export function resolveNpcName(pack: TownPack, npcId: string | null): string | null {
+  if (npcId === null) return null;
+  return pack.npcs[npcId]?.name ?? TOWN_WORDING.itemFallbackLabel(npcId);
+}
+
+export function resolveBeatLine(
+  pack: TownPack,
+  beatKey: string,
+  learnerSex: CharacterSex = 'male',
+): string | null {
+  const sign = pack.signs[beatKey]?.trim();
+  if (sign !== undefined && sign !== '') return sign;
+  const genderTag = learnerSex === 'female' ? 'girl' : 'boy';
+  const matchRule = (rule: TownDialogueRule, key: string): boolean => {
+    const beat = rule.criteria['beat'];
+    const ruleGender = rule.criteria['learnerGender'];
+    return beat === key && (ruleGender == null || ruleGender === genderTag);
+  };
+  for (const rule of pack.dialogueRules) {
+    if (matchRule(rule, beatKey) && rule.template.trim() !== '') {
+      return rule.template.trim();
+    }
+  }
+  const genderedKey = `${beatKey}_${genderTag}`;
+  for (const rule of pack.dialogueRules) {
+    if (matchRule(rule, genderedKey) && rule.template.trim() !== '') {
+      return rule.template.trim();
+    }
+  }
+  for (const rule of pack.dialogueRules) {
+    if (rule.id === beatKey && rule.template.trim() !== '') {
+      return rule.template.trim();
+    }
+  }
+  return null;
+}
+
+export function activeNeedsForRoom(snapshot: TownSnapshot): readonly NeedArea[] {
+  const buildingNeeds = snapshot.buildingNeeds[snapshot.currentBuildingId];
+  if (buildingNeeds !== undefined && buildingNeeds.size > 0) {
+    return [...buildingNeeds];
+  }
+  return (Object.entries(snapshot.areaNeeds) as [NeedArea, string | undefined][])
+    .filter(([, severity]) => severity !== undefined && severity !== 'none')
+    .map(([area]) => area);
+}
+
+export function resolveActiveQuestInfo(
+  pack: TownPack,
+  familyHouse: FamilyHouseView | null,
+  learnerSex: CharacterSex,
+): {
+  readonly questDef: FamilyHouseQuestDef;
+  readonly sentence: string;
+  readonly targetRoomId: string;
+  readonly progressFraction: number;
+} | null {
+  if (familyHouse === null) return null;
+  const def =
+    FAMILY_HOUSE_QUEST_DEFS.find((item) => item.questNumber === familyHouse.quest) ??
+    FAMILY_HOUSE_QUEST_DEFS[0];
+  if (def === undefined) return null;
+  const stepSpec = FAMILY_HOUSE_GRAPH[familyHouse.step];
+  const sentence =
+    resolveBeatLine(pack, def.labelKey, learnerSex) ??
+    resolveRoomLabel(pack, stepSpec.room, 'family_house');
+  const stepKeys = Object.keys(FAMILY_HOUSE_GRAPH) as (keyof typeof FAMILY_HOUSE_GRAPH)[];
+  const questSteps = stepKeys.filter((step) => houseQuestNumber(step) === def.questNumber);
+  const currentIdx = questSteps.indexOf(familyHouse.step);
+  const isDone = familyHouse.completedQuests.includes(def.id);
+  const fraction = isDone
+    ? 1
+    : questSteps.length <= 1
+      ? 0.15
+      : Math.max(0.1, (currentIdx + 1) / questSteps.length);
+  return {
+    questDef: def,
+    sentence,
+    targetRoomId: stepSpec.room,
+    progressFraction: fraction,
+  };
+}
