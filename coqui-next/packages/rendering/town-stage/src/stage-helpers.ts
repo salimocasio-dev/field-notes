@@ -372,14 +372,16 @@ export function reconcileItemsState(
       } else {
         prop.group.position.set(0, 0, 0);
       }
+      prop.animal?.syncBaseOrigin();
 
       if (itemView.state === 'highlighted' && !isHidden) {
+        const animalOffset = prop.animal?.getLocalOffset() ?? { x: 0, y: 0, z: 0 };
         guidedPos = {
-          x: prop.beaconPos.x + prop.group.position.x,
-          y: prop.beaconPos.y + prop.group.position.y,
-          z: prop.beaconPos.z + prop.group.position.z,
+          x: prop.beaconPos.x + prop.group.position.x + animalOffset.x,
+          y: prop.beaconPos.y + prop.group.position.y + animalOffset.y,
+          z: prop.beaconPos.z + prop.group.position.z + animalOffset.z,
         };
-        guidedFloorY = prop.floorY + 0.03;
+        guidedFloorY = (prop.animal?.getCurrentFloorY() ?? prop.floorY) + 0.03;
       }
       continue;
     }
@@ -438,6 +440,7 @@ export function reconcileItemsState(
       const defaultId = prop.spec.itemId ?? prop.spec.touchAreaId ?? prop.spec.id;
       prop.group.visible = true;
       prop.group.position.set(0, 0, 0);
+      prop.animal?.syncBaseOrigin();
       prop.resolvedTargetId = defaultId;
       getUserData(prop.hitProxy)['stageTarget'] = { kind: 'item', id: defaultId };
       getUserData(prop.hitProxy)['hitDisabled'] = !prop.spec.interactive;
@@ -645,10 +648,11 @@ export function resolveStageTargetWorldPos(
   }
   const prop = builtScene.propsById.get(target.id);
   if (prop) {
+    const animalOffset = prop.animal?.getLocalOffset() ?? { x: 0, y: 0, z: 0 };
     return {
-      x: prop.spec.faceTarget.x + prop.group.position.x,
-      y: prop.spec.faceTarget.y + prop.group.position.y,
-      z: prop.spec.faceTarget.z + prop.group.position.z,
+      x: prop.spec.faceTarget.x + prop.group.position.x + animalOffset.x,
+      y: prop.spec.faceTarget.y + prop.group.position.y + animalOffset.y,
+      z: prop.spec.faceTarget.z + prop.group.position.z + animalOffset.z,
     };
   }
   const dyn = dynamicItems.get(target.id);
@@ -710,4 +714,29 @@ export function resolveStageCameraInputs(
     playerPos: followActor ? followActor.position : playerPos,
     focusTargetPos: null,
   };
+}
+
+export function updateBuiltAnimals(
+  builtScene: BuiltScene | null,
+  simDt: number,
+  reducedMotion: boolean,
+): void {
+  if (!builtScene) return;
+  for (const animal of builtScene.animals) {
+    animal.update(simDt, reducedMotion);
+  }
+}
+
+export function resetBuiltAnimalsToRest(builtScene: BuiltScene | null): void {
+  if (!builtScene) return;
+  for (const animal of builtScene.animals) {
+    animal.resetToRest();
+  }
+}
+
+export function disposeBuiltAnimals(builtScene: BuiltScene | null): void {
+  if (!builtScene) return;
+  for (const animal of builtScene.animals) {
+    animal.dispose();
+  }
 }

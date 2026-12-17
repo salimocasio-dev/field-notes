@@ -12,6 +12,7 @@ import {
   validateTownStageSnapshot,
 } from '@coqui/contracts';
 import * as THREE from 'three';
+import type { AnimalPropStateSnapshot } from './animal-motion.ts';
 import { GuideBeacon, TapPulseRing } from './beacon.ts';
 import { shortestAngleDiff, TownCameraController } from './camera.ts';
 import { GlbAssetLoader } from './glb-loader.ts';
@@ -50,14 +51,17 @@ import {
   AdaptiveDprController,
   collectSceneAssetIds,
   createDefaultWebgl2Renderer,
+  disposeBuiltAnimals,
   type DynamicItemEntry,
   measureStageRigDiagnostics,
   reconcileActorsState,
   reconcileDoorwaysState,
   reconcileItemsState,
+  resetBuiltAnimalsToRest,
   resolveStageCameraInputs,
   resolveStageTargetWorldPos,
   settleActiveWalksState,
+  updateBuiltAnimals,
 } from './stage-helpers.ts';
 import {
   MOBILE_STAGE_LIMITS,
@@ -627,6 +631,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   private clearSceneObjects(): void {
     this.rejectAllActiveWalks('unreachable');
     this.occlusionManager.reset();
+    disposeBuiltAnimals(this.builtScene);
     if (this.scene && this.builtScene) {
       this.scene.remove(this.builtScene.group);
     }
@@ -763,6 +768,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   }
 
   private settleActiveWalksForReducedMotion(): void {
+    resetBuiltAnimalsToRest(this.builtScene);
     const { completedIds, playerGoalPos } = settleActiveWalksState(this.actors, this.builtScene);
     if (playerGoalPos && this.currentDescriptor) {
       this.cameraController.evaluateAutoCorner(
@@ -1181,6 +1187,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       }
     }
 
+    updateBuiltAnimals(this.builtScene, simDt, reduced);
     this.beacon?.update(this.elapsedSec, reduced);
     this.pulseRing?.update(simDt);
 
@@ -1325,6 +1332,11 @@ export class ThreeTownStage implements ThreeTownStageController {
   getRigDiagnostics(): StageRigDiagnostics | null {
     if (this.disposed || !this.currentDescriptor) return null;
     return measureStageRigDiagnostics(this.snapshot.sceneId, this.actors);
+  }
+
+  getAnimalStates(): readonly AnimalPropStateSnapshot[] {
+    if (this.disposed || !this.builtScene) return [];
+    return this.builtScene.animals.map((animal) => animal.getStateSnapshot());
   }
 
   projectTargetToScreen(target: TownStageTarget): StageScreenProjection | null {

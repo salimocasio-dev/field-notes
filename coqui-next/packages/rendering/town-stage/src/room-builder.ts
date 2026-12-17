@@ -1,6 +1,14 @@
 import type { TownStageSnapshot } from '@coqui/contracts';
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import {
+  type AnimalPropController,
+  createAnimalPropController,
+  hasSkinnedMesh,
+  isAnimatedAnimalGltf,
+  resolveAnimalKind,
+} from './animal-motion.ts';
 import { createMaterialForPreset, type DisposableRegistry } from './materials.ts';
 import type { CutawayWallSide } from './occlusion.ts';
 import { resolveBeaconColors } from './palette.ts';
@@ -10,6 +18,7 @@ import {
   getUserData,
   HITBOX_LAYER,
   isMesh,
+  isSkinnedMesh,
   type StageElevationZone,
   type StageSceneDescriptor,
   type StageSceneDoorway,
@@ -42,6 +51,7 @@ export interface BuiltPropEntry {
   readonly basePosition: THREE.Vector3;
   readonly beaconPos: StageVec3;
   readonly floorY: number;
+  readonly animal: AnimalPropController | null;
   resolvedTargetId: string;
 }
 
@@ -62,6 +72,7 @@ export interface BuiltScene {
   readonly doorwaysById: ReadonlyMap<string, BuiltDoorwayEntry>;
   readonly props: readonly BuiltPropEntry[];
   readonly propsById: ReadonlyMap<string, BuiltPropEntry>;
+  readonly animals: readonly AnimalPropController[];
   getFloorY(x: number, z: number): number;
 }
 
@@ -602,12 +613,14 @@ function resolvePropWallSide(
 
 function buildPropEntry(
   spec: StageScenePropPlacement,
+  descriptor: StageSceneDescriptor,
   shell: StageSceneShell,
   builtWallSides: ReadonlySet<CutawayWallSide>,
   npcs: readonly StageSceneNpcAnchor[],
   modelLookup: (modelId: string) => GLTF | null,
   getFloorY: (x: number, z: number) => number,
   registry: DisposableRegistry,
+  animalInstanceIndex: number,
   paletteOverrides?: ThreeTownStagePaletteOverrides,
 ): {
   entry: BuiltPropEntry;
@@ -624,11 +637,22 @@ function buildPropEntry(
   let wallAttachment: { readonly side: CutawayWallSide; readonly object: THREE.Object3D } | null = null;
 
   const gltf = spec.modelId ? modelLookup(spec.modelId) : null;
+  let animatedSetup: {
+    readonly kind: NonNullable<ReturnType<typeof resolveAnimalKind>>;
+    readonly clonedScene: THREE.Object3D;
+    readonly visualGroup: THREE.Group;
+    readonly scale: number;
+    readonly animations: readonly THREE.AnimationClip[];
+  } | null = null;
 
   if (gltf) {
     const visualGroup = new THREE.Group();
-    const clone = gltf.scene.clone(true);
+    const skinned = hasSkinnedMesh(gltf.scene);
+    const clone = skinned ? SkeletonUtils.clone(gltf.scene) : gltf.scene.clone(true);
     clone.traverse((obj) => {
+      if (isSkinnedMesh(obj)) {
+        obj.frustumCulled = false;
+      }
       if (!isMesh(obj)) return;
       obj.castShadow = false;
       obj.receiveShadow = false;
@@ -644,6 +668,7 @@ function buildPropEntry(
     });
     registry.trackObjectTree(clone);
 
+    clone.updateMatrixWorld(true);
     const rawBox = new THREE.Box3().setFromObject(clone);
     const rawSize = new THREE.Vector3();
     const rawCenter = new THREE.Vector3();
@@ -674,6 +699,17 @@ function buildPropEntry(
     if (wallSide !== null) {
       isOccludable = false;
       wallAttachment = { side: wallSide, object: visualGroup };
+    }
+
+    const animalKind = resolveAnimalKind(spec.modelId);
+    if (animalKind !== null && isAnimatedAnimalGltf(spec.modelId, gltf)) {
+      animatedSetup = {
+        kind: animalKind,
+        clonedScene: clone,
+        visualGroup,
+        scale,
+        animations: gltf.animations,
+      };
     }
   } else if (isHitOnlyArchitecturalProp(spec, shell, builtWallSides, npcs)) {
     // Keep only the Layer-1 hitbox proxy for hit-only architectural zones,
@@ -713,6 +749,22 @@ function buildPropEntry(
     z: (spec.hitBox.minZ + spec.hitBox.maxZ) * 0.5,
   };
 
+  const animal = animatedSetup
+    ? createAnimalPropController({
+        spec,
+        kind: animatedSetup.kind,
+        clonedScene: animatedSetup.clonedScene,
+        visualGroup: animatedSetup.visualGroup,
+        propGroup: group,
+        hitProxy,
+        scale: animatedSetup.scale,
+        animations: animatedSetup.animations,
+        descriptor,
+        getFloorY,
+        instanceIndex: animalInstanceIndex,
+      })
+    : null;
+
   return {
     entry: {
       spec,
@@ -721,6 +773,7 @@ function buildPropEntry(
       basePosition: new THREE.Vector3(0, 0, 0),
       beaconPos,
       floorY,
+      animal,
       resolvedTargetId: targetId,
     },
     isOccludable,
@@ -866,16 +919,19 @@ export function buildSceneFromDescriptor(
   const propsById = new Map<string, BuiltPropEntry>();
   const occludableProps: THREE.Object3D[] = [];
   const wallAttachedVisuals: { side: CutawayWallSide; object: THREE.Object3D }[] = [];
+  const animals: AnimalPropController[] = [];
 
   for (const propSpec of descriptor.props) {
     const { entry, isOccludable, wallAttachment } = buildPropEntry(
       propSpec,
+      descriptor,
       shell,
       builtSides,
       descriptor.npcs,
       modelLookup,
       getFloorY,
       registry,
+      animals.length,
       paletteOverrides,
     );
     props.push(entry);
@@ -892,6 +948,9 @@ export function buildSceneFromDescriptor(
     if (wallAttachment) {
       wallAttachedVisuals.push(wallAttachment);
     }
+    if (entry.animal) {
+      animals.push(entry.animal);
+    }
     group.add(entry.group);
   }
 
@@ -906,6 +965,7 @@ export function buildSceneFromDescriptor(
     doorwaysById,
     props,
     propsById,
+    animals,
     getFloorY,
   };
 }
