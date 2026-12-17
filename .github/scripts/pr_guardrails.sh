@@ -161,7 +161,10 @@ check_gemini_pr_review() {
 }
 
 check_publish_workflows() {
-  python3 "$SCRIPT_DIR/test_publish_workflows.py"
+  local rc=0
+  python3 "$SCRIPT_DIR/test_publish_workflows.py" || rc=1
+  python3 "$SCRIPT_DIR/test_stage_pages_vite.py" || rc=1
+  return "$rc"
 }
 
 check_coqui_ci_gate() {
