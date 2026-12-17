@@ -23,7 +23,7 @@ const scriptedTargets: Readonly<Record<string, readonly string[]>> = {
   family_house_bedroom: ["bedroom_bed"],
 };
 
-async function withLoader<T>(action: (load: ViteDevServer["ssrLoadModule"]) => Promise<T>) {
+export async function withLoader<T>(action: (load: ViteDevServer["ssrLoadModule"]) => Promise<T>) {
   const nodeEnv = process.env["NODE_ENV"];
   const vite = await createServer({
     root: join(repo, "coqui-next"), configFile: false,

@@ -93,6 +93,86 @@ Eleven source entries are pinned as planned recordings. Removing a recorded
 file or adding a previously planned one requires updating the source and
 regenerating. The package reads local audio and makes no synthesis calls.
 
+## Compile Quest Factory rooms
+
+From this package with Node 22.18 or later, pass all room definitions that belong
+to the same world. The parent of `--dest` must exist outside the checkout. The
+compiler creates the destination only after every input and bake passes.
+
+```sh
+pnpm run compile:rooms --dest /tmp/quest-rooms --catalog /tmp/catalog.json \
+  /tmp/hall.json /tmp/yard.glb
+```
+
+The optional catalog is an object with `audioClips` and `vocab` arrays of ID
+strings. With no catalog, those arrays are empty. `compileRooms` in
+`src/room-compiler.ts` accepts in-memory `{ filename, bytes }` inputs and returns
+the generated files by relative path. Each `rooms/<id>.spatial.json` points to
+`rooms/<id>.navmesh.json` relative to the output directory. Parse the latter
+with `JSON.parse` and pass the resulting navcat `NavMesh` to its query functions.
+The output also includes `world-manifest.generated.ts` and `_world_externals.ink`.
+
+Use right-handed, Y-up metres. The world floor plane is `Y=0`. Compact JSON
+has a `roomId` and a `nodes` array. Its positions and `[x,z]` polygon pairs
+are already in world coordinates. A spawn's `facingYawRadians` rotates local
+`+Z` toward world `+X` at positive angles.
+
+```json
+{
+  "roomId": "hall",
+  "nodes": [
+    {"role": "walkable_floor", "entityId": "floor", "polygon": [[0,0],[8,0],[8,6],[0,6]]},
+    {"role": "spawn", "entityId": "arrival", "position": [2,0,2], "facingYawRadians": 0},
+    {"role": "door", "entityId": "yard_exit", "position": [6,0,4],
+     "targetRoom": "yard", "targetSpawn": "entry", "traversal": "oneWay"}
+  ]
+}
+```
+
+GLBs use `extras.roomId` on the active scene. If the file has one scene, the
+scene can be implicit. Put `role` and `entityId` in tagged node extras. For
+`walkable_floor`, `obstacle` and `camera_zone`, also set `polygon` to an open
+ring of at least three local `[x,z]` pairs in the node's local `Y=0` plane. For
+`spawn`, `door`, `prop` and `npc_anchor`, the compiler uses the transformed
+node origin. A spawn faces the horizontal projection of its transformed
+local `+Z`. GLB helpers derive their placement from the full parent chain.
+Meshes can serve as visual geometry while the tagged helpers define the
+spatial data. Untagged decoration is ignored. Use self-contained GLBs with
+zero Khronos validator errors or warnings.
+
+Door nodes require `targetRoom` and `traversal` (`oneWay` or `bidirectional`).
+Use an existing spawn ID in the destination room for `targetSpawn`, or omit it
+or set it to `null` to leave arrival selection unspecified. Room IDs must be
+portable filename stems and unique under ASCII case folding. NPC, prop and
+door IDs share a world-wide namespace. Spawn and zone IDs are local to each room.
+
+`interactRadius` gives props, doors and spawns a positive circular footprint
+in metres, with defaults of 0.35, 0.30 and 0.25 respectively. GLB scale and
+shear use the largest planar stretch for the clearance circle. Any contact
+between these footprints and other footprints or obstacle polygons fails
+validation. Only obstacle polygons cut holes in the floor. A prop anchor marks
+where a player stands to interact. For a solid table with an item on it, draw
+the table as an `obstacle` and place the item's `prop` helper beside the table
+with room for its clearance circle.
+
+Rooms support simple horizontal polygons, including concave floors. Use separate
+obstacle polygons for holes. Floors must share the world floor plane. Obstacles
+and camera zones project to XZ. Coordinates, yaw and radii round to six decimal
+places before the bake, and polygons have canonical winding and starting points.
+The limits are 512 tagged nodes per room, 128 vertices per polygon, and ±1000 m
+per coordinate. Navcat uses 0.10 m horizontal and 0.05 m vertical cells, a
+0.20 m agent radius, and up to 512 cells on either axis and 131,072 cells total.
+Spawns and prop anchors must lie on the baked surface in XZ within one vertical
+cell of it.
+
+Include the generated Ink header with `INCLUDE _world_externals.ink`. For
+in-memory compilation, supply it through inkjs's file handler. Its nonempty ID
+groups are `LIST world_<kind>` and items are `id_<kind>_<hex>`, where each
+UTF-16 code unit of the ID contributes four lowercase hex digits. The header
+declares `holdingProp`, `doorUnlocked`, `giveProp`, `takeProp`, `unlockDoor`,
+`lockDoor` and `teachVocab`. With Ink external fallbacks enabled, the query
+functions return false and the effect functions do nothing.
+
 ## Reproduce M16 and assemble the offline starter
 
 ```sh

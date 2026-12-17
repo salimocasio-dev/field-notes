@@ -5,6 +5,7 @@
   "type": "module",
   "engines": { "node": ">=22.18.0" },
   "scripts": {
+    "compile:rooms": "node src/compile-rooms.ts",
     "generate": "node src/cli.ts generate",
     "optimize": "node src/cli.ts optimize",
     "check:assets": "node src/cli.ts check",
