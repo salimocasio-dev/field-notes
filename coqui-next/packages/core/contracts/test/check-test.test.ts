@@ -1,5 +1,5 @@
 // parseCheckTest (the Flutter JSON of a level check or a stage exam), the content helpers and
-// the course capability. The two real forms are read from content/check/es.
+// the course capability. The two real forms are read from test/fixtures/check (byte copies of content/check/es).
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import {
@@ -21,8 +21,10 @@ import { must, plainCourse } from './fakes';
 
 type Json = Record<string, unknown>;
 
-function realForm(name: string): unknown {
-  const path = new URL(`../../../../../content/check/es/${name}`, import.meta.url);
+const LEVEL_FORM = new URL('./fixtures/check/level_check_form1.json', import.meta.url);
+const EXAM_FORM = new URL('./fixtures/check/stage_exam_a1_form1.json', import.meta.url);
+
+function realForm(path: URL): unknown {
   return JSON.parse(readFileSync(path, 'utf8')) as unknown;
 }
 
@@ -123,7 +125,7 @@ function scoredPoints(tasks: readonly CheckTask[]): number {
 
 describe('the real forms', () => {
   test('the level check reads, with its task counts and its 38 scored items per objective paper', () => {
-    const test = parseCheckTest(realForm('level_check_form1.json'));
+    const test = parseCheckTest(realForm(LEVEL_FORM));
     expect(test.kind).toBe('levelCheck');
     expect(test.papers.map((entry) => entry.tasks.length)).toEqual([5, 6, 2, 5]);
     expect(test.papers.map((entry) => entry.maxPoints)).toEqual([250, 250, 250, 250]);
@@ -134,7 +136,7 @@ describe('the real forms', () => {
   });
 
   test('the A1 stage exam reads as a stage exam of stage a1 with 25 scored items per objective paper', () => {
-    const exam = parseCheckTest(realForm('stage_exam_a1_form1.json'));
+    const exam = parseCheckTest(realForm(EXAM_FORM));
     expect(exam.kind).toBe('stageExam');
     if (exam.kind !== 'stageExam') throw new Error('unreachable');
     expect(exam.stage).toBe('a1');
