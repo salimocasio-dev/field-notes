@@ -23,3 +23,5 @@ The offline Spanish dictionary for word meanings (Dec 6 2026, #958): 38-offline-
 One name per word and one backup file (Dec 8 2026, #1205): 40-word-names-and-backup.md. The saved name of every word (never a Town item id), merging old records on phones, the one backup file for Move my progress and Start over, and the build stories #1233 to #1244.
 
 Voiced Dynamic Town Quests on Google Cloud (Dec 13–15, 2026): 41-dynamic-town-quests.md. Unified progress record across the whole app, proven free A1 starter quests as the template for dynamic voiced quests, app-owned pass rules, swappable voice config, Google Cloud Run + Firestore + Firebase Auth backend, $0 cleanup Epic #1519, and Gate A/B approval gates.
+
+Quest Factory — the 7-tool quest verification stack (Dec 17 2026, Epic #1758, #1760): 43-quest-factory.md. The 7 tools, the `pnpm verify:quest <questId>` two-loop self-heal workflow, cross-provider Zod v4 structured-output rules, three-mesh-bvh gotchas, `@coqui/world` determinism rules and the curated agent skills. The agent skill that applies it is quest-factory/quest-qa-gate/SKILL.md.
