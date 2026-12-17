@@ -106,6 +106,7 @@ export async function loadFixture(read: (path: string) => Promise<string>) {
 
 export function stageSnapshot(
   scene: TownSceneDescriptor, spawn = scene.spawn, absent: ReadonlySet<string> = new Set(),
+  { heading = 0, highlight = null }: { heading?: number; highlight?: string | null } = {},
 ): TownStageSnapshot {
   const position = (point: Vec3) => worldPointToLayout(scene.floorSpace, point);
   return {
@@ -117,14 +118,15 @@ export function stageSnapshot(
     camera: { mode: 'overview' },
     reducedMotion: false,
     actors: [
-      { id: PLAYER, kind: 'player', position: position(spawn), appearance, heading: 0, animation: 'idle' },
+      { id: PLAYER, kind: 'player', position: position(spawn), appearance, heading, animation: 'idle' },
       ...scene.npcs.filter(({ npcId }) => !absent.has(npcId)).map((npc) => ({
         id: npc.npcId, kind: 'npc' as const, position: position(npc.position),
         heading: npc.rotationY - Math.PI / 2, appearance: null, animation: 'idle' as const,
       })),
     ],
     items: scene.props.filter((prop) => prop.interactive).map((prop) => ({
-      id: prop.touchAreaId ?? prop.id, position: null, state: 'normal',
+      id: prop.touchAreaId ?? prop.id, position: null,
+      state: (prop.touchAreaId ?? prop.id) === highlight ? 'highlighted' : 'normal',
     })),
     doorways: scene.doorways.map(({ id }) => ({ id, open: false, highlighted: false })),
   };
