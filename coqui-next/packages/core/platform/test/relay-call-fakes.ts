@@ -77,6 +77,7 @@ export class FakeRun implements CallAudioRun {
   stops = 0;
   volume: number | null = null;
   hang = false;
+  running = true;
   play(pcm: Int16Array): void {
     this.played.push(pcm);
   }
@@ -88,6 +89,9 @@ export class FakeRun implements CallAudioRun {
   }
   outputLevel(): number {
     return 0.6;
+  }
+  isRunning(): boolean {
+    return this.running && this.stops === 0;
   }
   stop(): Promise<void> {
     this.stops++;
@@ -115,6 +119,7 @@ export function setup(
   };
   const signals: AbortSignal[] = [];
   const fatals: (() => void)[] = [];
+  const stateLosts: (() => void)[] = [];
   const fail = {
     engine: false,
     engineSync: false,
@@ -129,6 +134,7 @@ export function setup(
       chunks.push(onChunk);
       if (options?.signal !== undefined) signals.push(options.signal);
       if (options?.onFatal !== undefined) fatals.push(options.onFatal);
+      if (options?.onStateLost !== undefined) stateLosts.push(options.onStateLost);
       if (fail.engineSync) throw new Error(`engine ${CREDENTIAL}`);
       return (async () => {
         await gates.engine;
@@ -142,6 +148,7 @@ export function setup(
   };
   const tokens: CallToken[] = [];
   const tokenUrlOverride: { value: string | null } = { value: null };
+  const tokenExpiresInMs: { value: number | null } = { value: null };
   const fetchArgs: unknown[] = [];
   const session: CallSession = createRelayCallSession({
     tokenUrl: TOKEN_URL,
@@ -154,6 +161,7 @@ export function setup(
         if (fail.token !== null) throw fail.token;
         const token = makeSignedUrlCallToken(tokenUrlOverride.value ?? URL, {
           maxDurationSeconds: 420,
+          ...(tokenExpiresInMs.value === null ? {} : { expiresAtMs: Date.now() + tokenExpiresInMs.value }),
         });
         tokens.push(token);
         return token;
@@ -200,7 +208,9 @@ export function setup(
     fetchArgs,
     signals,
     fatals,
+    stateLosts,
     tokenUrlOverride,
+    tokenExpiresInMs,
   };
 }
 

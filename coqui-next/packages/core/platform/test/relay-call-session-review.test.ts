@@ -159,6 +159,8 @@ describe('3. audio that cannot be captured', () => {
       state: 'running',
       destination: {},
       closed: 0,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
       audioWorklet: { addModule: () => Promise.resolve() },
       resume: () => Promise.resolve(),
       close() {

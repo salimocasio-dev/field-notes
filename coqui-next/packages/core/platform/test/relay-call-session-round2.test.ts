@@ -50,6 +50,8 @@ function realEngine(
     state: 'running',
     destination: {},
     closed: 0,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
     audioWorklet: {
       addModule: () => (options.hangModules === true ? new Promise<void>(() => undefined) : Promise.resolve()),
     },

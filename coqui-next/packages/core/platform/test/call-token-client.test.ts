@@ -425,6 +425,29 @@ describe('cancellation while a provider is stalled', () => {
   });
 });
 
+describe('an abort that lands between the two providers', () => {
+  it.each([1, 2, 3])('after %i microtasks the App Check provider is not asked', async (ticks) => {
+    const abort = new AbortController();
+    let appCheckCalls = 0;
+    const { source, seen } = setup(() => json(200, GOOD), {
+      appCheck: {
+        limitedUseToken: () => {
+          appCheckCalls++;
+          return Promise.resolve(APP_CHECK);
+        },
+      },
+    });
+    const work = failure(source.fetchToken(brief, { signal: abort.signal }));
+    for (let i = 0; i < ticks; i++) await Promise.resolve();
+    abort.abort();
+    const error = await work;
+    expect([error.kind, error.message]).toEqual(['failed', 'The call could not start.']);
+    expect(appCheckCalls).toBe(0);
+    expect(seen).toHaveLength(0);
+    noSecrets(error);
+  });
+});
+
 describe('the host rules', () => {
   it('normalizes hosts', () => {
     expect(normalizedHost(new URL('wss://Calls.Test./x'))).toBe('calls.test');

@@ -211,11 +211,22 @@ The order of a start, each step checked again before the next:
    node's `processorerror`), a timeout or a refused resume ends the start here, before any ticket
    is asked for; after the start it ends the call. A failed start's cleanup is bounded at 500 ms,
    so the microphone is always released.
-3. The call ticket from the call server.
-4. A fresh credential and a fresh App Check token for the auth frame.
-5. The call socket opens, and the **first frame** is `auth`, which the relay needs within 5 seconds.
-   Nothing else is sent, and no microphone audio, until `ready`.
-6. `ready` arrives: the call is live.
+3. The microphone must be ready: a track that is `live`, enabled and not muted (track state only,
+   never how loud anyone is). A muted one gets `micReadyTimeoutMs` (3 seconds) to unmute; if it
+   does not, the start fails with no ticket asked for.
+4. The call ticket from the call server.
+5. A fresh credential and a fresh App Check token for the auth frame, together within
+   `min(10 seconds, the ticket's expiry)`; a stalled provider fails the start and releases
+   everything.
+6. The call socket opens. Right before the **first frame**, `auth` (which the relay needs within 5
+   seconds), the microphone and the audio context are checked again; if either is lost, no `auth`
+   is sent and the start fails. Nothing else is sent, and no microphone audio, until `ready`.
+7. `ready` arrives: the call is live.
+
+While live, two things end the call as `interrupted`, with the `end` frame: every audio track
+muted for 3 seconds in a row (a shorter mute does nothing), and the audio context not running
+for 3 seconds (the engine tries one `resume()` when the state is lost; if it is running again
+within 3 seconds the call goes on). Before `ready`, a lost audio context fails the start.
 
 Any failure frees the engine and the microphone before the start rejects, so no token is asked
 for with the microphone refused, and no microphone is left open after a failure.
@@ -259,7 +270,7 @@ fails the start.
 | What happened | `CallStartError` |
 |---|---|
 | Microphone refused | `microphone` |
-| Microphone could not open, no usable call server answer, any other refusal, socket failure | `failed` |
+| Microphone could not open or stayed muted, audio context lost, sign-in stalled, no usable call server answer, any other refusal, socket failure | `failed` |
 | Worklet or audio engine did not load | `library` |
 | No credential, or the server says sign-in is needed (401 `auth_required` / `auth_invalid`) | `authRequired` |
 | 429 `daily_limit_reached` | `dailyLimit` |

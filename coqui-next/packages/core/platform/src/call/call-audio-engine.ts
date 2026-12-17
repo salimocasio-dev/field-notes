@@ -19,6 +19,8 @@ export interface CallAudioRun {
   play(pcm: Int16Array): void;
   /** Clamped to 0..1. */
   setVolume(volume: number): void;
+  /** Whether the audio context is running now (false after a stop). */
+  isRunning(): boolean;
   /** 0..1 */
   inputLevel(): number;
   /** 0..1 */
@@ -32,6 +34,11 @@ export interface CallAudioStartOptions {
   signal?: AbortSignal | undefined;
   /** The capture failed after the start (the worklet reported an error): the call cannot go on. */
   onFatal?: (() => void) | undefined;
+  /**
+   * The context left `running` (an interruption, a suspend) after the start. The engine tries to
+   * resume it once; `isRunning()` tells whether that worked.
+   */
+  onStateLost?: (() => void) | undefined;
 }
 
 export interface CallAudioEngine {
@@ -99,6 +106,7 @@ class WebCallAudioRun implements CallAudioRun {
     private readonly gain: GainNode,
     onChunk: (pcm: Int16Array) => void,
     onFatal: () => void,
+    private readonly onStateLost: () => void,
   ) {
     this.onFatal = onFatal;
     node.onprocessorerror = () => {
@@ -139,6 +147,25 @@ class WebCallAudioRun implements CallAudioRun {
 
   get failed(): boolean {
     return this.fatal;
+  }
+
+  /** From the end of the start: a context that leaves `running` is reported, and resumed once. */
+  private readonly watchState = (): void => {
+    if (this.stopped !== null || this.context.state === 'running') return;
+    this.onStateLost();
+    try {
+      void this.context.resume().catch(() => undefined);
+    } catch {
+      // it cannot be resumed
+    }
+  };
+
+  watchContext(): void {
+    this.context.addEventListener('statechange', this.watchState);
+  }
+
+  isRunning(): boolean {
+    return this.stopped === null && this.context.state === 'running';
   }
 
   /** The start is over: a fatal error from now on ends the call, also one latched just before. */
@@ -198,6 +225,7 @@ class WebCallAudioRun implements CallAudioRun {
 
   private async shutDown(): Promise<void> {
     this.node.port.onmessage = null;
+    this.context.removeEventListener('statechange', this.watchState);
     this.inLevel = 0;
     for (const entry of this.queued) {
       entry.source.onended = null;
@@ -235,9 +263,10 @@ export function createWebCallAudioEngine(options: WebCallAudioEngineOptions): Ca
   const readyTimeoutMs = options.readyTimeoutMs ?? 5000;
   return {
     async start(stream, onChunk, startOptions = {}) {
-      const { signal, onFatal = () => undefined } = startOptions;
+      const { signal, onFatal = () => undefined, onStateLost = () => undefined } = startOptions;
       let context: AudioContext | null = null;
       let run: WebCallAudioRun | null = null;
+      const wasAborted = (): boolean => signal?.aborted === true;
       const aborted = deferred<'aborted'>();
       const timeout = deferred<'timeout'>();
       const onAbort = (): void => {
@@ -256,7 +285,7 @@ export function createWebCallAudioEngine(options: WebCallAudioEngineOptions): Ca
         return first;
       };
       try {
-        if (signal?.aborted === true) throw new CallAudioLoadError();
+        if (wasAborted()) throw new CallAudioLoadError();
         signal?.addEventListener('abort', onAbort, { once: true });
         context = options.makeContext === undefined ? new AudioContext() : options.makeContext();
         const made = context;
@@ -279,7 +308,7 @@ export function createWebCallAudioEngine(options: WebCallAudioEngineOptions): Ca
             : options.makeWorkletNode(made, PROCESSOR_NAME, nodeOptions);
         const source = made.createMediaStreamSource(stream);
         const gain = made.createGain();
-        const current = new WebCallAudioRun(made, source, node, gain, onChunk, onFatal);
+        const current = new WebCallAudioRun(made, source, node, gain, onChunk, onFatal, onStateLost);
         run = current;
         source.connect(node);
         node.connect(made.destination);
@@ -290,8 +319,11 @@ export function createWebCallAudioEngine(options: WebCallAudioEngineOptions): Ca
         if (readiness !== 'ready' || made.state !== 'running' || current.failed) {
           throw new CallAudioLoadError();
         }
+        // an abort that landed with the last answer: the run is not handed out
+        if (wasAborted()) throw new CallAudioLoadError();
         cancelTimer();
         signal?.removeEventListener('abort', onAbort);
+        current.watchContext();
         current.markStarted();
         return current;
       } catch {

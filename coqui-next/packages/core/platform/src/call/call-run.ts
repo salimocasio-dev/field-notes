@@ -35,6 +35,10 @@ export interface Run {
   reason: string | null;
   cancelReady: () => void;
   cancelHardStop: () => void;
+  /** Removes the live watch on the microphone. */
+  cancelWatch: () => void;
+  /** Cancels the wait that the audio context comes back to `running`. */
+  cancelStateWait: () => void;
   finishing: Promise<void> | null;
 }
 
@@ -59,6 +63,8 @@ export function newRun(): Run {
     reason: null,
     cancelReady: ignore,
     cancelHardStop: ignore,
+    cancelWatch: ignore,
+    cancelStateWait: ignore,
     finishing: null,
   };
 }

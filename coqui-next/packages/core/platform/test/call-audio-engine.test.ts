@@ -31,6 +31,19 @@ class FakeContext {
   readonly destination = {};
   failModule: string | null = null;
   state = 'running';
+  readonly stateListeners = new Set<() => void>();
+  resumes = 0;
+  addEventListener = (_type: string, listener: () => void): void => {
+    this.stateListeners.add(listener);
+  };
+  removeEventListener = (_type: string, listener: () => void): void => {
+    this.stateListeners.delete(listener);
+  };
+  /** The browser changes the state and says so. */
+  changeState(state: string): void {
+    this.state = state;
+    for (const listener of [...this.stateListeners]) listener();
+  }
   /** When set, this module's load never settles. */
   hangModule: string | null = null;
   audioWorklet = {
@@ -44,7 +57,10 @@ class FakeContext {
         : Promise.resolve();
     },
   };
-  resume = (): Promise<void> => Promise.resolve();
+  resume = (): Promise<void> => {
+    this.resumes++;
+    return Promise.resolve();
+  };
   close = (): Promise<void> => {
     this.closed++;
     return Promise.resolve();
@@ -86,7 +102,7 @@ class FakeNode {
 
 function setup(
   worklet: 'ready' | 'silent' | 'error' = 'ready',
-  extra: { signal?: AbortSignal; onFatal?: () => void } = {},
+  extra: { signal?: AbortSignal; onFatal?: () => void; onStateLost?: () => void } = {},
 ) {
   const context = new FakeContext();
   const timers: (() => void)[] = [];
@@ -410,5 +426,94 @@ describe('a load failure', () => {
       CallAudioLoadError,
     );
     expect(context.closed).toBe(0);
+  });
+});
+
+describe('the context staying running', () => {
+  it.each(['interrupted', 'suspended'])(
+    'a state change to %s after start says so once and tries one resume',
+    async (state) => {
+      let lost = 0;
+      const { context, start } = setup('ready', {
+        onStateLost: () => {
+          lost++;
+        },
+      });
+      const run = await start();
+      expect(run.isRunning()).toBe(true);
+      const resumesBefore = context.resumes;
+      context.changeState(state);
+      await Promise.resolve();
+      expect(lost).toBe(1);
+      expect(context.resumes).toBe(resumesBefore + 1);
+      expect(run.isRunning()).toBe(false);
+      // it comes back by itself
+      context.changeState('running');
+      expect(run.isRunning()).toBe(true);
+      expect(lost).toBe(1);
+    },
+  );
+
+  it('a change that stays running says nothing', async () => {
+    let lost = 0;
+    const { context, start } = setup('ready', {
+      onStateLost: () => {
+        lost++;
+      },
+    });
+    await start();
+    context.changeState('running');
+    expect(lost).toBe(0);
+  });
+
+  it('a resume that is refused is swallowed', async () => {
+    const { context, start } = setup();
+    await start();
+    context.resume = () => Promise.reject(new Error('blocked'));
+    expect(() => {
+      context.changeState('interrupted');
+    }).not.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+
+  it('the listener is removed on stop and a later change says nothing', async () => {
+    let lost = 0;
+    const { context, start } = setup('ready', {
+      onStateLost: () => {
+        lost++;
+      },
+    });
+    const run = await start();
+    expect(context.stateListeners.size).toBe(1);
+    await run.stop();
+    expect(context.stateListeners.size).toBe(0);
+    context.changeState('suspended');
+    expect(lost).toBe(0);
+  });
+
+  it('no listener is left behind by a failed start', async () => {
+    const { context, start } = setup('error');
+    await expect(start()).rejects.toBeInstanceOf(CallAudioLoadError);
+    expect(context.stateListeners.size).toBe(0);
+  });
+});
+
+describe('an abort right before start resolves', () => {
+  it('stops the run, closes the context and rejects', async () => {
+    // the signal reads false at the beginning and true at the last check before the hand-over
+    let reads = 0;
+    const signal = {
+      get aborted() {
+        reads++;
+        return reads >= 2;
+      },
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    } as unknown as AbortSignal;
+    const { context, start } = setup('ready', { signal });
+    await expect(start()).rejects.toBeInstanceOf(CallAudioLoadError);
+    expect(reads).toBe(2);
+    expect(context.closed).toBe(1);
+    expect(context.stateListeners.size).toBe(0);
   });
 });

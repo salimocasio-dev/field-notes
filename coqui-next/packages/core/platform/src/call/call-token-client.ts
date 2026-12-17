@@ -152,6 +152,7 @@ export function createCallTokenSource(options: CallTokenSourceOptions): Cancella
       // One abort for the whole request: the caller's signal or the time limit ends the waits for
       // the providers as well as the fetch.
       const controller = new AbortController();
+      const wasAborted = (): boolean => controller.signal.aborted;
       const aborted = deferred<'aborted'>();
       const cancel = (): void => {
         controller.abort();
@@ -169,9 +170,11 @@ export function createCallTokenSource(options: CallTokenSourceOptions): Cancella
       let text: string;
       try {
         const credential = await waitFor(credentialOrThrow());
+        // an abort that landed with the answer stops the second provider from being asked
+        if (wasAborted()) throw new CallStartError('failed', CALL_START_MESSAGES.failed);
         const appCheck = await waitFor(appCheckOrThrow());
         // an abort that landed together with the answer still wins: nothing is sent
-        if (controller.signal.aborted) throw new CallStartError('failed', CALL_START_MESSAGES.failed);
+        if (wasAborted()) throw new CallStartError('failed', CALL_START_MESSAGES.failed);
         const body = JSON.stringify({
           language: options.language,
           placeId: brief.placeId,

@@ -358,28 +358,46 @@ export class FakeSessionPlugin implements NativeAudioSessionPlugin {
 
 export class FakeTrack {
   readyState: 'live' | 'ended' = 'live';
-  private readonly endedListeners = new Set<() => void>();
+  enabled = true;
+  muted = false;
+  private readonly listeners = new Map<string, Set<() => void>>();
 
   stop(): void {
     this.readyState = 'ended';
   }
 
   addEventListener(type: string, listener: () => void): void {
-    if (type === 'ended') this.endedListeners.add(listener);
+    const set = this.listeners.get(type) ?? new Set<() => void>();
+    set.add(listener);
+    this.listeners.set(type, set);
   }
 
   removeEventListener(type: string, listener: () => void): void {
-    if (type === 'ended') this.endedListeners.delete(listener);
+    this.listeners.get(type)?.delete(listener);
+  }
+
+  private fire(type: string): void {
+    for (const listener of [...(this.listeners.get(type) ?? [])]) listener();
   }
 
   /** The system ends the track by itself (not through `stop`). */
   endBySystem(): void {
     this.readyState = 'ended';
-    for (const listener of [...this.endedListeners]) listener();
+    this.fire('ended');
+  }
+
+  /** The source mutes or unmutes the track. */
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.fire(muted ? 'mute' : 'unmute');
   }
 
   get listenerCount(): number {
-    return this.endedListeners.size;
+    return this.listeners.get('ended')?.size ?? 0;
+  }
+
+  get allListeners(): number {
+    return [...this.listeners.values()].reduce((sum, set) => sum + set.size, 0);
   }
 }
 
@@ -390,6 +408,8 @@ export class FakeMediaDevices {
   error: Error | null = null;
   /** The next streams come with their track ended already. */
   openEnded = false;
+  /** The next streams come with their track muted. */
+  openMuted = false;
 
   constructor(readonly permissions = new FakePermissions()) {}
 
@@ -402,6 +422,7 @@ export class FakeMediaDevices {
     }
     const track = new FakeTrack();
     if (this.openEnded) track.readyState = 'ended';
+    if (this.openMuted) track.muted = true;
     this.tracks.push(track);
     return { getTracks: () => [track], getAudioTracks: () => [track] } as unknown as MediaStream;
   }
