@@ -187,7 +187,7 @@ Future<void> _captureBoards(WidgetTester tester, Phone phone) async {
       final meter = CallMinutes.of(w.services);
       meter.spend(w.clock.now - 2 * CallMinutes.minute, w.clock.now);
       await tester.pump();
-      await tester.tap(find.text('Call Danny'));
+      await tester.tap(find.text('Call ${Language.spanish.partnerName}'));
       await tester.pumpWidget(
         RepaintBoundary(
           key: key,
@@ -241,7 +241,9 @@ void main() {
       expect(find.text('12 of 20'), findsOneWidget);
       expect(find.text('words you can say'), findsOneWidget);
       expect(
-        find.text('Then you can talk with Danny, any time.'),
+        find.text(
+          'Then you can talk with ${Language.spanish.partnerName}, any time.',
+        ),
         findsOneWidget,
       );
       expect(
@@ -303,7 +305,9 @@ void main() {
           tester.widget<Text>(find.text('5 min left')).style!.color,
           NocheColors.next,
         );
-        final call = find.text('Call Danny').hitTestable();
+        final call = find
+            .text('Call ${Language.spanish.partnerName}')
+            .hitTestable();
         expect(call, findsOneWidget);
         expect(
           tester.getBottomLeft(find.byType(HablarAction)).dy,
@@ -329,7 +333,7 @@ void main() {
         meter.spend(w.clock.now - 290000, w.clock.now);
         await tester.pumpWidget(_shell(w));
         await tester.pumpAndSettle();
-        expect(find.text('Call Danny'), findsNothing);
+        expect(find.text('Call ${Language.spanish.partnerName}'), findsNothing);
         meter.spend(w.clock.now - 10000, w.clock.now);
         await tester.pump();
         expect(find.text('No minutes left. More on Jan 1.'), findsOneWidget);
@@ -340,7 +344,10 @@ void main() {
         expect(plan.bought, isEmpty);
         await w.elapse(tester, 2100);
         expect(find.text('5 min left'), findsOneWidget);
-        expect(find.text('Call Danny').hitTestable(), findsOneWidget);
+        expect(
+          find.text('Call ${Language.spanish.partnerName}').hitTestable(),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
         await w.close(tester);
         plan.dispose();
@@ -359,7 +366,7 @@ void main() {
         _seed(w, 20);
         await tester.pumpWidget(_shell(w));
         await tester.pumpAndSettle();
-        final call = find.text('Call Danny');
+        final call = find.text('Call ${Language.spanish.partnerName}');
         await tester.scrollUntilVisible(
           call,
           160,

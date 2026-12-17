@@ -109,10 +109,10 @@ void main() {
     );
 
     testWidgets(
-      "the learner's goodbye: (fin) once, at once, the call ends after Danny's goodbye",
+      "the learner's goodbye: (fin) once, at once, the call ends after Juan's goodbye",
       (tester) async {
         // llamada_check: "the learner's 'Hasta mañana.' at under a minute: (fin) sent once at once, the call ends after
-        // Danny's goodbye (why=fin), 'hasta mañana' counted as a word said"
+        // Juan's goodbye (why=fin), 'hasta mañana' counted as a word said"
         final rig = await opened(stub: {'hasta'});
         final c = rig.controller;
         final t0 = rig.clock.now;
@@ -132,12 +132,12 @@ void main() {
     );
 
     testWidgets(
-      "Danny's own goodbye: the call ends when his line is over (not at the 15 s cap), nothing is sent, why=fin",
+      "Juan's own goodbye: the call ends when his line is over (not at the 15 s cap), nothing is sent, why=fin",
       (tester) async {
         final rig = await opened(stub: {'dannybye'});
         final c = rig.controller;
         c.start();
-        // the walk until Danny's third line begins (the learner says nothing more)
+        // the walk until Juan's third line begins (the learner says nothing more)
         await rig.until(
           tester,
           () => rig.call.log.where((m) => m == 'speaking').length >= 3,
@@ -155,7 +155,7 @@ void main() {
     );
 
     testWidgets(
-      "the goodbye loop: the learner's goodbye, Danny goes on saying goodbyes every 3 s: (fin) once, the call ends after the first goodbye line, one goodbye line heard in all",
+      "the goodbye loop: the learner's goodbye, Juan goes on saying goodbyes every 3 s: (fin) once, the call ends after the first goodbye line, one goodbye line heard in all",
       (tester) async {
         final rig = await opened(stub: {'loop'});
         final c = rig.controller;
@@ -181,7 +181,7 @@ void main() {
     );
 
     testWidgets(
-      "the goodbye loop after Danny's own goodbye: the call ends after his first goodbye line, nothing is sent, no second goodbye line",
+      "the goodbye loop after Juan's own goodbye: the call ends after his first goodbye line, nothing is sent, no second goodbye line",
       (tester) async {
         final rig = await opened(stub: {'dannybye', 'loop'});
         final c = rig.controller;
@@ -285,7 +285,7 @@ void main() {
 
   group('the screen of the call, state by state', () {
     testWidgets(
-      'danny: state, label Danny, the rings reach as far as his voice is loud; the timer shows 00:00 at the start',
+      'danny: state, label Juan, the rings reach as far as his voice is loud; the timer shows 00:00 at the start',
       (tester) async {
         final rig = await opened(stub: {'manual'});
         final c = rig.controller;
@@ -294,7 +294,7 @@ void main() {
         rig.call.go('connect');
         await rig.elapse(tester, 120);
         expect(c.state, CallState.danny);
-        expect(c.label, 'Danny');
+        expect(c.label, Language.spanish.partnerName);
         expect(c.timerText, '00:00');
         rig.call.go('danny1');
         await rig.elapse(tester, 100);
@@ -389,7 +389,10 @@ void main() {
       await rig.elapse(tester, 300);
       c.help();
       expect(rig.call.sent, [CallTexts.sendHelp]);
-      expect(c.note, 'Danny will say it again, slowly.');
+      expect(
+        c.note,
+        '${Language.spanish.partnerName} will say it again, slowly.',
+      );
       expect(c.helpPressed, isTrue);
       await rig.elapse(tester, 650);
       expect(c.helpPressed, isFalse);
@@ -531,7 +534,7 @@ void main() {
     );
 
     testWidgets(
-      'Danny ends the call: summary, why=disc, lock free; a second tap on the disc did nothing',
+      'Juan ends the call: summary, why=disc, lock free; a second tap on the disc did nothing',
       (tester) async {
         final rig = await opened(stub: {'manual'});
         final c = rig.controller;

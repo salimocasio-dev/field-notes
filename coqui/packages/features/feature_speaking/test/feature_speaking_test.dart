@@ -127,7 +127,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(SpeakWording.listening.toUpperCase()), findsOneWidget);
       expect(find.text('Hablar'), findsNWidgets(2));
-      expect(find.text('Call Danny'), findsOneWidget);
+      expect(find.text('Call ${Language.spanish.partnerName}'), findsOneWidget);
     });
 
     testWidgets('?plan=course shows the calm plan card and no call disc', (
@@ -157,7 +157,10 @@ void main() {
         expect(find.byKey(const Key('call-close')), findsOneWidget);
         await tester.tap(find.byKey(const Key('call-close')));
         await tester.pumpAndSettle();
-        expect(find.text('Call Danny'), findsOneWidget);
+        expect(
+          find.text('Call ${Language.spanish.partnerName}'),
+          findsOneWidget,
+        );
       },
     );
 
@@ -267,35 +270,35 @@ void main() {
 
     test('the line each reason shows (llamada.js\'s three)', () {
       expect(
-        callStartLine(CallStartReason.microphone, partnerName: 'Danny'),
+        callStartLine(CallStartReason.microphone, partnerName: 'Juan'),
         'The microphone is off. Allow it in your browser to call.',
       );
       expect(
-        callStartLine(CallStartReason.library, partnerName: 'Danny'),
+        callStartLine(CallStartReason.library, partnerName: 'Juan'),
         'The voice part did not load. Check your connection and try again.',
       );
       expect(
-        callStartLine(CallStartReason.failed, partnerName: 'Danny'),
+        callStartLine(CallStartReason.failed, partnerName: 'Juan'),
         'The call did not start. Check your connection and try again.',
       );
       expect(
-        callStartLine(CallStartReason.unavailable, partnerName: 'Danny'),
-        callStartLine(CallStartReason.failed, partnerName: 'Danny'),
+        callStartLine(CallStartReason.unavailable, partnerName: 'Juan'),
+        callStartLine(CallStartReason.failed, partnerName: 'Juan'),
       );
     });
 
     test('the three call-token refusals each give their calm line, with the partner named', () {
       expect(
-        callStartLine(CallStartReason.dailyLimit, partnerName: 'Danny'),
-        "You've done your calls with Danny for today. Come back tomorrow.",
+        callStartLine(CallStartReason.dailyLimit, partnerName: 'Juan'),
+        "You've done your calls with Juan for today. Come back tomorrow.",
       );
       expect(
-        callStartLine(CallStartReason.serviceBusy, partnerName: 'Danny'),
-        'Danny is busy right now. Try again later.',
+        callStartLine(CallStartReason.serviceBusy, partnerName: 'Juan'),
+        'Juan is busy right now. Try again later.',
       );
       expect(
-        callStartLine(CallStartReason.authRequired, partnerName: 'Danny'),
-        "Calls with Danny aren't open for you right now.",
+        callStartLine(CallStartReason.authRequired, partnerName: 'Juan'),
+        "Calls with Juan aren't open for you right now.",
       );
       expect(
         callStartLine(CallStartReason.dailyLimit, partnerName: 'Tariq'),
@@ -318,7 +321,7 @@ void main() {
           CallStartReason.authRequired,
           CallStartReason.serviceBusy,
         ])
-          callStartLine(r, partnerName: 'Danny'),
+          callStartLine(r, partnerName: 'Juan'),
       ];
       expect(lines.toSet().length, 3);
       for (final other in [
@@ -336,7 +339,7 @@ void main() {
         CallStartReason.authRequired,
         CallStartReason.serviceBusy,
       ]) {
-        final line = callStartLine(r, partnerName: 'Danny');
+        final line = callStartLine(r, partnerName: 'Juan');
         expect(line, isNot(contains('!')), reason: line);
         expect(line, isNot(matches(RegExp(r'\d'))), reason: line);
         for (final word in [
