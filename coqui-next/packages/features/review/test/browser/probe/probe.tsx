@@ -25,7 +25,7 @@ const { options } = services(scenario);
 const nothing = (): void => undefined;
 const image = (path: string): string => {
   const name = path.split('/').pop()?.replace('.png', '') ?? '';
-  const hue = [...name].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) * 37 % 360;
+  const hue = Array.from({ length: name.length }, (_, index) => name.charCodeAt(index)).reduce((sum, code) => sum + code, 0) * 37 % 360;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="hsl(${String(hue)} 45% 40%)"/><text x="100" y="118" font-size="44" text-anchor="middle" fill="white" font-family="sans-serif">${name.slice(0, 7)}</text></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 };
