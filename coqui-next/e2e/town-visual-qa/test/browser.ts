@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { access } from 'node:fs/promises';
 import { chromium, type Browser, type Page } from 'playwright';
 import type { Fault } from './cases.ts';
 import type { Control, Observation } from './host.ts';
@@ -15,20 +14,21 @@ export async function launch() {
   if (executablePath) {
     return { browser: await chromium.launch({ args, executablePath }), browserChannel: 'custom Chrome' };
   }
-  if (!process.env['CI']) {
-    const found = await access(chromium.executablePath()).then(() => true, () => false);
-    if (found) {
-      try {
-        return { browser: await chromium.launch({ args }), browserChannel: 'Playwright Chromium' };
-      } catch (error) {
-        console.warn(`Playwright Chromium unavailable, trying installed Chrome. ${String(error)}`);
-      }
-    }
+  try {
+    return { browser: await chromium.launch({ args }), browserChannel: 'Playwright Chromium' };
+  } catch (error) {
+    if (!String(error).includes("Executable doesn't exist")) throw error;
+    console.warn('Playwright Chromium binary missing. Trying installed Chrome.');
   }
   return { browser: await chromium.launch({ args, channel: 'chrome' }), browserChannel: 'installed Chrome' };
 }
 
-export async function openPage(browser: Browser, url: string, viewport: Viewport, room: string, fault: Fault, sweep = false) {
+export const QUEST_EPOCH = Date.UTC(2026, 0, 1, 12);
+export const FRAME_QUANTUM_MS = 16;
+const MAX_READY_STEPS = 90;
+
+export async function openPage(browser: Browser, url: string, viewport: Viewport, room: string, fault: Fault,
+  sweep = false, quest = false) {
   const page = await browser.newPage({ viewport, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
   const errors: string[] = [];
   // Adapted from verify-e2e: capture console, page and network failures from boot.
@@ -59,9 +59,15 @@ export async function openPage(browser: Browser, url: string, viewport: Viewport
   link.searchParams.set('fault', fault);
   if (sweep) link.searchParams.set('camera', 'sweep');
   try {
-    const response = await page.goto(link.href);
+    if (quest) {
+      link.searchParams.set('quest', '1');
+      await page.clock.install({ time: QUEST_EPOCH - 1_000 });
+      await page.clock.pauseAt(QUEST_EPOCH);
+    }
+    const response = await page.goto(link.href, { waitUntil: quest ? 'commit' : 'load' });
     assert(response?.ok(), 'QA page failed to boot');
-    await waitReady(page, room);
+    if (quest) await waitQuestReady(page, room, 0, errors);
+    else await waitReady(page, room);
     const hook = await page.evaluate(() => {
       const descriptor = Object.getOwnPropertyDescriptor(window, '__COQUI_QA__');
       const value = window.__COQUI_QA__;
@@ -77,6 +83,32 @@ export async function openPage(browser: Browser, url: string, viewport: Viewport
     throw new Error(String(error) + '\n' + errors.join('\n'), { cause: error });
   }
 }
+
+export async function stepFrames(page: Page, ticks = 1) {
+  assert(Number.isInteger(ticks) && ticks > 0 && ticks <= MAX_READY_STEPS);
+  await page.clock.runFor(ticks * FRAME_QUANTUM_MS);
+}
+
+export async function waitQuestReady(page: Page, room: string, priorFrames: number, errors: readonly string[]) {
+  for (let step = 1; step <= MAX_READY_STEPS; step += 1) {
+    assert.deepEqual(errors, [], 'Quest page boot errors');
+    await stepFrames(page);
+    const state = await page.evaluate(() => ({
+      state: window.__COQUI_QA__, quest: Boolean(window.__GAME_QA__),
+    }));
+    const qa = state.state;
+    assert(!qa?.errors.length, qa?.errors.join('\n'));
+    if (state.quest && qa?.ready === room && qa.stats.currentSceneId === room && qa.stats.draws > 0 &&
+        qa.stats.triangles > 0 && qa.stats.activeConcurrentGlbs === 0 && qa.frames > priorFrames &&
+        qa.canvas.attached && qa.canvas.width === innerWidthForQuest && qa.canvas.height === heightForQuest) {
+      return { steps: step, readySerial: qa.readySerial, frames: qa.frames, drawCalls: qa.stats.draws };
+    }
+  }
+  throw new Error(`Room ${room} did not reach a fresh WebGL draw in ${String(MAX_READY_STEPS)} virtual steps`);
+}
+
+export const QUEST_VIEWPORT = { width: 390, height: 844 };
+const { width: innerWidthForQuest, height: heightForQuest } = QUEST_VIEWPORT;
 
 export function snapshot(page: Page): Promise<Observation> {
   return page.evaluate(() => {

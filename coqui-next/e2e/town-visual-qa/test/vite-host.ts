@@ -3,6 +3,7 @@ import { readFile, readdir, rm, stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build, createServer, type Plugin } from 'vite';
+import type * as QuestRunner from './quest-run.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const repo = resolve(root, '../../..');
@@ -67,6 +68,7 @@ export async function startHost() {
   const cacheDir = resolve(root, 'test-results/.vite', randomUUID());
   const server = await createServer({
     configFile: false, root, plugins: [data], cacheDir,
+    ssr: { noExternal: /^@coqui\// },
     server: {
       host, port: 0, strictPort: true, hmr: false,
       watch: { ignored: ['**/test-results/**', '**/dist/**'] },
@@ -83,7 +85,10 @@ export async function startHost() {
     await server.listen();
     const address = server.httpServer?.address();
     if (!address || typeof address === 'string') throw new Error('No loopback Vite port');
-    return { url: `http://${host}:${String(address.port)}`, modelCount: models.size, close };
+    // The Node quest uses the same workspace TypeScript sources as the browser.
+    // Vite resolves their extensionless imports and development-only exports.
+    const loadQuestRun = async () => (await server.ssrLoadModule('/test/quest-run.ts')) as typeof QuestRunner;
+    return { url: `http://${host}:${String(address.port)}`, modelCount: models.size, close, loadQuestRun };
   } catch (error) {
     await close();
     throw error;
@@ -94,36 +99,49 @@ export async function buildRelease(outDir: string) {
   // Vite's server defaults NODE_ENV to development when both APIs run in
   // the same process. Compile with the same environment as a release CLI build.
   const previous = process.env['NODE_ENV'];
+  const appRoot = resolve(repo, 'coqui-next/apps/coqui');
+  const appOut = `${outDir}-app`;
   process.env['NODE_ENV'] = 'production';
   try {
     await build({ configFile: false, root, mode: 'production', build: { outDir, emptyOutDir: true } });
+    await build({ configFile: resolve(appRoot, 'vite.config.ts'), configLoader: 'runner', root: appRoot,
+      mode: 'production', build: { outDir: appOut, emptyOutDir: true } });
   } finally {
     if (previous === undefined) delete process.env['NODE_ENV'];
     else process.env['NODE_ENV'] = previous;
   }
-  let files = 0;
-  const productionMarkers = new Set<string>();
-  async function scan(dir: string): Promise<void> {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      const path = resolve(dir, entry.name);
-      if (entry.isDirectory()) await scan(path);
-      if (entry.isFile() && /\.(?:html|[cm]?js|map)$/.test(entry.name)) {
-        files += 1;
-        const source = await readFile(path, 'utf8');
-        for (const marker of [['__COQUI', 'QA__'].join('_'), 'coqui-qa-command', 'Expected one kitchen mug hit proxy']) {
-          if (source.includes(marker)) throw new Error(`Development marker ${marker} leaked into ${path}`);
-        }
-        for (const marker of ['webglUnavailable', 'pickTargetAtScreenPos', 'family_house_front']) {
-          if (source.includes(marker)) productionMarkers.add(marker);
+  const devMarkers = [
+    '__COQUI_QA__', 'coqui-qa-command', 'Expected one kitchen mug hit proxy', '__GAME_QA__',
+    'auditRaycastHitbox', 'auditSpatialLayout', 'auditBeaconAlignment', 'auditRenderHealth',
+    'qa-kitchen-tour', 'qa-focus-objective', 'town-quest-overlay', 'quest-host', 'quest-fixture',
+  ];
+  async function verify(directory: string) {
+    let files = 0;
+    const productionMarkers = new Set<string>();
+    async function scan(dir: string): Promise<void> {
+      for (const entry of await readdir(dir, { withFileTypes: true })) {
+        const path = resolve(dir, entry.name);
+        if (entry.isDirectory()) await scan(path);
+        if (devMarkers.some((marker) => entry.name.includes(marker))) throw new Error(`Development filename leaked into ${path}`);
+        if (entry.isFile() && /\.(?:html|[cm]?js|css|map)$/.test(entry.name)) {
+          files += 1;
+          const source = await readFile(path, 'utf8');
+          for (const marker of devMarkers) {
+            if (source.includes(marker)) throw new Error(`Development marker ${marker} leaked into ${path}`);
+          }
+          for (const marker of ['webglUnavailable', 'pickTargetAtScreenPos', 'family_house_front']) {
+            if (source.includes(marker)) productionMarkers.add(marker);
+          }
         }
       }
     }
+    await scan(directory);
+    if (files < 2 || productionMarkers.size !== 3) throw new Error(`Production artifacts lack the real stage: ${directory}`);
+    return { files, productionMarkers: [...productionMarkers], outDir: directory, qaReferences: 0 };
   }
-  await scan(outDir);
-  if (files < 2 || productionMarkers.size !== 3) throw new Error('Production artifacts lack the real stage entry');
-  return { files, productionMarkers: [...productionMarkers], outDir };
+  return { harness: await verify(outDir), app: await verify(appOut) };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  console.log(await buildRelease(resolve(root, 'dist')));
+  console.log(await buildRelease(resolve(root, 'dist', 'harness')));
 }

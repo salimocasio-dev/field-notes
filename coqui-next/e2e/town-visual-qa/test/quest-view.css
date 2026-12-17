@@ -1,0 +1,38 @@
+.town-quest-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  font: 16px/1.45 system-ui, sans-serif;
+  color: #f6eadb;
+}
+
+.town-quest-hud, .town-quest-dialogue, .town-quest-legend {
+  position: absolute;
+  margin: 0;
+  background: #1c2530;
+  border: 1px solid #9a7856;
+  border-radius: 12px;
+  box-shadow: 0 4px 20px #17191d66;
+  padding: 12px 16px;
+  left: 16px;
+  right: 16px;
+  overflow-wrap: anywhere;
+}
+
+.town-quest-hud, .town-quest-legend { top: max(16px, env(safe-area-inset-top)); }
+.town-quest-hud { font-weight: 650; }
+.town-quest-dialogue { bottom: max(16px, env(safe-area-inset-bottom)); }
+.town-quest-dialogue p { margin: 0 0 8px; }
+.town-quest-dialogue output { display: block; margin-top: 8px; }
+.town-quest-dialogue button {
+  pointer-events: auto;
+  min-height: 44px;
+  margin-right: 8px;
+  border: 1px solid #efba68;
+  border-radius: 8px;
+  background: #f6d69d;
+  color: #25272d;
+  padding: 6px 12px;
+  font: inherit;
+}
+.town-quest-overlay canvas { display: block; }

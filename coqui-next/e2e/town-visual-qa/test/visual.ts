@@ -97,9 +97,9 @@ export async function capture(page: Page, directory: string, room: string, corne
   return { key: `${String(viewport.width)}x${String(viewport.height)}/${room}/${corner}`, room, corner, file, png, ...viewport };
 }
 
-async function writeSheet(page: Page, file: string, title: string, shots: readonly Shot[]) {
-  const rows = [...new Set(shots.map(({ room }) => room))].map((room) =>
-    shots.filter((shot) => shot.room === room).map((shot) => ({ src: imageUrl(shot.png), label: `${room} / ${shot.corner}` })));
+export async function writeContactSheet(page: Page, file: string, title: string,
+  panels: readonly (readonly { png: Buffer; label: string }[])[]) {
+  const rows = panels.map((row) => row.map(({ png, label }) => ({ src: imageUrl(png), label })));
   const data = await page.evaluate(async ({ rows, title }) => {
     const cardWidth = 166;
     const cardHeight = 365;
@@ -156,7 +156,9 @@ export async function reportVisual(browser: Browser, directory: string, shots: r
       for (let index = 0; index < rooms.length; index += 6) {
         const batch = rooms.slice(index, index + 6);
         const file = `contact-${String(width)}-${String(1 + index / 6)}.png`;
-        await writeSheet(page, join(directory, file), `Coquí Town / ${String(width)} CSS px`, group.filter(({ room }) => batch.includes(room)));
+        const panels = batch.map((id) => group.filter(({ room }) => room === id)
+          .map(({ png, room, corner }) => ({ png, label: `${room} / ${corner}` })));
+        await writeContactSheet(page, join(directory, file), `Coquí Town / ${String(width)} CSS px`, panels);
         sheets.push(file);
       }
     }
