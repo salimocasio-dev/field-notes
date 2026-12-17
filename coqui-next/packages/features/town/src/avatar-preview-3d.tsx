@@ -1,6 +1,6 @@
 import type { CharacterAppearance, TownStageAssetResolver } from '@coqui/contracts';
 import { useReducedMotion } from '@coqui/ui';
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AvatarPreviewScene,
   type AvatarRenderer,
@@ -50,25 +50,30 @@ export function AvatarPreview3D({
   const reducedMotion = useReducedMotion();
   const [supported] = useState(() => createRenderer !== undefined || webgl2Available());
   const containerRef = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<AvatarPreviewScene | null>(null);
-  const dragRef = useRef<{ readonly pointerId: number; x: number } | null>(null);
   const [rendererFailed, setRendererFailed] = useState(false);
   const showFallback = !supported || rendererFailed;
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
   const shownPose: CreatorPose = pose === 'walk' && !reducedMotion ? 'walk' : 'idle';
 
   useEffect(() => {
-    const canvas = canvasRef.current;
     const container = containerRef.current;
-    if (showFallback || canvas === null || container === null) return undefined;
+    if (showFallback || container === null) return undefined;
+    // Every scene gets its own canvas: a canvas whose context was force-lost cannot be drawn on again.
+    const canvas = document.createElement('canvas');
+    canvas.className = 'town-avatar-preview__canvas';
+    canvas.setAttribute('aria-hidden', 'true');
+    container.append(canvas);
     const scene = new AvatarPreviewScene({
       canvas,
       assets,
       createRenderer,
-      reducedMotion,
+      reducedMotion: reducedMotionRef.current,
     });
     if (!scene.hasRenderer) {
       scene.dispose();
+      canvas.remove();
       setRendererFailed(true);
       return undefined;
     }
@@ -82,24 +87,52 @@ export function AvatarPreview3D({
     fit();
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
     observer?.observe(container);
+
+    let drag: { readonly pointerId: number; x: number } | null = null;
+    const onPointerDown = (event: PointerEvent): void => {
+      drag = { pointerId: event.pointerId, x: event.clientX };
+      canvas.setPointerCapture?.(event.pointerId);
+    };
+    const onPointerMove = (event: PointerEvent): void => {
+      if (drag === null || drag.pointerId !== event.pointerId) return;
+      const dx = event.clientX - drag.x;
+      drag.x = event.clientX;
+      scene.rotateBy(dx * DRAG_RADIANS_PER_PX);
+    };
+    const onPointerEnd = (event: PointerEvent): void => {
+      if (drag?.pointerId === event.pointerId) drag = null;
+    };
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerEnd);
+    canvas.addEventListener('pointercancel', onPointerEnd);
     return () => {
       observer?.disconnect();
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerEnd);
+      canvas.removeEventListener('pointercancel', onPointerEnd);
       if (sceneRef.current === scene) sceneRef.current = null;
       scene.dispose();
+      canvas.remove();
     };
-  }, [assets, createRenderer, reducedMotion, showFallback]);
+  }, [assets, createRenderer, showFallback]);
+
+  useEffect(() => {
+    sceneRef.current?.setReducedMotion(reducedMotion);
+  }, [reducedMotion, assets, createRenderer, showFallback]);
 
   useEffect(() => {
     sceneRef.current?.setAppearance(appearance);
-  }, [appearance, assets, createRenderer, reducedMotion, showFallback]);
+  }, [appearance, assets, createRenderer, showFallback]);
 
   useEffect(() => {
     sceneRef.current?.setDirection(direction);
-  }, [direction, assets, createRenderer, reducedMotion, showFallback]);
+  }, [direction, assets, createRenderer, showFallback]);
 
   useEffect(() => {
     sceneRef.current?.setPose(shownPose);
-  }, [shownPose, assets, createRenderer, reducedMotion, showFallback]);
+  }, [shownPose, assets, createRenderer, showFallback]);
 
   useEffect(() => {
     const apply = (): void => {
@@ -110,22 +143,7 @@ export function AvatarPreview3D({
     return () => {
       document.removeEventListener('visibilitychange', apply);
     };
-  }, [active, assets, createRenderer, reducedMotion, showFallback]);
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
-    dragRef.current = { pointerId: event.pointerId, x: event.clientX };
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
-  const onPointerMove = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
-    const drag = dragRef.current;
-    if (drag === null || drag.pointerId !== event.pointerId) return;
-    const dx = event.clientX - drag.x;
-    drag.x = event.clientX;
-    sceneRef.current?.rotateBy(dx * DRAG_RADIANS_PER_PX);
-  };
-  const onPointerEnd = (event: ReactPointerEvent<HTMLCanvasElement>): void => {
-    if (dragRef.current?.pointerId === event.pointerId) dragRef.current = null;
-  };
+  }, [active, assets, createRenderer, showFallback]);
 
   return (
     <div
@@ -145,17 +163,7 @@ export function AvatarPreview3D({
     >
       {showFallback ? (
         <span className="town-avatar-preview__placeholder" aria-hidden="true" />
-      ) : (
-        <canvas
-          ref={canvasRef}
-          className="town-avatar-preview__canvas"
-          aria-hidden="true"
-          onPointerDown={onPointerDown}
-          onPointerMove={onPointerMove}
-          onPointerUp={onPointerEnd}
-          onPointerCancel={onPointerEnd}
-        />
-      )}
+      ) : null}
     </div>
   );
 }

@@ -1,10 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { CoquiProvider } from '@coqui/wiring';
 import type * as THREE from 'three';
+import { StrictMode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AvatarPreview3D,
   AvatarPreviewScene,
+  DEFAULT_ADULT_APPEARANCE,
   DEFAULT_KID_APPEARANCE,
   TOWN_WORDING,
   TownEntryScreen,
@@ -297,6 +299,211 @@ describe('3D character preview', () => {
   });
 });
 
+function drawnScene(stub: StubRenderer): THREE.Scene {
+  const call = stub.render.mock.calls.at(-1) as [THREE.Scene] | undefined;
+  if (call === undefined) throw new Error('nothing drawn');
+  return call[0];
+}
+
+function partSummary(scene: THREE.Scene): { names: string[]; meshes: number } {
+  const names: string[] = [];
+  let meshes = 0;
+  scene.traverse((obj) => {
+    if (/^(hair|outfit|gear):/.test(obj.name)) names.push(`${obj.name}#${String(obj.children.length)}`);
+    if ((obj as THREE.Mesh).isMesh) meshes += 1;
+  });
+  return { names: names.sort(), meshes };
+}
+
+function previewParts(appearance: typeof DEFAULT_KID_APPEARANCE) {
+  const stub = stubRenderer();
+  const scene = new AvatarPreviewScene({
+    canvas: document.createElement('canvas'),
+    createRenderer: () => stub.renderer,
+    reducedMotion: false,
+  });
+  scene.setAppearance(appearance);
+  const summary = partSummary(drawnScene(stub));
+  scene.dispose();
+  return summary;
+}
+
+describe('Plain-figure preview parts', () => {
+  it('gives every hair style a different set of parts', () => {
+    const ids = [
+      'hair_short_messy',
+      'hair_side_part',
+      'hair_fade',
+      'hair_curly_afro',
+      'hair_bob',
+      'hair_wavy_mid',
+      'hair_long_straight',
+      'hair_bun',
+      'hair_braids',
+    ];
+    const seen = new Set<string>();
+    for (const hairId of ids) {
+      const { names } = previewParts({ ...DEFAULT_KID_APPEARANCE, hairId });
+      expect(names.some((name) => name.startsWith(`hair:${hairId}#`))).toBe(true);
+      seen.add(names.join(','));
+    }
+    expect(seen.size).toBe(ids.length);
+  });
+
+  it('gives every body a different outfit and each gear piece its own group', () => {
+    const bodies = [
+      'body_child',
+      'body_kid_overalls',
+      'body_kid_dress',
+      'body_kid_hoodie',
+      'body_toddler',
+      'body_casual_tee',
+      'body_hoodie',
+      'body_casual_skirt',
+      'body_work_shirt',
+      'body_cardigan',
+    ];
+    for (const bodyId of bodies) {
+      const { names } = previewParts({ ...DEFAULT_ADULT_APPEARANCE, bodyId, gearIds: [] });
+      expect(names.some((name) => name.startsWith(`outfit:${bodyId}#`))).toBe(true);
+    }
+    const bare = previewParts({ ...DEFAULT_ADULT_APPEARANCE, gearIds: [] });
+    const geared = previewParts({
+      ...DEFAULT_ADULT_APPEARANCE,
+      gearIds: ['acc_glasses_round', 'acc_cap', 'acc_backpack'],
+    });
+    expect(geared.meshes).toBeGreaterThan(bare.meshes);
+    expect(geared.names).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^gear:acc_glasses_round#/),
+        expect.stringMatching(/^gear:acc_cap#/),
+        expect.stringMatching(/^gear:acc_backpack#/),
+      ]),
+    );
+  });
+
+  it('disposes the parts with the figure when the look changes', () => {
+    const stub = stubRenderer();
+    const scene = new AvatarPreviewScene({
+      canvas: document.createElement('canvas'),
+      createRenderer: () => stub.renderer,
+      reducedMotion: false,
+    });
+    scene.setAppearance({ ...DEFAULT_KID_APPEARANCE, hairId: 'hair_bun' });
+    const first = drawnScene(stub);
+    scene.setAppearance({ ...DEFAULT_KID_APPEARANCE, hairId: 'hair_bob' });
+    const hair = partSummary(first).names.filter((name) => name.startsWith('hair:'));
+    expect(hair).toEqual([expect.stringMatching(/^hair:hair_bob#/)]);
+    scene.dispose();
+  });
+});
+
+describe('Preview lifecycle', () => {
+  it('follows reduced motion without rebuilding the scene', () => {
+    const original = window.matchMedia;
+    let reduced = false;
+    const listeners = new Set<() => void>();
+    window.matchMedia = ((query: string) =>
+      ({
+        get matches() {
+          return reduced;
+        },
+        media: query,
+        addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+        removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+        dispatchEvent: () => false,
+      }) as unknown as MediaQueryList) as typeof window.matchMedia;
+    const setReduced = vi.spyOn(AvatarPreviewScene.prototype, 'setReducedMotion');
+    const disposed = vi.spyOn(AvatarPreviewScene.prototype, 'dispose');
+    try {
+      const stub = stubRenderer();
+      const create = vi.fn((): THREE.WebGLRenderer => stub.renderer);
+      render(
+        <AvatarPreview3D
+          appearance={DEFAULT_KID_APPEARANCE}
+          direction="front"
+          pose="idle"
+          createRenderer={create}
+        />,
+      );
+      expect(create).toHaveBeenCalledTimes(1);
+      const canvas = document.querySelector('canvas');
+      reduced = true;
+      act(() => {
+        listeners.forEach((listener) => {
+          listener();
+        });
+      });
+      expect(setReduced).toHaveBeenLastCalledWith(true);
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(disposed).not.toHaveBeenCalled();
+      expect(stub.forceContextLoss).not.toHaveBeenCalled();
+      expect(document.querySelector('canvas')).toBe(canvas);
+    } finally {
+      setReduced.mockRestore();
+      disposed.mockRestore();
+      window.matchMedia = original;
+    }
+  });
+
+  it('gives every scene its own canvas, including the Strict Mode replay and a remount', () => {
+    const canvases: HTMLCanvasElement[] = [];
+    const create = (canvas: HTMLCanvasElement): THREE.WebGLRenderer => {
+      canvases.push(canvas);
+      return stubRenderer().renderer;
+    };
+    const first = render(
+      <StrictMode>
+        <AvatarPreview3D
+          appearance={DEFAULT_KID_APPEARANCE}
+          direction="front"
+          pose="idle"
+          createRenderer={create}
+        />
+      </StrictMode>,
+    );
+    expect(canvases.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(canvases).size).toBe(canvases.length);
+    expect(document.querySelectorAll('canvas')).toHaveLength(1);
+    first.unmount();
+    expect(document.querySelectorAll('canvas')).toHaveLength(0);
+
+    const before = canvases.length;
+    render(
+      <AvatarPreview3D
+        appearance={DEFAULT_KID_APPEARANCE}
+        direction="front"
+        pose="idle"
+        createRenderer={create}
+      />,
+    );
+    expect(canvases.length).toBe(before + 1);
+    expect(new Set(canvases).size).toBe(canvases.length);
+  });
+});
+
+describe('Adult home HUD', () => {
+  it('keeps the map button last in the top row and moves closet and items to the second row', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const save = makeAdultTownSave({ ownedHomeItems: ['item_water'] });
+    const env = createTownTestEnv({ pack, initialSave: save });
+    await writeSaveToStore(env.townSpaceStore, save);
+    renderWithCoqui(env.services, <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />);
+
+    const map = await screen.findByRole('button', { name: TOWN_WORDING.townMapButton });
+    const actions = map.closest('.town-hud-actions');
+    expect(actions).not.toBeNull();
+    expect(actions?.lastElementChild?.contains(map)).toBe(true);
+
+    const closet = screen.getByRole('button', { name: TOWN_WORDING.closetButton });
+    const items = screen.getByRole('button', { name: TOWN_WORDING.homeItemsButton });
+    for (const button of [closet, items]) {
+      expect(button.closest('.town-hud-actions')).toBeNull();
+      expect(button.closest('.town-hud-quest-row')).not.toBeNull();
+    }
+  });
+});
+
 describe('Active prop', () => {
   it('pauses the stage and the beat audio while inactive, and resumes when active again', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -385,5 +592,47 @@ describe('Active prop', () => {
     );
     const dialog = openRoomTargets();
     expect(within(dialog).getAllByRole('button').length).toBeGreaterThan(1);
+  });
+
+  it('never starts the mic when the screen went inactive during the availability check', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const save = makeKidTownSave({
+      currentBuildingId: 'family_house',
+      currentRoomId: 'family_house_front',
+    });
+    const env = createTownTestEnv({ pack, initialSave: save, a1Done: false });
+    await writeSaveToStore(env.townSpaceStore, save);
+    const listener = env.host.speechListener;
+    let release: (value: boolean) => void = () => {};
+    const availability = vi.spyOn(listener, 'available').mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          release = resolve;
+        }),
+    );
+
+    const view = renderWithCoqui(
+      env.services,
+      <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} active={true} />,
+    );
+    act(() => {
+      env.townEngine.startSpeakingChallenge({
+        targetWordId: 'item_water',
+        promptText: '¿Qué quieres?',
+      });
+    });
+    fireEvent.click(await screen.findByRole('button', { name: /Microphone/i }));
+    expect(availability).toHaveBeenCalledTimes(1);
+
+    view.rerender(
+      <CoquiProvider services={env.services}>
+        <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} active={false} />
+      </CoquiProvider>,
+    );
+    await act(async () => {
+      release(true);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(listener.calls).toHaveLength(0);
   });
 });

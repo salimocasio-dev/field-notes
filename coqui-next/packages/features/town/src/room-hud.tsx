@@ -164,22 +164,6 @@ export function RoomHud({
           <div className="town-hud-actions">
             <NeedsRing activeNeeds={activeNeeds} />
 
-            {canOpenCloset ? (
-              <NocheOutlineButton
-                label={TOWN_WORDING.closetButton}
-                onPress={onOpenCloset}
-              />
-            ) : null}
-
-            {showItemsToggle ? (
-              <NocheOutlineButton
-                label={isHome ? TOWN_WORDING.homeItemsButton : TOWN_WORDING.shopItemsButton}
-                onPress={() => {
-                  onToggleItemsDrawer(true);
-                }}
-              />
-            ) : null}
-
             <span className="town-hud-chip">
               <NocheIconButton
                 icon="search"
@@ -204,17 +188,35 @@ export function RoomHud({
           </div>
         </div>
 
-        {questInfo !== null ? (
+        {questInfo !== null || canOpenCloset || showItemsToggle ? (
           <div className="town-hud-quest-row">
-            <QuestPrompt
-              course={course}
-              sentence={questInfo.sentence}
-              stepNumber={questInfo.stepNumber}
-              stepCount={questInfo.stepCount}
-              progressFraction={questInfo.progressFraction}
-              done={familyHouse?.step === 'q15Done'}
-              onPress={onOpenQuests}
-            />
+            {questInfo !== null ? (
+              <QuestPrompt
+                course={course}
+                sentence={questInfo.sentence}
+                stepNumber={questInfo.stepNumber}
+                stepCount={questInfo.stepCount}
+                progressFraction={questInfo.progressFraction}
+                done={familyHouse?.step === 'q15Done'}
+                onPress={onOpenQuests}
+              />
+            ) : null}
+            {canOpenCloset ? (
+              <NocheOutlineButton
+                label={TOWN_WORDING.closetButton}
+                expand={false}
+                onPress={onOpenCloset}
+              />
+            ) : null}
+            {showItemsToggle ? (
+              <NocheOutlineButton
+                label={isHome ? TOWN_WORDING.homeItemsButton : TOWN_WORDING.shopItemsButton}
+                expand={false}
+                onPress={() => {
+                  onToggleItemsDrawer(true);
+                }}
+              />
+            ) : null}
           </div>
         ) : null}
 

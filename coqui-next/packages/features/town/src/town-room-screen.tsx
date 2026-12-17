@@ -198,9 +198,14 @@ export function TownRoomScreen({
   const stageHandleRef = useRef<StageViewHandle>(null);
   const micTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeSpeechTurnRef = useRef<SpeechTurn | null>(null);
+  /** Counts speech attempts that no longer count: bumped on pause and unmount so a late mic check bails. */
+  const speechAttemptRef = useRef(0);
+  const runningRef = useRef(running);
+  runningRef.current = running;
 
   useEffect(() => {
     return () => {
+      speechAttemptRef.current += 1;
       if (micTimerRef.current !== null) clearTimeout(micTimerRef.current);
       const pendingTurn = activeSpeechTurnRef.current;
       activeSpeechTurnRef.current = null;
@@ -217,6 +222,7 @@ export function TownRoomScreen({
   // Going inactive stops the sound and any open mic turn; coming back replays the current line.
   useEffect(() => {
     if (running) return;
+    speechAttemptRef.current += 1;
     void clipPlayer.stop().catch(() => {});
     void phoneVoice.stop().catch(() => {});
     if (micTimerRef.current !== null) {
@@ -666,12 +672,16 @@ export function TownRoomScreen({
   );
 
   const handleSubmitSpeech = useCallback(async (): Promise<void> => {
+    const attempt = speechAttemptRef.current;
+    if (!runningRef.current) return;
     let available: boolean;
     try {
       available = await speechListener.available();
     } catch {
       available = false;
     }
+    // The screen went to the background (or closed) while the mic check was pending.
+    if (attempt !== speechAttemptRef.current || !runningRef.current) return;
     if (!available) {
       setSpeechUnavailableMessage(TOWN_WORDING.micUnavailable);
       if (familyHouse?.canSpeak === true) {

@@ -386,7 +386,7 @@
 
 .town-hud-start {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   flex-wrap: wrap;
   align-items: center;
   min-inline-size: 0;
@@ -397,7 +397,7 @@
 .town-hud-actions {
   display: flex;
   flex: 0 0 auto;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
@@ -414,8 +414,16 @@
 
 .town-hud-quest-row {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-start;
+  gap: 8px;
   pointer-events: none;
+}
+
+.town-hud-quest-row > .noche-outline-button {
+  background: var(--noche-panel);
+  box-shadow: 0 4px 16px var(--noche-scrim);
 }
 
 .town-hud-quest-row > * {
@@ -434,6 +442,19 @@
   color: var(--noche-text);
   box-shadow: 0 4px 16px var(--noche-scrim);
   cursor: pointer;
+}
+
+.town-room-pill {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+/* A long room name shortens with an ellipsis; it never pushes the action cluster. */
+.town-room-pill > :not(.town-room-pill__dot):not(svg) {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .town-room-pill--static {

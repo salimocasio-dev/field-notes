@@ -12,6 +12,7 @@ import {
   type RiggedCharacter,
 } from '@coqui/town-stage';
 import * as THREE from 'three';
+import { attachAvatarPreviewParts } from './avatar-preview-parts.ts';
 import type { CreatorDirection, CreatorPose } from './creator-catalog.ts';
 
 /** Yaw of each facing, in radians. The rig faces the camera at 0. */
@@ -180,6 +181,8 @@ export class AvatarPreviewScene {
             registry,
           )
         : buildFallbackCharacter(appearance, registry);
+    // Without the real models the plain figure still shows the hair, outfit and gear picked.
+    if (bodyGltf === null) attachAvatarPreviewParts(rig, appearance, registry);
     this.pivot.add(rig.root);
     this.character = rig;
     this.characterRegistry = registry;
@@ -210,7 +213,19 @@ export class AvatarPreviewScene {
 
   setPose(pose: CreatorPose): void {
     if (this.disposed) return;
-    this.pose = this.reducedMotion ? 'idle' : pose;
+    this.pose = pose;
+    this.poseNow(0);
+    this.requestRender();
+  }
+
+  /** Follows the reduced-motion setting without rebuilding anything: snaps the turn and stills the figure. */
+  setReducedMotion(reducedMotion: boolean): void {
+    if (this.disposed || this.reducedMotion === reducedMotion) return;
+    this.reducedMotion = reducedMotion;
+    if (reducedMotion) {
+      this.yaw = this.targetYaw;
+      this.pivot.rotation.y = this.yaw;
+    }
     this.poseNow(0);
     this.requestRender();
   }
