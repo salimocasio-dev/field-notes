@@ -1,15 +1,18 @@
 import type { LoadedTownPack } from "@coqui/content";
+import { UNAVAILABLE_CALL_SESSION } from "@coqui/contracts";
 import type {
   AppInfo,
   AppNavigator,
   BackupFileSaver,
   BookFileStore,
+  CallSession,
   ClipPlayer,
   Clock,
   CourseCatalog,
   Entitlements,
   ExternalUrlOpener,
   Haptics,
+  ImportFilePicker,
   KeyValueStore,
   Language,
   PhoneVoice,
@@ -20,12 +23,14 @@ import type {
   SpeechListener,
   TownEngine,
   TownStageFactory,
+  VideoShelfSource,
   WebPageFetcher,
   WordDictionary,
 } from "@coqui/contracts";
 import type { AppIntent, CredentialStore, MicCapture, NativeHttpGet } from "@coqui/platform";
 import { createContext, useContext, useMemo } from "react";
 import type { PropsWithChildren } from "react";
+import type { CaptionClient, IsolatedYouTubeWebViewBridge } from "./video-services.ts";
 
 /** Delivers incoming app intents to the feature taking them. */
 export interface IntentInbox {
@@ -61,6 +66,11 @@ export interface CoquiServices {
   readonly microphone?: MicCapture;
   readonly townPack?: LoadedTownPack;
   readonly intents?: IntentInbox;
+  readonly videoShelf?: VideoShelfSource;
+  readonly callSession?: CallSession;
+  readonly filePicker?: ImportFilePicker;
+  readonly captionClient?: CaptionClient;
+  readonly isolatedYouTubeBridge?: IsolatedYouTubeWebViewBridge;
 }
 
 export type CoquiProviderProps = PropsWithChildren<{ readonly services: CoquiServices }>;
@@ -129,20 +139,29 @@ const [CredentialsContext, useCredentials] = optionalContext<CredentialStore>("C
 const [MicrophoneContext, useMicrophone] = optionalContext<MicCapture>("Microphone");
 const [TownPackContext, useTownPack] = optionalContext<LoadedTownPack>("TownPack");
 const [IntentsContext, useIntents] = optionalContext<IntentInbox>("Intents");
+const [VideoShelfContext, useOptionalVideoShelf] = optionalContext<VideoShelfSource>("VideoShelf");
+const [CallSessionContext, useOptionalCallSession] = optionalContext<CallSession>("CallSession");
+const [FilePickerContext, useFilePicker] = optionalContext<ImportFilePicker>("FilePicker");
+const [CaptionClientContext, useCaptionClient] = optionalContext<CaptionClient>("CaptionClient");
+const [IsolatedYouTubeBridgeContext, useIsolatedYouTubeBridge] =
+  optionalContext<IsolatedYouTubeWebViewBridge>("IsolatedYouTubeBridge");
 
 export {
   useAppInfo,
   useAppNavigator,
   useBackupFileSaver,
   useBookFileStore,
+  useCaptionClient,
   useClipPlayer,
   useClock,
   useCourseCatalog,
   useCredentials,
   useEntitlements,
   useExternalUrlOpener,
+  useFilePicker,
   useHaptics,
   useIntents,
+  useIsolatedYouTubeBridge,
   useKeyValueStore,
   useLanguage,
   useMicrophone,
@@ -166,6 +185,14 @@ export function useStorageSpace(name: string): KeyValueStore | undefined {
   return useMemo(() => storageSpace?.(name), [storageSpace, name]);
 }
 
+export function useVideoShelf(): VideoShelfSource | null {
+  return useOptionalVideoShelf() ?? null;
+}
+
+export function useCallSession(): CallSession {
+  return useOptionalCallSession() ?? UNAVAILABLE_CALL_SESSION;
+}
+
 function OptionalServiceProviders({ services, children }: CoquiProviderProps) {
   return (
     <ProgressBackupContext value={services.progressBackup}>
@@ -187,6 +214,22 @@ function OptionalServiceProviders({ services, children }: CoquiProviderProps) {
         </WebPageFetcherContext>
       </BackupFileSaverContext>
     </ProgressBackupContext>
+  );
+}
+
+function MediaServiceProviders({ services, children }: CoquiProviderProps) {
+  return (
+    <VideoShelfContext value={services.videoShelf}>
+      <CallSessionContext value={services.callSession}>
+        <FilePickerContext value={services.filePicker}>
+          <CaptionClientContext value={services.captionClient}>
+            <IsolatedYouTubeBridgeContext value={services.isolatedYouTubeBridge}>
+              {children}
+            </IsolatedYouTubeBridgeContext>
+          </CaptionClientContext>
+        </FilePickerContext>
+      </CallSessionContext>
+    </VideoShelfContext>
   );
 }
 
@@ -229,7 +272,7 @@ export function CoquiProvider({ services, children }: CoquiProviderProps) {
                   <StageFactoryContext value={services.townStageFactory}>
                     <PlatformProviders services={services}>
                       <OptionalServiceProviders services={services}>
-                        {children}
+                        <MediaServiceProviders services={services}>{children}</MediaServiceProviders>
                       </OptionalServiceProviders>
                     </PlatformProviders>
                   </StageFactoryContext>
