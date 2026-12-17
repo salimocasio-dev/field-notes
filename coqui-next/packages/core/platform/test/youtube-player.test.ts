@@ -16,7 +16,8 @@ const NOCOOKIE = 'https://www.youtube-nocookie.com';
 const STANDARD = 'https://www.youtube.com';
 const QUERY =
   'enablejsapi=1&controls=1&cc_load_policy=1&cc_lang_pref=es&playsinline=1&rel=0' +
-  `&origin=${encodeURIComponent(COQUI_YOUTUBE_APP_ORIGIN)}`;
+  `&origin=${encodeURIComponent(COQUI_YOUTUBE_APP_ORIGIN)}` +
+  `&widget_referrer=${encodeURIComponent(COQUI_YOUTUBE_APP_ORIGIN)}`;
 
 function mountOptions(over: Record<string, unknown> = {}): YouTubePlayerMountOptions {
   return {
@@ -169,6 +170,8 @@ describe('mount', () => {
     'https://dev.salimocasio.coqui#f',
     'https://coqui',
     'https://app.local',
+    'https://localhost.',
+    'https://dev.salimocasio.coqui.',
   ])('rejects the app origin %s', async (origin) => {
     const { plugin, bridge } = setup();
     await expect(
@@ -208,6 +211,38 @@ describe('mount', () => {
   ])('rejects the embed URL %s', async (embedUrl) => {
     const { plugin, bridge } = setup();
     await expect(bridge.mount(mountOptions({ embedUrl }))).rejects.toThrow(TypeError);
+    expect(plugin.calls).toEqual([]);
+  });
+
+  const BAD_API = [
+    '?controls=0&enablejsapi=0&origin=https://example.org',
+    '?enablejsapi=1&controls=1&controls=0',
+    '?enablejsapi=1&controls=0&controls=1',
+    '?enablejsapi=1&enablejsapi=1&controls=1',
+    '?enablejsapi=1',
+    '?controls=1',
+    '',
+  ];
+  const BAD_ORIGIN = [
+    `?${QUERY}&origin=https%3A%2F%2Fexample.org`,
+    `?${QUERY}&origin=${encodeURIComponent(COQUI_YOUTUBE_APP_ORIGIN)}`,
+    `?${QUERY}&widget_referrer=https%3A%2F%2Fexample.org`,
+    `?${QUERY}&widget_referrer=${encodeURIComponent(COQUI_YOUTUBE_APP_ORIGIN)}&widget_referrer=x`,
+  ];
+
+  it.each([...BAD_API, ...BAD_ORIGIN])('mount rejects the embed query %j', async (query) => {
+    const { plugin, bridge } = setup();
+    const embedUrl = `${NOCOOKIE}/embed/${VIDEO}${query}`;
+    await expect(bridge.mount(mountOptions({ embedUrl }))).rejects.toThrow(TypeError);
+    expect(plugin.calls).toEqual([]);
+  });
+
+  it.each(BAD_API)('loadVideo rejects the embed query %j', async (query) => {
+    const { plugin, bridge } = setup();
+    const embedUrl = `${NOCOOKIE}/embed/${VIDEO}${query}`;
+    await expect(bridge.loadVideo({ playerId: 'p1', videoId: VIDEO, embedUrl })).rejects.toThrow(
+      TypeError,
+    );
     expect(plugin.calls).toEqual([]);
   });
 

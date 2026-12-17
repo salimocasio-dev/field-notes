@@ -28,7 +28,7 @@ enum TextMime {
             var value = tail.substring(with: param.range(at: 2))
             if value.hasPrefix("\"") {
                 value = String(value.dropFirst().dropLast())
-                    .replacingOccurrences(of: "\\(.)", with: "$1", options: .regularExpression)
+                    .replacingOccurrences(of: #"\\(.)"#, with: "$1", options: .regularExpression)
             }
             if value.lowercased() != "utf-8" { return nil }
         }

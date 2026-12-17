@@ -133,7 +133,8 @@ function isLoopbackOrIpHost(hostname: string): boolean {
   if (BLOCKED_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) return true;
   if (!host.includes('.')) return true;
   if (IPV4_LITERAL.test(host)) return true;
-  return host.includes(':') || host.startsWith('[') || host.endsWith(']');
+  // A final dot names the same host (`localhost.`).
+  return host.endsWith('.') || host.includes(':') || host.startsWith('[') || host.endsWith(']');
 }
 
 /** A bare https domain origin, as `validateAppIdentityOrigin` in `@coqui/feature-video`. */
@@ -194,6 +195,26 @@ export function validateYouTubeEmbedUrl(
   return url.toString();
 }
 
+// The iframe API and YouTube's own controls must stay on, so the query must say so exactly once.
+// Native builds the URL it loads; this only refuses a caller whose URL disagrees with that.
+function checkEmbedQuery(embedUrl: string, appOrigin: string | null): void {
+  const { searchParams } = new URL(embedUrl);
+  const once = (name: string, value: string): boolean => {
+    const all = searchParams.getAll(name);
+    return all.length === 1 && all[0] === value;
+  };
+  if (!once('enablejsapi', '1') || !once('controls', '1')) {
+    throw new TypeError('Embed URL must enable the player API and its controls.');
+  }
+  if (appOrigin === null) return;
+  for (const name of ['origin', 'widget_referrer']) {
+    const all = searchParams.getAll(name);
+    if (all.length > 1 || (all.length === 1 && all[0] !== appOrigin)) {
+      throw new TypeError(`Embed URL ${name} must be the app origin.`);
+    }
+  }
+}
+
 function checkPlayerId(playerId: unknown): string {
   if (typeof playerId !== 'string' || !PLAYER_ID.test(playerId)) {
     throw new TypeError('Invalid player id.');
@@ -243,6 +264,7 @@ function checkMount(options: YouTubePlayerMountOptions): YouTubePlayerMountOptio
     videoId: options.videoId,
     host: options.host,
   });
+  checkEmbedQuery(embedUrl, appOrigin);
   if (
     typeof options.captionLanguage !== 'string' ||
     (options.captionLanguage !== '' && !CAPTION_LANGUAGE.test(options.captionLanguage))
@@ -286,6 +308,7 @@ function checkLoad(options: { videoId: string; embedUrl: string }): {
     videoId: options.videoId,
     host: origin,
   });
+  checkEmbedQuery(embedUrl, null);
   return { videoId: options.videoId, embedUrl };
 }
 

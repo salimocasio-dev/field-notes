@@ -54,15 +54,19 @@ public class CoquiYouTubePlayerPlugin: CAPPlugin, CAPBridgedPlugin {
             guard let appOrigin = YouTubeEmbedPolicy.validateAppOrigin(try self.string(options, "appOrigin")),
                 try self.string(options, "referer") == appOrigin + "/"
             else { throw PlayerFailure.badArgument("appOrigin or referer is not accepted") }
+            // The caller's URL is only checked; native builds the one it loads.
+            let embedHost = try self.string(options, "host")
             guard
-                let embedUrl = YouTubeEmbedPolicy.validateEmbedUrl(
-                    try self.string(options, "embedUrl"), videoId: videoId,
-                    host: try self.string(options, "host"))
+                YouTubeEmbedPolicy.validateEmbedUrl(
+                    try self.string(options, "embedUrl"), videoId: videoId, host: embedHost) != nil
             else { throw PlayerFailure.badArgument("embedUrl is not accepted") }
-            guard YouTubeEmbedPolicy.isCaptionLanguage(try self.string(options, "captionLanguage")) else {
+            let captionLanguage = try self.string(options, "captionLanguage")
+            guard YouTubeEmbedPolicy.isCaptionLanguage(captionLanguage) else {
                 throw PlayerFailure.badArgument("captionLanguage is not accepted")
             }
-            guard options["autoPlay"] is Bool else { throw PlayerFailure.badArgument("autoPlay must be a boolean") }
+            guard let autoPlay = options["autoPlay"] as? Bool else {
+                throw PlayerFailure.badArgument("autoPlay must be a boolean")
+            }
             let bounds = try self.bounds(options["bounds"])
             let host = try self.hostView()
 
@@ -72,7 +76,12 @@ public class CoquiYouTubePlayerPlugin: CAPPlugin, CAPBridgedPlugin {
                 throw PlayerFailure(code: "BUSY", message: "Too many players are mounted")
             }
             let view = IsolatedYouTubeView(
-                playerId: playerId, embedUrl: embedUrl, appOrigin: appOrigin, emit: emit)
+                playerId: playerId, embedHost: embedHost, videoId: videoId,
+                captionLanguage: captionLanguage, autoPlay: autoPlay, appOrigin: appOrigin, emit: emit,
+                // Only the same instance: a newer mount of this id must stay.
+                onGone: { [weak self] gone in
+                    if self?.players[gone.playerId] === gone { self?.players.removeValue(forKey: gone.playerId) }
+                })
             guard view.attach(to: host, bounds: bounds) else {
                 view.destroy()
                 throw PlayerFailure(code: "UNAVAILABLE", message: "The web view has no parent")
@@ -134,9 +143,9 @@ public class CoquiYouTubePlayerPlugin: CAPPlugin, CAPBridgedPlugin {
             let videoId = try self.string(options, "videoId")
             let embedUrl = try self.string(options, "embedUrl")
             let host = embedUrl.components(separatedBy: "/embed/").first ?? ""
-            guard let checked = YouTubeEmbedPolicy.validateEmbedUrl(embedUrl, videoId: videoId, host: host)
+            guard YouTubeEmbedPolicy.validateEmbedUrl(embedUrl, videoId: videoId, host: host) != nil
             else { throw PlayerFailure.badArgument("embedUrl is not accepted") }
-            view.loadVideo(embedUrl: checked)
+            view.loadVideo(embedHost: host, videoId: videoId)
             return nil
         }
     }

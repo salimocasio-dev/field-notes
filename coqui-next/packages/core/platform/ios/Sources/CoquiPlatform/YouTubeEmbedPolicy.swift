@@ -9,6 +9,9 @@ enum YouTubeEmbedPolicy {
     static let maxRate = 2.0
     static let maxPixelRatio = 8.0
     static let pollInterval = 0.25
+    static let timeTimeout = 1.0
+    static let maxQueued = 16
+    static let maxDurationMs = 1e12
 
     static let embedHosts: Set<String> = ["https://www.youtube-nocookie.com", "https://www.youtube.com"]
 
@@ -80,8 +83,32 @@ enum YouTubeEmbedPolicy {
 
     /// The page native writes: a black full-size iframe on the embed, and a script that talks to the
     /// YouTube iframe API. It has no way to call native code; native polls `snapshot()`.
-    static func hostPage(embedUrl: String) -> String {
-        hostPageTemplate.replacingOccurrences(of: "__EMBED_URL__", with: escapeAttribute(embedUrl))
+    static func hostPage(embedUrl: String, generation: Int) -> String {
+        hostPageTemplate
+            .replacingOccurrences(of: "__EMBED_URL__", with: escapeAttribute(embedUrl))
+            .replacingOccurrences(of: "__GEN__", with: String(generation))
+    }
+
+    /// The embed URL native loads, built from settings it trusts: never the query JavaScript sent.
+    /// The same list as `buildYouTubeEmbedUrl` in `@coqui/feature-video`, in the same order.
+    static func buildEmbedUrl(
+        host: String, videoId: String, captionLanguage: String, appOrigin: String, autoPlay: Bool
+    ) -> String {
+        var query = ["enablejsapi=1", "controls=1", "cc_load_policy=1"]
+        if !captionLanguage.isEmpty { query.append("cc_lang_pref=" + encode(captionLanguage)) }
+        query.append("playsinline=1")
+        query.append("rel=0")
+        query.append("origin=" + encode(appOrigin))
+        query.append("widget_referrer=" + encode(appOrigin))
+        if autoPlay { query.append("autoplay=1") }
+        return "\(host)/embed/\(videoId)?" + query.joined(separator: "&")
+    }
+
+    // Letters, digits and "*-._" stay; the rest is percent-encoded, as a form encoder does.
+    private static func encode(_ value: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "*-._")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
     }
 
     private static func escapeAttribute(_ value: String) -> String {
@@ -93,7 +120,7 @@ enum YouTubeEmbedPolicy {
     }
 
     private static func isLoopbackOrIp(_ host: String) -> Bool {
-        host.isEmpty || host == "localhost" || blockedSuffixes.contains { host.hasSuffix($0) }
+        host.isEmpty || host.hasSuffix(".") || host == "localhost" || blockedSuffixes.contains { host.hasSuffix($0) }
             || !host.contains(".") || matches(ipv4Pattern, host) || host.contains(":")
             || host.hasPrefix("[") || host.hasSuffix("]")
     }
@@ -125,6 +152,7 @@ enum YouTubeEmbedPolicy {
   }
   function fail(code) { s.errorCode = code; s.errorSeq += 1; }
   window.coquiYT = {
+    gen: __GEN__,
     play: function () { run(function () { p.playVideo(); }); },
     pause: function () { run(function () { p.pauseVideo(); }); },
     seekTo: function (x) { run(function () { p.seekTo(x, true); }); },
@@ -132,7 +160,9 @@ enum YouTubeEmbedPolicy {
     time: function () { try { return p ? p.getCurrentTime() : 0; } catch (e) { return 0; } },
     snapshot: function () {
       refresh();
-      return JSON.stringify({ ready: s.ready, state: s.state, rate: s.rate, title: s.title, author: s.author, durationMs: s.durationMs, errorCode: s.errorCode, errorSeq: s.errorSeq });
+      var tm = 0;
+      try { tm = p ? p.getCurrentTime() : 0; } catch (e) {}
+      return JSON.stringify({ gen: __GEN__, time: tm, ready: s.ready, state: s.state, rate: s.rate, title: s.title, author: s.author, durationMs: s.durationMs, errorCode: s.errorCode, errorSeq: s.errorSeq });
     }
   };
   window.onYouTubeIframeAPIReady = function () {

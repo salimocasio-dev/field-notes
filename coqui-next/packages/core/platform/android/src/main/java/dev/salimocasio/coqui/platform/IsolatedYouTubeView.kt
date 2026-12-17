@@ -21,6 +21,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.getcapacitor.JSObject
+import java.io.ByteArrayInputStream
 import org.json.JSONObject
 import org.json.JSONTokener
 
@@ -42,9 +43,14 @@ internal data class PlayerBounds(
 internal class IsolatedYouTubeView(
     private val context: Context,
     val playerId: String,
-    private var embedUrl: String,
+    private var embedHost: String,
+    private var videoId: String,
+    private val captionLanguage: String,
+    private val autoPlay: Boolean,
     private val appOrigin: String,
     private val emit: (event: String, data: JSObject) -> Unit,
+    // Called once when the web view's process is lost and the view has torn itself down.
+    private val onGone: (IsolatedYouTubeView) -> Unit,
 ) {
     private val webView = WebView(context)
     private val main = Handler(Looper.getMainLooper())
@@ -55,6 +61,13 @@ internal class IsolatedYouTubeView(
     private var lastRate: Double? = null
     private var lastMeta: Triple<String?, String?, Long?>? = null
     private var lastErrorSeq = 0
+
+    // Each load of the host page has its own number; a snapshot or command of another is ignored.
+    private var generation = 0
+    private var scriptReady = false
+    private val queued = ArrayDeque<String>()
+    private var lastTime = 0.0
+    private val pendingTimes = ArrayList<PendingTime>()
 
     private val poll = object : Runnable {
         override fun run() {
@@ -96,21 +109,24 @@ internal class IsolatedYouTubeView(
     fun place(host: WebView, bounds: PlayerBounds) {
         val ratio = bounds.pixelRatio
         val params = webView.layoutParams
-        params.width = Math.round(bounds.width * ratio).toInt()
-        params.height = Math.round(bounds.height * ratio).toInt()
+        params.width = Math.round((bounds.width * ratio).coerceIn(1.0, MAX_SIDE_PX)).toInt()
+        params.height = Math.round((bounds.height * ratio).coerceIn(1.0, MAX_SIDE_PX)).toInt()
         webView.layoutParams = params
         webView.x = host.x + (bounds.x * ratio).toFloat()
         webView.y = host.y + (bounds.y * ratio).toFloat()
     }
 
     /** Rebuilds the host page for another video; the next poll sends fresh events. */
-    fun loadVideo(newEmbedUrl: String) {
-        embedUrl = newEmbedUrl
+    fun loadVideo(newHost: String, newVideoId: String) {
+        embedHost = newHost
+        videoId = newVideoId
         lastState = null
         lastRate = null
         lastMeta = null
         lastErrorSeq = 0
-        load()
+        // Commands queued for the old video do not belong to the new one.
+        queued.clear()
+        load(autoPlayNow = true)
     }
 
     fun play() = command("play()")
@@ -121,32 +137,79 @@ internal class IsolatedYouTubeView(
 
     fun setRate(rate: Double) = command(String.format(java.util.Locale.US, "setRate(%f)", rate))
 
+    /** Settles exactly once: the page's time, or the last polled time on a timeout or teardown. */
     fun currentTime(done: (Double) -> Unit) {
-        webView.evaluateJavascript("window.coquiYT?window.coquiYT.time():0") { raw ->
+        if (destroyed) {
+            done(lastTime)
+            return
+        }
+        val pending = PendingTime(done)
+        pendingTimes.add(pending)
+        main.postDelayed(pending.timeout, YouTubeEmbedPolicy.TIME_TIMEOUT_MS)
+        webView.evaluateJavascript(
+            "window.coquiYT&&window.coquiYT.gen===$generation?window.coquiYT.time():null",
+        ) { raw ->
             val seconds = raw?.toDoubleOrNull()
-            done(if (seconds != null && seconds.isFinite()) seconds else 0.0)
+            if (seconds != null && seconds.isFinite() && seconds >= 0) lastTime = seconds
+            pending.settle(lastTime)
         }
     }
 
-    fun destroy() {
+    fun destroy() = teardown(navigate = true)
+
+    private fun teardown(navigate: Boolean) {
         if (destroyed) return
         destroyed = true
         main.removeCallbacks(poll)
+        pendingTimes.toList().forEach { it.settle(lastTime) }
         (webView.parent as? ViewGroup)?.removeView(webView)
-        webView.stopLoading()
-        webView.loadUrl("about:blank")
+        // A lost renderer must not be navigated.
+        if (navigate) {
+            webView.stopLoading()
+            webView.loadUrl("about:blank")
+        }
         webView.destroy()
     }
 
-    private fun load() {
+    private inner class PendingTime(private val done: (Double) -> Unit) {
+        private var settled = false
+        val timeout = Runnable { settle(lastTime) }
+
+        fun settle(seconds: Double) {
+            if (settled) return
+            settled = true
+            main.removeCallbacks(timeout)
+            pendingTimes.remove(this)
+            done(seconds)
+        }
+    }
+
+    private fun load(autoPlayNow: Boolean = autoPlay) {
+        generation += 1
+        scriptReady = false
+        lastTime = 0.0
+        val embedUrl = YouTubeEmbedPolicy.buildEmbedUrl(embedHost, videoId, captionLanguage, appOrigin, autoPlayNow)
         webView.loadDataWithBaseURL(
-            "$appOrigin/", YouTubeEmbedPolicy.hostPage(embedUrl), "text/html", "utf-8", null,
+            "$appOrigin/", YouTubeEmbedPolicy.hostPage(embedUrl, generation), "text/html", "utf-8", null,
         )
     }
 
-    // Composed only from numbers native has checked, never from text JavaScript sent.
+    // Composed only from numbers native has checked, never from text JavaScript sent. Until the
+    // page of this generation has answered, commands wait here.
     private fun command(call: String) {
-        webView.evaluateJavascript("window.coquiYT&&window.coquiYT.$call", null)
+        if (!scriptReady) {
+            queued.addLast(call)
+            while (queued.size > YouTubeEmbedPolicy.MAX_QUEUED) queued.removeFirst()
+            return
+        }
+        runCommand(call)
+    }
+
+    // Never runs on an older page: the page must still be this generation.
+    private fun runCommand(call: String) {
+        webView.evaluateJavascript(
+            "window.coquiYT&&window.coquiYT.gen===$generation&&window.coquiYT.$call", null,
+        )
     }
 
     private fun read(raw: String?) {
@@ -157,6 +220,13 @@ internal class IsolatedYouTubeView(
         } catch (_: Exception) {
             return
         }
+        if ((snapshot.opt("gen") as? Number)?.let { whole(it) } != generation) return
+        if (!scriptReady) {
+            scriptReady = true
+            while (queued.isNotEmpty()) runCommand(queued.removeFirst())
+        }
+        val time = (snapshot.opt("time") as? Number)?.toDouble()
+        if (time != null && time.isFinite() && time >= 0) lastTime = time
         val state = (snapshot.opt("state") as? Number)?.let { whole(it) }?.takeIf { it in STATES }
         val rate = (snapshot.opt("rate") as? Number)?.toDouble()
             ?.takeIf { it.isFinite() && it >= YouTubeEmbedPolicy.MIN_RATE && it <= YouTubeEmbedPolicy.MAX_RATE }
@@ -170,7 +240,7 @@ internal class IsolatedYouTubeView(
         val title = (snapshot.opt("title") as? String)?.take(MAX_TEXT)
         val author = (snapshot.opt("author") as? String)?.take(MAX_TEXT)
         val duration = (snapshot.opt("durationMs") as? Number)?.toDouble()
-            ?.takeIf { it.isFinite() && it >= 0 }?.let { Math.round(it) }
+            ?.takeIf { it.isFinite() && it >= 0 && it <= YouTubeEmbedPolicy.MAX_DURATION_MS }?.let { Math.round(it) }
         val meta = Triple(title, author, duration)
         if (meta != lastMeta && (title != null || author != null || duration != null)) {
             lastMeta = meta
@@ -247,8 +317,21 @@ internal class IsolatedYouTubeView(
             }
         }
 
+        // Android skips shouldOverrideUrlLoading for a POST, so a form could replace the host page
+        // from the top frame. Native's own page is a data load and never comes here: any main-frame
+        // network load is answered with an empty 204 and the page stays where it is.
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            if (!request.isForMainFrame) return null
+            return WebResourceResponse(
+                "text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)),
+            )
+        }
+
+        // The dead view is torn down here, not navigated, and the plugin forgets it.
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
             webResourceError(true, "web content process ended")
+            teardown(navigate = false)
+            onGone(this@IsolatedYouTubeView)
             return true
         }
     }
@@ -307,5 +390,6 @@ internal class IsolatedYouTubeView(
         val STATES = setOf(-1, 0, 1, 2, 3, 5)
         const val MAX_TEXT = 300
         const val PROBE_MS = 10_000L
+        const val MAX_SIDE_PX = 100_000.0
     }
 }

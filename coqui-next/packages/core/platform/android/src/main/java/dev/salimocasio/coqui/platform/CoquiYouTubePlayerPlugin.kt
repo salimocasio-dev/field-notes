@@ -39,13 +39,14 @@ class CoquiYouTubePlayerPlugin : Plugin() {
         if (!YouTubeEmbedPolicy.isVideoId(videoId)) throw BadArgumentException("videoId is not accepted")
         val appOrigin = YouTubeEmbedPolicy.validateAppOrigin(call.requireString("appOrigin"))
         if (call.requireString("referer") != "$appOrigin/") throw BadArgumentException("referer is not accepted")
-        val embedUrl = YouTubeEmbedPolicy.validateEmbedUrl(
-            call.requireString("embedUrl"), videoId, call.requireString("host"),
-        )
-        if (!YouTubeEmbedPolicy.isCaptionLanguage(call.requireString("captionLanguage"))) {
+        val embedHost = call.requireString("host")
+        // The caller's URL is only checked; native builds the one it loads.
+        YouTubeEmbedPolicy.validateEmbedUrl(call.requireString("embedUrl"), videoId, embedHost)
+        val captionLanguage = call.requireString("captionLanguage")
+        if (!YouTubeEmbedPolicy.isCaptionLanguage(captionLanguage)) {
             throw BadArgumentException("captionLanguage is not accepted")
         }
-        if (data.opt("autoPlay") !is Boolean) throw BadArgumentException("autoPlay must be a boolean")
+        val autoPlay = data.opt("autoPlay") as? Boolean ?: throw BadArgumentException("autoPlay must be a boolean")
         val bounds = bounds(data.opt("bounds") as? JSONObject)
         val host = hostView()
 
@@ -54,9 +55,12 @@ class CoquiYouTubePlayerPlugin : Plugin() {
         if (players.size >= YouTubeEmbedPolicy.MAX_PLAYERS) {
             throw PlayerException("BUSY", "Too many players are mounted")
         }
-        val view = IsolatedYouTubeView(context, playerId, embedUrl, appOrigin) { event, payload ->
-            notifyListeners(event, payload)
-        }
+        val view = IsolatedYouTubeView(
+            context, playerId, embedHost, videoId, captionLanguage, autoPlay, appOrigin,
+            { event, payload -> notifyListeners(event, payload) },
+            // Only the same instance: a newer mount of this id must stay.
+            { gone -> if (players[gone.playerId] === gone) players.remove(gone.playerId) },
+        )
         try {
             view.attach(host, bounds)
         } catch (e: Exception) {
@@ -110,7 +114,8 @@ class CoquiYouTubePlayerPlugin : Plugin() {
         val videoId = call.requireString("videoId")
         val embedUrl = call.requireString("embedUrl")
         val host = embedUrl.substringBefore("/embed/", "")
-        view.loadVideo(YouTubeEmbedPolicy.validateEmbedUrl(embedUrl, videoId, host))
+        YouTubeEmbedPolicy.validateEmbedUrl(embedUrl, videoId, host)
+        view.loadVideo(host, videoId)
         null
     }
 

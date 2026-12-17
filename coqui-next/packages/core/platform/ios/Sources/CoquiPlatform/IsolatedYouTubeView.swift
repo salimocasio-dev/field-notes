@@ -16,8 +16,13 @@ struct PlayerBounds {
 final class IsolatedYouTubeView: NSObject, WKNavigationDelegate, WKUIDelegate {
     let playerId: String
     private let appOrigin: String
-    private var embedUrl: String
+    private var embedHost: String
+    private var videoId: String
+    private let captionLanguage: String
+    private let autoPlay: Bool
     private let emit: (_ event: String, _ data: [String: Any]) -> Void
+    // Called once when the web content process is lost and the view has torn itself down.
+    private let onGone: (IsolatedYouTubeView) -> Void
     private let webView: WKWebView
     private var timer: Timer?
     private var destroyed = false
@@ -33,17 +38,37 @@ final class IsolatedYouTubeView: NSObject, WKNavigationDelegate, WKUIDelegate {
     private var hasMeta = false
     private var lastErrorSeq = 0
 
+    // Each load of the host page has its own number; a snapshot or command of another is ignored.
+    private var generation = 0
+    private var scriptReady = false
+    private var queued: [String] = []
+    private var lastTime = 0.0
+    private var pendingTimes: [PendingTime] = []
+
+    private final class PendingTime {
+        let done: (Double) -> Void
+        var settled = false
+        var timeout: DispatchWorkItem?
+        init(done: @escaping (Double) -> Void) { self.done = done }
+    }
+
     private static let states: Set<Int> = [-1, 0, 1, 2, 3, 5]
     private static let maxText = 300
 
     init(
-        playerId: String, embedUrl: String, appOrigin: String,
-        emit: @escaping (_ event: String, _ data: [String: Any]) -> Void
+        playerId: String, embedHost: String, videoId: String, captionLanguage: String, autoPlay: Bool,
+        appOrigin: String,
+        emit: @escaping (_ event: String, _ data: [String: Any]) -> Void,
+        onGone: @escaping (IsolatedYouTubeView) -> Void
     ) {
         self.playerId = playerId
-        self.embedUrl = embedUrl
+        self.embedHost = embedHost
+        self.videoId = videoId
+        self.captionLanguage = captionLanguage
+        self.autoPlay = autoPlay
         self.appOrigin = appOrigin
         self.emit = emit
+        self.onGone = onGone
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.allowsInlineMediaPlayback = true
@@ -83,8 +108,9 @@ final class IsolatedYouTubeView: NSObject, WKNavigationDelegate, WKUIDelegate {
     }
 
     /// Rebuilds the host page for another video; the next poll sends fresh events.
-    func loadVideo(embedUrl: String) {
-        self.embedUrl = embedUrl
+    func loadVideo(embedHost: String, videoId: String) {
+        self.embedHost = embedHost
+        self.videoId = videoId
         lastState = nil
         lastRate = nil
         lastTitle = nil
@@ -92,7 +118,9 @@ final class IsolatedYouTubeView: NSObject, WKNavigationDelegate, WKUIDelegate {
         lastDuration = nil
         hasMeta = false
         lastErrorSeq = 0
-        load()
+        // Commands queued for the old video do not belong to the new one.
+        queued.removeAll()
+        load(autoPlayNow: true)
     }
 
     func play() { command("play()") }
@@ -103,34 +131,77 @@ final class IsolatedYouTubeView: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     func setRate(_ rate: Double) { command(String(format: "setRate(%f)", rate)) }
 
+    /// Settles exactly once: the page's time, or the last polled time on a timeout or teardown.
     func currentTime(_ done: @escaping (Double) -> Void) {
-        webView.evaluateJavaScript("window.coquiYT ? window.coquiYT.time() : 0") { result, _ in
-            let seconds = (result as? NSNumber)?.doubleValue
-            done(seconds.flatMap { $0.isFinite ? $0 : nil } ?? 0)
+        if destroyed {
+            done(lastTime)
+            return
+        }
+        let pending = PendingTime(done: done)
+        pendingTimes.append(pending)
+        let timeout = DispatchWorkItem { [self] in settle(pending, lastTime) }
+        pending.timeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + YouTubeEmbedPolicy.timeTimeout, execute: timeout)
+        webView.evaluateJavaScript(
+            "window.coquiYT && window.coquiYT.gen === \(generation) ? window.coquiYT.time() : null"
+        ) { [self] result, _ in
+            if let seconds = number(result), seconds >= 0 { lastTime = seconds }
+            settle(pending, lastTime)
         }
     }
 
-    func destroy() {
+    private func settle(_ pending: PendingTime, _ seconds: Double) {
+        if pending.settled { return }
+        pending.settled = true
+        pending.timeout?.cancel()
+        pendingTimes.removeAll { $0 === pending }
+        pending.done(seconds)
+    }
+
+    func destroy() { teardown(navigate: true) }
+
+    private func teardown(navigate: Bool) {
         if destroyed { return }
         destroyed = true
         timer?.invalidate()
         timer = nil
+        pendingTimes.forEach { settle($0, lastTime) }
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         webView.stopLoading()
-        webView.load(URLRequest(url: URL(string: "about:blank")!))
+        // A lost web content process must not be navigated.
+        if navigate { webView.load(URLRequest(url: URL(string: "about:blank")!)) }
         webView.removeFromSuperview()
     }
 
-    private func load() {
+    private func load(autoPlayNow: Bool? = nil) {
+        generation += 1
+        scriptReady = false
+        lastTime = 0
         expectOwnLoad = true
+        let embedUrl = YouTubeEmbedPolicy.buildEmbedUrl(
+            host: embedHost, videoId: videoId, captionLanguage: captionLanguage, appOrigin: appOrigin,
+            autoPlay: autoPlayNow ?? autoPlay)
         webView.loadHTMLString(
-            YouTubeEmbedPolicy.hostPage(embedUrl: embedUrl), baseURL: URL(string: appOrigin + "/"))
+            YouTubeEmbedPolicy.hostPage(embedUrl: embedUrl, generation: generation),
+            baseURL: URL(string: appOrigin + "/"))
     }
 
     // Composed only from numbers native has checked, never from text JavaScript sent.
     private func command(_ call: String) {
-        webView.evaluateJavaScript("window.coquiYT && window.coquiYT." + call, completionHandler: nil)
+        if !scriptReady {
+            queued.append(call)
+            if queued.count > YouTubeEmbedPolicy.maxQueued { queued.removeFirst() }
+            return
+        }
+        runCommand(call)
+    }
+
+    // Never runs on an older page: the page must still be this generation.
+    private func runCommand(_ call: String) {
+        webView.evaluateJavaScript(
+            "window.coquiYT && window.coquiYT.gen === \(generation) && window.coquiYT." + call,
+            completionHandler: nil)
     }
 
     private func poll() {
@@ -158,6 +229,14 @@ final class IsolatedYouTubeView: NSObject, WKNavigationDelegate, WKUIDelegate {
         guard !destroyed, let text = result as? String, let data = text.data(using: .utf8),
             let snapshot = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         else { return }
+        guard whole(snapshot["gen"]) == generation else { return }
+        if !scriptReady {
+            scriptReady = true
+            let waiting = queued
+            queued.removeAll()
+            waiting.forEach { runCommand($0) }
+        }
+        if let time = number(snapshot["time"]), time >= 0 { lastTime = time }
         let state = whole(snapshot["state"]).flatMap { Self.states.contains($0) ? $0 : nil }
         let rate = number(snapshot["rate"]).flatMap {
             $0 >= YouTubeEmbedPolicy.minRate && $0 <= YouTubeEmbedPolicy.maxRate ? $0 : nil
@@ -171,7 +250,9 @@ final class IsolatedYouTubeView: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         let title = (snapshot["title"] as? String).map { String($0.prefix(Self.maxText)) }
         let author = (snapshot["author"] as? String).map { String($0.prefix(Self.maxText)) }
-        let duration = number(snapshot["durationMs"]).flatMap { $0 >= 0 ? Int64($0.rounded()) : nil }
+        let duration = number(snapshot["durationMs"]).flatMap {
+            $0 >= 0 && $0 <= YouTubeEmbedPolicy.maxDurationMs ? Int64(exactly: $0.rounded()) : nil
+        }
         let changed = !hasMeta || title != lastTitle || author != lastAuthor || duration != lastDuration
         if changed && (title != nil || author != nil || duration != nil) {
             hasMeta = true
@@ -244,8 +325,11 @@ final class IsolatedYouTubeView: NSObject, WKNavigationDelegate, WKUIDelegate {
         webResourceError(isForMainFrame: true, description: failure.localizedDescription)
     }
 
+    // The dead view is torn down here, not navigated, and the plugin forgets it.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         webResourceError(isForMainFrame: true, description: "web content process ended")
+        teardown(navigate: false)
+        onGone(self)
     }
 
     // MARK: WKUIDelegate

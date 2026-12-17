@@ -193,9 +193,31 @@ bridge; `isAvailable()` is false on the web.
   listener. Native writes the host page itself from a constant template (TypeScript never sends
   HTML or script) and learns the player state only by polling `window.coquiYT.snapshot()` every
   250 ms. It sanitises what it reads and emits `stateChange`, `metadata` and `error` on change.
+- **Embed URL.** Native never loads the caller's query. It checks the caller's URL (embed host,
+  path `/embed/<videoId>`, no port, credentials or fragment) and builds the one it loads from
+  trusted settings: `enablejsapi=1`, `controls=1`, `cc_load_policy=1`, `cc_lang_pref` (when set),
+  `playsinline=1`, `rel=0`, `origin` and `widget_referrer` (the app origin) and `autoplay=1` (when
+  asked, and on every `loadVideo`). The TypeScript bridge also rejects a URL whose query lacks
+  exactly one `enablejsapi=1` and one `controls=1`, or whose `origin` or `widget_referrer` repeats
+  or differs from the app origin.
+- **Load generations and a command queue.** Each load of the host page has a number that native
+  writes into the page and that the snapshot repeats; a snapshot of another number is ignored, so a
+  late answer from the previous video cannot mark the next one. Until the first snapshot of the
+  current number arrives, `play`, `pause`, `seekTo` and `setRate` wait in a native queue (16 at
+  most, the oldest dropped; emptied by `loadVideo`) and then run in order. Every command checks the
+  page's number before it runs.
+- **Process loss.** If the web view's renderer (Android) or web content process (iOS) ends, the
+  player reports a main-frame `webResourceError`, stops polling, removes itself from the screen
+  and is forgotten, without being navigated; later calls on its id reject `NOT_MOUNTED`.
+  `getCurrentTime` always settles once: the page's time, or the last polled time after 1 s or on
+  teardown.
+- **Main frame.** Android answers any main-frame network load (a form POST skips
+  `shouldOverrideUrlLoading`) with an empty 204, so the host page cannot be replaced. Native's own
+  data load does not pass through it.
 - **Identity.** The host page loads with the https app origin as its base URL
   (`COQUI_YOUTUBE_APP_ORIGIN`), so YouTube sees an https document and Referer and does not answer
-  Error 153. `capacitor://`, `file://`, `localhost` and IP origins are refused.
+  Error 153. `capacitor://`, `file://`, `localhost` (also `localhost.`, any host with a final dot) and IP
+  origins are refused.
 - **Storage.** iOS uses a non-persistent data store. Android's WebView shares the process cookie
   store with the app's own web view; that is a known limit.
 - **Permissions.** Microphone, camera and geolocation are always denied.

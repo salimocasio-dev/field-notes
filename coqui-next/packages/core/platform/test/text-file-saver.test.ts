@@ -98,6 +98,7 @@ describe('textMimeEssence', () => {
     ['text/tab-separated-values;charset=utf-8', 'text/tab-separated-values'],
     ['Text/Markdown ; Charset = "UTF-8"', 'text/markdown'],
     ['text/plain', 'text/plain'],
+    ['text/plain; charset="utf\\-8"', 'text/plain'],
     ['application/json;charset=UTF-8', 'application/json'],
     ['text/csv; header=present; charset=utf-8', 'text/csv'],
   ])('%j is %s', (mimeType, essence) => {

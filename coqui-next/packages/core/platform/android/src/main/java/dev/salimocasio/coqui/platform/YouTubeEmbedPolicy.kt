@@ -13,6 +13,9 @@ internal object YouTubeEmbedPolicy {
     const val MAX_RATE = 2.0
     const val MAX_PIXEL_RATIO = 8.0
     const val POLL_MS = 250L
+    const val TIME_TIMEOUT_MS = 1000L
+    const val MAX_QUEUED = 16
+    const val MAX_DURATION_MS = 1e12
 
     val embedHosts = setOf("https://www.youtube-nocookie.com", "https://www.youtube.com")
 
@@ -81,14 +84,39 @@ internal object YouTubeEmbedPolicy {
      * The page native writes: a black full-size iframe on the embed, and a script that talks to the
      * YouTube iframe API. It has no way to call native code; native polls `snapshot()`.
      */
-    fun hostPage(embedUrl: String): String = HOST_PAGE.replace("__EMBED_URL__", escapeAttribute(embedUrl))
+    fun hostPage(embedUrl: String, generation: Int): String = HOST_PAGE
+        .replace("__EMBED_URL__", escapeAttribute(embedUrl))
+        .replace("__GEN__", generation.toString())
+
+    /**
+     * The embed URL native loads, built from settings it trusts: never the query JavaScript sent.
+     * The same list as `buildYouTubeEmbedUrl` in `@coqui/feature-video`, in the same order.
+     */
+    fun buildEmbedUrl(
+        host: String,
+        videoId: String,
+        captionLanguage: String,
+        appOrigin: String,
+        autoPlay: Boolean,
+    ): String {
+        val query = mutableListOf("enablejsapi=1", "controls=1", "cc_load_policy=1")
+        if (captionLanguage.isNotEmpty()) query.add("cc_lang_pref=" + encode(captionLanguage))
+        query.add("playsinline=1")
+        query.add("rel=0")
+        query.add("origin=" + encode(appOrigin))
+        query.add("widget_referrer=" + encode(appOrigin))
+        if (autoPlay) query.add("autoplay=1")
+        return "$host/embed/$videoId?" + query.joinToString("&")
+    }
+
+    private fun encode(value: String): String = java.net.URLEncoder.encode(value, "UTF-8")
 
     private fun escapeAttribute(value: String) = value
         .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
         .replace("\"", "&quot;").replace("'", "&#39;")
 
     private fun isLoopbackOrIp(host: String): Boolean =
-        host.isEmpty() || host == "localhost" || blockedSuffixes.any { host.endsWith(it) } ||
+        host.isEmpty() || host.endsWith(".") || host == "localhost" || blockedSuffixes.any { host.endsWith(it) } ||
             !host.contains('.') || ipv4.matches(host) || host.contains(':') ||
             host.startsWith("[") || host.endsWith("]")
 
@@ -126,6 +154,7 @@ internal object YouTubeEmbedPolicy {
   }
   function fail(code) { s.errorCode = code; s.errorSeq += 1; }
   window.coquiYT = {
+    gen: __GEN__,
     play: function () { run(function () { p.playVideo(); }); },
     pause: function () { run(function () { p.pauseVideo(); }); },
     seekTo: function (x) { run(function () { p.seekTo(x, true); }); },
@@ -133,7 +162,9 @@ internal object YouTubeEmbedPolicy {
     time: function () { try { return p ? p.getCurrentTime() : 0; } catch (e) { return 0; } },
     snapshot: function () {
       refresh();
-      return JSON.stringify({ ready: s.ready, state: s.state, rate: s.rate, title: s.title, author: s.author, durationMs: s.durationMs, errorCode: s.errorCode, errorSeq: s.errorSeq });
+      var tm = 0;
+      try { tm = p ? p.getCurrentTime() : 0; } catch (e) {}
+      return JSON.stringify({ gen: __GEN__, time: tm, ready: s.ready, state: s.state, rate: s.rate, title: s.title, author: s.author, durationMs: s.durationMs, errorCode: s.errorCode, errorSeq: s.errorSeq });
     }
   };
   window.onYouTubeIframeAPIReady = function () {
