@@ -183,8 +183,8 @@ Then build again with plain `pnpm run build` before any release.
 - Billing, and anything that takes what another app shares (no share inbox, page scanner or document
   worker is wired).
 - Calls in a real build: the App Check client (see Calls).
-- Video thumbnails and playback in a browser: the page policy has `frame-src 'none'` and
-  `img-src 'self' data: blob:` (request `1608-next-app-needs-orchestrator`).
+- Video playback in a browser: thumbnails load from `https://i.ytimg.com` (`img-src`), but the player
+  frame is still blocked by `frame-src 'none'` (request `1608-next-app-needs-orchestrator-video-page-policy`).
 - The Town does not pause in place when the app goes to the background (request
   `1608-next-app-needs-next-feature-town`).
 - The stage exam's audio manifest (`stage_exam_a1_form1_audio_manifest.json`) does not exist, so the

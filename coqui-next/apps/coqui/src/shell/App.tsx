@@ -1,5 +1,5 @@
 import { NocheRoot } from '@coqui/ui';
-import { useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 
 import type { AppModule } from '../modules/types.ts';
 import type { HashRouter } from '../nav/hash-router.ts';
@@ -19,8 +19,18 @@ export interface AppProps {
 
 export function App({ host, controller, router, modules }: AppProps) {
   const state = useSyncExternalStore(controller.subscribe, controller.get);
+  const language = state.phase === 'ready' ? state.run.services.language : null;
+  const direction = language?.direction;
+  const code = language?.code;
+  // The page takes the course language's direction and code; the English interface stays left to
+  // right inside the shell. Loading and failed phases leave whatever the page has.
+  useLayoutEffect(() => {
+    if (direction === undefined || code === undefined) return;
+    document.documentElement.dir = direction;
+    document.documentElement.lang = code;
+  }, [direction, code]);
   return (
-    <NocheRoot className="coqui-app">
+    <NocheRoot className="coqui-app" dir={direction ?? 'ltr'}>
       {state.phase === 'loading' ? (
         <BootLoading />
       ) : state.phase === 'failed' ? (

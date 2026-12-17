@@ -246,3 +246,28 @@ describe('the level check recordings in a build', () => {
     }
   });
 });
+
+describe('the image policy', () => {
+  const pagePolicy = POLICY.exec(html)?.[1] ?? '';
+  const directive = (policy: string, name: string): string =>
+    policy.split('; ').find((part) => part.startsWith(`${name} `)) ?? '';
+  const IMG = "img-src 'self' data: blob: https://i.ytimg.com";
+
+  it('lets the built page load video thumbnails from i.ytimg.com only', () => {
+    expect(directive(pagePolicy, 'img-src')).toBe(IMG);
+  });
+
+  it('gives the dev policy the same image sources', () => {
+    expect(directive(DEV_CSP, 'img-src')).toBe(IMG);
+  });
+
+  it('still blocks every frame, in both', () => {
+    expect(directive(pagePolicy, 'frame-src')).toBe("frame-src 'none'");
+    expect(directive(DEV_CSP, 'frame-src')).toBe("frame-src 'none'");
+  });
+
+  it('has no wildcard host in either', () => {
+    expect(pagePolicy).not.toContain('*');
+    expect(DEV_CSP).not.toContain('*');
+  });
+});
