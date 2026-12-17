@@ -7,12 +7,16 @@ The provider distributes each service by identity. It leaves service
 initialization and disposal to the shell. Service hooks such as `useLanguage()`
 and `useTownEngine()` require a provider ancestor.
 
-Optional service hooks also require a provider and return `undefined` when
-their service is omitted. They are `useProgressBackup()`, `useBackupFileSaver()`,
+Optional service hooks also require a provider. Each provider supplies its own
+values, including omissions in a nested provider. `useVideoShelf()` returns
+`null` when the shelf source is omitted. `useCallSession()` returns the shared
+`UNAVAILABLE_CALL_SESSION` from `@coqui/contracts` when the call session is
+omitted. The other optional hooks return `undefined` when their service is
+omitted. These are `useProgressBackup()`, `useBackupFileSaver()`,
 `useWebPageFetcher()`, `useProgressStores()`, `useStorageSpace(name)`,
 `useNativeHttpGet()`, `useCredentials()`, `useMicrophone()`, `useTownPack()`,
-and `useIntents()`. Each provider supplies its own values, including omissions
-in a nested provider.
+`useIntents()`, `useFilePicker()`, `useCaptionClient()`, and
+`useIsolatedYouTubeBridge()`.
 
 The shell supplies its write-gate-wrapped scoped storage resolver and the
 microphone from `extras.audio.mic`. `useStorageSpace(name)` resolves only the

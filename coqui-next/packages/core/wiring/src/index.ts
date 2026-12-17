@@ -4,14 +4,18 @@ export {
   useAppNavigator,
   useBackupFileSaver,
   useBookFileStore,
+  useCallSession,
+  useCaptionClient,
   useClipPlayer,
   useClock,
   useCourseCatalog,
   useCredentials,
   useEntitlements,
   useExternalUrlOpener,
+  useFilePicker,
   useHaptics,
   useIntents,
+  useIsolatedYouTubeBridge,
   useKeyValueStore,
   useLanguage,
   useMicrophone,
@@ -26,6 +30,7 @@ export {
   useTownEngine,
   useTownPack,
   useTownStageFactory,
+  useVideoShelf,
   useWebPageFetcher,
   useWordDictionary,
 } from "./provider.tsx";
@@ -34,3 +39,4 @@ export { useProgressSelector, useWorldSelector } from "./selectors.ts";
 export type { UiSelection } from "./selectors.ts";
 export { useTownStage } from "./town-stage.ts";
 export type { TownStageHandle, UseTownStageProps } from "./town-stage.ts";
+export type { CaptionClient, CaptionFetchResult, IsolatedYouTubeWebViewBridge } from "./video-services.ts";
