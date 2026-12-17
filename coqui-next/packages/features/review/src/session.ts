@@ -271,10 +271,10 @@ export class ReviewSession {
     this.#attempts = 0;
     this.#clearWrong = 0;
     const { item } = entry;
-    // Placement and a word heard in a previous lesson are already encounters, even at n=0.
-    const record = entry.scored ? reviewRecord(this.options.progress, entry.scored.target.recordKey) : null;
-    const guided = Boolean(entry.scored && !entry.again && (!record ||
-      (record.ear.n === 0 && record.ear.etapa <= 1 && !record.ear.presunta && !record.oida)));
+    // An added word already has a scheduled Ear record. Only an unseen word in
+    // explicit practice can be introduced with a hint, never a due review.
+    const guided = Boolean(entry.scored && !entry.again &&
+      !reviewRecord(this.options.progress, entry.scored.target.recordKey));
     this.#publish({
       round: {
         key: ++this.#roundKey, item, target: entry.scored?.target ?? entry.bonusTarget ?? null,
@@ -457,7 +457,7 @@ export class ReviewSession {
     const { progress, clock } = this.options;
     const ear = reviewRecord(progress, target.recordKey)?.ear;
     const ms = Math.max(0, clock.nowMs() - this.#promptEndedAt);
-    const intro = !this.#planner.isDue(target);
+    const intro = this.#snapshot.round?.guided === true || !this.#planner.isDue(target);
     const record = progress.answer(target.recordKey, 'ear', { ok, ms, intro });
     const answer = { target, item, ok, ms, previousStage: ear?.etapa ?? 0, stage: record.etapa };
     this.#publish({ answers: [...this.#snapshot.answers, answer] });

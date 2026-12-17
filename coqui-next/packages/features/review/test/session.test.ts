@@ -48,7 +48,7 @@ describe('review grading with the real progress store', () => {
   });
 
   it('guides a first encounter without a miss, penalty or return', async () => {
-    const { answer, progress, session } = rig({ n: 0, count: 1 });
+    const { answer, progress, session } = rig({ count: 0, override: { review: { only: ['libro'] } } });
     await session.start();
     const { item, target, guided } = current(session);
     if (!target || item.kind !== 'cual') throw new Error('Expected picture round');
@@ -57,12 +57,43 @@ describe('review grading with the real progress store', () => {
     expect(answer).not.toHaveBeenCalled();
     expect(session.getSnapshot().dashes.get(target.word)).toBe('pending');
     session.choose(item.answer);
-    expect(answer.mock.calls).toEqual([[target.recordKey, 'ear', { ok: true, ms: 0, intro: false }]]);
+    expect(answer.mock.calls).toEqual([[target.recordKey, 'ear', { ok: true, ms: 0, intro: true }]]);
     expect(progress.due('ear')).toEqual([]);
     expect(progress.word(target.recordKey)?.ear.fallos).toBe(0);
     session.next();
     expect(session.getSnapshot().screen).toBe('end');
     expect(session.getSnapshot().summary.map(({ ok }) => ok)).toEqual([true]);
+    session.close();
+  });
+
+  it('grades a newly added word unaided and returns a miss three items later without another grade', async () => {
+    const { answer, progress, services } = rig({ count: 0 });
+    for (const word of ['zapato', 'parcha', 'mango', 'china', 'guagua']) {
+      progress.addAddedWord(makeAddedWord({ word, meaning: 'meaning of ' + word, addedAt: START }));
+    }
+    const session = new ReviewSession(services);
+    await session.start();
+    const { item, target, guided } = current(session);
+    if (!target || item.kind !== 'meaning') throw new Error('Expected an added word');
+    expect(guided).toBe(false);
+    session.choose((item.answer + 1) % item.choices.length);
+    expect(current(session).phase).toBe('correcting');
+    expect(progress.word(target.recordKey)?.ear.fallos).toBe(1);
+    correct(session);
+    for (let i = 0; i < 2; i++) {
+      session.next();
+      await open(session);
+      correct(session);
+    }
+    session.next();
+    const back = await open(session);
+    expect(back.again).toBe(true);
+    expect(back.target).toEqual(target);
+    correct(session);
+    expect(answer.mock.calls.filter(([key]) => key === target.recordKey)).toEqual([
+      [target.recordKey, 'ear', { ok: false, ms: 0, intro: false }],
+    ]);
+    expect(session.getSnapshot().dashes.get(target.word)).toBe('wrong');
     session.close();
   });
 
