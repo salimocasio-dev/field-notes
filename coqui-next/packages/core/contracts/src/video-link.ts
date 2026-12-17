@@ -4,7 +4,7 @@
 
 const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
 const PLAYLIST_ID_PATTERN = /^[A-Za-z0-9_-]{13,64}$/;
-const LINK_PATTERN = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#.*)?$/;
+const LINK_PATTERN = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/([^/\\?#]*)([^?#]*)(?:\?([^#]*))?(?:#.*)?$/;
 
 const SHORT_HOSTS: ReadonlySet<string> = new Set(['youtu.be', 'www.youtu.be']);
 const YOUTUBE_HOSTS: ReadonlySet<string> = new Set([
@@ -52,11 +52,17 @@ function parseLink(link: string): ParsedLink | null {
   const port = portStart < 0 ? '' : hostAndPort.slice(portStart + 1);
   if (!/^\d*$/.test(port)) return null;
   const segments: string[] = [];
-  for (const raw of (match[3] ?? '').split('/')) {
+  // A backslash is a path separator in an http(s) address, as the WHATWG URL reads it.
+  for (const raw of (match[3] ?? '').replaceAll('\\', '/').split('/')) {
     if (raw === '') continue;
     const decoded = decode(raw, false);
     if (decoded === null) return null;
-    // Dart filters empty segments after decoding, and a decoded segment is never empty here.
+    // RFC 3986 remove_dot_segments.
+    if (decoded === '.') continue;
+    if (decoded === '..') {
+      segments.pop();
+      continue;
+    }
     segments.push(decoded);
   }
   return { host: host.toLowerCase(), segments, rawQuery: match[4] ?? '' };

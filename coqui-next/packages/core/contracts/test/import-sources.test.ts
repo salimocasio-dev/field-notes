@@ -2,6 +2,7 @@
 // The FetchedWebPage and WebPageFetcher shapes They must stay
 // identical to the copies in coqui-next/packages/core/platform/src/web-page.ts, so a fetcher
 // built there is a WebPageFetcher here and the other way round.
+import { runInNewContext } from 'node:vm';
 import { describe, expect, expectTypeOf, test } from 'vitest';
 import {
   WebPageBlockedError,
@@ -61,7 +62,10 @@ describe('WebPageBlockedError', () => {
     foreign.name = 'WebPageBlockedError';
     expect(isWebPageBlockedError(foreign)).toBe(true);
     expect(isWebPageBlockedError(new Error('offline'))).toBe(false);
-    expect(isWebPageBlockedError({ name: 'WebPageBlockedError' })).toBe(false);
+    expect(isWebPageBlockedError({ name: 'WebPageBlockedError' })).toBe(true);
+    expect(isWebPageBlockedError({ name: 'Other' })).toBe(false);
+    expect(isWebPageBlockedError(runInNewContext("Object.assign(new Error('x'), { name: 'WebPageBlockedError' })"))).toBe(true);
+    expect(isWebPageBlockedError(runInNewContext('({ name: "WebPageBlockedError" })'))).toBe(true);
     expect(isWebPageBlockedError('WebPageBlockedError')).toBe(false);
     expect(isWebPageBlockedError(null)).toBe(false);
     expect(isWebPageBlockedError(undefined)).toBe(false);

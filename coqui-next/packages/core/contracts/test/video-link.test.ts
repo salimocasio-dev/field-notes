@@ -73,6 +73,29 @@ describe('youTubeVideoId', () => {
   });
 });
 
+describe('hosts and separators', () => {
+  const trick = `https://other.example\\@youtube.com/watch?v=${id}&list=${list}`;
+
+  test('a backslash ends the host, so a youtube.com after it is not the host', () => {
+    expect(youTubeVideoId(trick)).toBeNull();
+    expect(youTubePlaylistId(trick)).toBeNull();
+  });
+
+  test('a backslash after the host is a path separator', () => {
+    expect(youTubeVideoId(`https://www.youtube.com\\watch?v=${id}`)).toBe(id);
+    expect(youTubeVideoId(`https://www.youtube.com\\shorts\\${id}`)).toBe(id);
+    expect(youTubePlaylistId(`https://www.youtube.com\\playlist?list=${list}`)).toBe(list);
+  });
+
+  test('dot segments are removed from the path', () => {
+    expect(youTubeVideoId(`https://youtube.com/a/../watch?v=${id}`)).toBe(id);
+    expect(youTubeVideoId(`https://youtube.com/./watch?v=${id}`)).toBe(id);
+    expect(youTubeVideoId(`https://youtube.com/watch/../../watch?v=${id}`)).toBe(id);
+    expect(youTubeVideoId(`https://youtube.com/watch/..?v=${id}`)).toBeNull();
+    expect(youTubePlaylistId(`https://youtube.com/x/../playlist?list=${list}`)).toBe(list);
+  });
+});
+
 describe('isYouTubeVideoId', () => {
   test('is 11 letters, digits, - or _', () => {
     expect(isYouTubeVideoId(id)).toBe(true);

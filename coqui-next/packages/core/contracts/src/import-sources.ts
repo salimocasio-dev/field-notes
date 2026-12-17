@@ -53,11 +53,13 @@ export class WebPageBlockedError extends Error {
   }
 }
 
-/** Whether `err` is a `WebPageBlockedError`, also when it came from another realm (by name). */
+/** Whether `err` is a `WebPageBlockedError`, or any object of that name (it may come from another realm). */
 export function isWebPageBlockedError(err: unknown): err is WebPageBlockedError {
   return (
     err instanceof WebPageBlockedError ||
-    (err instanceof Error && err.name === 'WebPageBlockedError')
+    (typeof err === 'object' &&
+      err !== null &&
+      (err as { readonly name?: unknown }).name === 'WebPageBlockedError')
   );
 }
 
