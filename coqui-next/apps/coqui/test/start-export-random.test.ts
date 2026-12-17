@@ -230,6 +230,7 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     const memory = new MemoryStorage();
     memory.setItem(townKey, encodeSave(makeSave()));
     const browser = fakeBrowser(memory);
+    void browser.books.writeBook('libro', 'a body');
     book(browser, 'book');
     wrapJournal(browser.journal);
     stored = () => Object.fromEntries(memory.values);
@@ -254,6 +255,7 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
   }
   function makePhone() {
     const fake = device('phone', SEED, () => pause('phone write'));
+    void fake.books.writeBook('libro', 'a body');
     book(fake, 'book');
     wrapJournal(fake.journal);
     stored = fake.stored;
@@ -342,15 +344,17 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     return `${how === 0 ? 'heard' : how === 1 ? 'met' : how === 2 ? 'minutes' : 'a day'} ${word}`;
   };
 
+  const fault = (): string => {
+    const name = pick(NAMES);
+    const kindOfFault = pick<FaultKind | null>(['reject', 'drop', 'quota', null]);
+    setFault(RECORDS[name], kindOfFault);
+    return `${name} writes ${kindOfFault ?? 'work again'}`;
+  };
   const actions: (() => string)[] = [
+    fault,
+    fault,
     ...[0, 1, 2, 3].map((how) => () => `A ${record(0, how)}`),
     ...[0, 1, 2, 3].map((how) => () => `B ${record(1, how)}`),
-    () => {
-      const name = pick(NAMES);
-      const fault = pick<FaultKind | null>(['reject', 'drop', 'quota', null]);
-      setFault(RECORDS[name], fault);
-      return `${name} writes ${fault ?? 'work again'}`;
-    },
     () => {
       const run = runOf(1);
       if (!web || run === null) return 'B cannot restore';
