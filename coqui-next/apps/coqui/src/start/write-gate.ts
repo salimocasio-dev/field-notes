@@ -52,11 +52,24 @@ export interface WriteGate {
   /** Whether another tab has changed `key` since this run last knew it. Writes nothing. */
   overtaken(key: string): boolean;
   /**
-   * Asks the storage again for each key that is still `unsaved()`: the newest text asked for, through
-   * the same check as any write, so that what another tab saved since is never written over. Resolves
-   * when those writes have finished, taken or refused. Nothing once the gate is retired.
+   * Asks the storage again for each key that is still `unsaved()` and that `isOwn` accepts: the
+   * newest text asked for, through the same check as any write, so that what another tab saved since
+   * is never written over. A key `isOwn` leaves out is its writer's to ask for again. Resolves when
+   * those writes have finished, taken or refused. Nothing once the gate is retired.
    */
-  rewriteUnsaved(): Promise<void>;
+  rewriteUnsaved(isOwn: (key: string) => boolean): Promise<void>;
+  /**
+   * A phone's cache holds a value as soon as the plugin has answered, so a plugin that dropped a
+   * write still looks as if it had taken it. After the storage has been read again from the device
+   * (`reload`), compares the newest text asked for of each key `isOwn` accepts with what is read now,
+   * and puts every mismatch back into `unsaved()`, with its way to ask again. Such a key stays
+   * unsaved until a later call finds the device holding it. With `readable` false the device could
+   * not be read, and every such key counts as unconfirmed. Returns how many keys are unsaved. A
+   * browser's reads are its storage's own: nothing there is an echo, and this returns 0.
+   */
+  confirmAgainstStorage(isOwn: (key: string) => boolean, readable: boolean): number;
+  /** Whether a key is waiting to be found on the device by `confirmAgainstStorage`. */
+  waitsForDevice(): boolean;
 }
 
 export interface WriteGateOptions {
@@ -86,6 +99,10 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
   >();
   // A phone only: per storage key, the newest text this run asked for. Empty once retired.
   const asked = new Map<string, string | null>();
+  // Per storage key, how to ask again for the newest request. Empty once retired.
+  const redo = new Map<string, () => Promise<void>>();
+  // A phone only: keys the device did not hold when it was read back. They stay unsaved until it does.
+  const suspect = new Set<string>();
   // Per storage key, how to read what is stored now.
   const readers = new Map<string, () => string | null>();
   // No reader: this run never touched the key. Otherwise the value as read counts, null included:
@@ -113,6 +130,8 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
     retired = true;
     unsaved.clear();
     asked.clear();
+    redo.clear();
+    suspect.clear();
   };
 
   const retire = (): void => {
@@ -136,8 +155,10 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
     if (!sharedWithOtherTabs) asked.set(key, text);
     const entry = { text, again };
     unsaved.set(key, entry);
+    redo.set(key, again);
     const settle = (): void => {
-      if (unsaved.get(key) === entry && read() === text) unsaved.delete(key);
+      // A key the device did not hold when it was read back is confirmed by reading it back again.
+      if (unsaved.get(key) === entry && read() === text && !suspect.has(key)) unsaved.delete(key);
     };
     request.then(settle, settle);
     return request;
@@ -267,11 +288,34 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
     unsaved: unsavedNow,
     newest: () => (sharedWithOtherTabs ? unsavedNow() : new Map(asked)),
     overtaken,
-    async rewriteUnsaved() {
-      // The keys are taken first: asking again replaces an entry, and an entry cleared by a write
+    async rewriteUnsaved(isOwn) {
+      // The asks are taken first: asking again replaces an entry, and an entry cleared by a write
       // that finishes at once must not be asked for twice.
-      const again = [...unsaved].filter(([key]) => !overtaken(key)).map(([, entry]) => entry.again);
+      const again = [...unsaved]
+        .filter(([key]) => isOwn(key) && !overtaken(key))
+        .map(([, entry]) => entry.again);
       await Promise.allSettled(again.map((ask) => (retired ? Promise.resolve() : ask())));
+    },
+    waitsForDevice: () => suspect.size > 0,
+    confirmAgainstStorage(isOwn, readable) {
+      if (retired || sharedWithOtherTabs) return 0;
+      let held = 0;
+      for (const [key, text] of asked) {
+        if (!isOwn(key)) continue;
+        const again = redo.get(key);
+        const read = readers.get(key);
+        if (again === undefined || read === undefined) continue;
+        if (readable && read() === text) {
+          // The device holds it: what was asked for is saved.
+          suspect.delete(key);
+          if (unsaved.get(key)?.text === text) unsaved.delete(key);
+          continue;
+        }
+        suspect.add(key);
+        if (unsaved.get(key)?.text !== text) unsaved.set(key, { text, again });
+        held += 1;
+      }
+      return held;
     },
   };
 }

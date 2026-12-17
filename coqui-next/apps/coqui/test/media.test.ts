@@ -450,3 +450,54 @@ describe('the optional packs manager', () => {
     expect(await manager.verify?.(manager.packs[0]?.id ?? '')).toBe(true);
   });
 });
+
+describe('a stored pack of an unknown shape', () => {
+  const extended = makeArchive('town_extended', models);
+  const voices = makeArchive('town_audio', [{ path: 'clips/a.mp3', bytes: bytesOf('a clip') }]);
+  const base = 'https://app.test/';
+
+  const withStored = (broken: unknown) => {
+    const store = new MemoryMediaStore();
+    store.packs.set('town_audio', {
+      id: 'town_audio',
+      archiveBytes: voices.pin.compressedBytes,
+      archiveSha256: voices.pin.sha256,
+      files: voices.pin.files.map((file) => ({ path: file.path, bytes: bytesOf('a clip'), sha256: file.sha256 })),
+    });
+    // What is read from storage is unknown: it is put where the first pack is.
+    store.packs.set('town_extended', broken as never);
+    const manager = createMediaManager({
+      pins: new Map([extended.pin, voices.pin].map((pin) => [pin.id, pin])),
+      store,
+      offer: true,
+      starterBundled: false,
+      base,
+      canUnpack: true,
+      fetchBytes: () => Promise.reject(new Error('none')),
+      createObjectUrl: (_bytes, path) => `blob:${path}`,
+    });
+    return manager;
+  };
+  const good = { archiveBytes: extended.pin.compressedBytes, archiveSha256: extended.pin.sha256 };
+
+  it.each([
+    ['files: null', { id: 'town_extended', ...good, files: null }],
+    ['a file without bytes', { id: 'town_extended', ...good, files: extended.pin.files.map((file) => ({ path: file.path, sha256: file.sha256 })) }],
+    ['a file without a digest', { id: 'town_extended', ...good, files: extended.pin.files.map((file) => ({ path: file.path, bytes: bytesOf('x') })) }],
+    ['a file that is not an object', { id: 'town_extended', ...good, files: [null, 5] }],
+    ['a record that is not an object', 'not a pack'],
+    ['null', null],
+  ])('does not stop the next pack when it holds %s', async (_name, broken) => {
+    const manager = withStored(broken);
+    await expect(manager.open()).resolves.toBeUndefined();
+    expect(manager.urlFor('models/cat.glb')).toBeNull();
+    expect(manager.urlFor('clips/a.mp3')).not.toBeNull();
+    expect(manager.packs.find((pack) => pack.id === 'town_extended')?.status).toBe('available');
+  });
+
+  it('is not verified, and the next pack still is', async () => {
+    const manager = withStored({ id: 'town_extended', ...good, files: null });
+    expect(await manager.verify?.('town_extended')).toBe(false);
+    expect(await manager.verify?.('town_audio')).toBe(true);
+  });
+});

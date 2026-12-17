@@ -64,15 +64,28 @@ function matchesPin(stored: StoredMediaPack, pin: MediaPin): boolean {
   });
 }
 
+/** Whether `value` has the shape of a stored pack: storage hands back whatever was written there. */
+function isStoredPack(value: unknown): value is StoredMediaPack {
+  if (typeof value !== 'object' || value === null) return false;
+  const { files } = value as { files?: unknown };
+  if (!Array.isArray(files)) return false;
+  return files.every((file: unknown) => {
+    if (typeof file !== 'object' || file === null) return false;
+    const { path, sha256, bytes } = file as { path?: unknown; sha256?: unknown; bytes?: unknown };
+    return typeof path === 'string' && typeof sha256 === 'string' && bytes instanceof Uint8Array;
+  });
+}
+
 /**
- * Whether what is stored is the pinned pack: the stored text of each digest and each length first,
- * then the SHA-256 of the real bytes against the pin. The stored digests are only text that any
- * write could have left behind; the bytes are what is served. A digest function that is missing, or
- * a check that throws, is a pack that is not trusted.
+ * Whether what is stored is the pinned pack: the shape of the record first (it is data from
+ * storage, and not trusted to have one), the stored text of each digest and each length next, then
+ * the SHA-256 of the real bytes against the pin. The stored digests are only text that any write
+ * could have left behind; the bytes are what is served. A record of another shape, a digest
+ * function that is missing, or a check that throws, is a pack that is not trusted.
  */
-async function holdsPinnedBytes(stored: StoredMediaPack, pin: MediaPin): Promise<boolean> {
-  if (!matchesPin(stored, pin)) return false;
+async function holdsPinnedBytes(stored: unknown, pin: MediaPin): Promise<boolean> {
   try {
+    if (!isStoredPack(stored) || !matchesPin(stored, pin)) return false;
     const pinned = new Map(pin.files.map((file) => [file.path, file.sha256]));
     for (const file of stored.files) {
       if ((await sha256Hex(file.bytes)) !== pinned.get(file.path)) return false;
@@ -181,7 +194,7 @@ export function createMediaManager(options: MediaManagerOptions): MediaManager {
         if (pin === undefined) continue;
         const stored = await options.store.read(id).catch(() => null);
         if (isDisposed()) return;
-        if (stored === null || !(await holdsPinnedBytes(stored, pin))) continue;
+        if (!isStoredPack(stored) || !(await holdsPinnedBytes(stored, pin))) continue;
         if (isDisposed()) return;
         installed.set(id, hold(stored));
       }
@@ -261,8 +274,8 @@ export function createMediaManager(options: MediaManagerOptions): MediaManager {
     busy.set(id, 'verifying');
     changed();
     try {
-      const stored = await options.store.read(id);
-      const ok = stored !== null && (await holdsPinnedBytes(stored, pin));
+      const stored = await options.store.read(id).catch(() => null);
+      const ok = await holdsPinnedBytes(stored, pin);
       // A pack that fails its check is no longer served, whatever it was before.
       if (!ok && !isDisposed() && installed.delete(id)) retire(id);
       return ok;

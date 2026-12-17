@@ -197,7 +197,7 @@ describe('asking again for what the storage did not take', () => {
     expect(gate.unsaved()).toEqual(new Map([['coqui.a', 'two']]));
 
     refusing.on = false;
-    await gate.rewriteUnsaved();
+    await gate.rewriteUnsaved(() => true);
     expect(values.get('a')).toBe('two');
     expect(gate.unsaved().size).toBe(0);
   });
@@ -210,7 +210,7 @@ describe('asking again for what the storage did not take', () => {
     await tick();
     expect(gate.unsaved()).toEqual(new Map([['coqui.a', null]]));
     refusing.on = false;
-    await gate.rewriteUnsaved();
+    await gate.rewriteUnsaved(() => true);
     expect(values.has('a')).toBe(false);
     expect(gate.unsaved().size).toBe(0);
   });
@@ -221,10 +221,10 @@ describe('asking again for what the storage did not take', () => {
     const gate = createWriteGate({ sharedWithOtherTabs: false, onStale: () => undefined });
     await gate.wrap(store).write('a', 'one').catch(() => undefined);
     await tick();
-    await gate.rewriteUnsaved();
+    await gate.rewriteUnsaved(() => true);
     expect(gate.unsaved()).toEqual(new Map([['coqui.a', 'one']]));
     refusing.on = false;
-    await gate.rewriteUnsaved();
+    await gate.rewriteUnsaved(() => true);
     expect(values.get('a')).toBe('one');
   });
 
@@ -241,7 +241,7 @@ describe('asking again for what the storage did not take', () => {
     values.set('a', 'theirs');
     refusing.on = false;
     const before = writes.length;
-    await gate.rewriteUnsaved();
+    await gate.rewriteUnsaved(() => true);
     expect(writes.length).toBe(before);
     expect(values.get('a')).toBe('theirs');
     expect(gate.unsaved().size).toBe(0);
@@ -254,7 +254,7 @@ describe('asking again for what the storage did not take', () => {
     await gate.wrap(store).write('a', 'one').catch(() => undefined);
     gate.retire();
     refusing.on = false;
-    await gate.rewriteUnsaved();
+    await gate.rewriteUnsaved(() => true);
     expect(values.has('a')).toBe(false);
   });
 
@@ -270,7 +270,7 @@ describe('asking again for what the storage did not take', () => {
       () => new Promise<void>((done) => { letGo = done; }),
       () => true,
     ).catch(() => undefined);
-    const again = gate.rewriteUnsaved();
+    const again = gate.rewriteUnsaved(() => true);
     await tick();
     expect(values.has('a')).toBe(false);
     letGo();
@@ -278,5 +278,122 @@ describe('asking again for what the storage did not take', () => {
     await again;
     // The replace ended the run: its held write is dropped, never laid over what replaced it.
     expect(values.has('a')).toBe(false);
+  });
+});
+
+describe('only the keys asked for are written again', () => {
+  it('leaves a key that is not its own to its writer', async () => {
+    const refusing = { on: true };
+    const { store, values } = plainStore(refusing);
+    const gate = open();
+    const wrapped = gate.wrap(store);
+    await wrapped.write('own', 'one').catch(() => undefined);
+    await wrapped.write('theirs', 'two').catch(() => undefined);
+    await tick();
+    refusing.on = false;
+    await gate.rewriteUnsaved((key) => key === 'coqui.own');
+    expect(values.get('own')).toBe('one');
+    expect(values.has('theirs')).toBe(false);
+    expect(gate.unsaved()).toEqual(new Map([['coqui.theirs', 'two']]));
+  });
+});
+
+describe('a phone that answers without keeping the write', () => {
+  /** A store that says it took each write, keeps it in a cache, and holds on the device what `keeps` says. */
+  function echoing() {
+    const cache = new Map<string, string>();
+    const device = new Map<string, string>();
+    const keeps = { on: false };
+    const store: SpaceOfStorage = {
+      prefix: 'coqui.',
+      read: (key) => cache.get(key) ?? null,
+      keys: () => [...cache.keys()],
+      write: (key, value) => {
+        cache.set(key, value);
+        if (keeps.on) device.set(key, value);
+        return Promise.resolve();
+      },
+      delete: (key) => {
+        cache.delete(key);
+        if (keeps.on) device.delete(key);
+        return Promise.resolve();
+      },
+    };
+    /** What a read of the whole device does: the cache is what the device holds. */
+    const reload = (): void => {
+      cache.clear();
+      for (const [key, value] of device) cache.set(key, value);
+    };
+    return { store, cache, device, keeps, reload };
+  }
+  const own = (key: string): boolean => key === 'coqui.a';
+
+  it('holds a key the device does not have after it is read back, and clears it once it does', async () => {
+    const { store, keeps, reload } = echoing();
+    const gate = open();
+    await gate.wrap(store).write('a', 'one');
+    await tick();
+    // The echo looks saved.
+    expect(gate.unsaved().size).toBe(0);
+    reload();
+    expect(gate.confirmAgainstStorage(own, true)).toBe(1);
+    expect(gate.unsaved()).toEqual(new Map([['coqui.a', 'one']]));
+    expect(gate.waitsForDevice()).toBe(true);
+
+    // Asking again while the device still drops it is no proof.
+    await gate.rewriteUnsaved(own);
+    expect(gate.unsaved()).toEqual(new Map([['coqui.a', 'one']]));
+
+    keeps.on = true;
+    await gate.rewriteUnsaved(own);
+    reload();
+    expect(gate.confirmAgainstStorage(own, true)).toBe(0);
+    expect(gate.unsaved().size).toBe(0);
+    expect(gate.waitsForDevice()).toBe(false);
+  });
+
+  it('counts a delete the device did not keep, and a key that is not its own not at all', async () => {
+    const { store, device, reload } = echoing();
+    device.set('a', 'old');
+    reload();
+    const gate = open();
+    const wrapped = gate.wrap(store);
+    await wrapped.delete('a');
+    await wrapped.write('b', 'two');
+    await tick();
+    reload();
+    expect(gate.confirmAgainstStorage(own, true)).toBe(1);
+    expect(gate.unsaved()).toEqual(new Map([['coqui.a', null]]));
+  });
+
+  it('counts every key it asked for when the device could not be read', async () => {
+    const { store, keeps, reload } = echoing();
+    keeps.on = true;
+    const gate = open();
+    await gate.wrap(store).write('a', 'one');
+    await tick();
+    reload();
+    expect(gate.confirmAgainstStorage(own, false)).toBe(1);
+    expect(gate.unsaved().size).toBe(1);
+    expect(gate.confirmAgainstStorage(own, true)).toBe(0);
+    expect(gate.unsaved().size).toBe(0);
+  });
+
+  it('knows nothing of a browser, whose reads are its storage', async () => {
+    const { store, reload } = echoing();
+    const gate = createWriteGate({ sharedWithOtherTabs: true, onStale: () => undefined });
+    await gate.wrap(store).write('a', 'one');
+    reload();
+    expect(gate.confirmAgainstStorage(own, true)).toBe(0);
+  });
+
+  it('knows nothing once retired', async () => {
+    const { store, reload } = echoing();
+    const gate = open();
+    await gate.wrap(store).write('a', 'one');
+    reload();
+    gate.retire();
+    expect(gate.confirmAgainstStorage(own, true)).toBe(0);
+    expect(gate.waitsForDevice()).toBe(false);
   });
 });
