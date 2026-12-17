@@ -368,9 +368,11 @@ export function buildFamilyHouseBathroomScene(layout?: TownRoomLayout): TownScen
   ];
 
   const interactionAnchors = indexInteractionAnchors([
-    ...props.filter((prop) => prop.walkTo !== null).map((prop) => propAnchor(roomId, prop.id, prop)),
+    ...props
+      .filter((prop) => prop.walkTo !== null && prop.id !== 'bath_vanity_sink')
+      .map((prop) => propAnchor(roomId, prop.id, prop)),
     propAnchor(roomId, 'bathroom_sink', byId(props, 'bath_vanity_sink'), {
-      touchAreaId: null,
+      touchAreaId: 'bathroom_sink',
       itemId: 'item_soap',
       approach: vec3(0.32, 0, -1.78),
       facing: vec3(V_X, 0.96, V_Z + 0.08),
@@ -425,8 +427,8 @@ export function buildFamilyHouseBathroomScene(layout?: TownRoomLayout): TownScen
       interactionAnchors,
       cameraPos: vec3(0, 6.2, 7.8),
       cameraTarget: vec3(0, 0.6, -0.3),
-      estimatedArchitectureTriangles: 2888,
-      estimatedArchitectureDrawCalls: 21,
+      estimatedArchitectureTriangles: 2864,
+      estimatedArchitectureDrawCalls: 20,
     },
     layout,
   );
@@ -466,7 +468,7 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
     },
   ];
   const smallBallCenter = vec3(0.4, 0.18, 0.25);
-  const smallBallApproach = vec3(0.42, 0, -0.35);
+  const smallBallApproach = vec3(0.9, 0, -0.05);
   const props: ScenePropPlacement[] = [
         glbProp({
           id: 'patio_tree_prop',
@@ -623,22 +625,24 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
           id: 'patio_boy_marker',
           touchAreaId: 'ta_fh_patio_boy',
           itemId: 'item_boy',
-          position: vec3(-4.32, 1.42, 0.15),
-          surfaceGroup: 'patio_west_wall',
-          hitBox: box3(-4.4, 1.12, -0.15, -4.24, 1.72, 0.45),
-          walkTo: vec3(-3.35, 0, 0.15),
-          faceTarget: vec3(-4.32, 1.42, 0.15),
+          position: vec3(-0.92, 1.52, -3.52),
+          surfaceGroup: 'patio_north_wall',
+          hitBox: box3FromCenter(-0.92, 1.22, -3.52, 0.56, 0.6, 0.16),
+          walkTo: vec3(-1.32, 0, -1.65),
+          faceTarget: vec3(-0.92, 1.52, -3.52),
         }),
-        ...buildPatioArchitecture(smallBallCenter),
+        ...buildPatioArchitecture(smallBallCenter, smallBallApproach),
   ];
 
   const patioFlower = byId(props, 'patio_flower_prop');
-  const patioSmallBall = byId(props, 'patio_small_ball_sculpt');
+  const patioSmallBall = byId(props, 'patio_ball_small');
   const interactionAnchors = indexInteractionAnchors([
-    ...props.filter((prop) => prop.walkTo !== null).map((prop) => propAnchor(roomId, prop.id, prop)),
+    ...props
+      .filter((prop) => prop.walkTo !== null && prop.id !== 'patio_ball_small')
+      .map((prop) => propAnchor(roomId, prop.id, prop)),
     propAnchor(roomId, 'patio_flowers', patioFlower),
     propAnchor(roomId, 'patio_ball_small', patioSmallBall, {
-      touchAreaId: null,
+      touchAreaId: 'patio_ball_small',
       itemId: 'adj_small',
       approach: smallBallApproach,
       facing: smallBallCenter,

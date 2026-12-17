@@ -496,10 +496,14 @@ describe('Grounding, realistic scale, and support fixtures (#1678)', () => {
     const bathroom = requireRoom('family_house_bathroom');
     const wetPlatform = requireProp(bathroom, 'bath_wet_platform_counter');
     const vanity = requireProp(bathroom, 'bath_vanity_cabinet');
-    for (const id of ['bath_shower_glass_side', 'bath_shower_glass_front']) {
-      expect(requireProp(bathroom, id).bounds3d.minY, `${id} minY`).toBeCloseTo(wetPlatform.bounds3d.maxY, 6);
-    }
+    expect(bathroom.props.some((p) => p.id === 'bath_shower_glass_side')).toBe(false);
+    expect(requireProp(bathroom, 'bath_shower_glass_front').bounds3d.minY).toBeCloseTo(
+      wetPlatform.bounds3d.maxY,
+      6,
+    );
     const vanitySink = requireProp(bathroom, 'bath_vanity_sink');
+    expect(vanitySink.touchAreaId).toBe('bathroom_sink');
+    expect(vanitySink.interactive).toBe(true);
     expect(vanitySink.bounds3d.minY).toBeCloseTo(vanity.bounds3d.maxY, 6);
     expect(centerXZContains(vanity, vanitySink)).toBe(true);
     for (const id of ['bath_wall_mirror', 'bath_sconce_light_l', 'bath_sconce_light_r']) {
@@ -511,10 +515,15 @@ describe('Grounding, realistic scale, and support fixtures (#1678)', () => {
 
     const patio = requireRoom('family_house_patio');
     expect(requireProp(patio, 'patio_friend_marker').displayKind).toBe('architecture');
-    expect(requireProp(patio, 'patio_boy_marker').surfaceGroup).toBe('patio_west_wall');
-    for (const id of ['patio_small_ball_sculpt', 'patio_entry_mat']) {
-      expect(requireProp(patio, id).bounds3d.minY, `${id} minY`).toBe(0);
-    }
+    const boyMarker = requireProp(patio, 'patio_boy_marker');
+    expect(boyMarker.surfaceGroup).toBe('patio_north_wall');
+    expect(boyMarker.bounds3d.maxX - boyMarker.bounds3d.minX).toBeCloseTo(0.56, 6);
+    const smallBall = requireProp(patio, 'patio_ball_small');
+    expect(smallBall.touchAreaId).toBe('patio_ball_small');
+    expect(smallBall.displayKind).toBe('custom_sculpt');
+    expect(smallBall.interactive).toBe(true);
+    expect(smallBall.bounds3d.minY).toBe(0);
+    expect(requireProp(patio, 'patio_entry_mat').bounds3d.minY).toBe(0);
     for (const id of ['patio_festoon_light_1', 'patio_festoon_light_2', 'patio_festoon_light_3']) {
       expect(requireProp(patio, id).surfaceGroup).toBe('patio_north_wall');
     }

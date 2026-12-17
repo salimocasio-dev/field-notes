@@ -88,9 +88,9 @@ export function buildBathroomArchitecture(
   vanityY: number,
   vanityZ: number,
 ): readonly ScenePropPlacement[] {
+  const sinkBox = box3(vanityX - 0.16, vanityY, vanityZ - 0.14, vanityX + 0.16, vanityY + 0.18, vanityZ + 0.16);
   return [
-    staticArch('bath_shower_glass_side', box3(-1.51, 0.15, -2.94, -1.45, 2.12, -1.16)),
-    staticArch('bath_shower_glass_front', box3(-3.22, 0.15, -1.22, -2.32, 2.12, -1.16)),
+    staticArch('bath_shower_glass_front', box3(-3.22, 0.15, -1.22, -2.18, 2.12, -1.16)),
     staticArch(
       'bath_wall_mirror',
       box3(vanityX - 0.57, 1.44, -3.18, vanityX + 0.57, 2.32, -3.1),
@@ -106,23 +106,36 @@ export function buildBathroomArchitecture(
       box3(vanityX + 0.67, 1.7, -3.18, vanityX + 0.81, 2.02, -3.06),
       { surfaceGroup: 'bath_north_wall' },
     ),
-    staticArch(
-      'bath_vanity_sink',
-      box3(vanityX - 0.16, vanityY, vanityZ - 0.14, vanityX + 0.16, vanityY + 0.18, vanityZ + 0.16),
-      { surfaceGroup: 'bath_vanity' },
-    ),
+    archProp({
+      id: 'bath_vanity_sink',
+      touchAreaId: 'bathroom_sink',
+      itemId: null,
+      position: centerBottom(sinkBox),
+      surfaceGroup: 'bath_vanity',
+      hitBox: sinkBox,
+      walkTo: vec3(0.32, 0, -1.78),
+      faceTarget: vec3(vanityX, 0.96, vanityZ + 0.08),
+    }),
     staticArch('bath_woven_mat', box3FromCenter(-2.05, 0, -0.42, 1.15, 0.014, 0.72)),
     staticArch('bath_entry_mat', box3FromCenter(0, 0, 2.74, 1.15, 0.018, 0.5)),
   ];
 }
 
-export function buildPatioArchitecture(smallBallCenter: Vec3): readonly ScenePropPlacement[] {
+export function buildPatioArchitecture(
+  smallBallCenter: Vec3,
+  smallBallApproach: Vec3,
+): readonly ScenePropPlacement[] {
   return [
-    staticArch(
-      'patio_small_ball_sculpt',
-      box3FromCenter(smallBallCenter.x, 0, smallBallCenter.z, 0.36, 0.36, 0.36),
-      { displayKind: 'custom_sculpt', position: smallBallCenter },
-    ),
+    archProp({
+      id: 'patio_ball_small',
+      touchAreaId: 'patio_ball_small',
+      itemId: null,
+      displayKind: 'custom_sculpt',
+      position: smallBallCenter,
+      hitBox: box3FromCenter(smallBallCenter.x, 0, smallBallCenter.z, 0.36, 0.36, 0.36),
+      walkTo: smallBallApproach,
+      faceTarget: smallBallCenter,
+    }),
     staticArch(
       'patio_festoon_light_1',
       box3FromCenter(-1.6, 2.15, -3.48, 0.18, 0.18, 0.18),
