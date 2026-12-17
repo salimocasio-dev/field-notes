@@ -1,0 +1,328 @@
+import {
+  slotForStep,
+  supportsHouseTurns,
+  type TownPack,
+  type TownSave,
+} from '@coqui/contracts';
+import {
+  FAMILY_HOUSE_GRAPH,
+  FAMILY_HOUSE_ROOMS,
+  type FamilyHouseInput,
+  type FamilyHouseStep,
+  type FamilyHouseView,
+} from '@coqui/world';
+
+const FAMILY_HOUSE_FLAG = 'quest.family_house';
+
+export interface FamilyHouseRoomTarget {
+  readonly id: string;
+  readonly itemId: string | null;
+  readonly sceneAnchorPropId?: string;
+  readonly spotKey?: string;
+  readonly offsetX?: number;
+}
+
+export interface FamilyHouseDoorHop {
+  readonly doorId: string;
+  readonly nextRoomId: string;
+}
+
+/**
+ * Computes the shortest sequence of Family House doorway hops from `fromRoomId` to `toRoomId`.
+ * Returns an empty list if already in the target room or unreachable inside `family_house`.
+ */
+export function shortestFamilyHouseDoorPath(
+  pack: TownPack,
+  fromRoomId: string,
+  toRoomId: string,
+): readonly FamilyHouseDoorHop[] {
+  if (fromRoomId === toRoomId) return [];
+  const visited = new Set<string>([fromRoomId]);
+  const queue: { readonly roomId: string; readonly path: readonly FamilyHouseDoorHop[] }[] = [
+    { roomId: fromRoomId, path: [] },
+  ];
+  for (const node of queue) {
+    const doorways = pack.rooms[node.roomId]?.doorways ?? [];
+    for (const door of doorways) {
+      if (door.targetKind !== 'room' || door.targetRoomId === null) continue;
+      if (pack.rooms[door.targetRoomId]?.buildingId !== 'family_house') continue;
+      if (visited.has(door.targetRoomId)) continue;
+      const nextPath: readonly FamilyHouseDoorHop[] = [
+        ...node.path,
+        { doorId: door.id, nextRoomId: door.targetRoomId },
+      ];
+      if (door.targetRoomId === toRoomId) return nextPath;
+      visited.add(door.targetRoomId);
+      queue.push({ roomId: door.targetRoomId, path: nextPath });
+    }
+  }
+  return [];
+}
+
+export interface ScriptedFamilyHouseNpc {
+  readonly npcId: string;
+  readonly spotKey: string;
+}
+
+const TARGET_TO_FAMILY_HOUSE_PROP: Readonly<Record<string, string>> = {
+  ta_fh_front_window: 'porch_shutters',
+  front_window: 'porch_shutters',
+  item_window: 'porch_shutters',
+  ta_fh_front_water: 'porch_table_water',
+  front_water: 'porch_table_water',
+  ta_fh_front_juice: 'porch_table_juice',
+  front_juice: 'porch_table_juice',
+  ta_fh_front_drinking_glass: 'porch_chair_empty_glass',
+  front_drinking_glass: 'porch_chair_empty_glass',
+  ta_fh_front_chair: 'porch_chair_kid',
+  front_chair_1: 'porch_chair_kid',
+  ta_fh_front_chair_2: 'porch_chair_mama',
+  front_chair_2: 'porch_chair_mama',
+  front_bistro_table: 'porch_side_table',
+  decor_porch_plant: 'plant_big_planter',
+  decor_street_planter_l: 'plant_small_pot_1',
+  decor_street_planter_r: 'plant_small_pot_2',
+  ta_fh_living_table: 'living_table',
+  living_coffee_table_prop: 'living_table',
+  ta_fh_living_chair: 'living_chair',
+  living_chair_prop: 'living_chair',
+  ta_fh_living_sofa: 'living_sofa',
+  living_sofa_prop: 'living_sofa',
+  ta_fh_kitchen_banana: 'kitchen_guineo',
+  kitchen_banana: 'kitchen_guineo',
+  ta_fh_patio_flower: 'patio_flowers',
+  patio_flower_prop: 'patio_flowers',
+  ta_fh_patio_ball: 'patio_ball_big',
+  ta_fh_bathroom_soap: 'bathroom_sink',
+  ta_fh_bathroom_shower: 'bathroom_sink',
+  bath_vanity_cabinet: 'bathroom_sink',
+  ta_fh_bedroom_bed: 'bedroom_bed',
+  bedroom_bed_prop: 'bedroom_bed',
+};
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function readHouseScriptState(
+  worldFlags: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> {
+  const raw = worldFlags[FAMILY_HOUSE_FLAG];
+  if (!isRecord(raw)) return {};
+  return isRecord(raw['scriptState']) ? raw['scriptState'] : {};
+}
+
+/**
+ * Maps a rendered scene `touchAreaId`, `prop.id`, or `itemId` to the canonical `FamilyHouseInput`
+ * expected by `FAMILY_HOUSE_GRAPH`.
+ */
+export function resolveFamilyHouseTargetInput(
+  roomId: string | null,
+  targetId: string,
+  itemId?: string | null,
+): FamilyHouseInput {
+  if (
+    roomId === FAMILY_HOUSE_ROOMS.front &&
+    (targetId === 'ta_fh_front_door' || targetId === 'door_to_living' || itemId === 'item_door')
+  ) {
+    return { kind: 'door', id: 'door_to_living' };
+  }
+  const mappedById = TARGET_TO_FAMILY_HOUSE_PROP[targetId];
+  if (mappedById !== undefined) {
+    return { kind: 'prop', id: mappedById };
+  }
+  if (itemId != null) {
+    const mappedByItem = TARGET_TO_FAMILY_HOUSE_PROP[itemId];
+    if (mappedByItem !== undefined) {
+      return { kind: 'prop', id: mappedByItem };
+    }
+  }
+  return { kind: 'prop', id: targetId };
+}
+
+/**
+ * Exposes scripted Family House props that do not have a dedicated touchArea in the base room JSON
+ * so 3D stage snapshots, accessible room target lists, and fatal-error fallbacks can all tap them.
+ */
+export function extraFamilyHouseRoomTargets(
+  roomId: string | null,
+  familyHouse: FamilyHouseView | null,
+  worldFlags: Readonly<Record<string, unknown>>,
+): readonly FamilyHouseRoomTarget[] {
+  if (familyHouse === null || roomId === null) return [];
+  const script = readHouseScriptState(worldFlags);
+  switch (roomId) {
+    case FAMILY_HOUSE_ROOMS.front: {
+      const targets: FamilyHouseRoomTarget[] = [
+        { id: 'porch_side_table', itemId: 'item_table', sceneAnchorPropId: 'front_bistro_table' },
+        { id: 'plant_big_planter', itemId: 'adj_big', sceneAnchorPropId: 'decor_porch_plant' },
+        {
+          id: 'plant_small_pot_1',
+          itemId: 'adj_small',
+          sceneAnchorPropId: 'decor_street_planter_l',
+        },
+        {
+          id: 'plant_small_pot_2',
+          itemId: 'adj_small',
+          sceneAnchorPropId: 'decor_street_planter_r',
+        },
+      ];
+      if (script['porchUmbrella'] === 'on_chair' || familyHouse.step === 'q14CheckVaso') {
+        targets.push({
+          id: 'porch_umbrella',
+          itemId: null,
+          sceneAnchorPropId: 'front_chair_1',
+        });
+      }
+      return targets;
+    }
+    case FAMILY_HOUSE_ROOMS.living:
+      if (script['livingEmptyGlass'] === 'on_sofa' || familyHouse.step === 'q11NeedMessy') {
+        return [
+          {
+            id: 'living_empty_glass',
+            itemId: 'item_drinking_glass',
+            sceneAnchorPropId: 'living_sofa_prop',
+          },
+        ];
+      }
+      return [];
+    case FAMILY_HOUSE_ROOMS.patio:
+      return [
+        {
+          id: 'patio_ball_small',
+          itemId: 'adj_small',
+          sceneAnchorPropId: 'patio_ball_big',
+          offsetX: 0.65,
+        },
+      ];
+    case FAMILY_HOUSE_ROOMS.bathroom:
+      return [
+        {
+          id: 'bathroom_sink',
+          itemId: 'item_soap',
+          spotKey: 'sink',
+          sceneAnchorPropId: 'bath_vanity_cabinet',
+        },
+      ];
+    default:
+      return [];
+  }
+}
+
+function stepMentionsNpc(step: FamilyHouseStep, npcId: string): boolean {
+  const spec = FAMILY_HOUSE_GRAPH[step];
+  const inEdges = spec.edges.some(
+    (edge) => edge.on.kind === 'npc' && edge.on.ids.includes(npcId),
+  );
+  if (inEdges) return true;
+  return (
+    spec.wrong?.some((entry) => entry.on.kind === 'npc' && entry.on.ids.includes(npcId)) === true
+  );
+}
+
+/**
+ * Computes scripted Family House NPC placements from `quest.family_house.scriptState` and the
+ * active quest step so story cast members (e.g. Abuela at the window on Day 1, Papi, Sofía) are
+ * present and actionable in both the 3D stage and accessible room HUD.
+ */
+export function scriptedFamilyHouseNpcs(
+  roomId: string | null,
+  familyHouse: FamilyHouseView | null,
+  worldFlags: Readonly<Record<string, unknown>>,
+): readonly ScriptedFamilyHouseNpc[] {
+  if (familyHouse === null || roomId === null) return [];
+  const script = readHouseScriptState(worldFlags);
+  const npcs: ScriptedFamilyHouseNpc[] = [];
+  const step = familyHouse.step;
+
+  if (roomId === FAMILY_HOUSE_ROOMS.front) {
+    npcs.push({ npcId: 'mama', spotKey: 'mama_spot' });
+    const abuelaAt = script['abuelaAt'];
+    if (abuelaAt === 'at_window') {
+      npcs.push({ npcId: 'abuela', spotKey: 'abuela_window_a1' });
+    } else if (abuelaAt === 'porch') {
+      npcs.push({ npcId: 'abuela', spotKey: 'abuela_door_a2' });
+    } else if (stepMentionsNpc(step, 'abuela')) {
+      npcs.push({ npcId: 'abuela', spotKey: 'abuela_window_a1' });
+    }
+    if (script['papaAt'] === 'at_window' || stepMentionsNpc(step, 'papa')) {
+      npcs.push({ npcId: 'papa', spotKey: 'abuela_window_a1' });
+    }
+    return npcs;
+  }
+
+  if (roomId === FAMILY_HOUSE_ROOMS.living) {
+    npcs.push({ npcId: 'mama', spotKey: 'mama_spot' });
+    if (
+      script['papaAt'] === 'inside' ||
+      script['papaLivingSeatId'] != null ||
+      stepMentionsNpc(step, 'papa')
+    ) {
+      npcs.push({ npcId: 'papa', spotKey: 'papa' });
+    }
+    return npcs;
+  }
+
+  if (roomId === FAMILY_HOUSE_ROOMS.kitchen) {
+    npcs.push({ npcId: 'mama', spotKey: 'mama_spot' });
+    if (
+      script['abuelaAt'] === 'kitchen' ||
+      script['abuelaKitchenSeated'] === true ||
+      step.startsWith('q9') ||
+      step.startsWith('q13') ||
+      stepMentionsNpc(step, 'abuela')
+    ) {
+      npcs.push({ npcId: 'abuela', spotKey: 'abuela' });
+    }
+    return npcs;
+  }
+
+  if (roomId === FAMILY_HOUSE_ROOMS.patio) {
+    npcs.push({ npcId: 'mama', spotKey: 'mama_spot' });
+    if (step.startsWith('q12') || stepMentionsNpc(step, 'hermana')) {
+      npcs.push({ npcId: 'hermana', spotKey: 'hermana' });
+    }
+    return npcs;
+  }
+
+  return npcs;
+}
+
+/**
+ * Determines whether a handled Family House speech turn actually accepted the learner's answer
+ * versus recording a miss, redirect, or assisted close-out (including second-miss assisted plain
+ * turns on later steps beyond `q0SayMami`).
+ */
+export function wasFamilyHouseSpeechAccepted(
+  pack: TownPack,
+  beforeStep: FamilyHouseStep,
+  beforeSave: TownSave,
+  afterSave: TownSave,
+): boolean {
+  const before = readHouseScriptState(beforeSave.worldFlags);
+  const after = readHouseScriptState(afterSave.worldFlags);
+  const beforeMisses = typeof before['turnMissCount'] === 'number' ? before['turnMissCount'] : 0;
+  const afterMisses = typeof after['turnMissCount'] === 'number' ? after['turnMissCount'] : 0;
+  const beforeRedirect = before['turnRedirectUsed'] === true;
+  const afterRedirect = after['turnRedirectUsed'] === true;
+  const beforeClosed = before['houseSpeechClosed'] === true;
+  const afterClosed = after['houseSpeechClosed'] === true;
+  const afterBeats = Array.isArray(after['headlessBeats']) ? after['headlessBeats'] : [];
+  const firstBeat = typeof afterBeats[0] === 'string' ? afterBeats[0] : null;
+  const slot =
+    supportsHouseTurns(pack) && pack.houseTurns !== null
+      ? slotForStep(pack.houseTurns, beforeStep)
+      : null;
+  const assistedModelBeat = slot?.modelLineKeys['plain'] ?? null;
+  const isMissOrAssist =
+    afterMisses > beforeMisses ||
+    (afterRedirect && !beforeRedirect) ||
+    (afterClosed && !beforeClosed) ||
+    after['headlessPhase'] === 'turn' ||
+    firstBeat === 'q00_1_h1' ||
+    firstBeat === 'q00_1_h2' ||
+    firstBeat === 'q00_runtime_ahora_tu' ||
+    (assistedModelBeat !== null && firstBeat === assistedModelBeat);
+  return !isMissOrAssist;
+}
