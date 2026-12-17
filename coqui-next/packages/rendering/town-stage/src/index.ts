@@ -14,6 +14,17 @@ export {
 } from './animal-motion.ts';
 export { GuideBeacon, TapPulseRing } from './beacon.ts';
 export {
+  centerGeometryForMesh,
+  deinterleaveBufferGeometry,
+  deserializeMeshBvh,
+  disposeGeometryBoundsTree,
+  hasInterleavedAttributes,
+  installMeshBvhExtensions,
+  prepareMeshForBvh,
+  serializeMeshBvh,
+  verifyMeshBvhCompliance,
+} from './bvh-raycast.ts';
+export {
   shortestAngleDiff,
   suggestCornerForPlayer,
   TownCameraController,
@@ -26,6 +37,23 @@ export {
   DisposableRegistry,
   disposeTextureSafely,
 } from './materials.ts';
+export {
+  buildNavMeshFromDescriptor,
+  type ComposedRoomInput,
+  createStageQueryFilter,
+  NAV_AREA_DOOR_LOCKED,
+  NAV_AREA_DOOR_OPEN,
+  NAV_AREA_WALKABLE,
+  NAV_FLAG_DOOR_LOCKED,
+  NAV_FLAG_DOOR_OPEN,
+  NAV_FLAG_WALKABLE,
+  type NavMoveResult,
+  type NavPathResult,
+  type NavWaypoint,
+  parseBakedNavMesh,
+  RoomNavController,
+  type StageNavPortal,
+} from './nav-locomotion.ts';
 export {
   type CutawayWallEntry,
   type CutawayWallSide,
@@ -85,6 +113,18 @@ export {
 } from './room-builder.ts';
 export { SfxEngine } from './sfx-engine.ts';
 export {
+  DEFAULT_DOOR_PROXIMITY_RADIUS,
+  DEFAULT_FLOOR_HEIGHT,
+  DEFAULT_NPC_PROXIMITY_RADIUS,
+  DEFAULT_PROP_PROXIMITY_RADIUS,
+  FloorPartitionedSpatialIndex,
+  resolveFloorIndex,
+  type SpatialTriggerEntry,
+  type SpatialTriggerKind,
+  type SpatialTriggerShape,
+  type StageSpatialTriggerEvent,
+} from './spatial-index.ts';
+export {
   buildProceduralPropVisual,
   type ColoredGeometryPart,
   mergeColoredParts,
@@ -103,6 +143,7 @@ export {
   type StageBudgetStats,
   type StageCameraConfig,
   type StageCameraState,
+  type StageCameraZoneSpec,
   type StageElevationZone,
   type StageFloorSpaceMapping,
   type StageLayoutAuditResult,

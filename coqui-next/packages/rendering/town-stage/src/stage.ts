@@ -1,5 +1,6 @@
 import {
   MOBILE_TOWN_STAGE_QUALITY,
+  type SpatialRoom,
   type TownPoint,
   type TownStageCommand,
   type TownStageEvent,
@@ -11,32 +12,24 @@ import {
   type TownStageViewport,
   validateTownStageSnapshot,
 } from '@coqui/contracts';
+import type { NavMesh } from 'navcat';
 import * as THREE from 'three';
 import type { AnimalPropStateSnapshot } from './animal-motion.ts';
 import { GuideBeacon, TapPulseRing } from './beacon.ts';
-import { shortestAngleDiff, TownCameraController } from './camera.ts';
+import { installMeshBvhExtensions } from './bvh-raycast.ts';
+import { TownCameraController } from './camera.ts';
 import { GlbAssetLoader } from './glb-loader.ts';
 import {
-  createBackdropTexture,
   DisposableRegistry,
-  releaseObjectTreeGpuResources,
 } from './materials.ts';
+import type { RoomNavController } from './nav-locomotion.ts';
 import { OcclusionManager } from './occlusion.ts';
-import { resolveAtmosphereLighting } from './palette.ts';
-import {
-  auditRoomLayout,
-  AVATAR_RADIUS,
-  findPath,
-  pointBlocked,
-  snapPointToWalkable,
-} from './pathfinding.ts';
 import {
   layoutPointToWorld,
   pickTargetAtScreenPos,
   projectTargetToScreen,
 } from './raycast.ts';
 import {
-  resetCharacterToIdle,
   updateCharacterAnimation,
   updateNpcHeadLook,
 } from './rigging.ts';
@@ -47,20 +40,34 @@ import {
 } from './room-builder.ts';
 import { SfxEngine } from './sfx-engine.ts';
 import {
+  FloorPartitionedSpatialIndex,
+  type SpatialTriggerEntry,
+} from './spatial-index.ts';
+import {
   type ActorState,
   AdaptiveDprController,
+  advanceActorWalkOnNavMesh,
+  applyStageLighting,
+  auditStageSceneLayout,
   collectSceneAssetIds,
+  configureStageNavAndSpatialIndex,
   createDefaultWebgl2Renderer,
   disposeBuiltAnimals,
+  disposeStageVisualObjects,
   type DynamicItemEntry,
+  evaluateStageSpatialTriggers,
+  executeActorWalkCommand,
   measureStageRigDiagnostics,
   reconcileActorsState,
   reconcileDoorwaysState,
   reconcileItemsState,
+  rejectAllActorWalks,
+  releaseStageLostContextGpuResources,
   resetBuiltAnimalsToRest,
   resolveStageCameraInputs,
   resolveStageTargetWorldPos,
   settleActiveWalksState,
+  syncStageLockedDoorIds,
   updateBuiltAnimals,
 } from './stage-helpers.ts';
 import {
@@ -140,6 +147,9 @@ export class ThreeTownStage implements ThreeTownStageController {
   private roomRegistry: DisposableRegistry | null = null;
   private builtScene: BuiltScene | null = null;
   private currentDescriptor: StageSceneDescriptor | null = null;
+  private navController: RoomNavController | null = null;
+  private readonly spatialIndex = new FloorPartitionedSpatialIndex();
+  private readonly lockedDoorIds = new Set<string>();
   private readonly actors = new Map<string, ActorState>();
   private readonly dynamicItems = new Map<string, DynamicItemEntry>();
   private sceneMissing = false;
@@ -197,10 +207,16 @@ export class ThreeTownStage implements ThreeTownStageController {
       loadGltf: config.loadGltf,
     });
     this.sfxEngine = config.sfxEnabled ? new SfxEngine() : null;
+    if (config.lockedDoorIds) {
+      for (const id of config.lockedDoorIds) {
+        this.lockedDoorIds.add(id);
+      }
+    }
   }
 
   async initialize(): Promise<void> {
     if (this.disposed) return;
+    installMeshBvhExtensions();
 
     const canvas = document.createElement('canvas');
     canvas.style.width = '100%';
@@ -326,33 +342,15 @@ export class ThreeTownStage implements ThreeTownStageController {
   };
 
   private releaseLostContextGpuResources(): void {
-    const visited = new Set<object>();
-    if (this.scene && this.scene.background instanceof THREE.Texture) {
-      visited.add(this.scene.background);
-      this.scene.background.dispose();
-      this.scene.background = null;
-    }
-    this.backdropRegistry?.disposeAll();
+    releaseStageLostContextGpuResources({
+      scene: this.scene,
+      backdropRegistry: this.backdropRegistry,
+      roomRegistry: this.roomRegistry,
+      actors: this.actors,
+      dynamicItems: this.dynamicItems,
+      glbLoader: this.glbLoader,
+    });
     this.backdropRegistry = null;
-    if (
-      this.scene &&
-      this.scene.environment instanceof THREE.Texture &&
-      !visited.has(this.scene.environment)
-    ) {
-      visited.add(this.scene.environment);
-      this.scene.environment.dispose();
-    }
-    if (this.scene) {
-      releaseObjectTreeGpuResources(this.scene, visited);
-    }
-    this.roomRegistry?.releaseGpuResources(visited);
-    for (const actor of this.actors.values()) {
-      actor.registry.releaseGpuResources(visited);
-    }
-    for (const item of this.dynamicItems.values()) {
-      item.registry.releaseGpuResources(visited);
-    }
-    this.glbLoader.releaseGpuResources(visited);
   }
 
   private readonly handleContextLost = (event: Event): void => {
@@ -533,6 +531,21 @@ export class ThreeTownStage implements ThreeTownStageController {
 
     this.rejectAllActiveWalks('unreachable');
 
+    let resolvedNavMesh: NavMesh | string | null = null;
+    if (this.config.navMeshResolver) {
+      resolvedNavMesh = await this.config.navMeshResolver(descriptor.id);
+      if (this.disposed || myLoadGen !== this.sceneLoadGen) {
+        return false;
+      }
+    }
+    let resolvedSpatialRoom: SpatialRoom | null = null;
+    if (this.config.spatialRoomResolver) {
+      resolvedSpatialRoom = await this.config.spatialRoomResolver(descriptor.id);
+      if (this.disposed || myLoadGen !== this.sceneLoadGen) {
+        return false;
+      }
+    }
+
     const assetIds = collectSceneAssetIds(descriptor, snapshot);
     if (assetIds.length > 0 && this.shouldPreloadGlbs()) {
       await this.glbLoader.preload(assetIds, (assetId, error) => {
@@ -573,6 +586,14 @@ export class ThreeTownStage implements ThreeTownStageController {
     this.builtScene = built;
     this.scene.add(built.group);
 
+    this.navController = configureStageNavAndSpatialIndex(
+      descriptor,
+      resolvedNavMesh,
+      resolvedSpatialRoom,
+      this.lockedDoorIds,
+      this.spatialIndex,
+    );
+
     this.occlusionManager.configureRoom(
       {
         x: (descriptor.walkBounds.minX + descriptor.walkBounds.maxX) * 0.5,
@@ -596,6 +617,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (missingAssetIds.length > 0 && this.shouldPreloadGlbs()) {
       void this.preloadMissingActorAssets(missingAssetIds, myLoadGen, latestSnapshot.sceneId);
     }
+    this.evaluateSpatialTriggers(this.isReducedMotion());
     this.syncCamera(true);
     this.updateOcclusion();
 
@@ -637,6 +659,8 @@ export class ThreeTownStage implements ThreeTownStageController {
     }
     this.builtScene = null;
     this.currentDescriptor = null;
+    this.navController = null;
+    this.spatialIndex.clear();
 
     this.roomRegistry?.disposeAll();
     this.roomRegistry = null;
@@ -658,31 +682,15 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   private applyLighting(): void {
     if (!this.scene || !this.currentDescriptor) return;
-    const lighting = resolveAtmosphereLighting(
-      this.currentDescriptor.shell.atmosphere,
+    this.backdropRegistry = applyStageLighting(
+      this.scene,
+      this.currentDescriptor,
       this.snapshot.timeBlock,
+      this.hemiLight,
+      this.keyLight,
+      this.fillLight,
+      this.backdropRegistry,
     );
-
-    if (this.hemiLight) {
-      this.hemiLight.color.copy(lighting.hemiSky);
-      this.hemiLight.groundColor.copy(lighting.hemiGround);
-      this.hemiLight.intensity = lighting.hemiIntensity;
-    }
-    if (this.keyLight) {
-      this.keyLight.color.copy(lighting.keyColor);
-      this.keyLight.intensity = lighting.keyIntensity;
-    }
-    if (this.fillLight) {
-      this.fillLight.color.copy(lighting.fillColor);
-      this.fillLight.intensity = lighting.fillIntensity;
-    }
-
-    this.backdropRegistry?.disposeAll();
-    const bgReg = new DisposableRegistry();
-    this.backdropRegistry = bgReg;
-    const tex = createBackdropTexture(lighting.backdropTop, lighting.backdropBottom, bgReg);
-    this.scene.background = tex ?? lighting.backdropTop.clone();
-    this.scene.fog = lighting.isExterior ? new THREE.Fog(lighting.fogColor, 20, 52) : null;
   }
 
   private reconcileAll(snapshot: TownStageSnapshot): { readonly missingAssetIds: readonly string[] } {
@@ -756,6 +764,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (this.isReducedMotion()) {
       this.settleActiveWalksForReducedMotion();
     }
+    this.evaluateSpatialTriggers(this.isReducedMotion());
     this.syncCamera(this.isReducedMotion());
     this.updateOcclusion();
     this.renderNow();
@@ -873,70 +882,32 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.emit({ type: 'rejected', requestId, reason: 'unknownActor' });
       return;
     }
-    if (!Number.isFinite(to.x) || !Number.isFinite(to.y) || !this.currentDescriptor || !this.builtScene) {
-      this.emit({ type: 'rejected', requestId, reason: 'unreachable' });
-      return;
-    }
-
-    const goalXZ = layoutPointToWorld(this.currentDescriptor.floorSpace, to, 0);
-    const goalWorld: StageVec3 = {
-      x: goalXZ.x,
-      y: this.builtScene.getFloorY(goalXZ.x, goalXZ.z),
-      z: goalXZ.z,
-    };
-
-    let start: StageVec3 = { ...actor.position };
     if (
-      pointBlocked(
-        start.x,
-        start.z,
-        this.currentDescriptor.walkBounds,
-        this.currentDescriptor.obstacles,
-        AVATAR_RADIUS,
-      )
+      !Number.isFinite(to.x) ||
+      !Number.isFinite(to.y) ||
+      !this.currentDescriptor ||
+      !this.builtScene ||
+      !this.navController
     ) {
-      const nudged = snapPointToWalkable(
-        start,
-        this.currentDescriptor.walkBounds,
-        this.currentDescriptor.obstacles,
-        0.35,
-      );
-      if (!nudged) {
-        this.emit({ type: 'rejected', requestId, reason: 'unreachable' });
-        return;
-      }
-      start = nudged;
-    }
-
-    const path = findPath(
-      start,
-      goalWorld,
-      this.currentDescriptor.walkBounds,
-      this.currentDescriptor.obstacles,
-    );
-    if (!path.reachable || path.points.length === 0) {
       this.emit({ type: 'rejected', requestId, reason: 'unreachable' });
       return;
     }
 
-    if (actor.activeWalkRequestId !== null) {
-      const prevId = actor.activeWalkRequestId;
-      actor.activeWalkRequestId = null;
-      actor.walkQueue = [];
-      this.emit({ type: 'rejected', requestId: prevId, reason: 'unreachable' });
-    }
-
-    if (this.isReducedMotion()) {
-      const dx = goalWorld.x - actor.position.x;
-      const dz = goalWorld.z - actor.position.z;
-      if (Math.hypot(dx, dz) > 0.02) {
-        actor.yaw = Math.atan2(dx, dz);
-      }
-      actor.position = goalWorld;
-      actor.rig.root.position.set(goalWorld.x, goalWorld.y, goalWorld.z);
-      actor.rig.root.rotation.y = actor.yaw;
-      resetCharacterToIdle(actor.rig);
-      if (actor.kind === 'player') {
+    const result = executeActorWalkCommand({
+      requestId,
+      actor,
+      to,
+      descriptor: this.currentDescriptor,
+      builtScene: this.builtScene,
+      navController: this.navController,
+      reducedMotion: this.isReducedMotion(),
+      onReject: (id, reason) => {
+        this.emit({ type: 'rejected', requestId: id, reason });
+      },
+    });
+    if (result.outcome === 'completed_reduced') {
+      const hasZoneCorner = this.evaluateSpatialTriggers(true);
+      if (actor.kind === 'player' && !hasZoneCorner) {
         this.cameraController.evaluateAutoCorner(
           actor.position,
           this.currentDescriptor.walkBounds,
@@ -949,22 +920,15 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.emit({ type: 'completed', requestId });
       return;
     }
-
-    actor.walkQueue = [...path.points];
-    actor.activeWalkRequestId = requestId;
-    actor.footstepTimer = 0.2;
-    this.scheduleLoopIfNeeded();
+    if (result.outcome === 'queued') {
+      this.scheduleLoopIfNeeded();
+    }
   }
 
   private rejectAllActiveWalks(reason: 'unreachable' | 'disposed'): void {
-    for (const actor of this.actors.values()) {
-      if (actor.activeWalkRequestId !== null) {
-        const id = actor.activeWalkRequestId;
-        actor.activeWalkRequestId = null;
-        actor.walkQueue = [];
-        this.emit({ type: 'rejected', requestId: id, reason });
-      }
-    }
+    rejectAllActorWalks(this.actors, reason, (id, why) => {
+      this.emit({ type: 'rejected', requestId: id, reason: why });
+    });
   }
 
   private resolveTargetWorldPos(target: TownStageTarget): StageVec3 | null {
@@ -1111,47 +1075,19 @@ export class ThreeTownStage implements ThreeTownStageController {
     }
     const completedWalks: { actor: ActorState; requestId: string }[] = [];
 
+    const built = this.builtScene;
     for (const actor of this.actors.values()) {
       let isWalking = false;
       if (actor.walkQueue.length > 0 && !reduced) {
-        let rem = Math.min(0.25, simDt);
-        while (rem > 1e-5 && actor.walkQueue.length > 0) {
-          const subDt = Math.min(0.05, rem);
-          rem -= subDt;
-          const nextPt = actor.walkQueue[0];
-          if (!nextPt) break;
-          const dx = nextPt.x - actor.position.x;
-          const dz = nextPt.z - actor.position.z;
-          const dist = Math.hypot(dx, dz);
-          const stepDist = 2.65 * subDt;
-
-          if (dist <= stepDist + 0.03) {
-            actor.position = {
-              x: nextPt.x,
-              y: this.builtScene.getFloorY(nextPt.x, nextPt.z),
-              z: nextPt.z,
-            };
-            actor.walkQueue.shift();
-          } else {
-            const nx = actor.position.x + (dx / dist) * stepDist;
-            const nz = actor.position.z + (dz / dist) * stepDist;
-            actor.position = {
-              x: nx,
-              y: this.builtScene.getFloorY(nx, nz),
-              z: nz,
-            };
-            const desiredYaw = Math.atan2(dx, dz);
-            actor.yaw += shortestAngleDiff(actor.yaw, desiredYaw) * Math.min(1, subDt * 14);
-          }
-
-          isWalking = true;
-          actor.footstepTimer += subDt;
-          if (actor.footstepTimer >= 0.34) {
-            actor.footstepTimer -= 0.34;
+        isWalking = advanceActorWalkOnNavMesh(
+          actor,
+          this.navController,
+          (wx, wz) => built.getFloorY(wx, wz),
+          simDt,
+          () => {
             this.sfxEngine?.playFootstep();
-          }
-        }
-
+          },
+        );
         if (actor.walkQueue.length === 0 && actor.activeWalkRequestId !== null) {
           const reqId = actor.activeWalkRequestId;
           actor.activeWalkRequestId = null;
@@ -1191,8 +1127,10 @@ export class ThreeTownStage implements ThreeTownStageController {
     this.beacon?.update(this.elapsedSec, reduced);
     this.pulseRing?.update(simDt);
 
+    const hasZoneCorner = this.evaluateSpatialTriggers(reduced);
+
     for (const done of completedWalks) {
-      if (done.actor.kind === 'player') {
+      if (done.actor.kind === 'player' && !hasZoneCorner) {
         this.cameraController.evaluateAutoCorner(
           done.actor.position,
           this.currentDescriptor.walkBounds,
@@ -1277,55 +1215,49 @@ export class ThreeTownStage implements ThreeTownStageController {
     return this.cameraController.getState();
   }
 
+  private refreshCameraView(): void {
+    this.syncCamera(this.isReducedMotion());
+    this.updateOcclusion();
+    this.renderNow();
+  }
+
   setCorner(corner: TownRoomCorner, pin = true): void {
     if (this.disposed) return;
     if (this.cameraController.setCorner(corner, pin, this.isReducedMotion())) {
-      this.syncCamera(this.isReducedMotion());
-      this.updateOcclusion();
-      this.renderNow();
+      this.refreshCameraView();
     }
   }
 
   cycleCorner(step: 1 | -1 = 1): void {
     if (this.disposed) return;
     this.cameraController.cycleCorner(step, this.isReducedMotion());
-    this.syncCamera(this.isReducedMotion());
-    this.updateOcclusion();
-    this.renderNow();
+    this.refreshCameraView();
   }
 
   setZoomStep(step: TownStageZoomStep, pin = true): void {
     if (this.disposed) return;
     if (this.cameraController.setZoomStep(step, pin)) {
-      this.syncCamera(this.isReducedMotion());
-      this.updateOcclusion();
-      this.renderNow();
+      this.refreshCameraView();
     }
   }
 
   toggleZoomStep(): void {
     if (this.disposed) return;
     this.cameraController.toggleZoomStep();
-    this.syncCamera(this.isReducedMotion());
-    this.updateOcclusion();
-    this.renderNow();
+    this.refreshCameraView();
   }
 
   setTurnMode(mode: TownStageTurnMode): void {
     this.cameraController.setTurnMode(mode);
     if (!this.disposed) {
-      this.syncCamera(this.isReducedMotion());
-      this.updateOcclusion();
-      this.renderNow();
+      this.refreshCameraView();
     }
   }
 
   setFreeOrbitEnabled(enabled: boolean): void {
     this.cameraController.setFreeOrbitEnabled(enabled);
     if (!this.disposed) {
-      this.syncCamera(this.isReducedMotion());
-      this.updateOcclusion();
-      this.renderNow();
+      this.refreshCameraView();
     }
   }
 
@@ -1389,22 +1321,57 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (this.disposed || !this.currentDescriptor || !this.builtScene) {
       return { ok: false, issues: ['Stage has no active scene.'] };
     }
-    const walkTargets: { readonly id: string; readonly walkTo: StageVec3 }[] = [];
-    for (const dw of this.currentDescriptor.doorways) {
-      walkTargets.push({ id: dw.id, walkTo: dw.walkTo });
-    }
-    for (const prop of this.currentDescriptor.props) {
-      if (prop.walkTo) {
-        walkTargets.push({ id: prop.id, walkTo: prop.walkTo });
-      }
-    }
-    return auditRoomLayout(
-      this.currentDescriptor.id,
-      this.currentDescriptor.spawn,
-      this.currentDescriptor.walkBounds,
-      this.currentDescriptor.obstacles,
-      walkTargets,
+    return auditStageSceneLayout(this.currentDescriptor);
+  }
+
+  private evaluateSpatialTriggers(reduced: boolean): boolean {
+    return evaluateStageSpatialTriggers(
+      this.currentDescriptor,
+      this.actors,
+      this.spatialIndex,
+      this.cameraController,
+      reduced,
+      this.config.onSpatialTrigger,
     );
+  }
+
+  setDoorLocked(doorId: string, locked: boolean): void {
+    if (locked) {
+      this.lockedDoorIds.add(doorId);
+    } else {
+      this.lockedDoorIds.delete(doorId);
+    }
+    this.navController?.setDoorLocked(doorId, locked);
+    this.spatialIndex.setDoorLocked(doorId, locked);
+  }
+
+  setLockedDoorIds(ids: Iterable<string>): void {
+    syncStageLockedDoorIds(
+      ids,
+      this.lockedDoorIds,
+      this.navController,
+      this.spatialIndex,
+      this.currentDescriptor,
+    );
+  }
+
+  getActiveSpatialTriggers(actorId = 'player'): readonly SpatialTriggerEntry[] {
+    if (this.disposed) return [];
+    return this.spatialIndex.getActiveTriggers(actorId);
+  }
+
+  querySpatialTriggersAt(
+    x: number,
+    z: number,
+    floor = 0,
+    queryRadius = 0,
+  ): readonly SpatialTriggerEntry[] {
+    if (this.disposed) return [];
+    return this.spatialIndex.queryPoint(x, z, floor, queryRadius);
+  }
+
+  getNavController(): RoomNavController | null {
+    return this.disposed ? null : this.navController;
   }
 
   getOcclusionState(): {
@@ -1426,41 +1393,23 @@ export class ThreeTownStage implements ThreeTownStageController {
     this.unbindEvents();
 
     this.clearSceneObjects();
-    this.backdropRegistry?.disposeAll();
+    disposeStageVisualObjects({
+      scene: this.scene,
+      backdropRegistry: this.backdropRegistry,
+      beacon: this.beacon,
+      pulseRing: this.pulseRing,
+      renderer: this.renderer,
+    });
     this.backdropRegistry = null;
-
-    if (this.scene && this.beacon) {
-      this.scene.remove(this.beacon.group);
-    }
-    this.beacon?.dispose();
     this.beacon = null;
-
-    if (this.scene && this.pulseRing) {
-      this.scene.remove(this.pulseRing.mesh);
-    }
-    this.pulseRing?.dispose();
     this.pulseRing = null;
-
     this.hemiLight = null;
     this.keyLight = null;
     this.fillLight = null;
-
     this.glbLoader.dispose();
     this.sfxEngine?.dispose();
-
-    if (this.scene) {
-      this.scene.fog = null;
-      this.scene.background = null;
-      this.scene = null;
-    }
-
-    if (this.renderer) {
-      this.renderer.forceContextLoss?.();
-      this.renderer.dispose();
-      this.renderer.domElement.remove();
-      this.renderer = null;
-    }
-
+    this.scene = null;
+    this.renderer = null;
     this.canvas = null;
     this.camera = null;
     this.pendingStartupEvents.length = 0;

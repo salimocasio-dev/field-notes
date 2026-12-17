@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { disposeGeometryBoundsTree } from './bvh-raycast.ts';
 import { resolveContactShadowColor, resolveMaterialColor } from './palette.ts';
 import {
   getUserData,
@@ -63,6 +64,7 @@ export function releaseObjectTreeGpuResources(
     if (isMesh(obj)) {
       if (!visited.has(obj.geometry)) {
         visited.add(obj.geometry);
+        disposeGeometryBoundsTree(obj.geometry);
         obj.geometry.dispose();
       }
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -195,6 +197,7 @@ export class DisposableRegistry {
     for (const geo of this.geometries) {
       if (!visited.has(geo)) {
         visited.add(geo);
+        disposeGeometryBoundsTree(geo);
         geo.dispose();
       }
     }
@@ -226,6 +229,7 @@ export class DisposableRegistry {
     this.textures.clear();
 
     for (const geo of this.geometries) {
+      disposeGeometryBoundsTree(geo);
       geo.dispose();
     }
     this.geometries.clear();

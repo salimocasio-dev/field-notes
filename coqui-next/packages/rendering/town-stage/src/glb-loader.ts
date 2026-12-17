@@ -3,11 +3,17 @@ import type * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {
+  deinterleaveBufferGeometry,
+  disposeGeometryBoundsTree,
+  hasInterleavedAttributes,
+  prepareMeshForBvh,
+} from './bvh-raycast.ts';
+import {
   collectAllMaterialTextures,
   disposeTextureSafely,
   releaseObjectTreeGpuResources,
 } from './materials.ts';
-import { getUserData, isMesh, MOBILE_STAGE_LIMITS } from './types.ts';
+import { getUserData, isMesh, isSkinnedMesh, MOBILE_STAGE_LIMITS } from './types.ts';
 
 export type GltfLoadFn = (url: string) => Promise<GLTF>;
 
@@ -30,6 +36,15 @@ function clampAndTagGltfResources(gltf: GLTF): void {
     if (!isMesh(obj)) return;
     obj.castShadow = false;
     obj.receiveShadow = false;
+    if (isSkinnedMesh(obj)) {
+      if (hasInterleavedAttributes(obj.geometry)) {
+        const oldGeo = obj.geometry;
+        obj.geometry = deinterleaveBufferGeometry(oldGeo);
+        oldGeo.dispose();
+      }
+    } else {
+      prepareMeshForBvh(obj);
+    }
     getUserData(obj.geometry)['isSharedGlbAsset'] = true;
 
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -49,6 +64,7 @@ function disposeGltf(gltf: GLTF, closedBitmaps: Set<ImageBitmap>): void {
   const matTextures = new Set<THREE.Texture>();
   gltf.scene.traverse((obj) => {
     if (!isMesh(obj)) return;
+    disposeGeometryBoundsTree(obj.geometry);
     obj.geometry.dispose();
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const mat of mats) {
