@@ -5,9 +5,11 @@ storage keys, the backup file shape, the Mulberry32 random source and the TownSt
 contract. It is a TypeScript port of `coqui/packages/core/coqui_contracts` (the Dart
 originals stay the reference), so both apps read the same saved data.
 
-The package has no dependencies. `src/` imports only its own files and never touches the
-DOM, the host clock, the time zone or a random source. `src/index.ts` is the only public
-surface.
+The package declares no dependencies and has one outside import: `zod`, used only by the Quest
+Factory files in `src/quest/` and resolved from the workspace root until a request lands that
+declares it here (`coqui/requests/1761-next-contracts-needs-next-workspace-zod-dependency.md`).
+Every other file in `src/` imports only its own files, and none touches the DOM, the host
+clock, the time zone or a random source. `src/index.ts` is the only public surface.
 
 ## What is here
 
@@ -26,6 +28,7 @@ surface.
 | Town | `town/` |
 | Town renderer seam | `town-stage.ts` |
 | Random | `mulberry32.ts` |
+| Quest Factory | `quest/`: `ids.ts` (id format, issue lines), `world-manifest.ts` (manifest and id enum factory), `spatial-room.ts`, `declarative-quest.ts`, `wire-schema.ts` (strict cross-provider JSON Schema) |
 
 `word-keys.ts` also holds the pure merge and alias-folding rules from
 `coqui_progress/lib/src/palabras_word_records.dart`.
