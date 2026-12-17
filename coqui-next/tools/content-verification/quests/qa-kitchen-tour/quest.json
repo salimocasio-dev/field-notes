@@ -1,0 +1,65 @@
+{
+  "questId": "qa-kitchen-tour",
+  "startRoomId": "home_kitchen",
+  "prerequisites": [],
+  "steps": [
+    {
+      "stepId": "find-fridge",
+      "targetRoomId": "home_kitchen",
+      "targetEntityId": "ta_kitchen_fridge",
+      "trigger": {
+        "kind": "tap",
+        "entityId": "ta_kitchen_fridge"
+      },
+      "hudPrompt": "Toca la nevera.",
+      "preconditions": [],
+      "onExitRoomBehavior": "keepActive",
+      "effects": [
+        {
+          "kind": "setFlag",
+          "flag": "find-fridge",
+          "value": true
+        }
+      ],
+      "lines": [
+        {
+          "speakerId": null,
+          "text": "Aquí está la nevera. Guarda la comida fría.",
+          "audioClipId": null,
+          "vocabIds": [
+            "nevera"
+          ]
+        }
+      ]
+    },
+    {
+      "stepId": "find-stove",
+      "targetRoomId": "home_kitchen",
+      "targetEntityId": "ta_kitchen_stove",
+      "trigger": {
+        "kind": "tap",
+        "entityId": "ta_kitchen_stove"
+      },
+      "hudPrompt": "Toca la estufa.",
+      "preconditions": [],
+      "onExitRoomBehavior": "keepActive",
+      "effects": [
+        {
+          "kind": "setFlag",
+          "flag": "find-stove",
+          "value": true
+        }
+      ],
+      "lines": [
+        {
+          "speakerId": null,
+          "text": "Aquí está la estufa. Sirve para cocinar.",
+          "audioClipId": null,
+          "vocabIds": [
+            "estufa"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -44,3 +44,32 @@ The only slice is `day1`. The pack defaults to the canonical Spanish pack. Optio
 ## Parity tests
 
 The tests check full speech scorecards against the Dart pass and fail session fixtures. They compare parsed JSON values and exact Markdown bytes, check the checklist with the migrated command, and compare the complete canonical audio dry-run output. The Town CLI tests compare all three canonical summaries. Mutations exercise rejected sessions, recording flags, unsafe paths, broken casts, schedules, geometry, and changed dialogue.
+
+## Verify a Quest Factory pack
+
+From the repository root, with the Coquí Next workspace installed and QF10's Chromium available:
+
+```sh
+pnpm --dir coqui-next/tools/content-verification --silent verify:quest qa-kitchen-tour
+```
+
+The command writes one JSON report to stdout and exits nonzero on a failed gate. It runs active Town spatial/navmesh compilation, Zod and wire-schema validation, TypeScript and QF03 lint, local dialogue evaluation, Ink and solver/fuzz checks, and the headless bot before starting Playwright. The first failed gate includes the source file and field, with a line or a replay trace when available. Repair the pack and rerun the same command. The command writes evidence under `artifacts.directory` and the QF10 test-results folder. It leaves pack source files untouched.
+
+A green machine report includes the Mermaid source, replay checkpoints, per-step contact sheets and raycast evidence, and the pedagogy pass rate. The independent visual critic remains pending. QF10 currently renders only the kitchen-tour fixture and one line per step. The verifier checks the fixture's rendered objectives, dialogue, glossary and replay against the candidate before accepting its report.
+
+### Add a local pack
+
+Create `quests/<quest-id>/` with these files:
+
+- `quest.json` contains the QF02 quest, with `questId` matching the directory.
+- `world.json` contains the quest-scoped QF02 manifest and `audio.json` contains the QF03 clip manifest.
+- `qa.json` supplies an active Town room ID, the offsets in `approachOffsetsX` relative to authored prop approaches, the `glossary` keyed by vocabulary ID, `seed`, `startTimeMs`, and `initialProgress`. The current spatial builder handles a single active room and interactive props.
+- Optional `dialogue.ink` supplies a branching exchange for QF07. Without it, the report marks Ink as not applicable. QF10 currently cannot render Ink.
+
+The stage functions under `dev/quest/` take a typed pack and use public package APIs. A new browser fixture needs an adapter in `visual.ts` that can render the same candidate and prove its checkpoint and content coverage. Stage 5 fails when that coverage is unavailable. The kitchen fixture sets a local ceiling of 8,000 for the word *estufa* (rank 7,854). Other packs inherit QF03's 5,000 ceiling unless specified in their QA data.
+
+### Dialogue evaluation
+
+The pinned `vitest-evals` suite runs the actual quest lines and three planted failure controls. Its deterministic rubric checks sentence readability, Spanish punctuation and common language mistakes, and whether tagged words occur in context. The rubric and content key local recordings in `.vitest-evals/recordings/`. Update `rubricVersion` when the scoring rules change. The default run uses no judge or network service.
+
+To add an offline local judge for a developer run, set `COQUI_QUEST_JUDGE=1` and `COQUI_QUEST_JUDGE_EXECUTABLE` to an absolute path. The executable reads one JSON object on stdin with `rubricVersion`, `text`, `vocabIds`, and `glossary`. It returns only `{"findings":[]}` or a finding array containing `rule` and `message` for each issue. Allowed rules are `clarity`, `spanish-naturalness`, and `learning`. Judge findings supplement the deterministic verdict. The judge runs with a minimal environment and is disabled in CI.
