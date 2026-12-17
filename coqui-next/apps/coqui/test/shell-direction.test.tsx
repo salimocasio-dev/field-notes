@@ -39,7 +39,7 @@ async function chosen(code: string): Promise<MemoryStorage> {
   return memory;
 }
 
-async function open(storage: MemoryStorage | undefined, { start = true } = {}) {
+function open(storage: MemoryStorage | undefined, { start = true } = {}) {
   const { host } = fakeHost(storage === undefined ? {} : { storage });
   const router = createHashRouter(window, () => true);
   const controller = createRunController(host, { navigator: router.navigator });
@@ -68,10 +68,10 @@ const ready = (controller: ReturnType<typeof createRunController>, code: string)
   );
 
 describe('the page direction', { timeout: 30_000 }, () => {
-  it('is left to right while the course loads', async () => {
+  it('is left to right while the course loads', () => {
     document.documentElement.dir = 'rtl';
     document.documentElement.lang = 'ar';
-    await open(undefined, { start: false });
+    open(undefined, { start: false });
     expect(root()?.getAttribute('dir')).toBe('ltr');
     // Loading leaves whatever the page has.
     expect(document.documentElement.dir).toBe('rtl');
@@ -79,7 +79,7 @@ describe('the page direction', { timeout: 30_000 }, () => {
   });
 
   it('follows an Arabic course, with the English shell left to right, and back to Spanish', async () => {
-    const controller = await open(await chosen('ar'));
+    const controller = open(await chosen('ar'));
     const arabic = await ready(controller, 'ar');
     await vi.waitFor(() => {
       expect(root()?.getAttribute('dir')).toBe('rtl');

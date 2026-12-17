@@ -309,10 +309,15 @@ describe('the course recordings in a build', () => {
       response.setHeader = ((name: string, value: string) => {
         if (name === 'Content-Type') type = value;
       }) as never;
-      const finish = (passed: boolean) =>
+      const finish = (passed: boolean): void => {
         done({ passed, status: response.statusCode, type, body: Buffer.concat(chunks).toString() });
-      response.on('finish', () => finish(false));
-      middleware?.({ url }, response, () => finish(true));
+      };
+      response.on('finish', () => {
+        finish(false);
+      });
+      middleware?.({ url }, response, () => {
+        finish(true);
+      });
     });
   };
 
