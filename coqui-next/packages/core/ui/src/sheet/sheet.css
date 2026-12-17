@@ -68,12 +68,22 @@ html:has(dialog.noche-sheet[open]) {
   background: var(--noche-bar);
 }
 
+/* Not dismissible: no drag, so the handle is hidden, but its space stays and the layout does not jump. */
+.noche-sheet__grab--fixed .noche-sheet__handle {
+  visibility: hidden;
+}
+
 .noche-sheet__header {
   display: flex;
   align-items: center;
   block-size: 48px;
   margin-block-start: 8px;
   padding-inline: 16px 4px;
+}
+
+/* The title has no button beside it. */
+.noche-sheet__grab--fixed .noche-sheet__header {
+  padding-inline-end: 16px;
 }
 
 .noche-sheet__title {

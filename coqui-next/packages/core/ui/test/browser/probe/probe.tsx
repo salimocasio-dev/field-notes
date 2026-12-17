@@ -436,8 +436,36 @@ async function runEntrance(): Promise<unknown> {
   return out;
 }
 
+// One sheet for the key presses a real browser sends, at "?sheetkeys=fixed" or "?sheetkeys=default".
+// The page counts what the sheet reports; the test drives the keys from outside.
+function mountSheetKeys(fixed: boolean): void {
+  const mount = document.getElementById("app");
+  if (!mount) throw new Error("no mount");
+  const seen = { onClose: 0, closeEvents: 0 };
+  Object.assign(window, { sheetKeys: seen });
+  const root = createRoot(mount);
+  flushSync(() => {
+    root.render(
+      <NocheRoot>
+        <NocheScreen>
+          <button type="button" id="opener">Opener</button>
+          <NocheSheet open dismissible={!fixed} title="Keys" onClose={() => { seen.onClose += 1; }}>
+            <p id="inside">Inside</p>
+            <NocheNextButton label="Done" onPress={nothing} />
+          </NocheSheet>
+        </NocheScreen>
+      </NocheRoot>,
+    );
+  });
+  document.querySelector("dialog")?.addEventListener("close", () => { seen.closeEvents += 1; });
+  Object.assign(window, { sheetKeysReady: true });
+}
+
 const target = document.getElementById("result");
-if (new URLSearchParams(window.location.search).has("entrance")) {
+const query = new URLSearchParams(window.location.search);
+if (query.has("sheetkeys")) {
+  mountSheetKeys(query.get("sheetkeys") === "fixed");
+} else if (query.has("entrance")) {
   runEntrance().then(
     (value) => fetch("result", { method: "POST", body: JSON.stringify(value) }),
     (error: unknown) => fetch("result", { method: "POST", body: `ERROR${String(error)}` }),

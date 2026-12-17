@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { StrictMode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NocheRoot } from "../src/screen/NocheRoot.tsx";
 import { NocheScreen } from "../src/screen/NocheScreen.tsx";
 import { NocheNextButton } from "../src/controls/NocheNextButton.tsx";
@@ -255,5 +255,221 @@ describe("NocheSheet", () => {
       view.rerender(sheet(vi.fn(), { open: true }));
     });
     expect(dialog()).toHaveAttribute("open");
+  });
+});
+
+function fixedSheet(onClose = vi.fn(), extra: { open?: boolean; dismissible?: boolean | undefined } = {}) {
+  return (
+    <>
+      <button type="button">Opener</button>
+      <NocheSheet open={extra.open ?? true} dismissible={extra.dismissible} title="Words" onClose={onClose}>
+        <p>Inside</p>
+        <NocheNextButton label="Done" onPress={vi.fn()} />
+      </NocheSheet>
+    </>
+  );
+}
+
+function grab(): Element {
+  const element = document.querySelector(".noche-sheet__grab");
+  if (!element) throw new Error("no grab");
+  return element;
+}
+
+function forceClose(): void {
+  dialog().close();
+}
+
+describe("NocheSheet dismissible", () => {
+  // The Escape test above leaves a mark that lasts 100 ms: move the clock well past it.
+  beforeEach(() => {
+    vi.spyOn(performance, "now").mockReturnValue(1e9);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([undefined, true])("dismissible %s: close button, no closedby, and every way out closes", (value) => {
+    const onClose = vi.fn();
+    renderScreen(fixedSheet(onClose, { dismissible: value }));
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+    expect(dialog()).not.toHaveAttribute("closedby");
+    expect(grab()).not.toHaveClass("noche-sheet__grab--fixed");
+    dialog().dispatchEvent(new Event("cancel", { cancelable: true }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.pointerDown(dialog());
+    fireEvent.click(dialog());
+    expect(onClose).toHaveBeenCalledTimes(2);
+    fireEvent.pointerDown(grab(), { clientY: 0 });
+    fireEvent.pointerMove(window, { clientY: 100 });
+    fireEvent.pointerUp(window);
+    expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
+  it("false: no close button, closedby none, still modal and labelled by its title", () => {
+    renderScreen(fixedSheet(vi.fn(), { dismissible: false }));
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    expect(dialog()).toHaveAttribute("closedby", "none");
+    expect(dialog()).toHaveAttribute("data-modal", "true");
+    const heading = screen.getByRole("heading", { name: "Words" });
+    expect(dialog().getAttribute("aria-labelledby")).toBe(heading.id);
+    expect(heading).toHaveAttribute("tabindex", "-1");
+    expect(grab()).toHaveClass("noche-sheet__grab--fixed");
+  });
+
+  it("false: cancel is prevented, asks nothing, and the dialog stays open", () => {
+    const onClose = vi.fn();
+    renderScreen(fixedSheet(onClose, { dismissible: false }));
+    const cancel = new Event("cancel", { cancelable: true });
+    dialog().dispatchEvent(cancel);
+    expect(cancel.defaultPrevented).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dialog()).toHaveAttribute("open");
+  });
+
+  it("false: a press and click on the scrim do not close", () => {
+    const onClose = vi.fn();
+    renderScreen(fixedSheet(onClose, { dismissible: false }));
+    fireEvent.pointerDown(dialog());
+    fireEvent.click(dialog());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dialog()).toHaveAttribute("open");
+  });
+
+  it("false: a drag past 72 px neither moves the sheet nor closes it", () => {
+    const onClose = vi.fn();
+    renderScreen(fixedSheet(onClose, { dismissible: false }));
+    fireEvent.pointerDown(grab(), { clientY: 0 });
+    fireEvent.pointerMove(window, { clientY: 150 });
+    expect(document.querySelector<HTMLElement>(".noche-sheet__surface")?.style.transform).toBe("");
+    fireEvent.pointerUp(window);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dialog()).toHaveAttribute("open");
+  });
+
+  it("false: a forced native close shows it again as modal, quietly, with the focus back", () => {
+    const onClose = vi.fn();
+    renderScreen(fixedSheet(onClose, { dismissible: false }));
+    const done = screen.getByRole("button", { name: "Done" });
+    done.focus();
+    forceClose();
+    expect(dialog()).toHaveAttribute("open");
+    expect(dialog()).toHaveAttribute("data-modal", "true");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(done).toHaveFocus();
+  });
+
+  it("false: the focus goes back even when showModal itself moves it to the first control", () => {
+    const original = HTMLDialogElement.prototype.showModal;
+    vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function showModal(this: HTMLDialogElement) {
+      original.call(this);
+      this.querySelector<HTMLElement>("h2")?.focus();
+    });
+    renderScreen(fixedSheet(vi.fn(), { dismissible: false }));
+    const done = screen.getByRole("button", { name: "Done" });
+    done.focus();
+    forceClose();
+    expect(done).toHaveFocus();
+  });
+
+  it("false: a close event after the open attribute was removed shows it again with the focus back", () => {
+    const onClose = vi.fn();
+    renderScreen(fixedSheet(onClose, { dismissible: false }));
+    const done = screen.getByRole("button", { name: "Done" });
+    done.focus();
+    dialog().removeAttribute("open");
+    done.blur();
+    dialog().dispatchEvent(new Event("close"));
+    expect(dialog()).toHaveAttribute("open");
+    expect(dialog()).toHaveAttribute("data-modal", "true");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(done).toHaveFocus();
+  });
+
+  it("false: repeated forced closes each show it again", () => {
+    const onClose = vi.fn();
+    renderScreen(fixedSheet(onClose, { dismissible: false }));
+    const done = screen.getByRole("button", { name: "Done" });
+    done.focus();
+    for (let count = 0; count < 4; count += 1) {
+      forceClose();
+      expect(dialog()).toHaveAttribute("open");
+      expect(done).toHaveFocus();
+    }
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("true to false while the close button has focus: the button goes and the title takes the focus", () => {
+    const onClose = vi.fn();
+    const view = renderScreen(fixedSheet(onClose));
+    screen.getByRole("button", { name: "Close" }).focus();
+    view.rerender(fixedSheet(onClose, { dismissible: false }));
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Words" })).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("true to false while focus is on a control inside: the focus stays there", () => {
+    const view = renderScreen(fixedSheet());
+    const done = screen.getByRole("button", { name: "Done" });
+    done.focus();
+    view.rerender(fixedSheet(vi.fn(), { dismissible: false }));
+    expect(done).toHaveFocus();
+  });
+
+  it("opening not dismissible does not move the focus by itself", () => {
+    renderScreen(fixedSheet(vi.fn(), { dismissible: false }));
+    expect(screen.getByRole("heading", { name: "Words" })).not.toHaveFocus();
+  });
+
+  it("true to false with a drag under way: letting go does not close", () => {
+    const onClose = vi.fn();
+    const view = renderScreen(fixedSheet(onClose));
+    fireEvent.pointerDown(grab(), { clientY: 0 });
+    fireEvent.pointerMove(window, { clientY: 150 });
+    view.rerender(fixedSheet(onClose, { dismissible: false }));
+    fireEvent.pointerUp(window);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dialog()).toHaveAttribute("open");
+    expect(document.querySelector<HTMLElement>(".noche-sheet__surface")?.style.transform).toBe("");
+  });
+
+  it("false to true brings the close button back, and Escape closes again", () => {
+    const onClose = vi.fn();
+    const view = renderScreen(fixedSheet(onClose, { dismissible: false }));
+    view.rerender(fixedSheet(onClose, { dismissible: true }));
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+    expect(dialog()).not.toHaveAttribute("closedby");
+    dialog().dispatchEvent(new Event("cancel", { cancelable: true }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("false: setting open to false closes it, returns the focus and reports nothing", () => {
+    const onClose = vi.fn();
+    const view = renderScreen(fixedSheet(onClose, { open: false, dismissible: false }));
+    const opener = screen.getByRole("button", { name: "Opener" });
+    opener.focus();
+    view.rerender(fixedSheet(onClose, { open: true, dismissible: false }));
+    screen.getByRole("button", { name: "Done" }).focus();
+    view.rerender(fixedSheet(onClose, { open: false, dismissible: false }));
+    expect(document.querySelector("dialog")).toBeNull();
+    expect(opener).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("false: a StrictMode remount and an unmount are quiet", () => {
+    const onClose = vi.fn();
+    const view = render(
+      <StrictMode>
+        <NocheRoot>
+          <NocheScreen>{fixedSheet(onClose, { dismissible: false })}</NocheScreen>
+        </NocheRoot>
+      </StrictMode>,
+    );
+    expect(dialog()).toHaveAttribute("open");
+    expect(dialog()).toHaveAttribute("data-modal", "true");
+    view.unmount();
+    expect(document.querySelector("dialog")).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
