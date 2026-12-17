@@ -369,12 +369,16 @@ export function TextReader({
       const words = trackWords ? new Set(metWordsRef.current) : new Set<string>();
       const nextFinished = finishedOverride ?? (finishedRef.current || existing.finished);
       if (nextFinished) finishedRef.current = true;
+      // One reading anchor: while it sits on this page it is saved as it is, so a reflow never
+      // moves the saved place. Otherwise (the end card, a page not yet anchored) the page start.
+      const anchor = currentAnchorRef.current;
+      const anchored = pageForAnchor(pages, anchor) === clampedPage;
       const place: ReadingPlace = makeReadingPlace({
         page: clampedPage,
         totalPages: Math.max(1, pages.length),
-        chapterIndex: anchorPage?.chapterIndex ?? firstSlice?.chapterIndex ?? 0,
-        paragraphIndex: firstSlice?.paragraphIndex ?? 0,
-        charOffset: firstSlice?.charStart ?? 0,
+        chapterIndex: anchored ? anchor.chapterIndex : (anchorPage?.chapterIndex ?? firstSlice?.chapterIndex ?? 0),
+        paragraphIndex: anchored ? anchor.paragraphIndex : (firstSlice?.paragraphIndex ?? 0),
+        charOffset: anchored ? anchor.charOffset : (firstSlice?.charStart ?? 0),
         openedAt: clock.nowMs(),
         finished: nextFinished,
         words,
@@ -418,14 +422,7 @@ export function TextReader({
     const nextIdx = pageForAnchor(pages, currentAnchorRef.current);
     pageIndexRef.current = nextIdx;
     setPageIndex((prev) => (prev === nextIdx ? prev : nextIdx));
-    const firstSlice = pages[nextIdx]?.slices[0];
-    if (firstSlice) {
-      currentAnchorRef.current = {
-        chapterIndex: firstSlice.chapterIndex,
-        paragraphIndex: firstSlice.paragraphIndex,
-        charOffset: firstSlice.charStart,
-      };
-    }
+    // The anchor is only moved by the learner (or by playback reaching another page), never here.
     if (showFinRef.current) {
       persistPlace(Math.max(0, pages.length - 1), true);
     } else {
@@ -478,6 +475,11 @@ export function TextReader({
     () => recordedReaderSentences(doc, pages),
     [doc, pages],
   );
+  // Playback reads the latest layout when each clip starts, never the one it began with.
+  const pagesRef = useRef(pages);
+  pagesRef.current = pages;
+  const recordedSentencesRef = useRef(recordedSentences);
+  recordedSentencesRef.current = recordedSentences;
 
   useEffect(() => {
     let active = true;
@@ -777,28 +779,35 @@ export function TextReader({
       await clipPlayer.stop().catch(() => undefined);
       if (!isStillListening()) return;
 
-      const endIdx = only === undefined ? recordedSentences.length : startIdx + 1;
-      for (let i = startIdx; i < endIdx; i += 1) {
+      // Sentence ids survive a reflow; their pages do not. Fix the order now, resolve pages per clip.
+      const order = recordedSentences
+        .slice(startIdx, only === undefined ? undefined : startIdx + 1)
+        .map((entry) => entry.sentence.id);
+      for (const sentenceId of order) {
         if (!isStillListening()) break;
-        const item = recordedSentences[i];
+        const item = recordedSentencesRef.current.find((entry) => entry.sentence.id === sentenceId);
         if (!item) continue;
         const clipId = item.sentence.clipId;
         if (clipId === undefined || clipId === null || clipId.length === 0) continue;
 
+        const livePages = pagesRef.current;
         if (pageIndexRef.current < item.firstPage || pageIndexRef.current > item.lastPage) {
-          const nextPage = Math.max(0, Math.min(item.firstPage, Math.max(0, pages.length - 1)));
-          const slice = pages[nextPage]?.slices[0];
+          const nextPage = Math.max(0, Math.min(item.firstPage, Math.max(0, livePages.length - 1)));
+          const slice = livePages[nextPage]?.slices[0];
           if (slice) {
+            // The anchor becomes the start of the clip (or of its first slice on this page).
+            const paragraph = doc.chapters[slice.chapterIndex]?.paragraphs[slice.paragraphIndex];
+            const range = paragraph?.sentenceRanges.find((r) => r.sentence.id === sentenceId);
             currentAnchorRef.current = {
               chapterIndex: slice.chapterIndex,
               paragraphIndex: slice.paragraphIndex,
-              charOffset: slice.charStart,
+              charOffset: Math.max(slice.charStart, range?.start ?? 0),
             };
           }
           pageCreditedMsRef.current = 0;
           pageIndexRef.current = nextPage;
           setPageIndex(nextPage);
-          persistPlace(nextPage);
+          persistPlaceRef.current(nextPage);
         }
 
         lastSentenceIdRef.current = item.sentence.id;
@@ -839,9 +848,8 @@ export function TextReader({
     beginSilentReadingTime,
     clipPlayer,
     courseCatalog,
+    doc.chapters,
     flushSilentReadingTime,
-    pages,
-    persistPlace,
     progressStore,
     recordedSentences,
     settings.lightUpSentence,

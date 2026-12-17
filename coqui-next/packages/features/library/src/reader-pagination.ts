@@ -1,6 +1,6 @@
 import { type Language, languageTokens } from "@coqui/contracts";
 import { ReaderDocument, type ReaderChapterDoc, type ReaderSettings } from "./reader-model.ts";
-import { type PageMeasurer, packSlice } from "./reader-measured-pack.ts";
+import { type PageMeasurer, packSlice, wordEnds } from "./reader-measured-pack.ts";
 import { PERSONAL_BOOK_PREFIX, type ReadingText } from "./reading.ts";
 
 export interface PageParagraphSlice {
@@ -140,6 +140,9 @@ export function paginateDocument(input: PaginateDocumentInput): ReaderPage[] {
   const MEASURED_SAFETY_PX = 2;
 
   const pages: ReaderPage[] = [];
+  // Word boundaries are found once per paragraph; the last page-limited slice guesses the next fit.
+  const endsCache = new Map<string, readonly number[]>();
+  let hintChars: number | null = null;
 
   for (let chapterIdx = 0; chapterIdx < doc.chapters.length; chapterIdx += 1) {
     const chapter = doc.chapters[chapterIdx];
@@ -200,8 +203,16 @@ export function paginateDocument(input: PaginateDocumentInput): ReaderPage[] {
         const firstEnd = dropCap ? firstGraphemeEnd(paragraphText) : 0;
 
         if (measurer !== undefined) {
+          const endsKey = `${String(chapterIdx)}:${String(pIdx)}`;
+          let ends = endsCache.get(endsKey);
+          if (ends === undefined) {
+            ends = wordEnds(paragraphText, 0);
+            endsCache.set(endsKey, ends);
+          }
           const packed = packSlice({
             text: paragraphText,
+            ends,
+            hintChars,
             start: charOffset,
             measurer,
             available: availableHeight - MEASURED_SAFETY_PX,
@@ -216,6 +227,7 @@ export function paginateDocument(input: PaginateDocumentInput): ReaderPage[] {
             force: slices.length === 0 && !(isFirstPageOfChapter && headerHeight > 0),
           });
           if (packed === null) break;
+          if (packed.end < paragraphText.length) hintChars = packed.end - charOffset;
           sliceEnd = packed.end;
           besideEnd = packed.besideEnd;
           usedHeight = packed.height;

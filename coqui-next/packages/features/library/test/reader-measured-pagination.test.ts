@@ -86,3 +86,46 @@ describe("measured pagination", () => {
     }
   });
 });
+
+describe("measured pagination cost", () => {
+  async function bigDoc(words: number): Promise<{ doc: ReaderDocument; length: number }> {
+    const store = new ReadingStore(new FakeKeyValueStore(), null);
+    const body = Array.from({ length: words }, () => "mamá").join(" ");
+    const saved = await store.add({ now: 1, title: "Mamá", body, generated: false });
+    return { doc: ReaderDocument.fromPersonal(saved), length: body.length };
+  }
+
+  it("packs 80,000 words with no blank lines in well under half a second", async () => {
+    const { doc } = await bigDoc(80_000);
+    const measurer: PageMeasurer = {
+      textHeight: (text, o) => Math.ceil(text.length / 30) * o.lineHeight,
+      dropCapWidth: () => 40,
+    };
+    const started = performance.now();
+    const pages = paginateDocument({
+      doc, contentWidth: 337, contentHeight: 560, settings: new ReaderSettings(), language: SPANISH, measurer,
+    });
+    const elapsed = performance.now() - started;
+    expect(pages.length).toBeGreaterThan(100);
+    expect(elapsed).toBeLessThan(500);
+  });
+
+  it("measures a small multiple of the text, and O(log n) times per page", async () => {
+    const { doc, length } = await bigDoc(80_000);
+    let calls = 0;
+    let chars = 0;
+    const measurer: PageMeasurer = {
+      textHeight: (text, o) => {
+        calls += 1;
+        chars += text.length;
+        return Math.ceil(text.length / 30) * o.lineHeight;
+      },
+      dropCapWidth: () => 40,
+    };
+    const pages = paginateDocument({
+      doc, contentWidth: 337, contentHeight: 560, settings: new ReaderSettings(), language: SPANISH, measurer,
+    });
+    expect(chars).toBeLessThanOrEqual(length * 20);
+    expect(calls / pages.length).toBeLessThanOrEqual(40);
+  });
+});

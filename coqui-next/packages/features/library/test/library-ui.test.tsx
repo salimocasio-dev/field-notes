@@ -40,9 +40,36 @@ import {
   TextReader,
   createInProcessIsolatedDocumentParser,
 } from "../src/index.ts";
+import type * as DomMeasurerModule from "../src/ui/reader-dom-measurer.ts";
 import { createPrefixedKeyValueStore } from "../src/services.ts";
 import { STORY_PLOTS, readingWords, LibraryWording } from "../src/index.ts";
 import { nocheStableHash } from "../src/ui/LibraryCover.tsx";
+
+/** A reflow lab: jsdom has no layout, so the stage size and the measurer are the test's to set. */
+const lab = vi.hoisted(() => ({
+  on: false,
+  width: 393,
+  height: 560,
+  observers: [] as (() => void)[],
+}));
+vi.mock("../src/ui/reader-dom-measurer.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof DomMeasurerModule>();
+  return {
+    ...actual,
+    createDomMeasurer: (...args: Parameters<typeof actual.createDomMeasurer>) => {
+      if (!lab.on) return actual.createDomMeasurer(...args);
+      return {
+        measurer: {
+          // Ten px a character, wrapped to the page's width, whole lines.
+          textHeight: (text: string, o: { width: number; lineHeight: number }) =>
+            Math.max(1, Math.ceil((text.length * 10) / Math.max(40, o.width))) * o.lineHeight,
+          dropCapWidth: () => 40,
+        },
+        dispose: () => undefined,
+      };
+    },
+  };
+});
 
 class MemoryFiles implements BookFileStore {
   private readonly map = new Map<string, string>();
@@ -1155,5 +1182,152 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
     await new Promise((r) => setTimeout(r, 100));
     // It played clip three alone and did not carry on from the first sentence.
     expect(played()).toEqual(["c1", "c2", "c3", "c3"]);
+  });
+
+  describe("reflow keeps the place", () => {
+    const savedLab = {
+      client: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth"),
+      clientH: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight"),
+      ro: (globalThis as { ResizeObserver?: unknown }).ResizeObserver,
+    };
+    const setStage = (width: number): void => {
+      lab.width = width;
+      act(() => {
+        for (const fire of lab.observers) fire();
+      });
+    };
+    const startLab = (): void => {
+      lab.on = true;
+      lab.width = 393;
+      lab.observers.length = 0;
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.classList.contains("library-reader-stage") ? lab.width : 0;
+        },
+      });
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.classList.contains("library-reader-stage") ? lab.height : 0;
+        },
+      });
+      (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+        constructor(private readonly cb: () => void) {
+          lab.observers.push(cb);
+        }
+        observe(): void {}
+        disconnect(): void {
+          const at = lab.observers.indexOf(this.cb);
+          if (at >= 0) lab.observers.splice(at, 1);
+        }
+        unobserve(): void {}
+      };
+    };
+    const stopLab = (): void => {
+      lab.on = false;
+      if (savedLab.client) Object.defineProperty(HTMLElement.prototype, "clientWidth", savedLab.client);
+      else Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+      if (savedLab.clientH) Object.defineProperty(HTMLElement.prototype, "clientHeight", savedLab.clientH);
+      else Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+      (globalThis as { ResizeObserver?: unknown }).ResizeObserver = savedLab.ro;
+    };
+    const counter = (): { n: number; total: number } => {
+      const m = /^(\d+) \/ (\d+)/.exec(screen.getByTestId("reader-page-counter").textContent);
+      return { n: Number(m?.[1]), total: Number(m?.[2]) };
+    };
+
+    it("cycling the width without turning a page never moves the reading place", async () => {
+      startLab();
+      try {
+        const h = makeHarness();
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const body = Array.from({ length: 3_000 }, () => "mamá").join(" ");
+        const saved = await store.add({ now: 1, title: "Mamá", body, generated: false });
+        const doc = ReaderDocument.fromPersonal(saved);
+        render(
+          <CoquiProvider services={h.services}>
+            <TextReader document={doc} store={store} onClose={vi.fn()} />
+          </CoquiProvider>,
+        );
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThan(5);
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        const anchored = store.place(doc.id);
+        expect(anchored.charOffset ?? 0).toBeGreaterThan(0);
+        for (let round = 0; round < 3; round += 1) {
+          setStage(423);
+          setStage(393);
+        }
+        const after = store.place(doc.id);
+        expect(after.charOffset).toBe(anchored.charOffset);
+        expect(after.paragraphIndex).toBe(anchored.paragraphIndex);
+        expect(counter().n).toBe(3);
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        expect(store.place(doc.id).charOffset ?? 0).toBeGreaterThan(anchored.charOffset ?? 0);
+      } finally {
+        stopLab();
+      }
+    });
+
+    it("playback that outlives a reflow keeps the counter and the saved page inside the new layout", async () => {
+      startLab();
+      try {
+        const word = "palabra ";
+        const text = (n: number): string => `${String(n)} ${word.repeat(70).trim()}.`;
+        const courseBook: Book = {
+          id: "reflow-book",
+          title: "Libro Reflow",
+          readable: true,
+          pages: [{ clips: ["c1", "c2"] }],
+        } as unknown as Book;
+        const clips = ["c1", "c2"].map((id, i) => ({
+          id, who: "n", text: text(i + 1), habla: null, startMs: 0, endMs: 1_000, url: "",
+        }));
+        const h = makeHarness({ books: [courseBook], clips, pairs: [] });
+        const doc = ReaderDocument.fromCourseBook(
+          courseBook,
+          { clips: { c1: { text: text(1) }, c2: { text: text(2) } } },
+          h.services.courseCatalog,
+        );
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        render(
+          <CoquiProvider services={h.services}>
+            <TextReader document={doc} store={store} onClose={vi.fn()} />
+          </CoquiProvider>,
+        );
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThan(1);
+        });
+        const narrowTotal = counter().total;
+        h.clipPlayer.outcomes.push("pending");
+        fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+        await waitFor(() => {
+          expect(h.clipPlayer.calls.some((c) => c.kind === "playAtRate")).toBe(true);
+        });
+        // Mid clip one the page widens: the whole text now fits fewer pages.
+        setStage(1280);
+        const wideTotal = counter().total;
+        expect(wideTotal).toBeLessThan(narrowTotal);
+        const first = h.clipPlayer.calls.find((c) => c.kind === "playAtRate");
+        act(() => {
+          if (first && "finish" in first) first.finish(true);
+        });
+        await waitFor(() => {
+          expect(h.clipPlayer.calls.filter((c) => c.kind === "playAtRate")).toHaveLength(2);
+        });
+        const { n, total } = counter();
+        expect(total).toBe(wideTotal);
+        expect(n).toBeGreaterThanOrEqual(1);
+        expect(n).toBeLessThanOrEqual(total);
+        const place = store.place(doc.id);
+        expect(place.page).toBeLessThan(total);
+        expect(place.totalPages).toBe(total);
+      } finally {
+        stopLab();
+      }
+    });
   });
 });
