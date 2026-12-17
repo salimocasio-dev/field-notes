@@ -31,3 +31,10 @@ export function createFakeHost() {
     audioCoordinator,
   };
 }
+
+export { createQuestHarness, type QuestHarness, type QuestHarnessInput, type QuestQaCheckpoint,
+  type QuestQaPortal, type QuestQaPose, type QuestSession } from './quest-session.ts';
+export { playQuest, type QuestBotOptions } from './quest-bot.ts';
+export { fuzzQuest, replayQuestFuzz, QUEST_FUZZ_COMMANDS, QuestFuzzFailure,
+  type QuestFuzzCommand, type QuestFuzzCommandName, type QuestFuzzOptions } from './quest-fuzz.ts';
+export type { QuestPoint } from './quest-navigation.ts';
