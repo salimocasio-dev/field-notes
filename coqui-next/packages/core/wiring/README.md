@@ -7,6 +7,20 @@ The provider distributes each service by identity. It leaves service
 initialization and disposal to the shell. Service hooks such as `useLanguage()`
 and `useTownEngine()` require a provider ancestor.
 
+Optional service hooks also require a provider and return `undefined` when
+their service is omitted. They are `useProgressBackup()`, `useBackupFileSaver()`,
+`useWebPageFetcher()`, `useProgressStores()`, `useStorageSpace(name)`,
+`useNativeHttpGet()`, `useCredentials()`, `useMicrophone()`, `useTownPack()`,
+and `useIntents()`. Each provider supplies its own values, including omissions
+in a nested provider.
+
+The shell supplies its write-gate-wrapped scoped storage resolver and the
+microphone from `extras.audio.mic`. `useStorageSpace(name)` resolves only the
+named space through that function. Supply the web page fetcher and native HTTP
+adapter on phones only. The shell prepares the active town pack and owns the
+intent inbox lifecycle. Features use `take(listener)` to receive intents and
+the returned function to unsubscribe.
+
 Use selectors for discrete UI values. The progress selector reads the current
 `ProgressStore` contract and the world selector reads `TownEngine.state`. Keep
 selectors pure and return a string, number, boolean, null, or undefined. React
