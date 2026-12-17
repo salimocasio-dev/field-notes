@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { verifyPack } from "./archive.ts";
+import { houseOptimizer, prepareHouse } from "./house.ts";
 import { encodeManifest, expect, outsideRepo, repo, write } from "./io.ts";
 import { modelLedgerPath, optimize, parseLedger } from "./models.ts";
 import { verifyAndroid, verifyIos } from "./native.ts";
@@ -13,6 +14,7 @@ const [command, ...args] = process.argv.slice(2);
 const options = {
   gltfpack: { type: "string" },
   originals: { type: "string" },
+  workshop: { type: "string" },
   spike: { type: "string" },
   models: { type: "string" },
   stage: { type: "string" },
@@ -39,6 +41,15 @@ function pathArg(value: string | undefined, option: Option): string {
 
 async function run() {
   switch (command) {
+    case "prepare-house": {
+      const { workshop, gltfpack, dest } = argumentsFor("workshop", "gltfpack", "dest");
+      const root = pathArg(workshop, "workshop");
+      const output = pathArg(dest, "dest");
+      const { assets } = prepareHouse(root, output, houseOptimizer(pathArg(gltfpack, "gltfpack")));
+      const bytes = assets.reduce((sum, asset) => sum + asset.output.bytes, 0);
+      console.log(`Prepared ${String(assets.length)} verified Family House assets (${String(bytes)} GLB bytes)`);
+      break;
+    }
     case "optimize": {
       const { gltfpack, originals, spike, models } = argumentsFor("gltfpack", "originals", "spike", "models");
       const out = pathArg(models, "models");
@@ -122,7 +133,7 @@ async function run() {
       break;
     }
     default:
-      throw new Error("Usage: cli.ts optimize | generate | stage | check | assemble | check-release | generate-packs | install-pack | verify-pack | verify-android | verify-ios | verify-ios-simulator");
+      throw new Error("Usage: cli.ts prepare-house | optimize | generate | stage | check | assemble | check-release | generate-packs | install-pack | verify-pack | verify-android | verify-ios | verify-ios-simulator");
   }
 }
 

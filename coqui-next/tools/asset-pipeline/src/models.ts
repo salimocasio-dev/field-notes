@@ -74,11 +74,16 @@ function settings() {
   };
 }
 
-export function optimize(gltfpack: string, originalRoot: string, spikeRoot: string) {
+export function verifyOptimizer(gltfpack: string): string {
   const optimizerBuildSha256 = digest(readFileSync(gltfpack));
   expect(optimizerExecutables.has(optimizerBuildSha256), "Unrecognized gltfpack 1.0 release executable SHA-256");
   expect(execFileSync(gltfpack, ["-v"], { encoding: "utf8" }).trim() === optimizerRelease,
     `Expected ${optimizerRelease}`);
+  return optimizerBuildSha256;
+}
+
+export function optimize(gltfpack: string, originalRoot: string, spikeRoot: string) {
+  const optimizerBuildSha256 = verifyOptimizer(gltfpack);
   const scratch = mkdtempSync(join(outsideRepo(tmpdir()), "coqui-optimize-"));
   const binaries = new Map<string, Buffer>();
   try {
