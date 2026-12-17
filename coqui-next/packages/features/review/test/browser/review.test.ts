@@ -93,9 +93,17 @@ const cases: readonly Case[] = [
   } },
   { name: 'build', state: 'build', dashes: 6, steps: async (page) => {
     await toBonus(page, 'build');
-    await page.locator('.rv-bank .rv-tile:not([disabled])').first().waitFor();
-    await page.locator('.rv-bank .rv-tile:not([disabled])').first().click();
+    const bank = page.locator('.rv-bank .rv-tile:not([disabled])');
+    await bank.first().waitFor();
+    const order = await page.locator('.rv-tray-measure .rv-tile').allInnerTexts();
+    const texts = await bank.allInnerTexts();
+    // One tile goes on the line, then a wrong one flashes: the mid-way look of the Flutter golden.
+    await bank.nth(texts.findIndex((text) => text === order[0])).click();
     await pause(page);
+    const rest = page.locator('.rv-bank .rv-tile:not([disabled])');
+    const left = await rest.allInnerTexts();
+    await rest.nth(left.findIndex((text) => text !== order[1])).click();
+    await page.locator('.rv-bank .rv-tile[data-mark="wrong"]').waitFor();
   } },
   { name: 'match', state: 'match', dashes: 6, steps: async (page) => {
     await toBonus(page, 'match');
@@ -121,6 +129,47 @@ const cases: readonly Case[] = [
   { name: 'empty', state: 'empty' },
   { name: 'empty-back', state: 'empty-back' },
   { name: 'unavailable', state: 'unavailable' },
+];
+
+
+interface Role {
+  /** Flutter NocheType name, for the message. */
+  readonly role: string;
+  readonly selector: string;
+  readonly size: number;
+  readonly line: number;
+  readonly weight: number;
+}
+
+/** The type each review text takes, from Flutter's `NocheType` (noche_tokens.dart) and its use in feature_review. */
+const roleChecks: readonly { readonly name: string; readonly roles: readonly Role[] }[] = [
+  { name: 'start', roles: [
+    { role: 'pageTitle', selector: '.rv-text h1', size: 24, line: 24, weight: 700 },
+    { role: 'bodyLarge', selector: '.rv-text p', size: 16, line: 24, weight: 500 },
+  ] },
+  { name: 'cual', roles: [
+    { role: 'bodyLarge (instruction)', selector: '.rv-instruction-text p', size: 16, line: 24, weight: 500 },
+  ] },
+  { name: 'hear', roles: [
+    { role: 'button (streak chip)', selector: '.rv-streak-chip', size: 14, line: 14, weight: 600 },
+  ] },
+  { name: 'reveal', roles: [
+    { role: 'lessonPrompt', selector: '[data-testid="reveal"] .rv-lit', size: 18, line: 24, weight: 500 },
+  ] },
+  { name: 'meaning', roles: [
+    { role: 'pageTitle (prompt)', selector: '.rv-prompt-word', size: 24, line: 24, weight: 700 },
+    { role: 'row (tile)', selector: '.rv-tile-label', size: 18, line: 24, weight: 600 },
+  ] },
+  { name: 'say', roles: [
+    { role: 'transcriptNow', selector: '.rv-say-card .rv-lit', size: 24, line: 32, weight: 700 },
+    { role: 'rowTitle (pill)', selector: '.rv-say-pill', size: 16, line: 20, weight: 700 },
+    { role: 'body (label)', selector: '.rv-say-label', size: 14, line: 20, weight: 500 },
+  ] },
+  { name: 'end', roles: [
+    { role: 'pageTitle', selector: '.rv-text h1, h1', size: 24, line: 24, weight: 700 },
+    { role: 'bodyLarge (summary)', selector: '.rv-end-summary', size: 16, line: 24, weight: 500 },
+    { role: 'row (heading)', selector: 'h2', size: 18, line: 24, weight: 600 },
+  ] },
 ];
 
 suite('the review screen in headless Chrome', () => {
@@ -169,6 +218,33 @@ suite('the review screen in headless Chrome', () => {
           await context.close();
         }
       }, 60_000);
+
+      it('sets each text in the Noche style Flutter gives it', async () => {
+        if (!browser) throw new Error('no browser');
+        const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
+        try {
+          const page = await context.newPage();
+          for (const { name, roles: wanted } of roleChecks) {
+            const found = cases.find((item) => item.name === name);
+            if (!found) throw new Error(`no case ${name}`);
+            await page.goto(`http://127.0.0.1:${String(port)}/?state=${found.state}`);
+            await page.locator('html[data-ready="true"]').waitFor();
+            await page.evaluate(() => document.fonts.ready);
+            await found.steps?.(page);
+            for (const role of wanted) {
+              const style = await page.locator(role.selector).first().evaluate((element) => {
+                const computed = getComputedStyle(element);
+                return { size: computed.fontSize, line: computed.lineHeight, weight: computed.fontWeight };
+              });
+              expect({ where: `${name} ${role.role}`, ...style }).toEqual({
+                where: `${name} ${role.role}`, size: `${String(role.size)}px`, line: `${String(role.line)}px`, weight: String(role.weight),
+              });
+            }
+          }
+        } finally {
+          await context.close();
+        }
+      }, 120_000);
 
       for (const { name, state, dashes, steps } of cases) {
         it(`${name}: fits, keeps its bottom area on screen, and has no self-report control`, async () => {

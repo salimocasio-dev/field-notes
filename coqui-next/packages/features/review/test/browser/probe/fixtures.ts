@@ -50,7 +50,7 @@ function model(): { data: ReviewData; pairs: ReviewPair[]; pictures: Map<string,
 }
 
 function recordFor(due: number, n: number): Partial<SkillRecord> {
-  return { n, etapa: 4, due, ultima: START - DAY, gap: 1, aciertos: [START - DAY, START - 2 * DAY] };
+  return { n, etapa: 1, due, ultima: START - DAY, gap: 1, aciertos: [START - DAY, START - 2 * DAY] };
 }
 
 export interface Scenario {

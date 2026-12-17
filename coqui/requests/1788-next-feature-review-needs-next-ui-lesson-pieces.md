@@ -14,6 +14,8 @@ These pieces, exported from `@coqui/ui` in the Noche look, with the same props t
 - The streak chip.
 - The stage bar (96 by 8 px by default, full width when asked).
 
+Token check: I compared every Noche text style the review uses with Flutter `NocheType` (`noche_tokens.dart`): pageTitle, bodyLarge, body, bodySmall, row, rowTitle, lessonPrompt, transcriptNow, button, labelStrong and tabLabelOn. The `@coqui/ui` tokens match Flutter in size, line height and weight; there are no mismatched tokens.
+
 ## Why
 
 Story #1788 (VP06) aligns the web Repaso with Flutter `feature_review`, whose screens are built from `NocheLessonFrame` and `noche_game_pieces.dart` in `coqui_ui`. `packages/features/review` may not change `@coqui/ui`, and Check, Words and Videos will need the same pieces.
