@@ -360,7 +360,8 @@ describe("NocheSheet dismissible", () => {
   });
 
   it("false: the focus goes back even when showModal itself moves it to the first control", () => {
-    const original = HTMLDialogElement.prototype.showModal;
+    const prototype: { showModal: (this: HTMLDialogElement) => void } = HTMLDialogElement.prototype;
+    const original = prototype.showModal;
     vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function showModal(this: HTMLDialogElement) {
       original.call(this);
       this.querySelector<HTMLElement>("h2")?.focus();

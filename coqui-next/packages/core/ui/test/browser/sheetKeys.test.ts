@@ -29,7 +29,7 @@ suite("sheet keys in real Chrome", () => {
     const served = await serveSite(site);
     server = served.server;
     port = served.port;
-    browser = await chromium.launch({ executablePath: chrome, headless: true, args: onCi ? ["--no-sandbox"] : [] });
+    browser = await chromium.launch({ executablePath: chrome ?? "", headless: true, args: onCi ? ["--no-sandbox"] : [] });
   }, 120_000);
 
   afterAll(async () => {
