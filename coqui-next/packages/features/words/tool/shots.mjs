@@ -59,7 +59,26 @@ mkdirSync(out, { recursive: true });
 
 // ---------- the pages ----------
 
-/** Serves the course (historia/) and the progress seeds to the harness page. */
+/**
+ * The course files of the Flutter dev entry (tool/dev_data/course.g.dart), by path under historia/. They are a
+ * snapshot that is older than historia/ (no "A comer"), so the same files must feed this side to make the same list.
+ */
+function flutterDevCourseFiles() {
+  const source = readFileSync(join(flutterPkg, 'tool', 'dev_data', 'course.g.dart'), 'utf8');
+  const files = new Map();
+  for (const [, path, body] of source.matchAll(/^ {2}'([^']+)':\s*'((?:[^'\\]|\\.)*)',$/gm)) {
+    files.set(
+      path,
+      body
+        .replace(/\\u\{([0-9a-f]+)\}/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+        .replace(/\\(['\\$])/g, '$1'),
+    );
+  }
+  return files;
+}
+const devCourse = flutterDevCourseFiles();
+
+/** Serves the course (the Flutter dev files first, then historia/) and the progress seeds to the harness page. */
 function readOnlyFiles() {
   return {
     name: 'words-shots-files',
@@ -72,6 +91,12 @@ function readOnlyFiles() {
             ? join(seedsDir, url.slice('/__seed/'.length))
             : null;
         if (mapped === null) return next();
+        const devFile = url.startsWith('/__repo/historia/') ? devCourse.get(url.slice('/__repo/historia/'.length)) : undefined;
+        if (devFile !== undefined) {
+          response.setHeader('content-type', 'application/json');
+          response.end(devFile);
+          return undefined;
+        }
         const inside = mapped.startsWith(historiaDir) || mapped.startsWith(seedsDir);
         if (!inside || !existsSync(mapped) || !statSync(mapped).isFile()) {
           response.statusCode = 404;

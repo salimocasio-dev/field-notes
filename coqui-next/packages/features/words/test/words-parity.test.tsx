@@ -71,7 +71,7 @@ describe('NocheBarChart (Flutter NocheBarChart, values shown)', () => {
     ]);
   });
 
-  it('colours only the highlighted bar and value with the next colour, and keeps the image role', () => {
+  it('colours only the highlighted bar and value with the listening (blue) colour, the orange being kept for the one next action, and keeps the image role', () => {
     render(<NocheBarChart items={items} semanticLabel="Words coming back" />);
     expect(screen.getByRole('img', { name: 'Words coming back' })).toBeInTheDocument();
     const bars = screen.getAllByTestId('words-chart-bar');
@@ -80,8 +80,8 @@ describe('NocheBarChart (Flutter NocheBarChart, values shown)', () => {
     expect(screen.getByText('8')).toHaveClass('words-chart__value--today');
     expect(screen.getByText('4')).not.toHaveClass('words-chart__value--today');
 
-    expect(rule('.words-chart__bar--today')).toContain('var(--noche-next)');
-    expect(rule('span.words-chart__value--today')).toContain('var(--noche-next)');
+    expect(rule('.words-chart__bar--today')).toContain('var(--noche-listening)');
+    expect(rule('span.words-chart__value--today')).toContain('var(--noche-listening)');
     expect(rule('span.words-chart__label--today')).toContain('var(--noche-text)');
     expect(rule('.words-chart')).not.toMatch(/border|background|padding/);
     expect(rule('.words-chart')).toContain('block-size: 144px');
@@ -226,10 +226,10 @@ describe('Words tab layout (Flutter Column: scroll area with notice overlay, the
     expect(screen.getByTestId('words-list')).toHaveClass('words-list--follow-start');
   });
 
-  it('uses the next colour for the due count, the due line and the caret', () => {
-    expect(rule('.words-due-card__count')).toContain('var(--noche-next)');
-    expect(rule('.words-row__due--today')).toContain('var(--noche-next)');
-    expect(rule('.words-field')).toContain('caret-color: var(--noche-next)');
+  it('uses the listening (blue) colour, the orange being kept for the one next action for the due count, the due line and the caret', () => {
+    expect(rule('.words-due-card__count')).toContain('var(--noche-listening)');
+    expect(rule('.words-row__due--today')).toContain('var(--noche-listening)');
+    expect(rule('.words-field')).toContain('caret-color: var(--noche-listening)');
   });
 });
 
