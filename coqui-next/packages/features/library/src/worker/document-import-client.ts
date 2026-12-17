@@ -149,9 +149,25 @@ export function createInProcessIsolatedDocumentParser(): DocumentImportWorkerCli
   };
 }
 
-export function createDefaultDocumentParser(): DocumentImportWorkerClient {
-  if (typeof Worker === "function") {
-    return createWebWorkerDocumentParser();
+export class WorkerUnavailableError extends ImportFailure {
+  override readonly name: string = "WorkerUnavailableError";
+
+  constructor(reason: string = LibraryWording.errorCouldNotOpen) {
+    super(reason, false);
   }
-  return createInProcessIsolatedDocumentParser();
+}
+
+export function createDefaultDocumentParser(): DocumentImportWorkerClient {
+  const workerClient = createWebWorkerDocumentParser();
+  return {
+    parse(
+      request: DocumentParseRequest,
+      options?: DocumentParseOptions,
+    ): Promise<PlainTextDocumentAst> {
+      if (typeof Worker !== "function") {
+        return Promise.reject(new WorkerUnavailableError());
+      }
+      return workerClient.parse(request, options);
+    },
+  };
 }

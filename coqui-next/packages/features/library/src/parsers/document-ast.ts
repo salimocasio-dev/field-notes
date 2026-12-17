@@ -37,7 +37,7 @@ export interface PlainTextDocumentAst {
 }
 
 export class ImportFailure extends Error {
-  override readonly name = "ImportFailure";
+  override readonly name: string = "ImportFailure";
   readonly reason: string;
   readonly locked: boolean;
 

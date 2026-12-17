@@ -99,16 +99,56 @@ const BLOCKED_OBJECTS = [
   "Android",
 ] as const;
 
+function scopeTargetsFor(root: object): object[] {
+  const targets: object[] = [];
+  const seen = new Set<object>();
+  let current: object | null = root;
+  while (
+    current !== null &&
+    current !== Object.prototype &&
+    current !== Function.prototype &&
+    !seen.has(current)
+  ) {
+    seen.add(current);
+    targets.push(current);
+    current = Object.getPrototypeOf(current) as object | null;
+  }
+  return targets;
+}
+
+function blockAcrossChain(
+  targets: readonly object[],
+  key: string,
+  createValue: () => unknown,
+): void {
+  for (const target of targets) {
+    const desc = Object.getOwnPropertyDescriptor(target, key);
+    if (desc === undefined && !Object.isExtensible(target)) {
+      continue;
+    }
+    defineBlocked(target, key, createValue());
+  }
+}
+
 export function installRestrictiveWorkerPolicy(scope: object): void {
+  const scopeTargets = scopeTargetsFor(scope);
   for (const name of BLOCKED_CALLABLES) {
-    defineBlocked(scope, name, blockedTrapProxy(name));
+    blockAcrossChain(scopeTargets, name, () => blockedTrapProxy(name));
   }
   for (const name of BLOCKED_OBJECTS) {
-    defineBlocked(scope, name, blockedTrapProxy(name));
+    blockAcrossChain(scopeTargets, name, () => blockedTrapProxy(name));
   }
-  const nav: unknown = Reflect.get(scope, "navigator");
+  let nav: unknown;
+  try {
+    nav = Reflect.get(scope, "navigator");
+  } catch {
+    nav = null;
+  }
   if (nav !== null && typeof nav === "object") {
-    defineBlocked(nav, "sendBeacon", blockedCallable("navigator.sendBeacon"));
+    const navTargets = scopeTargetsFor(nav);
+    blockAcrossChain(navTargets, "sendBeacon", () =>
+      blockedCallable("navigator.sendBeacon"),
+    );
   }
 }
 

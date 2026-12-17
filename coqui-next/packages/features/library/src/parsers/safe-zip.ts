@@ -243,11 +243,20 @@ export class SafeZipArchive {
       }
       data = compressed.slice();
     } else if (entry.method === 8) {
+      const ratioBudget = Math.max(
+        ZIP_LIMITS.ratioCheckMinBytes,
+        Math.max(1, compressed.length) * ZIP_LIMITS.maxCompressionRatio,
+      );
+      const liveBudget = Math.min(entryBudget, ratioBudget);
       try {
-        data = inflateRaw(compressed, entryBudget);
+        data = inflateRaw(compressed, liveBudget);
       } catch (err: unknown) {
         if (err instanceof InflateLimitError) {
-          throw new SafeZipError("ZIP entry exceeded live decompressed size limit.");
+          throw new SafeZipError(
+            ratioBudget < entryBudget
+              ? "ZIP entry compression ratio exceeds safety threshold."
+              : "ZIP entry exceeded live decompressed size limit.",
+          );
         }
         throw new SafeZipError("Failed to inflate ZIP entry.");
       }

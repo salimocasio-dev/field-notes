@@ -300,7 +300,7 @@ const UNI_NAME_RE = /^uni((?:[0-9A-Fa-f]{4})+)$/;
 const U_NAME_RE = /^u([0-9A-Fa-f]{4,6})$/;
 
 export function glyphText(name: string): string | null {
-  const known = GLYPH_NAMES[name];
+  const known = Object.hasOwn(GLYPH_NAMES, name) ? GLYPH_NAMES[name] : undefined;
   if (known !== undefined) return known;
 
   const uni = UNI_NAME_RE.exec(name);
@@ -324,7 +324,7 @@ export function glyphText(name: string): string | null {
   if (name.includes("_")) {
     const parts: string[] = [];
     for (const part of name.split("_")) {
-      const mapped = GLYPH_NAMES[part];
+      const mapped = Object.hasOwn(GLYPH_NAMES, part) ? GLYPH_NAMES[part] : undefined;
       if (mapped === undefined) return null;
       parts.push(mapped);
     }
@@ -483,7 +483,9 @@ export function decodeHtmlEntities(raw: string, htmlMode = true): string {
   return raw.replace(XML_ENTITY_RE, (full, body: string) => {
     if (!body.startsWith("#")) {
       if (htmlMode) {
-        return HTML5_NAMED_ENTITIES[body] ?? full;
+        return Object.hasOwn(HTML5_NAMED_ENTITIES, body)
+          ? (HTML5_NAMED_ENTITIES[body] ?? full)
+          : full;
       }
       if (body === "amp") return "&";
       if (body === "lt") return "<";

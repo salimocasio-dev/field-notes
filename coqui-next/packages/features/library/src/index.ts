@@ -180,6 +180,7 @@ export {
 
 export {
   DEFAULT_WORKER_PARSE_TIMEOUT_MS,
+  WorkerUnavailableError,
   createWebWorkerDocumentParser,
   createInProcessIsolatedDocumentParser,
   createDefaultDocumentParser,

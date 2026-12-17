@@ -54,9 +54,14 @@ import {
   type ReadingStore,
   makeReadingPlace,
   readingKey,
+  readingWords,
   tracksReading,
 } from "../reading.ts";
-import { ReadingAudio } from "../reading-audio.ts";
+import {
+  ReaderWordResolver,
+  ReadingAudio,
+  recordedReaderSentences,
+} from "../reading-audio.ts";
 import { useLibraryServices } from "../services.ts";
 import { LibraryWording, ReaderTexts } from "../wording.ts";
 import { ReaderSettingsSheet } from "./ReaderSettingsSheet.tsx";
@@ -274,7 +279,6 @@ function ReaderSliceParagraph({
 export function TextReader({
   document: doc,
   store,
-  isCourseBook = false,
   onClose,
 }: TextReaderProps): ReactElement {
   const {
@@ -312,9 +316,14 @@ export function TextReader({
   );
 
   const initialPlace = useMemo(() => store.place(doc.id), [doc.id, store]);
+  const restartFromBeginning =
+    initialPlace.finished &&
+    initialPlace.totalPages !== undefined &&
+    initialPlace.totalPages !== null &&
+    initialPlace.page >= initialPlace.totalPages - 1;
 
   const [pageIndex, setPageIndex] = useState<number>(() => {
-    if (initialPlace.finished) return 0;
+    if (restartFromBeginning) return 0;
     if (
       initialPlace.chapterIndex !== undefined &&
       initialPlace.chapterIndex !== null &&
@@ -331,7 +340,13 @@ export function TextReader({
     }
     return Math.max(0, Math.min(initialPlace.page, Math.max(0, pages.length - 1)));
   });
+  const pageIndexRef = useRef(pageIndex);
+  pageIndexRef.current = pageIndex;
+
   const [showFin, setShowFin] = useState(false);
+  const showFinRef = useRef(false);
+  const finishedRef = useRef(initialPlace.finished);
+  const metWordsRef = useRef<Set<string>>(new Set(initialPlace.words));
 
   const [tappedWord, setTappedWord] = useState<{
     readonly word: string;
@@ -345,69 +360,75 @@ export function TextReader({
   const [listening, setListening] = useState(false);
   const [activeSentence, setActiveSentence] = useState<string | null>(null);
   const listeningRef = useRef(false);
+  const playbackSeqRef = useRef(0);
+  const wordPlaySeqRef = useRef(0);
 
-  const currentAnchorRef = useRef({
-    chapterIndex: initialPlace.chapterIndex ?? 0,
-    paragraphIndex: initialPlace.paragraphIndex ?? 0,
-    charOffset: initialPlace.charOffset ?? 0,
-  });
-  const dwellStartRef = useRef<number>(clock.nowMs());
-  const carriedMsRef = useRef<number>(0);
+  const currentAnchorRef = useRef(
+    (() => {
+      if (
+        !restartFromBeginning &&
+        initialPlace.chapterIndex !== undefined &&
+        initialPlace.chapterIndex !== null &&
+        initialPlace.paragraphIndex !== undefined &&
+        initialPlace.paragraphIndex !== null &&
+        initialPlace.charOffset !== undefined &&
+        initialPlace.charOffset !== null
+      ) {
+        return {
+          chapterIndex: initialPlace.chapterIndex,
+          paragraphIndex: initialPlace.paragraphIndex,
+          charOffset: initialPlace.charOffset,
+        };
+      }
+      const firstSlice = pages[pageIndex]?.slices[0];
+      return {
+        chapterIndex: firstSlice?.chapterIndex ?? 0,
+        paragraphIndex: firstSlice?.paragraphIndex ?? 0,
+        charOffset: firstSlice?.charStart ?? 0,
+      };
+    })(),
+  );
+
+  const silentStartedAtRef = useRef<number | null>(null);
+  const pageCreditedMsRef = useRef<number>(0);
+  const closingRef = useRef(false);
+  const appHiddenRef = useRef(
+    typeof document !== "undefined" && document.visibilityState === "hidden",
+  );
+  const pagesLengthRef = useRef(pages.length);
+  pagesLengthRef.current = pages.length;
+  const clipPlayerRef = useRef(clipPlayer);
+  clipPlayerRef.current = clipPlayer;
 
   const flushSilentReadingTime = useCallback((): void => {
-    const nowMs = clock.nowMs();
-    const delta = Math.max(0, Math.min(SILENT_PAGE_IDLE_CAP_MS, nowMs - dwellStartRef.current));
-    dwellStartRef.current = nowMs;
-    const totalMs = carriedMsRef.current + delta;
-    const wholeMinutes = Math.floor(totalMs / 60_000);
-    carriedMsRef.current = totalMs - wholeMinutes * 60_000;
-    if (wholeMinutes > 0) {
-      addLearningMinutes(progressStore, wholeMinutes);
+    const startedAt = silentStartedAtRef.current;
+    if (startedAt === null) return;
+    silentStartedAtRef.current = null;
+    const elapsed = Math.max(0, clock.nowMs() - startedAt);
+    const remainingBudget = Math.max(
+      0,
+      SILENT_PAGE_IDLE_CAP_MS - pageCreditedMsRef.current,
+    );
+    const creditedMs = Math.min(elapsed, remainingBudget);
+    if (creditedMs > 0) {
+      pageCreditedMsRef.current += creditedMs;
+      addLearningMinutes(progressStore, creditedMs / 60_000);
     }
   }, [clock, progressStore]);
 
-  useEffect(() => {
-    void store.markOpened(doc.id, clock.nowMs());
-  }, [clock, doc.id, store]);
-
-  useEffect(() => {
-    return () => {
-      listeningRef.current = false;
-      void clipPlayer.stop();
-      flushSilentReadingTime();
-    };
-  }, [clipPlayer, flushSilentReadingTime]);
-
-  const currentPage = pages[Math.min(pageIndex, Math.max(0, pages.length - 1))];
-
-  useEffect(() => {
-    const firstSlice = currentPage?.slices[0];
-    if (firstSlice) {
-      currentAnchorRef.current = {
-        chapterIndex: firstSlice.chapterIndex,
-        paragraphIndex: firstSlice.paragraphIndex,
-        charOffset: firstSlice.charStart,
-      };
+  const beginSilentReadingTime = useCallback((): void => {
+    if (
+      pagesLengthRef.current === 0 ||
+      showFinRef.current ||
+      listeningRef.current ||
+      closingRef.current ||
+      appHiddenRef.current ||
+      silentStartedAtRef.current !== null
+    ) {
+      return;
     }
-  }, [currentPage]);
-
-  useEffect(() => {
-    const target = pageForAnchor(pages, currentAnchorRef.current);
-    setPageIndex((prev) => (prev === target ? prev : target));
-  }, [pages]);
-
-  const documentWordsSet = useMemo(() => {
-    const words = new Set<string>();
-    for (const chapter of doc.chapters) {
-      for (const paragraph of chapter.paragraphs) {
-        const parts = readingKey(paragraph.text, langObj).split(" ");
-        for (const p of parts) {
-          if (p.length > 0) words.add(p);
-        }
-      }
-    }
-    return words;
-  }, [doc.chapters, langObj]);
+    silentStartedAtRef.current = clock.nowMs();
+  }, [clock]);
 
   const persistPlace = useCallback(
     (nextPage: number, finishedOverride?: boolean): void => {
@@ -416,23 +437,85 @@ export function TextReader({
       const firstSlice = anchorPage?.slices[0];
       const existing = store.place(doc.id);
       const trackWords = tracksReading(progressStore);
-      const mergedWords = trackWords
-        ? new Set([...existing.words, ...documentWordsSet])
-        : existing.words;
+      if (trackWords && anchorPage !== undefined) {
+        const chapter = doc.chapters[anchorPage.chapterIndex];
+        if (chapter !== undefined) {
+          for (const slice of anchorPage.slices) {
+            const paragraph = chapter.paragraphs[slice.paragraphIndex];
+            if (paragraph === undefined) continue;
+            const sliceText = paragraph.text.slice(slice.charStart, slice.charEnd);
+            for (const word of readingWords(sliceText, langObj)) {
+              metWordsRef.current.add(word);
+            }
+          }
+        }
+      }
+      const words = trackWords ? new Set(metWordsRef.current) : new Set<string>();
+      const nextFinished = finishedOverride ?? (finishedRef.current || existing.finished);
+      if (nextFinished) finishedRef.current = true;
       const place: ReadingPlace = makeReadingPlace({
         page: clampedPage,
         totalPages: Math.max(1, pages.length),
-        chapterIndex: firstSlice?.chapterIndex ?? 0,
+        chapterIndex: anchorPage?.chapterIndex ?? firstSlice?.chapterIndex ?? 0,
         paragraphIndex: firstSlice?.paragraphIndex ?? 0,
         charOffset: firstSlice?.charStart ?? 0,
         openedAt: clock.nowMs(),
-        finished: finishedOverride ?? existing.finished,
-        words: mergedWords,
+        finished: nextFinished,
+        words,
       });
-      void store.savePlace(doc.id, place);
+      void store.savePlace(doc.id, place).catch(() => undefined);
     },
-    [clock, doc.id, documentWordsSet, pages, progressStore, store],
+    [clock, doc.chapters, doc.id, langObj, pages, progressStore, store],
   );
+
+  const clockRef = useRef(clock);
+  clockRef.current = clock;
+  const persistPlaceRef = useRef(persistPlace);
+  persistPlaceRef.current = persistPlace;
+
+  useEffect(() => {
+    void store.markOpened(doc.id, clockRef.current.nowMs()).catch(() => undefined);
+    persistPlaceRef.current(pageIndexRef.current);
+  }, [doc.id, store]);
+
+  useEffect(() => {
+    closingRef.current = false;
+    beginSilentReadingTime();
+    return () => {
+      if (!closingRef.current) {
+        closingRef.current = true;
+        playbackSeqRef.current += 1;
+        wordPlaySeqRef.current += 1;
+        listeningRef.current = false;
+        void clipPlayerRef.current.stop().catch(() => undefined);
+        flushSilentReadingTime();
+      }
+    };
+  }, [beginSilentReadingTime, flushSilentReadingTime]);
+
+  const currentPage = pages[Math.min(pageIndex, Math.max(0, pages.length - 1))];
+
+  const prevPagesRef = useRef(pages);
+  useEffect(() => {
+    if (prevPagesRef.current === pages) return;
+    prevPagesRef.current = pages;
+    const nextIdx = pageForAnchor(pages, currentAnchorRef.current);
+    pageIndexRef.current = nextIdx;
+    setPageIndex((prev) => (prev === nextIdx ? prev : nextIdx));
+    const firstSlice = pages[nextIdx]?.slices[0];
+    if (firstSlice) {
+      currentAnchorRef.current = {
+        chapterIndex: firstSlice.chapterIndex,
+        paragraphIndex: firstSlice.paragraphIndex,
+        charOffset: firstSlice.charStart,
+      };
+    }
+    if (showFinRef.current) {
+      persistPlace(Math.max(0, pages.length - 1), true);
+    } else {
+      persistPlace(nextIdx);
+    }
+  }, [pages, persistPlace]);
 
   const earIndex = useMemo(() => {
     return new ReaderEarIndex(progressStore.words, langObj, {
@@ -451,6 +534,10 @@ export function TextReader({
   );
 
   const readingAudio = useMemo(() => new ReadingAudio(courseCatalog), [courseCatalog]);
+  const wordResolver = useMemo(
+    () => new ReaderWordResolver(courseCatalog, progressStore, readingAudio),
+    [courseCatalog, progressStore, readingAudio],
+  );
 
   const wordKeeper = useMemo(
     () => new ReaderWordKeeper(progressStore, courseCatalog, () => clock.nowMs()),
@@ -471,6 +558,11 @@ export function TextReader({
     return out;
   }, [doc.chapters]);
 
+  const recordedSentences = useMemo(
+    () => recordedReaderSentences(doc, pages),
+    [doc, pages],
+  );
+
   useEffect(() => {
     let active = true;
     if (!tappedWord) {
@@ -478,13 +570,102 @@ export function TextReader({
       return;
     }
     setTappedMeaning(wordMeanings.syncMeaningOf(tappedWord.word));
-    void wordMeanings.lookupMeaning(tappedWord.word).then((resolved) => {
-      if (active) setTappedMeaning(resolved);
-    });
+    void wordMeanings
+      .lookupMeaning(tappedWord.word)
+      .then((resolved) => {
+        if (active) setTappedMeaning(resolved);
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
   }, [tappedWord, wordMeanings]);
+
+  const stopListening = useCallback((): void => {
+    playbackSeqRef.current += 1;
+    wordPlaySeqRef.current += 1;
+    listeningRef.current = false;
+    setListening(false);
+    setActiveSentence(null);
+    void clipPlayer.stop().catch(() => undefined);
+    beginSilentReadingTime();
+  }, [beginSilentReadingTime, clipPlayer]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const handleVisibilityChange = (): void => {
+      if (document.visibilityState === "hidden") {
+        appHiddenRef.current = true;
+        stopListening();
+        flushSilentReadingTime();
+      } else {
+        appHiddenRef.current = false;
+        beginSilentReadingTime();
+      }
+    };
+    const handlePageHide = (): void => {
+      appHiddenRef.current = true;
+      stopListening();
+      flushSilentReadingTime();
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pagehide", handlePageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pagehide", handlePageHide);
+    };
+  }, [beginSilentReadingTime, flushSilentReadingTime, stopListening]);
+
+  const handleClose = useCallback((): void => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    stopListening();
+    flushSilentReadingTime();
+    onClose();
+  }, [flushSilentReadingTime, onClose, stopListening]);
+
+  const playWordClipWithCredit = useCallback(
+    (wordMatch: { readonly clip: string; readonly word: string }): void => {
+      if (listeningRef.current) {
+        stopListening();
+      }
+      flushSilentReadingTime();
+      const seq = ++wordPlaySeqRef.current;
+      void playAtRate(clipPlayer, wordMatch.clip, { rate: settings.speed })
+        .then((played) => {
+          if (closingRef.current || seq !== wordPlaySeqRef.current) return;
+          if (played && !clipPlayer.muted) {
+            progressStore.heard(wordMatch.word);
+            const clip = courseCatalog.clip(wordMatch.clip);
+            if (
+              clip !== null &&
+              typeof clip.startMs === "number" &&
+              typeof clip.endMs === "number" &&
+              clip.endMs > clip.startMs
+            ) {
+              addLearningMinutes(progressStore, (clip.endMs - clip.startMs) / 60_000);
+            }
+          }
+        })
+        .catch(() => {
+          // Audio errors do not block reading.
+        })
+        .finally(() => {
+          if (!closingRef.current && seq === wordPlaySeqRef.current) {
+            beginSilentReadingTime();
+          }
+        });
+    },
+    [
+      beginSilentReadingTime,
+      clipPlayer,
+      courseCatalog,
+      flushSilentReadingTime,
+      progressStore,
+      settings.speed,
+      stopListening,
+    ],
+  );
 
   const handleTapWord = useCallback(
     (word: string, paragraph: ReaderParagraph, charOffset: number) => {
@@ -500,39 +681,55 @@ export function TextReader({
       });
       const wordMatch = readingAudio.word(word);
       if (wordMatch) {
-        void playAtRate(clipPlayer, wordMatch.clip, { rate: settings.speed }).catch(() => {
-          // Audio errors do not block reading.
-        });
+        playWordClipWithCredit(wordMatch);
       }
       haptics.tick();
     },
-    [clipPlayer, haptics, langObj, pageIndex, readingAudio, settings.speed],
+    [haptics, langObj, pageIndex, playWordClipWithCredit, readingAudio],
   );
 
   const goToPage = useCallback(
     (next: number) => {
+      if (listeningRef.current) {
+        stopListening();
+      }
       flushSilentReadingTime();
       setTappedWord(null);
       if (next >= pages.length) {
+        showFinRef.current = true;
+        finishedRef.current = true;
         setShowFin(true);
         persistPlace(Math.max(0, pages.length - 1), true);
-        if (isCourseBook) {
-          progressStore.markRead(doc.id);
-        }
+        progressStore.markRead(doc.id);
         return;
       }
       const clamped = Math.max(0, next);
+      if (clamped !== pageIndexRef.current) {
+        pageCreditedMsRef.current = 0;
+      }
+      showFinRef.current = false;
       setShowFin(false);
+      const firstSlice = pages[clamped]?.slices[0];
+      if (firstSlice) {
+        currentAnchorRef.current = {
+          chapterIndex: firstSlice.chapterIndex,
+          paragraphIndex: firstSlice.paragraphIndex,
+          charOffset: firstSlice.charStart,
+        };
+      }
+      pageIndexRef.current = clamped;
       setPageIndex(clamped);
       persistPlace(clamped);
+      beginSilentReadingTime();
     },
     [
+      beginSilentReadingTime,
       doc.id,
       flushSilentReadingTime,
-      isCourseBook,
-      pages.length,
+      pages,
       persistPlace,
       progressStore,
+      stopListening,
     ],
   );
 
@@ -547,17 +744,23 @@ export function TextReader({
       }
       if (event.key === "ArrowRight") {
         event.preventDefault();
-        goToPage(pageIndex + 1);
+        if (!showFinRef.current) {
+          goToPage(pageIndex + 1);
+        }
       } else if (event.key === "ArrowLeft") {
         event.preventDefault();
-        if (showFin) {
+        if (showFinRef.current) {
+          showFinRef.current = false;
           setShowFin(false);
+          setTappedWord(null);
+          persistPlace(pageIndex);
+          beginSilentReadingTime();
         } else if (pageIndex > 0) {
           goToPage(pageIndex - 1);
         }
       }
     },
-    [goToPage, pageIndex, showFin],
+    [beginSilentReadingTime, goToPage, pageIndex, persistPlace],
   );
 
   useEffect(() => {
@@ -567,40 +770,103 @@ export function TextReader({
     };
   }, [handleKeyDown]);
 
-  const stopListening = useCallback(() => {
-    listeningRef.current = false;
-    setListening(false);
-    setActiveSentence(null);
-    void clipPlayer.stop();
-  }, [clipPlayer]);
-
   const startListening = useCallback(async (): Promise<void> => {
-    if (allLines.length === 0) return;
+    if (recordedSentences.length === 0 || showFinRef.current || closingRef.current) return;
+    wordPlaySeqRef.current += 1;
+    flushSilentReadingTime();
     listeningRef.current = true;
     setListening(true);
-    const isStillListening = (): boolean => listeningRef.current;
+    const playbackId = ++playbackSeqRef.current;
+    const isStillListening = (): boolean =>
+      listeningRef.current &&
+      !closingRef.current &&
+      !appHiddenRef.current &&
+      playbackSeqRef.current === playbackId;
+
+    const firstIdx = recordedSentences.findIndex(
+      (entry) => entry.lastPage >= pageIndexRef.current,
+    );
+    const startIdx = firstIdx >= 0 ? firstIdx : 0;
+
     try {
-      for (const line of allLines) {
+      await clipPlayer.unlock().catch(() => undefined);
+      if (!isStillListening()) return;
+      await clipPlayer.stop().catch(() => undefined);
+      if (!isStillListening()) return;
+
+      for (let i = startIdx; i < recordedSentences.length; i += 1) {
         if (!isStillListening()) break;
-        const clipId = line.clipId;
+        const item = recordedSentences[i];
+        if (!item) continue;
+        const clipId = item.sentence.clipId;
         if (clipId === undefined || clipId === null || clipId.length === 0) continue;
-        setActiveSentence(settings.lightUpSentence ? line.text : null);
+
+        if (pageIndexRef.current < item.firstPage || pageIndexRef.current > item.lastPage) {
+          const nextPage = Math.max(0, Math.min(item.firstPage, Math.max(0, pages.length - 1)));
+          const slice = pages[nextPage]?.slices[0];
+          if (slice) {
+            currentAnchorRef.current = {
+              chapterIndex: slice.chapterIndex,
+              paragraphIndex: slice.paragraphIndex,
+              charOffset: slice.charStart,
+            };
+          }
+          pageCreditedMsRef.current = 0;
+          pageIndexRef.current = nextPage;
+          setPageIndex(nextPage);
+          persistPlace(nextPage);
+        }
+
+        setActiveSentence(settings.lightUpSentence ? item.sentence.text : null);
+        const missing = await clipPlayer.preload([clipId]).catch(() => [] as readonly string[]);
+        if (!isStillListening()) break;
+        if (missing.includes(clipId)) continue;
+
+        let played = false;
         try {
-          await playAtRate(clipPlayer, clipId, { rate: settings.speed });
+          played = await playAtRate(clipPlayer, clipId, { rate: settings.speed });
         } catch {
-          // Skip broken audio clips without aborting playback.
+          played = false;
+        }
+        if (!isStillListening()) break;
+        if (played && !clipPlayer.muted) {
+          wordResolver.creditSentenceWords(item.sentence);
+          const clip = courseCatalog.clip(clipId);
+          if (
+            clip !== null &&
+            typeof clip.startMs === "number" &&
+            typeof clip.endMs === "number" &&
+            clip.endMs > clip.startMs
+          ) {
+            addLearningMinutes(progressStore, (clip.endMs - clip.startMs) / 60_000);
+          }
         }
       }
     } finally {
-      listeningRef.current = false;
-      setListening(false);
-      setActiveSentence(null);
+      if (playbackSeqRef.current === playbackId) {
+        listeningRef.current = false;
+        setListening(false);
+        setActiveSentence(null);
+        beginSilentReadingTime();
+      }
     }
-  }, [allLines, clipPlayer, settings.lightUpSentence, settings.speed]);
+  }, [
+    beginSilentReadingTime,
+    clipPlayer,
+    courseCatalog,
+    flushSilentReadingTime,
+    pages,
+    persistPlace,
+    progressStore,
+    recordedSentences,
+    settings.lightUpSentence,
+    settings.speed,
+    wordResolver,
+  ]);
 
-  const tappedWordClip = useMemo(() => {
+  const tappedWordAudio = useMemo(() => {
     if (!tappedWord) return null;
-    return readingAudio.word(tappedWord.word)?.clip ?? null;
+    return readingAudio.word(tappedWord.word);
   }, [readingAudio, tappedWord]);
 
   const tappedKeepState = useMemo(() => {
@@ -639,11 +905,7 @@ export function TextReader({
             className="noche-pressable noche-icon-button"
             data-testid="reader-close-button"
             aria-label={ReaderTexts.close}
-            onClick={() => {
-              stopListening();
-              flushSilentReadingTime();
-              onClose();
-            }}
+            onClick={handleClose}
           >
             <NocheIcon icon="close" size={24} />
           </button>
@@ -704,14 +966,23 @@ export function TextReader({
               course={uiCourse}
               title={doc.title}
               onReadAgain={() => {
+                stopListening();
+                showFinRef.current = false;
                 setShowFin(false);
+                setTappedWord(null);
+                pageCreditedMsRef.current = 0;
+                const firstSlice = pages[0]?.slices[0];
+                currentAnchorRef.current = {
+                  chapterIndex: firstSlice?.chapterIndex ?? 0,
+                  paragraphIndex: firstSlice?.paragraphIndex ?? 0,
+                  charOffset: firstSlice?.charStart ?? 0,
+                };
+                pageIndexRef.current = 0;
                 setPageIndex(0);
                 persistPlace(0);
+                beginSilentReadingTime();
               }}
-              onBackToLibrary={() => {
-                flushSilentReadingTime();
-                onClose();
-              }}
+              onBackToLibrary={handleClose}
             />
           ) : (
             <>
@@ -756,17 +1027,13 @@ export function TextReader({
             word={tappedWord.word}
             meaning={tappedMeaning}
             course={uiCourse}
-            hasAudio={tappedWordClip !== null}
+            hasAudio={tappedWordAudio !== null}
             canKeep={wordKeeper.canKeep}
             needsMeaning={wordKeeper.needsMeaning(tappedWord.word, tappedMeaning)}
             keepState={tappedKeepState}
             onPlayWord={() => {
-              if (tappedWordClip) {
-                void playAtRate(clipPlayer, tappedWordClip, {
-                  rate: settings.speed,
-                }).catch(() => {
-                  // Ignore failed audio replay.
-                });
+              if (tappedWordAudio) {
+                playWordClipWithCredit(tappedWordAudio);
               }
             }}
             onKeepWord={(meaningText) => {
@@ -821,7 +1088,7 @@ export function TextReader({
           canListen={canListen}
           onChange={(next) => {
             setSettings(next);
-            void saveReaderSettings(leerStorage, next);
+            void saveReaderSettings(leerStorage, next).catch(() => undefined);
           }}
           onClose={() => {
             setSettingsOpen(false);

@@ -133,6 +133,7 @@ function LibraryRouteSwitch({ route }: { readonly route: AppRoute }): ReactEleme
     }
     return (
       <TextReader
+        key={loaded.doc.id}
         document={loaded.doc}
         store={store}
         isCourseBook={loaded.isCourseBook}

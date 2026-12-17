@@ -29,7 +29,7 @@ import {
   useRng,
   useWordDictionary,
 } from "@coqui/wiring";
-import { createContext, createElement, useContext } from "react";
+import { createContext, createElement, useContext, useMemo } from "react";
 import type { PropsWithChildren } from "react";
 import type {
   ImportFilePicker,
@@ -64,28 +64,45 @@ export interface LibraryServices {
   readonly documentParser: DocumentImportWorkerClient | null;
 }
 
-function makePrefixedStore(base: KeyValueStore, prefix: string): KeyValueStore {
-  if (supportsDelete(base)) {
-    return {
-      read(key: string): string | null {
-        return base.read(prefix + key);
-      },
-      write(key: string, value: string): Promise<void> {
-        return base.write(prefix + key, value);
-      },
-      delete(key: string): Promise<void> {
-        return deleteKey(base, prefix + key);
-      },
-    } as KeyValueStore;
+const prefixedStoreCache = new WeakMap<KeyValueStore, Map<string, KeyValueStore>>();
+
+export function createPrefixedKeyValueStore(
+  base: KeyValueStore,
+  prefix: string,
+): KeyValueStore {
+  let byPrefix = prefixedStoreCache.get(base);
+  if (byPrefix === undefined) {
+    byPrefix = new Map();
+    prefixedStoreCache.set(base, byPrefix);
   }
-  return {
-    read(key: string): string | null {
-      return base.read(prefix + key);
-    },
-    write(key: string, value: string): Promise<void> {
-      return base.write(prefix + key, value);
-    },
-  };
+  const cached = byPrefix.get(prefix);
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  const adapter: KeyValueStore = supportsDelete(base)
+    ? ({
+        read(key: string): string | null {
+          return base.read(prefix + key);
+        },
+        write(key: string, value: string): Promise<void> {
+          return base.write(prefix + key, value);
+        },
+        delete(key: string): Promise<void> {
+          return deleteKey(base, prefix + key);
+        },
+      } as KeyValueStore)
+    : {
+        read(key: string): string | null {
+          return base.read(prefix + key);
+        },
+        write(key: string, value: string): Promise<void> {
+          return base.write(prefix + key, value);
+        },
+      };
+
+  byPrefix.set(prefix, adapter);
+  return adapter;
 }
 
 const LibraryExtrasContext = createContext<LibraryExtraServices>({});
@@ -119,37 +136,75 @@ export function useLibraryServices(
   const bookFileStore = useBookFileStore();
 
   const storageSpace = extras.storageSpace ?? ctxExtras.storageSpace;
-  const bibliotecaStorage =
-    extras.bibliotecaStorage ??
-    ctxExtras.bibliotecaStorage ??
-    storageSpace?.(ReadingStore.space) ??
-    makePrefixedStore(keyValueStore, "coqui.biblioteca.");
-  const leerStorage =
-    extras.leerStorage ??
-    ctxExtras.leerStorage ??
-    storageSpace?.("leer") ??
-    makePrefixedStore(keyValueStore, "coqui.leer.");
+  const explicitBiblioteca = extras.bibliotecaStorage ?? ctxExtras.bibliotecaStorage;
+  const explicitLeer = extras.leerStorage ?? ctxExtras.leerStorage;
 
-  return {
-    courseCatalog,
-    language,
-    appNavigator,
-    wordDictionary,
-    progressStore,
-    keyValueStore,
-    bibliotecaStorage,
-    leerStorage,
-    clock,
-    rng,
-    haptics,
-    appInfo,
-    clipPlayer,
-    bookFileStore,
-    webPageFetcher: extras.webPageFetcher ?? ctxExtras.webPageFetcher ?? null,
-    videoShelf: extras.videoShelf ?? ctxExtras.videoShelf ?? null,
-    scannedPageReader: extras.scannedPageReader ?? ctxExtras.scannedPageReader ?? null,
-    filePicker: extras.filePicker ?? ctxExtras.filePicker ?? null,
-    shareInbox: extras.shareInbox ?? ctxExtras.shareInbox ?? null,
-    documentParser: extras.documentParser ?? ctxExtras.documentParser ?? null,
-  };
+  const bibliotecaStorage = useMemo(
+    () =>
+      explicitBiblioteca ??
+      storageSpace?.(ReadingStore.space) ??
+      createPrefixedKeyValueStore(keyValueStore, "coqui.biblioteca."),
+    [explicitBiblioteca, keyValueStore, storageSpace],
+  );
+  const leerStorage = useMemo(
+    () =>
+      explicitLeer ??
+      storageSpace?.("leer") ??
+      createPrefixedKeyValueStore(keyValueStore, "coqui.leer."),
+    [explicitLeer, keyValueStore, storageSpace],
+  );
+
+  const webPageFetcher = extras.webPageFetcher ?? ctxExtras.webPageFetcher ?? null;
+  const videoShelf = extras.videoShelf ?? ctxExtras.videoShelf ?? null;
+  const scannedPageReader = extras.scannedPageReader ?? ctxExtras.scannedPageReader ?? null;
+  const filePicker = extras.filePicker ?? ctxExtras.filePicker ?? null;
+  const shareInbox = extras.shareInbox ?? ctxExtras.shareInbox ?? null;
+  const documentParser = extras.documentParser ?? ctxExtras.documentParser ?? null;
+
+  return useMemo(
+    () => ({
+      courseCatalog,
+      language,
+      appNavigator,
+      wordDictionary,
+      progressStore,
+      keyValueStore,
+      bibliotecaStorage,
+      leerStorage,
+      clock,
+      rng,
+      haptics,
+      appInfo,
+      clipPlayer,
+      bookFileStore,
+      webPageFetcher,
+      videoShelf,
+      scannedPageReader,
+      filePicker,
+      shareInbox,
+      documentParser,
+    }),
+    [
+      appInfo,
+      appNavigator,
+      bibliotecaStorage,
+      bookFileStore,
+      clipPlayer,
+      clock,
+      courseCatalog,
+      documentParser,
+      filePicker,
+      haptics,
+      keyValueStore,
+      language,
+      leerStorage,
+      progressStore,
+      rng,
+      scannedPageReader,
+      shareInbox,
+      videoShelf,
+      webPageFetcher,
+      wordDictionary,
+    ],
+  );
 }
