@@ -468,7 +468,7 @@ describe('Grounding, realistic scale, and support fixtures (#1678)', () => {
     expect(porchSteps.bounds3d.minY).toBe(0);
     expect(porchSteps.bounds3d.maxY).toBeCloseTo(0.16, 6);
     expect(requireProp(front, 'front_facade_upper_lintel').bounds3d.minY).toBeCloseTo(2.52, 6);
-    expect(requireProp(front, 'front_porch_carport_roof').bounds3d.minY).toBeCloseTo(3.68, 6);
+    expect(requireProp(front, 'front_porch_carport_roof').bounds3d.minY).toBeCloseTo(3.64, 6);
     expect(requireProp(front, 'front_porch_lantern_light').touchAreaId).toBeNull();
 
     const living = requireRoom('family_house_living');

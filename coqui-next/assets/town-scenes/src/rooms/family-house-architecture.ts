@@ -42,7 +42,7 @@ export function buildFrontPorchArchitecture(
     staticArch('front_porch_steps', box3(-0.92, 0, 0.18, 0.92, porchY, 0.58)),
     staticArch('front_balcony_rail_left', box3(-3.52, porchY, -0.06, -0.94, 0.78, 0.14)),
     staticArch('front_balcony_rail_right', box3(0.94, porchY, -0.06, 3.52, 0.78, 0.14)),
-    staticArch('front_porch_carport_roof', box3(-3.58, 3.68, -2.28, 3.58, 3.96, -1.15)),
+    staticArch('front_porch_carport_roof', box3(-3.58, 3.64, -2.34, 3.58, 3.88, -1.88)),
     staticArch('front_porch_lantern_light', box3FromCenter(0.78, 2.26, facadeZ + 0.22, 0.2, 0.34, 0.2)),
     staticArch('front_entry_mat', box3FromCenter(0, porchY, -1.45, 1.08, 0.02, 0.52)),
   ];
@@ -138,6 +138,6 @@ export function buildPatioArchitecture(smallBallCenter: Vec3): readonly ScenePro
       box3FromCenter(1.8, 2.15, -3.48, 0.18, 0.18, 0.18),
       { surfaceGroup: 'patio_north_wall' },
     ),
-    staticArch('patio_entry_mat', box3FromCenter(0, 0, 3.12, 1.24, 0.018, 0.54)),
+    staticArch('patio_entry_mat', box3FromCenter(0, 0, 2.62, 1.24, 0.018, 0.54)),
   ];
 }
