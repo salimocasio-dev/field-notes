@@ -226,7 +226,15 @@ describe("PlansScreen, LanguagesSheet, WelcomeGate & WelcomeSheet", () => {
 
     // Step 0 visible and non-dismissible
     expect(screen.getByTestId("welcome-step-0")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    const dialog = document.querySelector("dialog");
+    expect(dialog).not.toBeNull();
+    expect(dialog).toHaveAttribute("closedby", "none");
+    expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+    dialog?.dispatchEvent(new Event("cancel", { cancelable: true }));
+    if (dialog) {
+      fireEvent.pointerDown(dialog);
+      fireEvent.click(dialog);
+    }
     expect(screen.getByTestId("welcome-step-0")).toBeInTheDocument();
 
     // Advance to step 1 (daily goal)
@@ -262,5 +270,33 @@ describe("PlansScreen, LanguagesSheet, WelcomeGate & WelcomeSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next" }));
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("WelcomeSheet passes dismissible to NocheSheet and defaults to dismissible", () => {
+    const { services } = createTestServices();
+    const onCloseBlocked = vi.fn();
+    const { unmount } = render(
+      <WelcomeSheet open services={services} dismissible={false} onClose={onCloseBlocked} />,
+    );
+
+    const fixedDialog = document.querySelector("dialog");
+    expect(fixedDialog).not.toBeNull();
+    expect(fixedDialog).toHaveAttribute("closedby", "none");
+    expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
+    fixedDialog?.dispatchEvent(new Event("cancel", { cancelable: true }));
+    if (fixedDialog) {
+      fireEvent.pointerDown(fixedDialog);
+      fireEvent.click(fixedDialog);
+    }
+    expect(onCloseBlocked).not.toHaveBeenCalled();
+    unmount();
+
+    const onCloseDefault = vi.fn();
+    render(<WelcomeSheet open services={services} onClose={onCloseDefault} />);
+    const dismissibleDialog = document.querySelector("dialog");
+    expect(dismissibleDialog).not.toBeNull();
+    expect(dismissibleDialog).not.toHaveAttribute("closedby");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onCloseDefault).toHaveBeenCalledTimes(1);
   });
 });

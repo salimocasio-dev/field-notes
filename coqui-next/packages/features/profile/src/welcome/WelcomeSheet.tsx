@@ -235,7 +235,8 @@ export function WelcomeSheet({
     <NocheSheet
       open={open}
       title={stepTitle(activeStep)}
-      onClose={dismissible ? onClose : () => undefined}
+      dismissible={dismissible}
+      onClose={onClose}
     >
       <div className="profile-stack" data-testid={`welcome-step-${String(activeStep)}`}>
         {activeStep > 0 && (

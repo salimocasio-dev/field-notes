@@ -217,7 +217,7 @@ export function MoveProgressSheet({ open, services, extras, onClose }: MoveProgr
   };
 
   return (
-    <NocheSheet open={open} title={backupMoveTitle} onClose={handleClose}>
+    <NocheSheet open={open} title={backupMoveTitle} dismissible={!busy} onClose={handleClose}>
       <input
         ref={fileInputRef}
         type="file"
