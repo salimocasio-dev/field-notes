@@ -21,6 +21,8 @@ export interface CallAudioRun {
   setVolume(volume: number): void;
   /** Whether the audio context is running now (false after a stop). */
   isRunning(): boolean;
+  /** One attempt to bring the context back to `running`; never rejects. */
+  resume(): Promise<void>;
   /** 0..1 */
   inputLevel(): number;
   /** 0..1 */
@@ -34,11 +36,10 @@ export interface CallAudioStartOptions {
   signal?: AbortSignal | undefined;
   /** The capture failed after the start (the worklet reported an error): the call cannot go on. */
   onFatal?: (() => void) | undefined;
-  /**
-   * The context left `running` (an interruption, a suspend) after the start. The engine tries to
-   * resume it once; `isRunning()` tells whether that worked.
-   */
+  /** The context left `running` (an interruption, a suspend) after the start. */
   onStateLost?: (() => void) | undefined;
+  /** The context changed state after the start, in either direction: read `isRunning()`. */
+  onStateChange?: (() => void) | undefined;
 }
 
 export interface CallAudioEngine {
@@ -107,6 +108,7 @@ class WebCallAudioRun implements CallAudioRun {
     onChunk: (pcm: Int16Array) => void,
     onFatal: () => void,
     private readonly onStateLost: () => void,
+    private readonly onStateChange: () => void,
   ) {
     this.onFatal = onFatal;
     node.onprocessorerror = () => {
@@ -149,16 +151,21 @@ class WebCallAudioRun implements CallAudioRun {
     return this.fatal;
   }
 
-  /** From the end of the start: a context that leaves `running` is reported, and resumed once. */
+  /** From the end of the start: every change of the context state is reported. */
   private readonly watchState = (): void => {
-    if (this.stopped !== null || this.context.state === 'running') return;
-    this.onStateLost();
-    try {
-      void this.context.resume().catch(() => undefined);
-    } catch {
-      // it cannot be resumed
-    }
+    if (this.stopped !== null) return;
+    if (this.context.state !== 'running') this.onStateLost();
+    this.onStateChange();
   };
+
+  resume(): Promise<void> {
+    if (this.stopped !== null) return Promise.resolve();
+    try {
+      return this.context.resume().catch(() => undefined);
+    } catch {
+      return Promise.resolve();
+    }
+  }
 
   watchContext(): void {
     this.context.addEventListener('statechange', this.watchState);
@@ -263,7 +270,12 @@ export function createWebCallAudioEngine(options: WebCallAudioEngineOptions): Ca
   const readyTimeoutMs = options.readyTimeoutMs ?? 5000;
   return {
     async start(stream, onChunk, startOptions = {}) {
-      const { signal, onFatal = () => undefined, onStateLost = () => undefined } = startOptions;
+      const {
+        signal,
+        onFatal = () => undefined,
+        onStateLost = () => undefined,
+        onStateChange = () => undefined,
+      } = startOptions;
       let context: AudioContext | null = null;
       let run: WebCallAudioRun | null = null;
       const wasAborted = (): boolean => signal?.aborted === true;
@@ -308,7 +320,7 @@ export function createWebCallAudioEngine(options: WebCallAudioEngineOptions): Ca
             : options.makeWorkletNode(made, PROCESSOR_NAME, nodeOptions);
         const source = made.createMediaStreamSource(stream);
         const gain = made.createGain();
-        const current = new WebCallAudioRun(made, source, node, gain, onChunk, onFatal, onStateLost);
+        const current = new WebCallAudioRun(made, source, node, gain, onChunk, onFatal, onStateLost, onStateChange);
         run = current;
         source.connect(node);
         node.connect(made.destination);

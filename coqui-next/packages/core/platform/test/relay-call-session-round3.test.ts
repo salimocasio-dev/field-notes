@@ -145,9 +145,10 @@ describe('P1 the audio context stays running', () => {
     const run = env.runs[0];
     if (run === undefined) throw new Error('no run');
     run.running = false;
-    env.stateLosts[0]?.();
+    env.stateChanges[0]?.();
     await step(1000);
     run.running = true;
+    env.stateChanges[0]?.();
     await step(10_000);
     expect(env.events.map((event) => event.type)).toEqual(['connected']);
     expect(socket.closes).toEqual([]);
@@ -159,7 +160,7 @@ describe('P1 the audio context stays running', () => {
     const run = env.runs[0];
     if (run === undefined) throw new Error('no run');
     run.running = false;
-    env.stateLosts[0]?.();
+    env.stateChanges[0]?.();
     await step(2900);
     expect(env.events.at(-1)?.type).toBe('connected');
     await step(200);

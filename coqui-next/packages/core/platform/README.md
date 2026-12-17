@@ -223,10 +223,17 @@ The order of a start, each step checked again before the next:
    is sent and the start fails. Nothing else is sent, and no microphone audio, until `ready`.
 7. `ready` arrives: the call is live.
 
-While live, two things end the call as `interrupted`, with the `end` frame: every audio track
-muted for 3 seconds in a row (a shorter mute does nothing), and the audio context not running
-for 3 seconds (the engine tries one `resume()` when the state is lost; if it is running again
-within 3 seconds the call goes on). Before `ready`, a lost audio context fails the start.
+From the moment the `auth` frame is sent, one call-health watch runs, through `ready` and the
+live call. An outage begins when every audio track is muted or not live, or the audio context is
+not `running`, and ends when neither holds. Each continuous outage has exactly one deadline of 3
+seconds from its start, and exactly one `resume()` attempt, made when the context part begins; a
+switch between `interrupted` and `suspended`, or between mute and context loss, restarts neither.
+If the outage is still on at the deadline, a start that has not had `ready` sends the `end`
+frame, closes the socket and fails with `failed` "The call could not connect."; a live call
+finishes as `interrupted` with the `end` frame. If the outage ends first, the deadline is
+cancelled; a `ready` that arrives during an outage makes the call live and the same deadline
+keeps running. The watch's listeners and timers are removed on every exit. Before the `auth`
+frame nothing is charged, so a lost audio context fails the start at once.
 
 Any failure frees the engine and the microphone before the start rejects, so no token is asked
 for with the microphone refused, and no microphone is left open after a failure.

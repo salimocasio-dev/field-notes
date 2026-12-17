@@ -49,44 +49,74 @@ export function waitForMic(
   });
 }
 
+export interface OutageWatch {
+  /** Reads the microphone and the context again: call it when the context changed state. */
+  evaluate(): void;
+  /** Removes the listeners and the timer. Safe to call twice. */
+  cancel(): void;
+}
+
+export interface OutageWatchOptions {
+  stream: MediaStream;
+  contextRunning: () => boolean;
+  /** One attempt to bring the context back; called once per outage, never throws. */
+  resume: () => void;
+  startTimer: StartTimer;
+  deadlineMs: number;
+  /** The outage is still on at its deadline. */
+  onExpired: () => void;
+}
+
 /**
- * Calls `onStalled` once when the microphone has not been ready for `stallMs` in a row. A shorter
- * mute does nothing. Returns what removes the listeners and the timer.
+ * One watch for one call, from the auth frame on. An outage is every audio track muted or not
+ * live, or the context not running; it ends when neither holds. Each continuous outage has one
+ * deadline from its start and one `resume` (when the context part begins). A switch between the
+ * two causes does not restart either.
  */
-export function watchMic(
-  stream: MediaStream,
-  stallMs: number,
-  startTimer: StartTimer,
-  onStalled: () => void,
-): () => void {
-  const tracks = stream.getAudioTracks();
+export function createOutageWatch(options: OutageWatchOptions): OutageWatch {
+  const tracks = options.stream.getAudioTracks();
   let cancelTimer = noop;
-  let armed = false;
+  let active = false;
+  let resumed = false;
   let stopped = false;
-  const check = (): void => {
+  const down = (): boolean => !micIsReady(options.stream) || !options.contextRunning();
+  const evaluate = (): void => {
     if (stopped) return;
-    if (micIsReady(stream)) {
+    if (!down()) {
       cancelTimer();
-      armed = false;
-    } else if (!armed) {
-      armed = true;
-      cancelTimer = startTimer(stallMs, () => {
-        armed = false;
-        if (!stopped && !micIsReady(stream)) onStalled();
+      cancelTimer = noop;
+      active = false;
+      resumed = false;
+      return;
+    }
+    if (!active) {
+      active = true;
+      cancelTimer = options.startTimer(options.deadlineMs, () => {
+        if (stopped || !active) return;
+        active = false;
+        if (down()) options.onExpired();
       });
+    }
+    if (!resumed && !options.contextRunning()) {
+      resumed = true;
+      options.resume();
     }
   };
   for (const track of tracks) {
-    track.addEventListener('mute', check);
-    track.addEventListener('unmute', check);
+    track.addEventListener('mute', evaluate);
+    track.addEventListener('unmute', evaluate);
   }
-  check();
-  return () => {
-    stopped = true;
-    for (const track of tracks) {
-      track.removeEventListener('mute', check);
-      track.removeEventListener('unmute', check);
-    }
-    cancelTimer();
+  evaluate();
+  return {
+    evaluate,
+    cancel: () => {
+      stopped = true;
+      for (const track of tracks) {
+        track.removeEventListener('mute', evaluate);
+        track.removeEventListener('unmute', evaluate);
+      }
+      cancelTimer();
+      cancelTimer = noop;
+    },
   };
 }

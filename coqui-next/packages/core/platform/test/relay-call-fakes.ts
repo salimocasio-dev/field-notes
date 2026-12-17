@@ -78,6 +78,7 @@ export class FakeRun implements CallAudioRun {
   volume: number | null = null;
   hang = false;
   running = true;
+  resumes = 0;
   play(pcm: Int16Array): void {
     this.played.push(pcm);
   }
@@ -89,6 +90,10 @@ export class FakeRun implements CallAudioRun {
   }
   outputLevel(): number {
     return 0.6;
+  }
+  resume(): Promise<void> {
+    this.resumes++;
+    return Promise.resolve();
   }
   isRunning(): boolean {
     return this.running && this.stops === 0;
@@ -120,6 +125,7 @@ export function setup(
   const signals: AbortSignal[] = [];
   const fatals: (() => void)[] = [];
   const stateLosts: (() => void)[] = [];
+  const stateChanges: (() => void)[] = [];
   const fail = {
     engine: false,
     engineSync: false,
@@ -135,6 +141,7 @@ export function setup(
       if (options?.signal !== undefined) signals.push(options.signal);
       if (options?.onFatal !== undefined) fatals.push(options.onFatal);
       if (options?.onStateLost !== undefined) stateLosts.push(options.onStateLost);
+      if (options?.onStateChange !== undefined) stateChanges.push(options.onStateChange);
       if (fail.engineSync) throw new Error(`engine ${CREDENTIAL}`);
       return (async () => {
         await gates.engine;
@@ -209,6 +216,7 @@ export function setup(
     signals,
     fatals,
     stateLosts,
+    stateChanges,
     tokenUrlOverride,
     tokenExpiresInMs,
   };

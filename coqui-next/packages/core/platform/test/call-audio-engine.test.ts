@@ -102,7 +102,12 @@ class FakeNode {
 
 function setup(
   worklet: 'ready' | 'silent' | 'error' = 'ready',
-  extra: { signal?: AbortSignal; onFatal?: () => void; onStateLost?: () => void } = {},
+  extra: {
+    signal?: AbortSignal;
+    onFatal?: () => void;
+    onStateLost?: () => void;
+    onStateChange?: () => void;
+  } = {},
 ) {
   const context = new FakeContext();
   const timers: (() => void)[] = [];
@@ -431,12 +436,16 @@ describe('a load failure', () => {
 
 describe('the context staying running', () => {
   it.each(['interrupted', 'suspended'])(
-    'a state change to %s after start says so once and tries one resume',
+    'a state change to %s after start is reported and the engine does not resume by itself',
     async (state) => {
       let lost = 0;
+      let changed = 0;
       const { context, start } = setup('ready', {
         onStateLost: () => {
           lost++;
+        },
+        onStateChange: () => {
+          changed++;
         },
       });
       const run = await start();
@@ -444,13 +453,16 @@ describe('the context staying running', () => {
       const resumesBefore = context.resumes;
       context.changeState(state);
       await Promise.resolve();
-      expect(lost).toBe(1);
-      expect(context.resumes).toBe(resumesBefore + 1);
+      expect([lost, changed]).toEqual([1, 1]);
+      expect(context.resumes).toBe(resumesBefore);
       expect(run.isRunning()).toBe(false);
-      // it comes back by itself
+      // the watch asks for one resume through the run
+      await run.resume();
+      expect(context.resumes).toBe(resumesBefore + 1);
+      // it comes back: a change is reported, a loss is not
       context.changeState('running');
       expect(run.isRunning()).toBe(true);
-      expect(lost).toBe(1);
+      expect([lost, changed]).toEqual([1, 2]);
     },
   );
 
@@ -468,12 +480,9 @@ describe('the context staying running', () => {
 
   it('a resume that is refused is swallowed', async () => {
     const { context, start } = setup();
-    await start();
+    const run = await start();
     context.resume = () => Promise.reject(new Error('blocked'));
-    expect(() => {
-      context.changeState('interrupted');
-    }).not.toThrow();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await expect(run.resume()).resolves.toBeUndefined();
   });
 
   it('the listener is removed on stop and a later change says nothing', async () => {

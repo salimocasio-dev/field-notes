@@ -32,7 +32,7 @@ import {
   type Run,
 } from './call-run';
 import type { CancellableCallTokenSource } from './call-token-client';
-import { micIsReady, waitForMic, watchMic } from './call-health';
+import { createOutageWatch, micIsReady, waitForMic } from './call-health';
 import { checkedTokenUrl, checkSignedUrl } from './call-url';
 import { encodeAudio, encodeAuth, encodeEnd, encodeUserText, parseServerMessage } from './call-wire';
 
@@ -55,7 +55,8 @@ export interface RelayCallSessionOptions {
   nowMs?: () => number;
 }
 
-/** A microphone that stays muted, or an audio context that stays stopped, this long ends a call. */
+/** A microphone that stays muted, or an audio context that stays stopped, this long (from the
+ * start of the outage, after the auth frame) ends a call. */
 const STALL_MS = 3000;
 /** The longest the fresh credential and App Check token may take after the ticket. */
 const AUTH_WAIT_MS = 10_000;
@@ -256,6 +257,9 @@ class RelayCallSession implements CallSession {
               onStateLost: () => {
                 this.audioStateLost(run);
               },
+              onStateChange: () => {
+                run.watch?.evaluate();
+              },
             },
           )
           .then((engineRun) => {
@@ -388,7 +392,12 @@ class RelayCallSession implements CallSession {
         return;
       }
       // the very first frame
-      if (!this.trySend(run, auth)) cannotConnect();
+      if (!this.trySend(run, auth)) {
+        cannotConnect();
+        return;
+      }
+      run.authSent = true;
+      this.watchHealth(run);
     });
     socket.onError(() => {
       if (!run.over && !run.live) cannotConnect();
@@ -459,27 +468,46 @@ class RelayCallSession implements CallSession {
     run.cancelHardStop = this.startTimer((maxSeconds + HARD_STOP_EXTRA_SECONDS) * 1000, () => {
       void this.finish(run, 'time_limit', true);
     });
-    // a microphone that stays muted for too long, in a row, ends the call
-    if (run.mic !== null) {
-      run.cancelWatch = watchMic(run.mic.stream, STALL_MS, this.startTimer, () => {
-        void this.finish(run, 'interrupted', true);
-      });
-    }
     ready.resolve(undefined);
     this.emit(run, { type: 'connected' });
   }
 
-  // The audio context left `running`. Before `ready` that is a failed start; live, the call may
-  // go on if it is running again in time.
+  // Before the auth frame nothing is charged, so a lost audio context fails the start at once.
+  // From the auth frame on the outage watch decides.
   private audioStateLost(run: Run): void {
-    if (run.over) return;
-    if (!run.live) {
-      this.fail(run, new CallStartError('failed', CANNOT_CONNECT));
-      return;
-    }
-    run.cancelStateWait();
-    run.cancelStateWait = this.startTimer(STALL_MS, () => {
-      if (!run.over && run.engineRun?.isRunning() !== true) void this.finish(run, 'interrupted', true);
+    if (run.over || run.authSent) return;
+    this.fail(run, new CallStartError('failed', CANNOT_CONNECT));
+  }
+
+  // One watch from the auth frame on: a microphone that is muted, or an audio context that is
+  // not running, for the whole deadline ends the start (before `ready`) or the call (after).
+  private watchHealth(run: Run): void {
+    const stream = run.mic?.stream;
+    const engineRun = run.engineRun;
+    if (stream === undefined || engineRun === null) return;
+    run.watch = createOutageWatch({
+      stream,
+      contextRunning: () => engineRun.isRunning(),
+      resume: () => {
+        void settleSafely(() => engineRun.resume());
+      },
+      startTimer: this.startTimer,
+      deadlineMs: STALL_MS,
+      onExpired: () => {
+        if (run.over) return;
+        if (run.live) {
+          void this.finish(run, 'interrupted', true);
+          return;
+        }
+        this.trySend(run, encodeEnd());
+        try {
+          run.socket?.close(1000, 'done');
+          run.socketClosed = true;
+        } catch {
+          // already closed
+        }
+        this.fail(run, new CallStartError('failed', CANNOT_CONNECT));
+      },
     });
   }
 
@@ -522,8 +550,7 @@ class RelayCallSession implements CallSession {
     run.abort.abort();
     run.cancelReady();
     run.cancelHardStop();
-    run.cancelWatch();
-    run.cancelStateWait();
+    run.watch?.cancel();
     run.stopped.resolve(undefined);
     const socket = run.socket;
     if (socket !== null && !run.socketClosed) {

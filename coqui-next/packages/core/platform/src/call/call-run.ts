@@ -4,6 +4,7 @@ import type { CallAudioResult } from '../audio/coordinator';
 import { deferred, type Deferred } from '../audio/timers';
 import type { CallAudioRun } from './call-audio-engine';
 import { CALL_START_MESSAGES } from './call-token-client';
+import type { OutageWatch } from './call-health';
 import type { CallSocketLike } from './call-ports';
 
 export type MicResult = Extract<CallAudioResult, { ok: true }>;
@@ -35,10 +36,10 @@ export interface Run {
   reason: string | null;
   cancelReady: () => void;
   cancelHardStop: () => void;
-  /** Removes the live watch on the microphone. */
-  cancelWatch: () => void;
-  /** Cancels the wait that the audio context comes back to `running`. */
-  cancelStateWait: () => void;
+  /** The auth frame was sent: from here on the outage watch decides, not the start's checks. */
+  authSent: boolean;
+  /** The call-health watch: the listeners and the timer of one outage. */
+  watch: OutageWatch | null;
   finishing: Promise<void> | null;
 }
 
@@ -63,8 +64,8 @@ export function newRun(): Run {
     reason: null,
     cancelReady: ignore,
     cancelHardStop: ignore,
-    cancelWatch: ignore,
-    cancelStateWait: ignore,
+    authSent: false,
+    watch: null,
     finishing: null,
   };
 }

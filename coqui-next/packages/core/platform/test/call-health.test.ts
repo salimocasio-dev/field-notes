@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { micIsReady, waitForMic, watchMic } from '../src/call/call-health';
+import { createOutageWatch, micIsReady, waitForMic } from '../src/call/call-health';
 import { FakeTrack } from './audio-fakes';
 
 function timers() {
@@ -104,37 +104,86 @@ describe('waitForMic', () => {
   });
 });
 
-describe('watchMic', () => {
-  it('fires once after a mute that lasts, not after a short one', () => {
-    const track = new FakeTrack();
+describe('createOutageWatch', () => {
+  function make(track = new FakeTrack()) {
     const t = timers();
-    let stalled = 0;
-    const cancel = watchMic(streamOf(track), 3000, t.start, () => {
-      stalled++;
+    const state = { running: true, resumes: 0, expired: 0 };
+    const watch = createOutageWatch({
+      stream: streamOf(track),
+      contextRunning: () => state.running,
+      resume: () => {
+        state.resumes++;
+      },
+      startTimer: t.start,
+      deadlineMs: 3000,
+      onExpired: () => {
+        state.expired++;
+      },
     });
+    return { track, t, state, watch };
+  }
+
+  it('a short mute does nothing; a mute that lasts expires once', () => {
+    const { track, t, state, watch } = make();
     track.setMuted(true);
     t.advance(2000);
     track.setMuted(false);
     t.advance(5000);
-    expect(stalled).toBe(0);
+    expect(state.expired).toBe(0);
     track.setMuted(true);
     t.advance(3000);
-    expect(stalled).toBe(1);
-    cancel();
+    expect(state.expired).toBe(1);
+    t.advance(10_000);
+    expect(state.expired).toBe(1);
+    watch.cancel();
     expect(track.allListeners).toBe(0);
     expect(t.pending).toBe(0);
   });
 
-  it('cancel stops a pending stall', () => {
-    const track = new FakeTrack();
-    const t = timers();
-    let stalled = 0;
-    const cancel = watchMic(streamOf(track), 3000, t.start, () => {
-      stalled++;
-    });
+  it('a context loss asks for one resume per outage, and a switch of cause keeps the deadline', () => {
+    const { track, t, state, watch } = make();
+    state.running = false;
+    watch.evaluate();
+    expect(state.resumes).toBe(1);
+    t.advance(1000);
+    // interrupted to suspended: the context change is reported again
+    watch.evaluate();
     track.setMuted(true);
-    cancel();
+    state.running = true;
+    watch.evaluate();
+    t.advance(1999);
+    expect(state.expired).toBe(0);
+    t.advance(1);
+    expect(state.expired).toBe(1);
+    expect(state.resumes).toBe(1);
+    watch.cancel();
+  });
+
+  it('a mute and then a context loss in one outage: one deadline, one resume', () => {
+    const { track, t, state, watch } = make();
+    track.setMuted(true);
+    t.advance(1000);
+    state.running = false;
+    watch.evaluate();
+    expect(state.resumes).toBe(1);
+    expect(t.pending).toBe(1);
+    t.advance(2000);
+    expect(state.expired).toBe(1);
+    watch.cancel();
+  });
+
+  it('a recovered outage cancels its deadline, and a new one gets a new resume', () => {
+    const { t, state, watch } = make();
+    state.running = false;
+    watch.evaluate();
+    state.running = true;
+    watch.evaluate();
+    expect(t.pending).toBe(0);
+    state.running = false;
+    watch.evaluate();
+    expect(state.resumes).toBe(2);
+    watch.cancel();
     t.advance(10_000);
-    expect(stalled).toBe(0);
+    expect(state.expired).toBe(0);
   });
 });
