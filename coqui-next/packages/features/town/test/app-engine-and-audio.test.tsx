@@ -1,5 +1,6 @@
 import {
   parseTownSave,
+  slotForStep,
   townItemProgressKey,
   townSaveToJson,
   type TownCommand,
@@ -14,6 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   LocalFamilyHouseRunner,
   resolveShopCatalogIds,
+  wasFamilyHouseSpeechAccepted,
 } from '../src/engine-bridge.ts';
 import {
   CaptionAndTurnDock,
@@ -627,8 +629,13 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
       expect(readHouseScript(wrapped)['step']).toBe('q1MeetAbuela');
       expect(readHouseScript(wrapped)['abuelaAt']).toBe('at_window');
     });
-    // Abuela MUST now appear in the stage snapshot AND accessible room HUD even though WrappedAppTownEngine emitted no snapshot!
-    expect(stage?.snapshot.actors.some((actor) => actor.id === 'abuela')).toBe(true);
+    // Abuela MUST now appear in the stage snapshot at abuela_window_a1 AND in accessible room HUD even though WrappedAppTownEngine emitted no snapshot!
+    const abuelaActor = stage?.snapshot.actors.find((actor) => actor.id === 'abuela');
+    expect(abuelaActor).toBeDefined();
+    const windowSpot = pack.rooms['family_house_front']?.spots['abuela_window_a1'];
+    if (windowSpot !== undefined) {
+      expect(abuelaActor?.position).toEqual({ x: windowSpot.x, y: windowSpot.y });
+    }
     const abuelaBtn = await screen.findByRole('button', { name: /Talk to Abuela/i });
 
     // Step 4 (q1MeetAbuela -> q1TapWindowAgain -> q2HowAreYou -> q2OpenDoor -> q2CloseDoor -> q3PickWater1 -> q3GiveAbuela1 -> q3PickWater2)
@@ -804,5 +811,152 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     expect(
       screen.queryByRole('button', { name: TOWN_WORDING.a1DueReviewSemantic() }),
     ).not.toBeInTheDocument();
+  });
+
+  it('never marks a second speech miss on a later speaking step (q1MeetAbuela) as right on either native or wrapped engine', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const slot = pack.houseTurns != null ? slotForStep(pack.houseTurns, 'q1MeetAbuela') : null;
+    expect(slot).not.toBeNull();
+    const coreItemIds = slot?.options.map((option) => option.coreItemId) ?? [];
+
+    const makeLap2Save = () =>
+      makeKidTownSave({
+        currentBuildingId: 'family_house',
+        currentRoomId: 'family_house_front',
+        worldFlags: {
+          characterCreated: true,
+          lifeStage: 'a1_kid',
+          movedOut: false,
+          a1Stage: 'a1_1',
+          'quest.family_house': {
+            questNumber: 1,
+            scriptState: {
+              scriptVersion: 4,
+              step: 'q1MeetAbuela',
+              headlessPhase: 'turn',
+              headlessBeats: [],
+              firstHouseVisitDone: true,
+              lapPlan: slot !== null ? [slot.id] : [],
+              abuelaAt: 'at_window',
+            },
+          },
+        },
+      });
+
+    const seedOpenForSpeaking = (progress: ReturnType<typeof createTownTestEnv>['progressStore']) => {
+      for (const itemId of coreItemIds) {
+        const item = pack.items[itemId];
+        if (item === undefined) continue;
+        const key = townItemProgressKey(item);
+        progress.markMet(key);
+        progress.answer(key, 'ear', { ok: true });
+        progress.answer(key, 'ear', { ok: true });
+        progress.answer(key, 'mouth', { ok: true });
+      }
+    };
+
+    // 1. Native TownWorldEngine: first wrong speech and second wrong speech both report NOT accepted!
+    const nativeSave = makeLap2Save();
+    const nativeEnv = createTownTestEnv({
+      pack,
+      initialSave: nativeSave,
+      withFamilyHouse: true,
+      seedProgress: seedOpenForSpeaking,
+    });
+    const wrongResult = {
+      alternatives: ['zapato'],
+      error: null,
+      msToSound: 100,
+      confidence: 0.99,
+    };
+    const firstBefore = nativeEnv.townEngine.exportSave();
+    const firstView = nativeEnv.townEngine.familyHouse;
+    expect(firstView?.canSpeak).toBe(true);
+    if (firstView !== null) {
+      expect(
+        nativeEnv.townEngine.dispatchFamilyHouse(firstView.cue, {
+          kind: 'speech',
+          result: wrongResult,
+        }),
+      ).toBe(true);
+    }
+    expect(
+      wasFamilyHouseSpeechAccepted(
+        pack,
+        'q1MeetAbuela',
+        firstBefore,
+        nativeEnv.townEngine.exportSave(),
+      ),
+    ).toBe(false);
+
+    // Drain any retry beat so the second attempt can run
+    while (nativeEnv.townEngine.familyHouse?.playback != null) {
+      const view = nativeEnv.townEngine.familyHouse;
+      const pb = view.playback;
+      if (pb === null) break;
+      nativeEnv.townEngine.dispatchFamilyHouse(view.cue, {
+        kind: 'played',
+        lineKey: pb.lineKey,
+        clipId: pb.clipId,
+      });
+    }
+    const secondBefore = nativeEnv.townEngine.exportSave();
+    const secondView = nativeEnv.townEngine.familyHouse;
+    expect(secondView?.canSpeak).toBe(true);
+    if (secondView !== null) {
+      expect(
+        nativeEnv.townEngine.dispatchFamilyHouse(secondView.cue, {
+          kind: 'speech',
+          result: wrongResult,
+        }),
+      ).toBe(true);
+    }
+    expect(
+      wasFamilyHouseSpeechAccepted(
+        pack,
+        'q1MeetAbuela',
+        secondBefore,
+        nativeEnv.townEngine.exportSave(),
+      ),
+    ).toBe(false);
+
+    // 2. WrappedAppTownEngine + LocalFamilyHouseRunner: second wrong speech also sets lastSpeechAccepted = false!
+    const wrappedSave = makeLap2Save();
+    const wrappedEnv = createTownTestEnv({
+      pack,
+      initialSave: wrappedSave,
+      seedProgress: seedOpenForSpeaking,
+    });
+    const wrapped = new WrappedAppTownEngine(wrappedEnv.townEngine, wrappedSave);
+    const runner = new LocalFamilyHouseRunner();
+    const deps = {
+      engine: wrapped,
+      pack,
+      progress: wrappedEnv.progressStore,
+      store: wrappedEnv.townSpaceStore,
+      clock: wrappedEnv.host.clock,
+      rng: wrappedEnv.services.rng,
+    };
+    const w1 = runner.view(deps);
+    expect(w1?.canSpeak).toBe(true);
+    if (w1 !== null) {
+      expect(runner.apply(deps, w1.cue, { kind: 'speech', result: wrongResult })).toBe(true);
+    }
+    expect(runner.lastSpeechAccepted).toBe(false);
+    while (runner.view(deps)?.playback != null) {
+      const view = runner.view(deps);
+      if (view === null || view.playback === null) break;
+      runner.apply(deps, view.cue, {
+        kind: 'played',
+        lineKey: view.playback.lineKey,
+        clipId: view.playback.clipId,
+      });
+    }
+    const w2 = runner.view(deps);
+    expect(w2?.canSpeak).toBe(true);
+    if (w2 !== null) {
+      expect(runner.apply(deps, w2.cue, { kind: 'speech', result: wrongResult })).toBe(true);
+    }
+    expect(runner.lastSpeechAccepted).toBe(false);
   });
 });

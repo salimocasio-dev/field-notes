@@ -102,17 +102,21 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       worldFlags,
     );
     const seenActors = new Set<string>([PLAYER_ACTOR_ID]);
-    const pushNpcActor = (npcId: string, fallbackIndex: number): void => {
+    const roomSpots = roomId === null ? undefined : pack.rooms[roomId]?.spots;
+    const pushNpcActor = (npcId: string, fallbackIndex: number, spotKey?: string): void => {
       if (seenActors.has(npcId) || pack.npcs[npcId] === undefined) return;
       seenActors.add(npcId);
+      const roomSpot = spotKey !== undefined ? roomSpots?.[spotKey] : undefined;
       const anchor = scene.npcs.find((candidate) => candidate.npcId === npcId);
       const position =
-        anchor === undefined
-          ? worldPointToLayout(scene.floorSpace, {
-              ...scene.spawn,
-              x: scene.spawn.x + (fallbackIndex + 1) * 0.9,
-            })
-          : worldPointToLayout(scene.floorSpace, anchor.position);
+        roomSpot !== undefined
+          ? { x: roomSpot.x, y: roomSpot.y }
+          : anchor === undefined
+            ? worldPointToLayout(scene.floorSpace, {
+                ...scene.spawn,
+                x: scene.spawn.x + (fallbackIndex + 1) * 0.9,
+              })
+            : worldPointToLayout(scene.floorSpace, anchor.position);
       const animation: TownStageAnimation =
         !reducedMotion && activeSpeakerId === npcId ? 'talk' : 'idle';
       actors.push({
@@ -125,12 +129,12 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       });
     };
 
+    for (const scripted of scriptedFamilyHouseNpcs(roomId, familyHouse, worldFlags)) {
+      pushNpcActor(scripted.npcId, seenActors.size, scripted.spotKey);
+    }
     cast.forEach(({ npc }, index) => {
       pushNpcActor(npc.id, index);
     });
-    for (const scripted of scriptedFamilyHouseNpcs(roomId, familyHouse, worldFlags)) {
-      pushNpcActor(scripted.npcId, seenActors.size);
-    }
 
     const seenItems = new Set<string>();
     for (const prop of scene.props) {

@@ -86,6 +86,11 @@ export interface TownRoomScreenProps {
   readonly onStartGrowUp: () => void;
 }
 
+function readSaveAtRevision(engine: ReturnType<typeof useTownEngine>, revision: number): TownSave {
+  if (!Number.isFinite(revision)) throw new RangeError('Invalid local house revision');
+  return engine.exportSave();
+}
+
 export function TownRoomScreen({
   pack,
   packCode,
@@ -176,6 +181,7 @@ export function TownRoomScreen({
   const [lockedNotice, setLockedNotice] = useState<string | null>(null);
   const [speechUnavailableMessage, setSpeechUnavailableMessage] = useState<string | null>(null);
   const [micFeedbackState, setMicFeedbackState] = useState<'right' | 'notYet' | null>(null);
+  const [isListeningSpeech, setIsListeningSpeech] = useState(false);
   const [captionOverride, setCaptionOverride] = useState<{
     readonly text: string;
     readonly speakerId: string | null;
@@ -201,10 +207,10 @@ export function TownRoomScreen({
     };
   }, []);
 
-  const saved: TownSave = useMemo(() => {
-    if (localHouseRevision < 0) return engine.exportSave();
-    return engine.exportSave();
-  }, [engine, snapshot, localHouseRevision]);
+  const saved: TownSave = useMemo(
+    () => readSaveAtRevision(engine, localHouseRevision),
+    [engine, snapshot, localHouseRevision],
+  );
   const worldFlags = saved.worldFlags;
   const familyHouse = useMemo<FamilyHouseView | null>(() => {
     if (nativeFamilyHouse !== null) {
@@ -386,7 +392,8 @@ export function TownRoomScreen({
       !fhWaitsForTimeout ||
       fhHasPlayback ||
       fhChoiceCount > 0 ||
-      fhNeedsSleep
+      fhNeedsSleep ||
+      isListeningSpeech
     ) {
       return undefined;
     }
@@ -408,6 +415,7 @@ export function TownRoomScreen({
     fhChoiceCount,
     fhCanSpeak,
     fhNeedsSleep,
+    isListeningSpeech,
     reducedMotion,
   ]);
 
@@ -628,6 +636,7 @@ export function TownRoomScreen({
     }
 
     setSpeechUnavailableMessage(null);
+    setIsListeningSpeech(true);
     const turn = speechListener.listen({
       locale: pack.language.recognitionLocale,
       limitMs: 6000,
@@ -642,8 +651,10 @@ export function TownRoomScreen({
         activeSpeechTurnRef.current = null;
         setSpeechUnavailableMessage(TOWN_WORDING.micUnavailable);
       }
+      setIsListeningSpeech(false);
       return;
     }
+    setIsListeningSpeech(false);
     if (activeSpeechTurnRef.current !== turn) {
       return;
     }
@@ -657,7 +668,10 @@ export function TownRoomScreen({
         result,
       });
       if (handled) {
-        isCorrect = wasFamilyHouseSpeechAccepted(beforeSave, engine.exportSave());
+        isCorrect =
+          nativeFamilyHouse === null
+            ? localHouseRunner.lastSpeechAccepted
+            : wasFamilyHouseSpeechAccepted(pack, familyHouse.step, beforeSave, engine.exportSave());
       }
     } else {
       const event = engine.dispatch({ type: 'submitSpeech', result });
@@ -686,7 +700,9 @@ export function TownRoomScreen({
     engine,
     familyHouse,
     handlePlayClip,
-    pack.language.recognitionLocale,
+    localHouseRunner,
+    nativeFamilyHouse,
+    pack,
     setFamilyHouseSpeech,
     speechListener,
   ]);

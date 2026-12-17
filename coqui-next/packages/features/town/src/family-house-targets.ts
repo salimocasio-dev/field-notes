@@ -1,4 +1,9 @@
-import type { TownSave } from '@coqui/contracts';
+import {
+  slotForStep,
+  supportsHouseTurns,
+  type TownPack,
+  type TownSave,
+} from '@coqui/contracts';
 import {
   FAMILY_HOUSE_GRAPH,
   FAMILY_HOUSE_ROOMS,
@@ -214,9 +219,12 @@ export function scriptedFamilyHouseNpcs(
 
 /**
  * Determines whether a handled Family House speech turn actually accepted the learner's answer
- * versus recording a miss, redirect, or assisted close-out.
+ * versus recording a miss, redirect, or assisted close-out (including second-miss assisted plain
+ * turns on later steps beyond `q0SayMami`).
  */
 export function wasFamilyHouseSpeechAccepted(
+  pack: TownPack,
+  beforeStep: FamilyHouseStep,
   beforeSave: TownSave,
   afterSave: TownSave,
 ): boolean {
@@ -230,6 +238,11 @@ export function wasFamilyHouseSpeechAccepted(
   const afterClosed = after['houseSpeechClosed'] === true;
   const afterBeats = Array.isArray(after['headlessBeats']) ? after['headlessBeats'] : [];
   const firstBeat = typeof afterBeats[0] === 'string' ? afterBeats[0] : null;
+  const slot =
+    supportsHouseTurns(pack) && pack.houseTurns !== null
+      ? slotForStep(pack.houseTurns, beforeStep)
+      : null;
+  const assistedModelBeat = slot?.modelLineKeys['plain'] ?? null;
   const isMissOrAssist =
     afterMisses > beforeMisses ||
     (afterRedirect && !beforeRedirect) ||
@@ -237,6 +250,7 @@ export function wasFamilyHouseSpeechAccepted(
     after['headlessPhase'] === 'turn' ||
     firstBeat === 'q00_1_h1' ||
     firstBeat === 'q00_1_h2' ||
-    firstBeat === 'house_now_you';
+    firstBeat === 'q00_runtime_ahora_tu' ||
+    (assistedModelBeat !== null && firstBeat === assistedModelBeat);
   return !isMissOrAssist;
 }
