@@ -11,7 +11,12 @@ import {
 import { Changes } from './changes';
 import { PalabrasStore } from './palabras-store';
 import { drainProgressWrites, readProgress } from './progress-storage';
-import { SharedProgress, migrateLegacySpanish, storedJsonHasProgress } from './shared-progress';
+import {
+  type LegacySpanishMigrationResult,
+  SharedProgress,
+  migrateLegacySpanish,
+  storedJsonHasProgress,
+} from './shared-progress';
 import { StudyCalendar } from './study-calendar';
 
 export interface ProgressStoresOptions {
@@ -21,6 +26,8 @@ export interface ProgressStoresOptions {
 
 /** Per-language stores on one KV and clock, sharing day streak, minutes and active language. */
 export class ProgressStores implements ProgressStoreCollection {
+  /** The startup copy attempt, with any unconfirmed destinations. */
+  readonly migration: Promise<LegacySpanishMigrationResult>;
   private readonly stores = new Map<string, PalabrasStore>();
   private readonly knownCodes = new Set([SPANISH.code]);
   private readonly shared: SharedProgress;
@@ -35,7 +42,7 @@ export class ProgressStores implements ProgressStoreCollection {
   ) {
     this.calendar = new StudyCalendar(utcOffset);
     this.shared = SharedProgress.forStorage(kv);
-    migrateLegacySpanish(kv, this.shared);
+    this.migration = migrateLegacySpanish(kv, this.shared);
     for (const language of languages) {
       languageProgressKey(language.code);
       this.knownCodes.add(language.code);
@@ -56,6 +63,7 @@ export class ProgressStores implements ProgressStoreCollection {
       { language, utcOffset: this.calendar.utcOffset },
       {
         shared: this.shared,
+        migration: this.migration,
         onSaved: () => {
           this.eventSource.emit();
         },

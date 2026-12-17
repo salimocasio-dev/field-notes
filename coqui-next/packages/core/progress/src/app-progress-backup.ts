@@ -14,6 +14,7 @@ import {
   type ListableBookFileStore,
   type ListableKeyValueStore,
   parseTownSave,
+  parseWordRecord,
   type ProgressBackup,
   SHARED_PROGRESS_KEY,
   supportsBookIdListing,
@@ -23,12 +24,44 @@ import {
 } from '@coqui/contracts';
 import { isoWithOffset, parseBackupMade } from './backup-time';
 import { PalabrasStore } from './palabras-store';
+import {
+  clearProgressWrites,
+  progressSnapshotRevision,
+  replaceProgress,
+} from './progress-storage';
 import { ProgressStores } from './progress-stores';
 import { SharedProgress } from './shared-progress';
 import { isList, isObject, own, parseJson } from './stored-json';
+import { unreadableCopyKey } from './unreadable-copy';
 
 const languageFileKey = /^coqui\.([^.\s]+)\.palabras\.v1$/;
 const townFileKey = /^coqui\.town_[^.\s]+\.town_save$/;
+const isTownSaveKey = (key: string): boolean => townFileKey.exec(key)?.[0] === key;
+const isReplacedKey = (key: string): boolean => isBackupKey(key) || key === LEGACY_PALABRAS_KEY;
+const isErasedKey = (key: string): boolean => key.startsWith(BACKUP_KEY_PREFIX);
+
+interface BackupSnapshot {
+  readonly keys: Readonly<Record<string, string>>;
+  readonly books: Readonly<Record<string, string>>;
+}
+
+// Older providers implement replaceAll and eraseAll but have no snapshot method.
+// Serialize those writes with direct captures too, across instances using the same KV.
+const queues = new WeakMap<KeyValueStore, Promise<void>>();
+
+async function withStorage<T>(keys: KeyValueStore, action: () => Promise<T>): Promise<T> {
+  const previous = queues.get(keys);
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => { release = resolve; });
+  queues.set(keys, current);
+  try {
+    if (previous !== undefined) await previous;
+    return await action();
+  } finally {
+    if (queues.get(keys) === current) queues.delete(keys);
+    release();
+  }
+}
 
 export interface AppProgressBackupOptions {
   readonly keys: KeyValueStore;
@@ -39,10 +72,9 @@ export interface AppProgressBackupOptions {
   readonly onRestored: () => void;
   readonly onErased: () => void;
   readonly storage?: {
-    replaceAll(next: {
-      keys: Readonly<Record<string, string>>;
-      books: Readonly<Record<string, string>>;
-    }): Promise<void>;
+    /** Capture keys and books under the same lock as replacement and erasure. */
+    snapshot?(): Promise<BackupSnapshot>;
+    replaceAll(next: BackupSnapshot): Promise<void>;
     eraseAll(): Promise<void>;
   };
 }
@@ -55,6 +87,56 @@ interface InspectedBackup {
 
 function damaged(detail: string): never {
   throw new BackupFileError('damaged', detail);
+}
+
+function checkTownSave(text: string): void {
+  const save = parseTownSave(parseJson(text));
+  // Match TownCalendar.parseDayKey without a dependency on the world package.
+  const day = save.lastRealDayUtc;
+  const ms = Date.parse(`${day}T00:00:00.000Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(ms) ||
+      new Date(ms).toISOString().slice(0, 10) !== day) {
+    throw new RangeError(`Invalid calendar day: "${day}"`);
+  }
+}
+
+function checkLanguageWords(text: string): number {
+  const why = PalabrasStore.checkFile(text);
+  if (why !== null) throw new SyntaxError(why);
+  const words = own(parseJson(text), 'palabras');
+  if (!isObject(words)) return 0;
+  const entries = Object.entries(words);
+  for (const [key, word] of entries) {
+    // WordRecord defaults missing skills, but the scheduler requires these two raw objects.
+    if (!isObject(own(word, 'ear')) || !isObject(own(word, 'mouth'))) {
+      throw new SyntaxError(`word ${key} must have ear and mouth records`);
+    }
+    parseWordRecord(word);
+  }
+  return entries.length;
+}
+
+function backupKeys(stored: Readonly<Record<string, string>>): Map<string, string> {
+  const keys = new Map<string, string>();
+  for (const [key, value] of Object.entries(stored)) {
+    if (!isBackupKey(key)) continue;
+    const ownRecord = languageFileKey.exec(key)?.[0] === key ||
+      key === SHARED_PROGRESS_KEY || isTownSaveKey(key);
+    if (value !== '' || !ownRecord) keys.set(key, value);
+  }
+  for (const [key, value] of keys) {
+    if (!isTownSaveKey(key)) continue;
+    try {
+      checkTownSave(value);
+    } catch {
+      keys.delete(key);
+      const copy = unreadableCopyKey(
+        key, value, (candidate) => keys.get(candidate) ?? null, keys.keys(),
+      );
+      if (copy !== null) keys.set(copy, value);
+    }
+  }
+  return keys;
 }
 
 function countEntries(text: string | undefined, skipPlaylists = false): number {
@@ -76,7 +158,8 @@ function countEntries(text: string | undefined, skipPlaylists = false): number {
 
 /** Use the sorted Dart map order even for book IDs that look like integer property indices. */
 function stringMapJson(entries: ReadonlyMap<string, string>): string {
-  return `{${[...entries].map(([key, value]) => `${JSON.stringify(key)}:${JSON.stringify(value)}`).join(',')}}`;
+  const sorted = [...entries.keys()].sort();
+  return `{${sorted.map((key) => `${JSON.stringify(key)}:${JSON.stringify(entries.get(key))}`).join(',')}}`;
 }
 
 async function quietly(action: () => Promise<void>): Promise<void> {
@@ -103,24 +186,55 @@ export class AppProgressBackup implements ProgressBackup {
 
   async makeFile(): Promise<string> {
     await this.options.flush();
-    const keys = new Map<string, string>();
-    for (const key of [...this.keys.keys()].filter(isBackupKey).sort()) {
-      const value = this.keys.read(key);
-      if (value !== null) keys.set(key, value);
-    }
-    const books = new Map<string, string>();
-    for (const id of [...(await this.books.bookIds())].sort()) {
-      const body = await this.books.readBook(id);
-      if (body === null) throw new Error(`Book ${id} is listed but has no body.`);
-      books.set(id, body);
-    }
+    const storage = this.options.storage;
+    const snapshot = await withStorage(this.keys, () =>
+      this.captureWithoutLostWrites(storage?.snapshot?.bind(storage) ?? (() => this.capture())),
+    );
+    const keys = backupKeys(snapshot.keys);
+    const books = new Map(Object.entries(snapshot.books));
     const header = JSON.stringify({
       format: BACKUP_FORMAT,
       version: BACKUP_VERSION,
       made: isoWithOffset(this.options.clock.nowMs()),
       build: this.options.build,
     });
-    return `${header.slice(0, -1)},"keys":${stringMapJson(keys)},"books":${stringMapJson(books)}}`;
+    const text = `${header.slice(0, -1)},"keys":${stringMapJson(keys)},"books":${stringMapJson(books)}}`;
+    try {
+      this.inspectFile(text);
+    } catch (error) {
+      throw new Error(`no file was made: the backup could not be opened again: ${String(error)}`, {
+        cause: error,
+      });
+    }
+    return text;
+  }
+
+  private async captureWithoutLostWrites(
+    capture: () => Promise<BackupSnapshot>,
+  ): Promise<BackupSnapshot> {
+    const revision = progressSnapshotRevision(this.keys);
+    const snapshot = await capture();
+    if (progressSnapshotRevision(this.keys) !== revision) {
+      throw new Error('no file was made: progress changed while the backup was being made');
+    }
+    return snapshot;
+  }
+
+  private async capture(): Promise<BackupSnapshot> {
+    const keys = new Map<string, string>();
+    for (const key of this.keys.keys()) {
+      if (!isBackupKey(key)) continue;
+      const value = this.keys.read(key);
+      if (value === null) throw new Error(`Key ${key} is listed but has no value.`);
+      keys.set(key, value);
+    }
+    const books = new Map<string, string>();
+    for (const id of await this.books.bookIds()) {
+      const body = await this.books.readBook(id);
+      if (body === null) throw new Error(`Book ${id} is listed but has no body.`);
+      books.set(id, body);
+    }
+    return { keys: Object.fromEntries(keys), books: Object.fromEntries(books) };
   }
 
   inspect(text: string): BackupSummary {
@@ -172,18 +286,17 @@ export class AppProgressBackup implements ProgressBackup {
       const languageMatch = languageFileKey.exec(key);
       const language = languageMatch?.[0] === key ? languageMatch[1] : undefined;
       if (language !== undefined) {
-        const why = PalabrasStore.checkFile(value);
-        if (why !== null) damaged(`${key}: ${why}`);
-        const words = own(parseJson(value), 'palabras');
-        wordsByLanguage.set(language, isObject(words) ? Object.keys(words).length : 0);
+        try {
+          wordsByLanguage.set(language, checkLanguageWords(value));
+        } catch (error) {
+          damaged(`${key}: ${String(error)}`);
+        }
       } else if (key === SHARED_PROGRESS_KEY) {
         const why = SharedProgress.checkFile(value);
         if (why !== null) damaged(`${key}: ${why}`);
-      } else if (townFileKey.exec(key)?.[0] === key) {
+      } else if (isTownSaveKey(key)) {
         try {
-          const save = parseJson(value);
-          if (!isObject(save)) throw new SyntaxError('not an object');
-          parseTownSave(save);
+          checkTownSave(value);
         } catch (error) {
           damaged(`${key}: ${String(error)}`);
         }
@@ -227,23 +340,31 @@ export class AppProgressBackup implements ProgressBackup {
     const file = this.inspectFile(text);
     await this.options.flush();
 
-    const storage = this.options.storage;
-    if (storage !== undefined) {
-      const next = { keys: Object.fromEntries(file.keys), books: Object.fromEntries(file.books) };
-      try {
-        await storage.replaceAll(next);
-      } catch (error) {
-        throw new BackupFileError('writeFailed', String(error));
-      }
-      this.options.onRestored();
-      return;
-    }
+    await withStorage(this.keys, () =>
+      replaceProgress(this.keys, async () => {
+        const storage = this.options.storage;
+        if (storage === undefined) {
+          await this.restoreDirect(file);
+        } else {
+          const next = { keys: Object.fromEntries(file.keys), books: Object.fromEntries(file.books) };
+          try {
+            await storage.replaceAll(next);
+          } catch (error) {
+            throw new BackupFileError('writeFailed', String(error));
+          }
+        }
+        clearProgressWrites(this.keys, isReplacedKey);
+      }),
+    );
+    this.options.onRestored();
+  }
 
+  private async restoreDirect(file: InspectedBackup): Promise<void> {
     const keptKeys = new Map<string, string>();
     const keptBooks = new Map<string, string>();
     try {
       for (const key of this.keys.keys()) {
-        if (!isBackupKey(key) && key !== LEGACY_PALABRAS_KEY) continue;
+        if (!isReplacedKey(key)) continue;
         const value = this.keys.read(key);
         if (value !== null) keptKeys.set(key, value);
       }
@@ -280,26 +401,28 @@ export class AppProgressBackup implements ProgressBackup {
       for (const [id, body] of keptBooks) await quietly(() => this.books.writeBook(id, body));
       throw new BackupFileError('writeFailed', String(error));
     }
-    this.options.onRestored();
   }
 
   async eraseAll(): Promise<void> {
     await this.options.flush();
-    const storage = this.options.storage;
-    if (storage !== undefined) {
-      try {
-        await storage.eraseAll();
-      } catch (error) {
-        throw new BackupFileError('writeFailed', String(error));
-      }
-      this.options.onErased();
-      return;
-    }
-
-    for (const key of this.keys.keys()) {
-      if (key.startsWith(BACKUP_KEY_PREFIX)) await this.keys.delete(key);
-    }
-    for (const id of await this.books.bookIds()) await this.books.deleteBook(id);
+    await withStorage(this.keys, () =>
+      replaceProgress(this.keys, async () => {
+        const storage = this.options.storage;
+        if (storage === undefined) {
+          for (const key of this.keys.keys()) {
+            if (isErasedKey(key)) await this.keys.delete(key);
+          }
+          for (const id of await this.books.bookIds()) await this.books.deleteBook(id);
+        } else {
+          try {
+            await storage.eraseAll();
+          } catch (error) {
+            throw new BackupFileError('writeFailed', String(error));
+          }
+        }
+        clearProgressWrites(this.keys, isErasedKey);
+      }),
+    );
     this.options.onErased();
   }
 }
