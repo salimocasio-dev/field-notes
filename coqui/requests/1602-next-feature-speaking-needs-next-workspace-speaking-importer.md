@@ -1,0 +1,17 @@
+# Add @coqui/feature-speaking workspace importer in coqui-next/package.json and pnpm-lock.yaml
+
+## What I need
+
+In `coqui-next/package.json` (`next-workspace` lane) and `coqui-next/pnpm-lock.yaml`, register `"@coqui/feature-speaking": "workspace:*"` (and wire `createSpeakingModule()` into `APP_MODULES` in `coqui-next/apps/coqui/src/modules/registry.ts` in M37).
+
+## Why
+
+Story `#1602` creates `coqui-next/packages/features/speaking` and may not edit `coqui-next/package.json`, `coqui-next/pnpm-lock.yaml`, or `coqui-next/apps/coqui/**`.
+
+## What I am using meanwhile
+
+`coqui-next/packages/features/speaking/package.json` omits `dependencies` and `devDependencies` (matching `packages/core/wiring/package.json`), so `pnpm install --frozen-lockfile` succeeds without modifying `pnpm-lock.yaml`, and consumers can import `@coqui/feature-speaking` once M37 registers it in the workspace root/app manifest.
+
+## Order and branch
+
+Order #1602, branch `lane/next-feature-speaking/1602`.
