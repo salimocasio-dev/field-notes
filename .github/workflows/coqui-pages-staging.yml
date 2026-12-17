@@ -1,0 +1,67 @@
+# Builds the TypeScript app (@coqui/app) with a hashed Vite manifest, stages it exactly as the
+# live Pages site is laid out (/app/, /prueba/, historia/, content), checks the staged site on an
+# isolated loopback preview under a /field-notes/ prefix, and uploads it as a debug artifact.
+#
+# It never deploys, never touches live Pages, has no secrets, no environment and a read-only
+# token. The live site keeps deploying the Flutter app from coqui-sitio.yml.
+name: Coquí Pages staging (Vite)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "coqui-next/**"
+      - ".github/scripts/stage_pages_site.py"
+      - ".github/scripts/check_pages_preview.py"
+      - ".github/workflows/coqui-pages-staging.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  staging:
+    name: Vite Pages staging preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Set up Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+      - name: Install the workspace (lifecycle scripts off)
+        working-directory: coqui-next
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the app with a Vite manifest
+        working-directory: coqui-next
+        env:
+          COQUI_BUILD: staging-${{ github.sha }}
+        run: pnpm --filter @coqui/app exec vite build --configLoader runner --manifest
+      - name: Stage the Pages site
+        id: stage
+        run: python3 .github/scripts/stage_pages_site.py --app-kind vite --app-dir coqui-next/apps/coqui/dist --out "$RUNNER_TEMP/pages-staging" --clean
+      - name: Check the staged site on a loopback preview
+        run: python3 .github/scripts/check_pages_preview.py --site "$RUNNER_TEMP/pages-staging" --manifest coqui-next/apps/coqui/dist/.vite/manifest.json
+      - name: Keep the staged site as an artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coqui-pages-vite-staging
+          path: ${{ runner.temp }}/pages-staging
+          if-no-files-found: error
+          retention-days: 7
+      - name: Write the staging summary
+        env:
+          SITE_SHA256: ${{ steps.stage.outputs.site_sha256 }}
+          FILE_COUNT: ${{ steps.stage.outputs.file_count }}
+        run: |
+          {
+            echo "### Vite Pages staging"
+            echo "- staged files: ${FILE_COUNT}"
+            echo "- sha256: ${SITE_SHA256}"
+            echo "- artifact: coqui-pages-vite-staging (7 days)"
+          } >> "$GITHUB_STEP_SUMMARY"
