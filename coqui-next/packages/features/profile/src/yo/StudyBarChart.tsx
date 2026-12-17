@@ -80,8 +80,8 @@ export function StudyBarChart({
             key={item.dayKey}
             className={
               item.isToday
-                ? `${typeClass("labelStrong")} profile-chart__day profile-chart__day--today`
-                : `${typeClass("label")} profile-chart__day`
+                ? `${typeClass("tabLabelOn")} profile-chart__day profile-chart__day--today`
+                : `${typeClass("tabLabel")} profile-chart__day`
             }
           >
             {item.label}

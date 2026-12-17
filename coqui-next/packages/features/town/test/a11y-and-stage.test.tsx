@@ -106,10 +106,11 @@ describe('Accessibility, Keyboard Navigation & Stage Recovery', () => {
       <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
     );
 
-    const targetsNav = screen.getByRole('navigation', {
-      name: TOWN_WORDING.roomTargetsLabel,
-    });
-    expect(targetsNav).toBeInTheDocument();
+    // The targets live behind one button, never as a strip over the scene.
+    expect(
+      screen.queryByRole('navigation', { name: TOWN_WORDING.roomTargetsLabel }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: TOWN_WORDING.roomTargetsLabel })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.howItWorks }));
     const dialog = screen.getByRole('dialog');

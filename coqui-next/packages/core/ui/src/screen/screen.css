@@ -6,3 +6,8 @@
   background: var(--noche-ground);
   color: var(--noche-text);
 }
+
+/* Flutter: NocheSize.aboveTabBar plus the bottom inset. */
+.noche-screen[data-clears-tab-bar="true"] {
+  padding-block-end: calc(var(--noche-size-above-tab-bar) + env(safe-area-inset-bottom, 0px));
+}

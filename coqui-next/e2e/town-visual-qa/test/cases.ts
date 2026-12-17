@@ -8,3 +8,5 @@ export const MAMA_OBSTACLE = 'npc_mama_front';
 export const BISTRO_TABLE = 'bistro_table';
 export const HIT_LIMIT = 4;
 export const CORNERS = ['se', 'sw', 'nw', 'ne'] as const;
+export const RESOURCE_ROOMS = ['home_living', 'home_kitchen'] as const;
+export const RESOURCE_SWAP_COUNT = 20;

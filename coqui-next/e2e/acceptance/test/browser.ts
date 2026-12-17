@@ -15,6 +15,8 @@ export async function launchBrowser(): Promise<Browser> {
 // Spanish probes dialect overrides before using its shipped default audio indexes.
 const dialectProbes = ['/historia/audio/es/ready.json', '/historia/audio/es/marcas.json'];
 const thumbnails = ['LtCorVH5ukU', 'vAqMBNWYvW0'].map((id) => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`);
+const youtubeThumbnail = /^https:\/\/i\.ytimg\.com\/vi\/[A-Za-z0-9_-]{11}\/mqdefault\.jpg$/u;
+const thumbnailImage = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"><rect width="16" height="9" fill="#ddd"/></svg>';
 const resource404 = 'Failed to load resource: the server responded with a status of 404 (Not Found)';
 
 export async function withPage<T>(
@@ -64,14 +66,19 @@ export async function withPage<T>(
   try {
     context.on('page', watch);
     context.on('response', (response) => {
-      const { pathname, search } = new URL(response.url());
-      if (response.ok()) localRequests.add(pathname);
+      const url = new URL(response.url());
+      const { pathname, search } = url;
+      if (response.ok() && url.origin === origin) localRequests.add(pathname);
       if (response.status() === 404 && search === '' && dialectProbes.includes(pathname)) return;
       if (response.status() >= 400) errors.push(`HTTP ${String(response.status())}: ${pathname}${search}`);
     });
     await context.route('**/*', (route) => {
-      const url = new URL(route.request().url());
+      const request = route.request();
+      const url = new URL(request.url());
       if (url.origin === origin || url.protocol === 'blob:' || url.protocol === 'data:') return route.continue();
+      if (request.method() === 'GET' && request.resourceType() === 'image' && youtubeThumbnail.test(request.url())) {
+        return route.fulfill({ contentType: 'image/svg+xml', body: thumbnailImage });
+      }
       errors.push(`Blocked external request: ${url.href}`);
       return route.abort();
     });

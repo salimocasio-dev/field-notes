@@ -30,7 +30,9 @@ import {
   loadActiveSpanishTownPack,
   makeAdultTownSave,
   makeKidTownSave,
+  openRoomTargets,
   renderWithCoqui,
+  tapRoomTarget,
 } from './fixtures.ts';
 
 /**
@@ -182,7 +184,7 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
 
     // 2. Family House goal ring + beat playback + speech turn work on wrapped engine
     expect(screen.getByRole('button', { name: /^Goal:/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /Talk to Mami/i }));
+    tapRoomTarget(/Talk to Mami/i);
     await waitFor(() => {
       expect(screen.getByTestId('town-mic-wrap')).toBeInTheDocument();
     });
@@ -575,7 +577,7 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     renderWithCoqui(services, <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />);
 
     // Step 1 (q0SayMami): tap Mami, then submit wrong speech "zapato" -> must NOT show "right" feedback!
-    fireEvent.click(screen.getByRole('button', { name: /Talk to Mami/i }));
+    tapRoomTarget(/Talk to Mami/i);
     await waitFor(() => {
       expect(screen.getByTestId('town-mic-wrap')).toBeInTheDocument();
     });
@@ -637,7 +639,8 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     if (windowSpot !== undefined) {
       expect(abuelaActor?.position).toEqual({ x: windowSpot.x, y: windowSpot.y });
     }
-    const abuelaBtn = await screen.findByRole('button', { name: /Talk to Abuela/i });
+    const roomTargets = openRoomTargets();
+    const abuelaBtn = await within(roomTargets).findByRole('button', { name: /Talk to Abuela/i });
 
     // Step 4 (q1MeetAbuela -> q1TapWindowAgain -> q2HowAreYou -> q2OpenDoor -> q2CloseDoor -> q3PickWater1 -> q3GiveAbuela1 -> q3PickWater2)
     fireEvent.click(abuelaBtn);
@@ -667,7 +670,7 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
       expect(readHouseScript(wrapped)['heldItemId']).toBe('item_water');
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Talk to Abuela/i }));
+    tapRoomTarget(/Talk to Abuela/i);
     await waitFor(() => {
       expect(readHouseScript(wrapped)['step']).toBe('q3PickWater2');
     });

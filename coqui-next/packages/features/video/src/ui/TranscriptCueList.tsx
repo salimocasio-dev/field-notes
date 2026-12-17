@@ -24,6 +24,14 @@ export function formatCueTime(ms: number): string {
   return `${String(minutes)}:${String(seconds).padStart(2, '0')}`;
 }
 
+/**
+ * Where the list's own scroll must go so the line's leading edge lands 30% of the spare height
+ * below the top (Flutter `getOffsetToReveal(box, 0.3)`). The page is never scrolled.
+ */
+export function cueScrollTop(list: HTMLElement, line: HTMLElement): number {
+  return line.offsetTop - 0.3 * (list.clientHeight - line.offsetHeight);
+}
+
 export function TranscriptCueList({
   cues,
   currentIndex,
@@ -34,26 +42,25 @@ export function TranscriptCueList({
   onSelectWord,
 }: TranscriptCueListProps) {
   const reducedMotion = useReducedMotion();
+  const listRef = useRef<HTMLDivElement | null>(null);
   const activeLineRef = useRef<HTMLDivElement | null>(null);
 
+  // Moves the list's own scroll so the active line sits near the top third; the page never moves.
   useEffect(() => {
-    const element = activeLineRef.current;
-    if (element === null || typeof element.scrollIntoView !== 'function') return;
+    const list = listRef.current;
+    const line = activeLineRef.current;
+    if (list === null || line === null) return;
+    if (typeof list.scrollTo !== 'function') return;
+    const top = cueScrollTop(list, line);
     if (reducedMotion) {
-      element.scrollIntoView({
-        block: 'nearest',
-        behavior: 'auto',
-      });
+      list.scrollTo({ top, behavior: 'auto' });
     } else {
-      element.scrollIntoView({
-        block: 'nearest',
-        behavior: 'smooth',
-      });
+      list.scrollTo({ top, behavior: 'smooth' });
     }
   }, [currentIndex, reducedMotion]);
 
   return (
-    <div data-testid="transcript-list" className="coqui-video-cue-list">
+    <div ref={listRef} data-testid="transcript-list" className="coqui-video-cue-list">
       {cues.map((cue, lineIndex) => {
         const isCurrent = lineIndex === currentIndex;
         const time = formatCueTime(cue.startMs);
@@ -66,29 +73,32 @@ export function TranscriptCueList({
             data-active={isCurrent ? 'true' : 'false'}
             aria-label={VIDEO_WORDING.lineLabel(time, cue.text)}
             aria-current={isCurrent ? 'true' : undefined}
+            role="group"
+            tabIndex={0}
             className="coqui-video-cue-row"
             onClick={() => {
               onSeek(cue.startMs / 1000);
             }}
-          >
-            <button
-              type="button"
-              data-testid={`transcript-time-${String(lineIndex)}`}
-              className={`noche-pressable coqui-video-cue-time ${typeClass('bodySmall')}`}
-              onClick={(event) => {
-                event.stopPropagation();
+            onKeyDown={(event) => {
+              if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+                event.preventDefault();
                 onSeek(cue.startMs / 1000);
-              }}
+              }
+            }}
+          >
+            <span
+              data-testid={`transcript-time-${String(lineIndex)}`}
+              className={`coqui-video-cue-time ${typeClass('bodySmall')}`}
             >
               {time}
-            </button>
+            </span>
             <div className="coqui-video-cue-words">
               {words.map((written, wordIndex) => {
                 if (lookup.keyOf(written) === '') {
                   return (
                     <span
                       key={`${String(wordIndex)}-${written}`}
-                      className={`${typeClass('body')} coqui-video-label`}
+                      className={`coqui-video-word-plain ${typeClass('body')}`}
                     >
                       {written}
                     </span>

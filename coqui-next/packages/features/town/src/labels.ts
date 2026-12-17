@@ -162,6 +162,9 @@ export function resolveActiveQuestInfo(
   readonly sentence: string;
   readonly targetRoomId: string;
   readonly progressFraction: number;
+  /** 1-based step in the quest, for the "1/8" badge. */
+  readonly stepNumber: number;
+  readonly stepCount: number;
 } | null {
   if (familyHouse === null) return null;
   const def =
@@ -186,5 +189,7 @@ export function resolveActiveQuestInfo(
     sentence,
     targetRoomId: stepSpec.room,
     progressFraction: fraction,
+    stepNumber: isDone ? Math.max(1, questSteps.length) : Math.max(1, currentIdx + 1),
+    stepCount: Math.max(1, questSteps.length),
   };
 }

@@ -6,7 +6,7 @@ import {
   typeClass,
   type CourseLanguage,
 } from '@coqui/ui';
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   AudioDiagnosticsController,
   type AudioDiagnosticsHost,
@@ -15,6 +15,7 @@ import {
 } from './audio-diagnostics.ts';
 import { CALL_PLAN_MINIMUM, type CallPlan } from './call-plan.ts';
 import { CALL_TEXTS } from './call-text.ts';
+import { arrowForwardIcon, phoneIcon } from './speak-icons.ts';
 import { SPEAK_WORDING } from './wording.ts';
 
 export interface MinutesPillProps {
@@ -22,6 +23,7 @@ export interface MinutesPillProps {
   readonly variant?: 'dashboard' | 'call';
 }
 
+/** Flutter `MinutesPill`: orange (icon, text, border) on the call halo when 5 minutes or fewer. */
 export function MinutesPill({ minutes, variant = 'dashboard' }: MinutesPillProps) {
   const low = minutes <= 5;
   return (
@@ -34,6 +36,32 @@ export function MinutesPill({ minutes, variant = 'dashboard' }: MinutesPillProps
       <NocheIcon icon="clock" size={16} />
       <span className={typeClass('buttonStrong')}>{SPEAK_WORDING.minutesLeft(minutes)}</span>
     </span>
+  );
+}
+
+export interface HablarActionProps {
+  readonly text: string;
+  readonly onPress: () => void;
+  readonly call?: boolean;
+  readonly testId?: string | undefined;
+}
+
+/** The one primary action above the raised Town tab (`hablar_widgets.dart`: `HablarAction`). */
+export function HablarAction({ text, onPress, call = false, testId }: HablarActionProps) {
+  const label = <span className={`${typeClass('primarySmall')} coqui-speak-action-button__label`}>{text}</span>;
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      data-call={call ? 'true' : 'false'}
+      className="noche-pressable coqui-speak-action-button"
+      aria-label={text}
+      onClick={onPress}
+    >
+      {call && <NocheIcon icon={phoneIcon} size={20} />}
+      {label}
+      {!call && <NocheIcon icon={arrowForwardIcon} size={20} />}
+    </button>
   );
 }
 
@@ -75,7 +103,7 @@ export function SpeakingGate({ count, partnerName }: SpeakingGateProps) {
       <div className="coqui-speak-gate__badge" aria-hidden="true">
         <NocheIcon icon="lock" size={24} />
       </div>
-      <p className={`${typeClass('cardTitle')} coqui-speak-gate__count`}>
+      <p className={`${typeClass('bigNumber')} coqui-speak-number coqui-speak-gate__count`}>
         {SPEAK_WORDING.countOf(count, CALL_PLAN_MINIMUM)}
       </p>
       <p className={`${typeClass('row')} coqui-speak-gate__subtitle`}>
@@ -91,6 +119,42 @@ export function SpeakingGate({ count, partnerName }: SpeakingGateProps) {
       <p className={`${typeClass('row')} coqui-speak-gate__after`}>
         {SPEAK_WORDING.afterUnlock(partnerName)}
       </p>
+    </div>
+  );
+}
+
+export interface WordRowProps {
+  readonly words: readonly string[];
+  readonly language: Language;
+}
+
+/** One scrolling line of chips; fades at the end edge while more lies beyond it (Flutter `_WordRow`). */
+export function WordRow({ words, language }: WordRowProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (element === null) return undefined;
+    const update = () => {
+      const after = element.scrollWidth - element.clientWidth - Math.abs(element.scrollLeft);
+      setMore(after > 1);
+    };
+    update();
+    element.addEventListener('scroll', update, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    observer?.observe(element);
+    return () => {
+      element.removeEventListener('scroll', update);
+      observer?.disconnect();
+    };
+  }, [words]);
+
+  return (
+    <div ref={ref} className="coqui-speak-word-row" data-more={more ? 'true' : 'false'}>
+      {words.map((word) => (
+        <CallWord key={word} word={word} language={language} />
+      ))}
     </div>
   );
 }
@@ -124,7 +188,7 @@ export function SpeakingDashboard({
           <span className={`${typeClass('labelStrong')} coqui-speak-card__label`}>
             {SPEAK_WORDING.speaking}
           </span>
-          <span className={`${typeClass('cardTitle')} coqui-speak-card__number`}>
+          <span className={`${typeClass('bigNumber')} coqui-speak-number coqui-speak-card__number`}>
             {plan.speaking.size}
           </span>
         </button>
@@ -138,7 +202,7 @@ export function SpeakingDashboard({
           <span className={`${typeClass('labelStrong')} coqui-speak-card__label`}>
             {SPEAK_WORDING.listening}
           </span>
-          <span className={`${typeClass('cardTitle')} coqui-speak-card__number`}>
+          <span className={`${typeClass('bigNumber')} coqui-speak-number coqui-speak-card__number`}>
             {plan.listeningCount}
           </span>
         </button>
@@ -155,20 +219,16 @@ export function SpeakingDashboard({
           {reviewTitle}
         </span>
         <span className="coqui-speak-card__count-row">
-          <span className={`${typeClass('cardTitle')} coqui-speak-card__number`}>
+          <span
+            className={`${typeClass('bigNumber')} coqui-speak-number coqui-speak-number--review coqui-speak-card__number`}
+          >
             {words.length}
           </span>
           <span className={`${typeClass('rowTitle')} coqui-speak-card__unit`}>
             {SPEAK_WORDING.words(words.length)}
           </span>
         </span>
-        {words.length > 0 && (
-          <div className="coqui-speak-word-row">
-            {words.map((word) => (
-              <CallWord key={word} word={word} language={language} />
-            ))}
-          </div>
-        )}
+        {words.length > 0 && <WordRow words={words} language={language} />}
       </button>
     </div>
   );

@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type {
   StageAtmospherePreset,
   StageMaterialPreset,
+  StageVec3,
   ThreeTownStagePaletteOverrides,
 } from './types.ts';
 
@@ -35,14 +36,14 @@ function blendColors(a: THREE.Color, b: THREE.Color, t: number): THREE.Color {
 }
 
 const MATERIAL_COLOR_TABLE: Readonly<Record<StageMaterialPreset, () => THREE.Color>> = {
-  terracotta_tile: () => blendToken(nocheColors.next, nocheColors.sepiaText, 0.45),
-  interior_plaster: () => blendToken(nocheColors.sepiaPage, nocheColors.dayLit, 0.45),
-  bedroom_plaster: () => blendToken(nocheColors.sepiaLit, nocheColors.listening, 0.14),
+  terracotta_tile: () => blendToken(nocheColors.next, nocheColors.sepiaRule, 0.42),
+  interior_plaster: () => blendToken(nocheColors.sepiaPage, nocheColors.dayPage, 0.35),
+  bedroom_plaster: () => blendToken(nocheColors.sepiaLit, nocheColors.sepiaPage, 0.45),
   bath_mosaic_floor: () => blendToken(nocheColors.listening, nocheColors.dayRule, 0.48),
-  bath_wet_wall: () => blendToken(nocheColors.dayPage, nocheColors.listening, 0.22),
-  mahogany: () => blendToken(nocheColors.sepiaText, nocheColors.onAccent, 0.35),
-  mahogany_trim: () => blendToken(nocheColors.sepiaText, nocheColors.sepiaLabel, 0.22),
-  mahogany_shuttered: () => blendToken(nocheColors.sepiaLabel, nocheColors.sepiaText, 0.55),
+  bath_wet_wall: () => blendToken(nocheColors.dayPage, nocheColors.text, 0.55),
+  mahogany: () => blendToken(nocheColors.sepiaLabel, nocheColors.sepiaText, 0.48),
+  mahogany_trim: () => blendToken(nocheColors.sepiaText, nocheColors.sepiaLabel, 0.32),
+  mahogany_shuttered: () => blendToken(nocheColors.sepiaLabel, nocheColors.sepiaText, 0.36),
   cream_trim: () => blendToken(nocheColors.dayPage, nocheColors.sepiaPage, 0.35),
   white_plaster: () => blendToken(nocheColors.dayPage, nocheColors.text, 0.45),
   plinth_stone: () => blendToken(nocheColors.lessonBorder, nocheColors.dayLabel, 0.35),
@@ -61,14 +62,14 @@ const MATERIAL_COLOR_TABLE: Readonly<Record<StageMaterialPreset, () => THREE.Col
   shower_glass: () => blendToken(nocheColors.listening, nocheColors.text, 0.65),
   adoquines_street: () => blendToken(nocheColors.bar, nocheColors.lessonBorder, 0.45),
   sidewalk_stone: () => blendToken(nocheColors.dayRule, nocheColors.label, 0.32),
-  porch_tile: () => blendToken(nocheColors.sepiaRule, nocheColors.next, 0.24),
+  porch_tile: () => blendToken(nocheColors.next, nocheColors.sepiaLit, 0.48),
   navy_zocalo: () => blendToken(nocheColors.chip, nocheColors.ground, 0.35),
   ochre_stucco: () => blendToken(nocheColors.next, nocheColors.sepiaLit, 0.46),
   pastel_coral_wall: () => blendToken(nocheColors.next, nocheColors.other, 0.48),
   pastel_mint_wall: () => blendToken(nocheColors.right, nocheColors.dayPage, 0.56),
   terracotta_roof: () => blendToken(nocheColors.next, nocheColors.callHalo, 0.42),
-  patio_coral_pavers: () => blendToken(nocheColors.sepiaRule, nocheColors.other, 0.28),
-  patio_stucco: () => blendToken(nocheColors.sepiaLit, nocheColors.next, 0.2),
+  patio_coral_pavers: () => blendToken(nocheColors.sepiaRule, nocheColors.sepiaLit, 0.52),
+  patio_stucco: () => blendToken(nocheColors.next, nocheColors.sepiaLit, 0.52),
   home_wood_floor: () => blendToken(nocheColors.sepiaLabel, nocheColors.callHalo, 0.35),
   home_kitchen_tile: () => blendToken(nocheColors.dayLit, nocheColors.sepiaRule, 0.32),
   shop_terrazzo: () => blendToken(nocheColors.dayLit, nocheColors.label, 0.28),
@@ -98,8 +99,11 @@ export interface StageAtmosphereLighting {
   readonly hemiIntensity: number;
   readonly keyColor: THREE.Color;
   readonly keyIntensity: number;
+  readonly keyPosition: StageVec3;
+  readonly keyTarget: StageVec3;
   readonly fillColor: THREE.Color;
   readonly fillIntensity: number;
+  readonly fillPosition: StageVec3;
   readonly backdropTop: THREE.Color;
   readonly backdropBottom: THREE.Color;
   readonly fogColor: THREE.Color;
@@ -162,11 +166,20 @@ export function resolveAtmosphereLighting(
 
   let hemiSky = baseSky;
   let hemiGround = baseGround;
-  let hemiIntensity = isExterior ? 0.52 : 0.88;
+  let hemiIntensity = isExterior ? 0.64 : 1.02;
   let keyColor = baseKey;
-  let keyIntensity = isExterior ? 2.45 : 1.72;
+  let keyIntensity = isExterior ? 2.75 : 1.92;
+  const keyPosition: StageVec3 = isExterior
+    ? { x: 10.8, y: 6.8, z: 9.0 }
+    : { x: 5.5, y: 8.8, z: 6.5 };
+  const keyTarget: StageVec3 = isExterior
+    ? { x: 0, y: 0.4, z: 1.0 }
+    : { x: 0, y: 0.5, z: 0 };
   let fillColor = baseFill;
-  let fillIntensity = isExterior ? 0.24 : 0.42;
+  let fillIntensity = isExterior ? 0.28 : 0.46;
+  const fillPosition: StageVec3 = isExterior
+    ? { x: -6.0, y: 6.5, z: 3.5 }
+    : { x: -5.0, y: 5.5, z: 4.5 };
   let backdropTop = baseBackdropTop;
   let backdropBottom = baseBackdropBottom;
 
@@ -176,30 +189,32 @@ export function resolveAtmosphereLighting(
       keyColor = blendColors(baseKey, new THREE.Color(nocheColors.sepiaPage), 0.2);
       break;
     case 'midday':
-      hemiIntensity = isExterior ? 0.68 : 0.94;
-      keyIntensity = isExterior ? 2.65 : 1.85;
+      hemiIntensity = isExterior ? 0.76 : 1.08;
+      keyIntensity = isExterior ? 2.9 : 2.05;
       keyColor = blendColors(baseKey, new THREE.Color(nocheColors.dayPage), 0.28);
       break;
     case 'afternoon':
       keyColor = blendColors(baseKey, new THREE.Color(nocheColors.next), 0.18);
-      backdropBottom = blendColors(baseBackdropBottom, new THREE.Color(nocheColors.sepiaLit), 0.25);
+      if (isExterior) {
+        backdropBottom = blendColors(baseBackdropBottom, new THREE.Color(nocheColors.sepiaLit), 0.25);
+      }
       break;
     case 'evening':
       hemiSky = blendColors(baseSky, duskTint, 0.45);
       keyColor = blendColors(baseKey, new THREE.Color(nocheColors.next), 0.42);
-      keyIntensity = isExterior ? 1.85 : 1.48;
-      hemiIntensity = isExterior ? 0.46 : 0.72;
+      keyIntensity = isExterior ? 2.05 : 1.6;
+      hemiIntensity = isExterior ? 0.54 : 0.82;
       backdropTop = blendColors(baseBackdropTop, nightTint, 0.48);
       backdropBottom = blendColors(baseBackdropBottom, duskTint, 0.45);
       break;
     case 'night':
       hemiSky = blendColors(baseSky, nightTint, 0.68);
       hemiGround = blendColors(baseGround, nightTint, 0.55);
-      hemiIntensity = isExterior ? 0.38 : 0.62;
+      hemiIntensity = isExterior ? 0.42 : 0.68;
       keyColor = blendColors(new THREE.Color(nocheColors.listening), new THREE.Color(nocheColors.next), 0.25);
-      keyIntensity = isExterior ? 1.15 : 1.25;
+      keyIntensity = isExterior ? 1.25 : 1.35;
       fillColor = blendToken(nocheColors.chip, nocheColors.listening, 0.35);
-      fillIntensity = 0.32;
+      fillIntensity = 0.35;
       backdropTop = nightTint.clone();
       backdropBottom = new THREE.Color(nocheColors.panel);
       break;
@@ -213,8 +228,11 @@ export function resolveAtmosphereLighting(
     hemiIntensity,
     keyColor: clampSafeHue(keyColor),
     keyIntensity,
+    keyPosition,
+    keyTarget,
     fillColor: clampSafeHue(fillColor),
     fillIntensity,
+    fillPosition,
     backdropTop: clampSafeHue(backdropTop),
     backdropBottom: clampSafeHue(backdropBottom),
     fogColor: clampSafeHue(fogColor),
@@ -244,6 +262,7 @@ const SKIN_TONES: Readonly<Record<string, () => THREE.Color>> = {
   skin_light: () => blendToken(nocheColors.sepiaPage, nocheColors.sepiaLit, 0.4),
   skin_warm: () => blendToken(nocheColors.sepiaLit, nocheColors.next, 0.22),
   skin_tan: () => blendToken(nocheColors.sepiaRule, nocheColors.next, 0.26),
+  skin_brown: () => blendToken(nocheColors.sepiaLabel, nocheColors.next, 0.28),
   skin_caramel: () => blendToken(nocheColors.sepiaLabel, nocheColors.next, 0.28),
   skin_deep: () => blendToken(nocheColors.sepiaText, nocheColors.callHalo, 0.42),
 };
@@ -256,7 +275,9 @@ export function resolveSkinToneColor(skinToneId: string): THREE.Color {
 const HAIR_COLORS: Readonly<Record<string, () => THREE.Color>> = {
   hair_black: () => blendToken(nocheColors.onAccent, nocheColors.dayText, 0.35),
   hair_dark_brown: () => blendToken(nocheColors.sepiaText, nocheColors.onAccent, 0.45),
+  hair_espresso: () => blendToken(nocheColors.sepiaText, nocheColors.onAccent, 0.45),
   hair_brown: () => blendToken(nocheColors.sepiaLabel, nocheColors.sepiaText, 0.4),
+  hair_chestnut: () => blendToken(nocheColors.sepiaLabel, nocheColors.sepiaText, 0.4),
   hair_auburn: () => blendToken(nocheColors.next, nocheColors.sepiaText, 0.52),
   hair_blonde: () => blendToken(nocheColors.next, nocheColors.sepiaPage, 0.42),
   hair_silver: () => blendToken(nocheColors.nightText, nocheColors.label, 0.35),

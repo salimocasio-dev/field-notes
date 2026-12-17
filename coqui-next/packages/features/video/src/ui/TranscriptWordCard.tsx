@@ -1,7 +1,8 @@
-import { NocheIcon, typeClass } from '@coqui/ui';
+import { NocheIcon, typeClass, useReducedMotion } from '@coqui/ui';
 import { useEffect, useRef } from 'react';
 import type { KeepState } from '../transcripts/keep-word.ts';
 import { VIDEO_WORDING } from '../wording.ts';
+import { VideoField } from './VideoField.tsx';
 import './video-styles.css';
 
 export interface TranscriptWordCardProps {
@@ -36,6 +37,8 @@ export function TranscriptWordCard({
   onMeaningChange,
 }: TranscriptWordCardProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
     if (askingMeaning || meaningMissing) {
@@ -43,18 +46,30 @@ export function TranscriptWordCard({
     }
   }, [askingMeaning, meaningMissing]);
 
+  // The page moves no further than it takes to show the whole card, when a word opens or the
+  // meaning is asked for.
+  useEffect(() => {
+    const card = cardRef.current;
+    if (card === null || typeof card.scrollIntoView !== 'function') return;
+    if (reducedMotion) {
+      card.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+    } else {
+      card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }
+  }, [word, askingMeaning, meaningMissing, reducedMotion]);
+
   const showAsking = askingMeaning && keepState === 'notKept';
 
   return (
-    <div data-testid="transcript-card" className="coqui-video-word-card">
+    <div ref={cardRef} data-testid="transcript-card" className="coqui-video-word-card">
       <div className="coqui-video-word-card-top">
-        <div className="coqui-video-stack-xs">
+        <div className="coqui-video-word-card-text">
           <div data-testid="transcript-card-word" className={`${typeClass('row')} coqui-video-text`}>
             {word}
           </div>
           <div
             data-testid="transcript-card-meaning"
-            className={`${typeClass('body')} ${meaning === null ? 'coqui-video-label' : 'coqui-video-text'}`}
+            className={`coqui-video-word-card-meaning ${typeClass('body')} ${meaning === null ? 'coqui-video-label' : 'coqui-video-text'}`}
           >
             {meaning ?? VIDEO_WORDING.noMeaning}
           </div>
@@ -71,68 +86,60 @@ export function TranscriptWordCard({
       </div>
 
       {showAsking && (
-        <div className="coqui-video-stack-xs">
-          <label className="coqui-video-input-label">
-            <span className={`${typeClass('label')} coqui-video-label`}>
-              {VIDEO_WORDING.meaningLabel}
-            </span>
-            <input
-              ref={inputRef}
-              type="text"
-              data-testid="transcript-card-meaning-field"
-              className={`${typeClass('body')} coqui-video-input`}
-              placeholder={VIDEO_WORDING.meaningHint}
-              value={meaningText}
-              onChange={(event) => {
-                onMeaningChange(event.target.value);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  onKeep();
-                }
-              }}
-            />
-          </label>
-          {meaningMissing && (
-            <div
-              role="status"
-              aria-live="polite"
-              data-testid="transcript-card-need-meaning"
-              className={`${typeClass('bodySmall')} coqui-video-label`}
-            >
-              {VIDEO_WORDING.needMeaning}
-            </div>
-          )}
+        <div className="coqui-video-card-foot" data-foot="meaning">
+          <VideoField
+            inputRef={inputRef}
+            testId="transcript-card-meaning-field"
+            label={VIDEO_WORDING.meaningLabel}
+            placeholder={VIDEO_WORDING.meaningHint}
+            value={meaningText}
+            onChange={onMeaningChange}
+            onEnter={onKeep}
+          />
+        </div>
+      )}
+      {showAsking && meaningMissing && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="transcript-card-need-meaning"
+          data-foot="note"
+          className={`coqui-video-card-foot coqui-video-card-note ${typeClass('bodySmall')} coqui-video-label`}
+        >
+          {VIDEO_WORDING.needMeaning}
         </div>
       )}
 
       {keepState === 'notKept' ? (
         canKeep ? (
-          <button
-            type="button"
-            data-testid="transcript-card-keep"
-            aria-label={VIDEO_WORDING.keepWord}
-            className={`noche-pressable coqui-video-card-pill coqui-video-card-pill-keep ${typeClass('button')}`}
-            onClick={onKeep}
-          >
-            <NocheIcon icon="plus" size={18} />
-            <span>{VIDEO_WORDING.keepWord}</span>
-          </button>
+          <div className="coqui-video-card-foot" data-foot="repaso">
+            <button
+              type="button"
+              data-testid="transcript-card-keep"
+              aria-label={VIDEO_WORDING.keepWord}
+              className={`noche-pressable coqui-video-card-pill coqui-video-card-pill-keep ${typeClass('button')}`}
+              onClick={onKeep}
+            >
+              <NocheIcon icon="plus" size={18} />
+              <span>{VIDEO_WORDING.keepWord}</span>
+            </button>
+          </div>
         ) : null
       ) : (
-        <div
-          role="status"
-          aria-live="polite"
-          data-testid="transcript-card-kept"
-          className={`coqui-video-card-pill coqui-video-card-pill-kept ${typeClass('button')}`}
-        >
-          <NocheIcon icon="check" size={18} />
-          <span>
-            {keepState === 'inRepasoToday'
-              ? VIDEO_WORDING.inRepasoToday
-              : VIDEO_WORDING.inRepaso}
-          </span>
+        <div className="coqui-video-card-foot" data-foot="repaso">
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="transcript-card-kept"
+            className={`coqui-video-card-pill coqui-video-card-pill-kept ${typeClass('button')}`}
+          >
+            <NocheIcon icon="check" size={18} />
+            <span>
+              {keepState === 'inRepasoToday'
+                ? VIDEO_WORDING.inRepasoToday
+                : VIDEO_WORDING.inRepaso}
+            </span>
+          </div>
         </div>
       )}
     </div>

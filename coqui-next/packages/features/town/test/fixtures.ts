@@ -27,9 +27,10 @@ import {
   TownWorldEngine,
   type FamilyHouseOptions,
 } from '@coqui/world';
-import { render } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { createElement, type ReactElement } from 'react';
 import { onTestFinished } from 'vitest';
+import { TOWN_WORDING } from '../src/wording.ts';
 import {
   CHARACTER_CREATED_FLAG,
   LIFE_STAGE_ADULT,
@@ -300,4 +301,16 @@ export function makeAdultTownSave(overrides: Partial<TownSave> = {}): TownSave {
 
 export async function writeSaveToStore(store: KeyValueStore, save: TownSave): Promise<void> {
   await store.write(TOWN_SAVE_KEY, JSON.stringify(save));
+}
+
+/** Opens the room-targets sheet from the HUD button and returns its dialog. */
+export function openRoomTargets(): HTMLElement {
+  fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.roomTargetsLabel }));
+  return screen.getByRole('dialog', { name: TOWN_WORDING.roomTargetsLabel });
+}
+
+/** Opens the room-targets sheet, then activates the row with this accessible name. */
+export function tapRoomTarget(name: RegExp | string): void {
+  const dialog = openRoomTargets();
+  fireEvent.click(within(dialog).getByRole('button', { name }));
 }

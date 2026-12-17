@@ -8,6 +8,7 @@
     "test": "node build.mjs && vitest run",
     "score": "node build.mjs score && node dist/score.mjs",
     "audio-plan": "node build.mjs audio-plan && node dist/audio-plan.mjs",
-    "verify-town": "node build.mjs verify-town && node dist/verify-town.mjs"
+    "verify-town": "node build.mjs verify-town && node dist/verify-town.mjs",
+    "verify:quest": "node dev/verify-quest.mjs"
   }
 }

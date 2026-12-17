@@ -11,9 +11,9 @@ import type { CoquiServices } from "@coqui/wiring";
 import { useEffect, useState } from "react";
 import { jsTruthy } from "../yo/checks-inspect.ts";
 import { MINUTE_PILLS } from "../yo/me-data.ts";
+import { MinutesSegmented } from "../yo/MinutesSegmented.tsx";
 import {
   levelCheckText,
-  minutePillLabel,
   welcomeBack,
   welcomeDone,
   welcomeLevelCheck,
@@ -119,28 +119,30 @@ function WelcomeChoiceFooter({
   readonly onNew: () => void;
 }) {
   return (
-    <div className="profile-stack">
+    <div>
       <WelcomeDots count={count} index={step} />
       <NocheOutlineButton label={welcomeSome} onPress={onUnderstandSome} />
-      <NocheNextButton label={welcomeNew} onPress={onNew} />
+      <div className="profile-welcome__primary">
+        <NocheNextButton label={welcomeNew} onPress={onNew} />
+      </div>
     </div>
   );
 }
 
 function WelcomeStepOne({ seen }: { readonly seen: boolean }) {
   return (
-    <div className="profile-stack">
+    <>
       <p className={`${typeClass("bodyLarge")} profile-text`}>{welcomeP1}</p>
       <p className={`${typeClass("bodyLarge")} profile-text`}>{welcomeP2}</p>
       <p className={`${typeClass("bodyLarge")} profile-text`}>{welcomeP3}</p>
       <p className={`${typeClass("body")} profile-muted`}>{welcomeP4}</p>
       {seen && (
-        <div className="profile-stack profile-stack--compact">
+        <div className="profile-welcome__level-check">
           <h3 className={`${typeClass("sheetTitle")} profile-text`}>{welcomeLevelCheck}</h3>
           <p className={`${typeClass("bodyLarge")} profile-text`}>{levelCheckText}</p>
         </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -149,28 +151,16 @@ function WelcomeStepTwo({ progress }: { readonly progress: ProgressStore }) {
   const selected = typeof rawMin === "number" && MINUTE_PILLS.includes(rawMin) ? rawMin : -1;
 
   return (
-    <div className="profile-stack">
+    <>
       <p className={`${typeClass("body")} profile-muted`}>{welcomeTimeHelp}</p>
-      <div className="profile-segmented" role="radiogroup" aria-label={welcomeTimeTitle}>
-        {MINUTE_PILLS.map((minutes) => {
-          const isChecked = minutes === selected;
-          return (
-            <button
-              key={minutes}
-              type="button"
-              role="radio"
-              aria-checked={isChecked}
-              className={`${typeClass(isChecked ? "buttonStrong" : "button")} profile-segmented__option`}
-              onClick={() => {
-                progress.setSetting("min", minutes);
-              }}
-            >
-              {minutePillLabel(minutes)}
-            </button>
-          );
-        })}
-      </div>
-    </div>
+      <MinutesSegmented
+        selected={selected}
+        ariaLabel={welcomeTimeTitle}
+        onSelect={(minutes) => {
+          progress.setSetting("min", minutes);
+        }}
+      />
+    </>
   );
 }
 
@@ -238,9 +228,9 @@ export function WelcomeSheet({
       dismissible={dismissible}
       onClose={onClose}
     >
-      <div className="profile-stack" data-testid={`welcome-step-${String(activeStep)}`}>
+      <div className="profile-welcome" data-testid={`welcome-step-${String(activeStep)}`}>
         {activeStep > 0 && (
-          <div className="profile-align-start">
+          <div className="profile-welcome__back">
             <NochePill
               label={welcomeBack}
               leading={<NocheIcon icon="back" size={18} />}
@@ -251,9 +241,11 @@ export function WelcomeSheet({
           </div>
         )}
 
-        {activeStep === 0 && <WelcomeStepOne seen={seen} />}
-        {activeStep === 1 && <WelcomeStepTwo progress={services.progressStore} />}
-        {activeStep >= 2 && <WelcomeStepThree />}
+        <div className="profile-welcome__step">
+          {activeStep === 0 && <WelcomeStepOne seen={seen} />}
+          {activeStep === 1 && <WelcomeStepTwo progress={services.progressStore} />}
+          {activeStep >= 2 && <WelcomeStepThree />}
+        </div>
 
         {activeStep < totalSteps - 1 ? (
           <WelcomeNextFooter

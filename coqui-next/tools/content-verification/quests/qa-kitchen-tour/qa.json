@@ -1,0 +1,27 @@
+{
+  "roomId": "home_kitchen",
+  "approachOffsetsX": {
+    "ta_kitchen_fridge": 0.95,
+    "ta_kitchen_stove": -0.8
+  },
+  "glossary": {
+    "nevera": {
+      "word": "nevera",
+      "meaning": "refrigerator"
+    },
+    "estufa": {
+      "word": "estufa",
+      "meaning": "stove"
+    }
+  },
+  "maxLemmaRank": 8000,
+  "seed": 1768,
+  "startTimeMs": 1000,
+  "initialProgress": {
+    "words": {
+      "nevera": {
+        "heard": 2
+      }
+    }
+  }
+}

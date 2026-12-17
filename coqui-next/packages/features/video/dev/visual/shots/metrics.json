@@ -1,0 +1,302 @@
+{
+  "shelf-393x852": {
+    "innerWidth": 393,
+    "innerHeight": 852,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 0,
+    "windowScrollY": 0,
+    "lastElementBottom": 852,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "shelf-bottom-393x852": {
+    "innerWidth": 393,
+    "innerHeight": 852,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 0,
+    "windowScrollY": 0,
+    "lastElementBottom": 852,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "link-393x852": {
+    "innerWidth": 393,
+    "innerHeight": 852,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 0,
+    "windowScrollY": 0,
+    "lastElementBottom": 852,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "link-error-393x852": {
+    "innerWidth": 393,
+    "innerHeight": 852,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 0,
+    "windowScrollY": 0,
+    "lastElementBottom": 852,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "shelf-saved-393x852": {
+    "innerWidth": 393,
+    "innerHeight": 852,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 0,
+    "windowScrollY": 0,
+    "lastElementBottom": 852,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "saved-title-393x852": {
+    "titleRight": 314.640625,
+    "removeLeft": 314.640625,
+    "ellipsized": true
+  },
+  "playlist-393x852": {
+    "innerWidth": 393,
+    "innerHeight": 852,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 206,
+    "windowScrollY": 0,
+    "lastElementBottom": 1058,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "playlist-bottom-393x852": {
+    "innerWidth": 393,
+    "innerHeight": 852,
+    "horizontalOverflow": false,
+    "slotScrollTop": 206,
+    "slotScrollMax": 206,
+    "windowScrollY": 0,
+    "lastElementBottom": 852,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "player-393x852": {
+    "innerWidth": 393,
+    "innerHeight": 852,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 0,
+    "windowScrollY": 0,
+    "lastElementBottom": 2028.06,
+    "playerFrame": {
+      "width": 393,
+      "height": 221
+    },
+    "cueList": {
+      "width": 361,
+      "height": 260
+    }
+  },
+  "player-bottom-393x852": {
+    "innerWidth": 393,
+    "innerHeight": 852,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 0,
+    "windowScrollY": 0,
+    "lastElementBottom": 2028.06,
+    "playerFrame": {
+      "width": 393,
+      "height": 221
+    },
+    "cueList": {
+      "width": 361,
+      "height": 260
+    }
+  },
+  "auto-scroll-393x852": {
+    "slotScrollTopBefore": 0,
+    "slotScrollTopAfter": 0,
+    "windowScrollYBefore": 0,
+    "windowScrollYAfter": 0,
+    "listScrollTopBefore": 0,
+    "listScrollTopAfter": 1110,
+    "activeCueInsideList": true
+  },
+  "word-393x852": {
+    "innerWidth": 393,
+    "innerHeight": 852,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 115,
+    "windowScrollY": 0,
+    "lastElementBottom": 2028.06,
+    "playerFrame": {
+      "width": 393,
+      "height": 221
+    },
+    "cueList": {
+      "width": 361,
+      "height": 260
+    }
+  },
+  "shelf-1280x800": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 0,
+    "windowScrollY": 0,
+    "lastElementBottom": 800,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "shelf-bottom-1280x800": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 0,
+    "windowScrollY": 0,
+    "lastElementBottom": 800,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "link-1280x800": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 0,
+    "windowScrollY": 0,
+    "lastElementBottom": 800,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "link-error-1280x800": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 0,
+    "windowScrollY": 0,
+    "lastElementBottom": 800,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "shelf-saved-1280x800": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 0,
+    "windowScrollY": 0,
+    "lastElementBottom": 800,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "saved-title-1280x800": {
+    "titleRight": 921.640625,
+    "removeLeft": 921.640625,
+    "ellipsized": false
+  },
+  "playlist-1280x800": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 188,
+    "windowScrollY": 0,
+    "lastElementBottom": 988,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "playlist-bottom-1280x800": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "horizontalOverflow": false,
+    "slotScrollTop": 188,
+    "slotScrollMax": 188,
+    "windowScrollY": 0,
+    "lastElementBottom": 800,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "player-1280x800": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 116,
+    "windowScrollY": 0,
+    "lastElementBottom": 1972.13,
+    "playerFrame": {
+      "width": 597,
+      "height": 336
+    },
+    "cueList": {
+      "width": 688,
+      "height": 260
+    }
+  },
+  "player-bottom-1280x800": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "horizontalOverflow": false,
+    "slotScrollTop": 116,
+    "slotScrollMax": 116,
+    "windowScrollY": 0,
+    "lastElementBottom": 1856.13,
+    "playerFrame": {
+      "width": 597,
+      "height": 336
+    },
+    "cueList": {
+      "width": 688,
+      "height": 260
+    }
+  },
+  "auto-scroll-1280x800": {
+    "slotScrollTopBefore": 0,
+    "slotScrollTopAfter": 0,
+    "windowScrollYBefore": 0,
+    "windowScrollYAfter": 0,
+    "listScrollTopBefore": 0,
+    "listScrollTopAfter": 1007,
+    "activeCueInsideList": true
+  },
+  "word-1280x800": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "horizontalOverflow": false,
+    "slotScrollTop": 118,
+    "slotScrollMax": 258,
+    "windowScrollY": 0,
+    "lastElementBottom": 1854.13,
+    "playerFrame": {
+      "width": 597,
+      "height": 336
+    },
+    "cueList": {
+      "width": 688,
+      "height": 260
+    }
+  },
+  "remove-sheet-393x852": {
+    "sheetTop": 578,
+    "sheetBottom": 852,
+    "frameBottom": 277,
+    "cancelBottom": 827,
+    "focused": "transcript-remove-cancel",
+    "innerHeight": 852
+  },
+  "remove-sheet-393x480": {
+    "sheetTop": 258,
+    "sheetBottom": 480,
+    "frameBottom": 258,
+    "cancelBottom": 503,
+    "focused": "transcript-remove-cancel",
+    "innerHeight": 480
+  }
+}

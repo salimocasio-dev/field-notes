@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Page } from 'playwright';
 import { pickCorner, send, settle, snapshot, switchRoom, waitReady } from './browser.ts';
-import { HIT_LIMIT, type CORNERS } from './cases.ts';
+import { HIT_LIMIT, RESOURCE_ROOMS, RESOURCE_SWAP_COUNT, type CORNERS } from './cases.ts';
 import type { Observation } from './host.ts';
 
 type Corner = typeof CORNERS[number];
@@ -227,14 +227,14 @@ function resourceCounts({ stats }: Observation) {
 }
 
 export async function checkResources(page: Page) {
-  const [home, other] = ['home_living', 'home_kitchen'] as const;
+  const [home, other] = RESOURCE_ROOMS;
   await switchRoom(page, other);
   await switchRoom(page, home);
   const original = await snapshot(page);
   const baseline = resourceCounts(original);
   assert(baseline.geometries > 0 && baseline.textures > 0, 'No real allocated room resources');
   const samples = [];
-  for (let index = 0; index < 20; index += 1) {
+  for (let index = 0; index < RESOURCE_SWAP_COUNT; index += 1) {
     const id = index % 2 === 0 ? other : home;
     await switchRoom(page, id);
     const state = await snapshot(page);
@@ -254,5 +254,5 @@ export async function checkResources(page: Page) {
   assert.deepEqual(resourceCounts(end), { geometries: 0, textures: 0 });
   assert(end.events.some((event) => event.type === 'rejected' && event.requestId === 'after-dispose' &&
     event.reason === 'disposed'), 'Disposed renderer still accepted commands');
-  return { baseline, samples, disposed: true, switches: 20 };
+  return { baseline, samples, disposed: true, switches: RESOURCE_SWAP_COUNT };
 }

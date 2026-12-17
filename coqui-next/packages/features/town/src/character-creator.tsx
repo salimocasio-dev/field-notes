@@ -1,4 +1,9 @@
-import type { CefrLevel, CharacterAppearance, CharacterSex } from '@coqui/contracts';
+import type {
+  CefrLevel,
+  CharacterAppearance,
+  CharacterSex,
+  TownStageAssetResolver,
+} from '@coqui/contracts';
 import {
   NocheIcon,
   NocheIconButton,
@@ -6,9 +11,9 @@ import {
   NochePill,
   NocheScreen,
   typeClass,
-  useReducedMotion,
 } from '@coqui/ui';
 import { useState } from 'react';
+import { AvatarPreview3D } from './avatar-preview-3d.tsx';
 import {
   ACCENT_COLOR_SWATCHES,
   bodiesForLevel,
@@ -34,182 +39,10 @@ export interface CharacterCreatorProps {
   readonly initialAppearance: CharacterAppearance;
   readonly errorText?: string | null;
   readonly saving?: boolean;
+  readonly assets?: TownStageAssetResolver | undefined;
+  readonly active?: boolean | undefined;
   readonly onBack?: () => void;
   readonly onConfirm: (appearance: CharacterAppearance) => void;
-}
-
-function CharacterMannequin({
-  appearance,
-  direction,
-  pose,
-  reducedMotion,
-}: {
-  readonly appearance: CharacterAppearance;
-  readonly direction: CreatorDirection;
-  readonly pose: CreatorPose;
-  readonly reducedMotion: boolean;
-}) {
-  const isWalk = pose === 'walk' && !reducedMotion;
-  const isSide = direction === 'left' || direction === 'right';
-  const isBack = direction === 'back';
-  const hasGlasses = appearance.gearIds.includes('acc_glasses_round');
-  const hasCap = appearance.gearIds.includes('acc_cap');
-  const hasBackpack = appearance.gearIds.includes('acc_backpack');
-
-  return (
-    <div
-      className="town-mannequin"
-      data-direction={direction}
-      data-pose={isWalk ? 'walk' : 'idle'}
-      data-body={appearance.bodyId}
-      data-hair={appearance.hairId}
-      data-skin={appearance.skinToneId}
-      data-hair-color={appearance.hairColorId}
-      data-primary={appearance.primaryColorId}
-      data-accent={appearance.accentColorId}
-      role="img"
-      aria-label={TOWN_WORDING.previewDescription(direction, pose)}
-    >
-      <svg viewBox="0 0 120 160" className="town-mannequin__svg" aria-hidden="true">
-        {hasBackpack && (isBack || isSide) ? (
-          <rect
-            x={direction === 'left' ? 68 : direction === 'right' ? 22 : 34}
-            y={64}
-            width={isSide ? 24 : 52}
-            height={42}
-            rx={8}
-            className="town-mannequin__gear-pack"
-          />
-        ) : null}
-
-        {/* Legs / Bottoms */}
-        <rect
-          x={isSide ? 48 : 38}
-          y={104}
-          width={isSide ? 24 : 18}
-          height={40}
-          rx={6}
-          className="town-mannequin__accent"
-        />
-        {!isSide ? (
-          <rect
-            x={64}
-            y={104}
-            width={18}
-            height={40}
-            rx={6}
-            className="town-mannequin__accent"
-          />
-        ) : null}
-
-        {/* Torso / Outfit */}
-        <rect
-          x={isSide ? 40 : 32}
-          y={60}
-          width={isSide ? 40 : 56}
-          height={48}
-          rx={12}
-          className="town-mannequin__primary"
-        />
-        {appearance.bodyId === 'body_kid_overalls' ? (
-          <rect
-            x={isSide ? 44 : 38}
-            y={74}
-            width={isSide ? 32 : 44}
-            height={34}
-            rx={6}
-            className="town-mannequin__accent"
-          />
-        ) : null}
-        {appearance.bodyId === 'body_kid_dress' || appearance.bodyId === 'body_casual_skirt' ? (
-          <path
-            d={isSide ? 'M40 94 L80 94 L86 122 L34 122 Z' : 'M32 94 L88 94 L94 124 L26 124 Z'}
-            className="town-mannequin__accent"
-          />
-        ) : null}
-
-        {/* Arms */}
-        <rect
-          x={isSide ? 48 : 18}
-          y={64}
-          width={12}
-          height={34}
-          rx={6}
-          className="town-mannequin__skin"
-        />
-        {!isSide ? (
-          <rect
-            x={90}
-            y={64}
-            width={12}
-            height={34}
-            rx={6}
-            className="town-mannequin__skin"
-          />
-        ) : null}
-
-        {/* Head */}
-        <circle cx={60} cy={38} r={22} className="town-mannequin__skin" />
-
-        {/* Hair */}
-        <path
-          d={
-            isBack
-              ? 'M36 38 A24 24 0 1 1 84 38 L84 56 Q60 62 36 56 Z'
-              : 'M37 34 A23 23 0 0 1 83 34 Q72 22 60 24 Q48 22 37 34 Z'
-          }
-          className="town-mannequin__hair"
-        />
-        {appearance.hairId === 'hair_bun' ? (
-          <circle cx={60} cy={14} r={9} className="town-mannequin__hair" />
-        ) : null}
-        {appearance.hairId === 'hair_long_straight' || appearance.hairId === 'hair_braids' ? (
-          <>
-            <rect x={34} y={36} width={10} height={32} rx={5} className="town-mannequin__hair" />
-            <rect x={76} y={36} width={10} height={32} rx={5} className="town-mannequin__hair" />
-          </>
-        ) : null}
-
-        {/* Face features when visible */}
-        {!isBack ? (
-          <>
-            <circle
-              cx={direction === 'left' ? 48 : direction === 'right' ? 68 : 52}
-              cy={38}
-              r={2.5}
-              className="town-mannequin__feature"
-            />
-            {!isSide ? (
-              <circle cx={68} cy={38} r={2.5} className="town-mannequin__feature" />
-            ) : null}
-          </>
-        ) : null}
-
-        {/* Glasses */}
-        {hasGlasses && !isBack ? (
-          <>
-            <circle
-              cx={direction === 'left' ? 48 : direction === 'right' ? 68 : 52}
-              cy={38}
-              r={6}
-              className="town-mannequin__glasses"
-            />
-            {!isSide ? (
-              <circle cx={68} cy={38} r={6} className="town-mannequin__glasses" />
-            ) : null}
-          </>
-        ) : null}
-
-        {/* Cap */}
-        {hasCap ? (
-          <path
-            d="M36 28 Q60 12 84 28 L92 31 L34 31 Z"
-            className="town-mannequin__gear-cap"
-          />
-        ) : null}
-      </svg>
-    </div>
-  );
 }
 
 export function CharacterCreatorScreen({
@@ -218,10 +51,11 @@ export function CharacterCreatorScreen({
   initialAppearance,
   errorText = null,
   saving = false,
+  assets,
+  active = true,
   onBack,
   onConfirm,
 }: CharacterCreatorProps) {
-  const reducedMotion = useReducedMotion();
   const [appearance, setAppearance] = useState<CharacterAppearance>(() =>
     normalizeAppearance(initialAppearance, { learnerLevel }),
   );
@@ -262,22 +96,26 @@ export function CharacterCreatorScreen({
         </h1>
       </header>
 
+      <div className="town-creator-body">
       <section className="town-creator-preview" aria-label={TOWN_WORDING.previewLabel}>
-        <CharacterMannequin
+        <AvatarPreview3D
           appearance={appearance}
           direction={direction}
           pose={pose}
-          reducedMotion={reducedMotion}
+          assets={assets}
+          active={active}
         />
 
         <div className="town-creator-preview__controls">
-          <NocheIconButton
-            icon="back"
-            label={TOWN_WORDING.turnLeft}
-            onPress={() => {
-              setDirection((prev) => turnLeft(prev));
-            }}
-          />
+          <span className="town-creator-turn town-creator-turn--left">
+            <NocheIconButton
+              icon="back"
+              label={TOWN_WORDING.turnLeft}
+              onPress={() => {
+                setDirection((prev) => turnLeft(prev));
+              }}
+            />
+          </span>
           <div
             className="town-creator-pose-group"
             role="group"
@@ -298,13 +136,15 @@ export function CharacterCreatorScreen({
               }}
             />
           </div>
-          <NocheIconButton
-            icon="back"
-            label={TOWN_WORDING.turnRight}
-            onPress={() => {
-              setDirection((prev) => turnRight(prev));
-            }}
-          />
+          <span className="town-creator-turn town-creator-turn--right">
+            <NocheIconButton
+              icon="back"
+              label={TOWN_WORDING.turnRight}
+              onPress={() => {
+                setDirection((prev) => turnRight(prev));
+              }}
+            />
+          </span>
         </div>
       </section>
 
@@ -540,6 +380,7 @@ export function CharacterCreatorScreen({
             })}
           </div>
         </section>
+      </div>
       </div>
 
       {errorText !== null ? (

@@ -86,17 +86,23 @@ export class RenderObserver {
   frames = 0;
   disposed = 0;
   disposedAtFrame: number | null = null;
+  cameraOverride: THREE.Camera | null = null;
+  beforeFrame: (() => void) | null = null;
+  afterFrame: ((renderer: THREE.WebGLRenderer) => void) | null = null;
 
   readonly createRenderer: ThreeTownStageRendererFactory = (canvas, options) => {
     const renderer = new THREE.WebGLRenderer({ canvas, ...options });
     const render = renderer.render.bind(renderer);
     const dispose = renderer.dispose.bind(renderer);
     renderer.render = (scene, camera) => {
-      render(scene, camera);
+      const drawnCamera = this.cameraOverride ?? camera;
+      this.beforeFrame?.();
+      render(scene, drawnCamera);
       this.frames += 1;
       this.scene = scene;
-      if (this.camera) this.camera.copy(camera);
-      else this.camera = camera.clone();
+      if (this.camera?.type === drawnCamera.type) this.camera.copy(drawnCamera);
+      else this.camera = drawnCamera.clone();
+      this.afterFrame?.(renderer);
     };
     renderer.dispose = () => {
       this.disposedAtFrame = this.frames;
@@ -158,13 +164,17 @@ export class RenderObserver {
     });
   }
 
-  playerPosition(): Vec3 | null {
+  playerRoot(): THREE.Object3D | null {
     // Identify the public renderer input by its raycast target metadata.
     let root: THREE.Object3D | null = null;
     this.scene?.traverse((object) => {
       if (isProxy(object, PLAYER)) root = object.parent;
     });
-    const position = (root as THREE.Object3D | null)?.getWorldPosition(new THREE.Vector3());
+    return root;
+  }
+
+  playerPosition(): Vec3 | null {
+    const position = this.playerRoot()?.getWorldPosition(new THREE.Vector3());
     return position ? { x: position.x, y: position.y, z: position.z } : null;
   }
 

@@ -1,0 +1,111 @@
+.noche-section-label {
+  margin: 0;
+  color: var(--noche-label);
+}
+
+.noche-section-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 8px;
+}
+
+.noche-section-row > .noche-section-label {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+/* The row: 52 high at least; the top line is drawn apart, so the focus ring's corners stay round. */
+.noche-switch-row.noche-pressable {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  column-gap: 12px;
+  inline-size: 100%;
+  min-block-size: 52px;
+  padding-block: 0;
+  border-radius: 16px;
+  color: var(--noche-text);
+  text-align: start;
+}
+
+.noche-switch-row[data-subtitle="true"] {
+  padding-block: 8px;
+}
+
+.noche-switch-row[data-top-border="true"] {
+  padding-block-start: 1px;
+}
+
+.noche-switch-row[data-top-border="true"][data-subtitle="true"] {
+  padding-block-start: 9px;
+}
+
+.noche-switch-row[data-top-border="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  block-size: 1px;
+  background: var(--noche-line);
+}
+
+.noche-switch-row__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  min-inline-size: 0;
+}
+
+.noche-switch-row__label {
+  color: var(--noche-text);
+}
+
+.noche-switch-row:disabled .noche-switch-row__label {
+  color: var(--noche-label);
+}
+
+.noche-switch-row__subtitle {
+  color: var(--noche-label);
+}
+
+.noche-switch-row__track {
+  position: relative;
+  flex: none;
+  inline-size: 52px;
+  block-size: 32px;
+  border-radius: 16px;
+  background: var(--noche-line);
+}
+
+.noche-switch-row[data-checked="true"] .noche-switch-row__track {
+  background: var(--noche-text);
+}
+
+.noche-switch-row__knob {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-start: 4px;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: 50%;
+  background: var(--noche-label);
+}
+
+.noche-switch-row[data-checked="true"] .noche-switch-row__knob {
+  inset-inline-start: 24px;
+  background: var(--noche-ground);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .noche-switch-row__track {
+    transition: background-color var(--noche-motion-quick) var(--noche-ease-enter);
+  }
+
+  .noche-switch-row__knob {
+    transition:
+      inset-inline-start var(--noche-motion-move) var(--noche-ease-travel),
+      background-color var(--noche-motion-quick) var(--noche-ease-enter);
+  }
+}

@@ -86,11 +86,16 @@ export const nocheType = {
 export type NocheTypeName = keyof typeof nocheType;
 
 /**
- * Styles that are `buttonStrong` at another size, used by the mic word (16 / 24). They are
- * not Flutter `NocheType` entries, so they live apart from `nocheType`.
+ * Styles Flutter makes with `copyWith` at the place of use: the mic word (`buttonStrong` at 16 / 24),
+ * the switch row's two lines, and the large segmented option (`button` and `buttonStrong` at 16).
+ * They are not `NocheType` entries, so they live apart from `nocheType`.
  */
 export const nocheDerivedType = {
   micWord: style(atkinson, 700, 16, 24),
+  switchLabel: style(atkinson, 600, 15, 20),
+  switchSubtitle: style(atkinson, 500, 12, 16),
+  segmentLarge: style(atkinson, 600, 16, 16),
+  segmentLargeStrong: style(atkinson, 700, 16, 16),
 } as const;
 
 export type NocheDerivedTypeName = keyof typeof nocheDerivedType;

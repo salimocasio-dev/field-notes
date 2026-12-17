@@ -5,8 +5,10 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BISTRO_TABLE, CORNERS, FRONT, KITCHEN, MAMA_OBSTACLE, MUG, PLAYER, type Fault } from './cases.ts';
 import { checkSpatial, loadFixture, requireValue, stageSnapshot, withOverlap } from './fixture.ts';
 import { RenderObserver, shiftMugProxy, type TargetProbe } from './observe.ts';
+import type { QuestControl } from './quest-host.ts';
 
 export type Control =
+  | { kind: 'quest'; command: QuestControl }
   | { kind: 'room'; id: string }
   | { kind: 'corner'; corner: TownRoomCorner }
   | { kind: 'inspect' }
@@ -101,7 +103,7 @@ const stage = new ThreeTownStage(stageMount, {
   sfxEnabled: false,
 });
 
-function enter(id: string, arrival = canonical(id).spawn) {
+function enter(id: string, arrival = canonical(id).spawn, options?: Parameters<typeof stageSnapshot>[3]) {
   roomId = id;
   spawn = arrival;
   focusedCorner = null;
@@ -112,7 +114,7 @@ function enter(id: string, arrival = canonical(id).spawn) {
   // that same room does not emit another ready event.
   ready = loadedRoom === id ? id : null;
   stage.setActive(true);
-  stage.apply(stageSnapshot(descriptor(id), arrival));
+  stage.apply(stageSnapshot(descriptor(id), arrival, absentActors, options));
 }
 
 function goThrough(from: string, doorId: string, via: 'tap' | 'walk') {
@@ -181,6 +183,9 @@ function contextExtension() {
 function control(command: Control) {
   if (stopped) throw new Error('QA stage is disposed');
   switch (command.kind) {
+    case 'quest':
+      if (import.meta.env.DEV) requireValue(questControl, 'quest QA control')(command.command);
+      break;
     case 'room':
       transition = null;
       enter(command.id);
@@ -224,6 +229,7 @@ function control(command: Control) {
 }
 
 let lossExtension: WEBGL_lose_context | null = null;
+let questControl: ((command: QuestControl) => void) | undefined;
 function spatial(id: string) {
   const existing = spatialByRoom.get(id);
   if (existing) return existing;
@@ -286,4 +292,12 @@ if (import.meta.env.DEV) {
       errors.push(String(error));
     }
   });
+  if (url.searchParams.get('quest') === '1') {
+    const [{ installQuestQa }, { createVisualQuest }] = await Promise.all([
+      import('./quest-host.ts'), import('./quest-fixture.ts'),
+    ]);
+    questControl = installQuestQa(stage, render, createVisualQuest(fixture.scenes), (id, position, heading, highlight) => {
+      enter(id, position, { heading, highlight });
+    }).control;
+  }
 }

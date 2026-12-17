@@ -1,5 +1,7 @@
-import { NocheIcon, NocheIconButton, a11yLabel, typeClass } from '@coqui/ui';
+import { NocheIcon, a11yLabel, typeClass } from '@coqui/ui';
 import { VIDEO_WORDING } from '../wording.ts';
+import { VideoBackButton } from './VideoBackButton.tsx';
+import { OutlinePill } from './TranscriptChrome.tsx';
 import './video-styles.css';
 
 export interface VideoScreenHeaderProps {
@@ -10,9 +12,7 @@ export interface VideoScreenHeaderProps {
 export function VideoScreenHeader({ backLabel, onBack }: VideoScreenHeaderProps) {
   return (
     <header className="coqui-video-header">
-      <div data-testid="video-back-wrap">
-        <NocheIconButton icon="back" label={backLabel} onPress={onBack} />
-      </div>
+      <VideoBackButton wrapTestId="video-back-wrap" label={backLabel} onPress={onBack} />
     </header>
   );
 }
@@ -37,7 +37,7 @@ export function VideoPlaybackControls({
   onToggleSaveVideo,
 }: VideoPlaybackControlsProps) {
   return (
-    <div className="coqui-video-section">
+    <div className="coqui-video-controls-wrap">
       <div
         role="group"
         aria-label={VIDEO_WORDING.playback}
@@ -64,7 +64,7 @@ export function VideoPlaybackControls({
           className="noche-pressable coqui-video-control-btn"
           onClick={onNextSpeed}
         >
-          <span className={typeClass('bodyLarge')}>{VIDEO_WORDING.rate(rate)}</span>
+          <span className={`coqui-video-rate ${typeClass('bodyLarge')}`}>{VIDEO_WORDING.rate(rate)}</span>
           <span className={`${typeClass('tabLabel')} coqui-video-ellipsis`}>
             {VIDEO_WORDING.speed}
           </span>
@@ -115,32 +115,26 @@ export function VideoPlayerFailedBanner({
   onOpenInYouTube,
 }: VideoPlayerFailedBannerProps) {
   return (
-    <div className="coqui-video-section">
-      <div data-testid="video-player-failed" className="coqui-video-lesson-card">
+    <div className="coqui-video-failed-wrap">
+      <div data-testid="video-player-failed" className="coqui-video-failed">
         <div className={`${typeClass('body')} coqui-video-text`}>
           {VIDEO_WORDING.playerLoadFailed}
         </div>
-        <div className="coqui-video-row-split">
-          <button
-            type="button"
-            data-testid="video-retry"
-            aria-label={VIDEO_WORDING.tryAgain}
-            className={`noche-pressable coqui-video-outline-pill ${typeClass('button')}`}
-            onClick={onRetry}
-          >
-            <NocheIcon icon="sentenceAgain" size={18} />
-            <span>{VIDEO_WORDING.tryAgain}</span>
-          </button>
-          <button
-            type="button"
-            data-testid="video-open-youtube"
-            aria-label={VIDEO_WORDING.openInYouTube}
-            className={`noche-pressable coqui-video-outline-pill ${typeClass('button')}`}
-            onClick={onOpenInYouTube}
-          >
-            <span>{VIDEO_WORDING.openInYouTube}</span>
-            <NocheIcon icon="externalLink" size={16} />
-          </button>
+        <div className="coqui-video-failed-actions">
+          <OutlinePill
+            testId="video-retry"
+            ariaLabel={VIDEO_WORDING.tryAgain}
+            label={VIDEO_WORDING.tryAgain}
+            icon="sentenceAgain"
+            onPress={onRetry}
+          />
+          <OutlinePill
+            testId="video-open-youtube"
+            ariaLabel={VIDEO_WORDING.openInYouTube}
+            label={VIDEO_WORDING.openInYouTube}
+            trailingIcon="externalLink"
+            onPress={onOpenInYouTube}
+          />
         </div>
       </div>
     </div>

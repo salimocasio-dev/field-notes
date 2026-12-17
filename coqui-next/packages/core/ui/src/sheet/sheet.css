@@ -89,7 +89,9 @@ html:has(dialog.noche-sheet[open]) {
 .noche-sheet__title {
   flex: 1 1 auto;
   min-inline-size: 0;
-  margin: 0;
+  margin-block: -0.25em;
+  margin-inline: 0;
+  padding-block: 0.25em;
   overflow: hidden;
   color: var(--noche-text);
   text-overflow: ellipsis;
@@ -108,7 +110,7 @@ html:has(dialog.noche-sheet[open]) {
 
 @media (prefers-reduced-motion: no-preference) {
   .noche-sheet[open] .noche-sheet__surface {
-    animation: noche-sheet-in var(--noche-motion-move) var(--noche-ease-enter) backwards;
+    animation: noche-sheet-in var(--noche-motion-page-in) var(--noche-ease-enter) backwards;
   }
 
   .noche-sheet[open]::backdrop {
