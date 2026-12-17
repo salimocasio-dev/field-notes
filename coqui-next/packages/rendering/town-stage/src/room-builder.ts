@@ -222,39 +222,49 @@ function appendWindowParts(
   addGeometryBucket(
     buckets,
     trimMat,
-    place(new THREE.BoxGeometry(win.width + 0.12, win.height + 0.12, 0.16), 0, 0, 0),
+    place(new THREE.BoxGeometry(win.width + 0.16, 0.08, 0.18), 0, win.height * 0.5 + 0.03, 0),
   );
   addGeometryBucket(
     buckets,
     trimMat,
-    place(new THREE.BoxGeometry(win.width + 0.22, 0.06, 0.24), 0, -win.height * 0.5 - 0.04, 0.04),
+    place(new THREE.BoxGeometry(win.width + 0.24, 0.07, 0.24), 0, -win.height * 0.5 - 0.035, 0.04),
   );
   addGeometryBucket(
     buckets,
     trimMat,
-    place(new THREE.BoxGeometry(0.04, win.height, 0.05), 0, 0, 0.045),
+    place(new THREE.BoxGeometry(0.08, win.height + 0.08, 0.18), -win.width * 0.5 - 0.03, 0, 0),
   );
   addGeometryBucket(
     buckets,
     trimMat,
-    place(new THREE.BoxGeometry(win.width, 0.04, 0.05), 0, 0, 0.045),
+    place(new THREE.BoxGeometry(0.08, win.height + 0.08, 0.18), win.width * 0.5 + 0.03, 0, 0),
+  );
+  addGeometryBucket(
+    buckets,
+    trimMat,
+    place(new THREE.BoxGeometry(0.035, win.height, 0.04), 0, 0, 0.09),
+  );
+  addGeometryBucket(
+    buckets,
+    trimMat,
+    place(new THREE.BoxGeometry(win.width, 0.035, 0.04), 0, 0, 0.09),
   );
   addGeometryBucket(
     buckets,
     glassMat,
-    place(new THREE.BoxGeometry(win.width, win.height, 0.08), 0, 0, 0),
+    place(new THREE.BoxGeometry(win.width, win.height, 0.04), 0, 0, 0.065),
   );
   if (win.hasShutters) {
     const sw = win.width * 0.28;
     addGeometryBucket(
       buckets,
       shutterMat,
-      place(new THREE.BoxGeometry(sw, win.height, 0.06), -win.width * 0.64, 0, 0.06),
+      place(new THREE.BoxGeometry(sw, win.height, 0.06), -win.width * 0.64, 0, 0.085),
     );
     addGeometryBucket(
       buckets,
       shutterMat,
-      place(new THREE.BoxGeometry(sw, win.height, 0.06), win.width * 0.64, 0, 0.06),
+      place(new THREE.BoxGeometry(sw, win.height, 0.06), win.width * 0.64, 0, 0.085),
     );
   }
 }
@@ -921,12 +931,13 @@ function buildPropEntry(
 
 function shouldCastPropContactShadow(
   spec: StageScenePropPlacement,
+  floorY: number,
   isHitOnly: boolean,
   wallAttachment: { readonly side: CutawayWallSide; readonly object: THREE.Object3D } | null,
   animal: AnimalPropController | null,
 ): boolean {
   if (isHitOnly || wallAttachment !== null || animal !== null) return false;
-  if (spec.bounds3d.minY > 0.06) return false;
+  if (Math.abs(spec.bounds3d.minY - floorY) > 0.06) return false;
   const w = spec.bounds3d.maxX - spec.bounds3d.minX;
   const d = spec.bounds3d.maxZ - spec.bounds3d.minZ;
   if (w < 0.25 || d < 0.25) return false;
@@ -1114,7 +1125,7 @@ export function buildSceneFromDescriptor(
     if (entry.animal) {
       animals.push(entry.animal);
     }
-    if (shouldCastPropContactShadow(propSpec, isHitOnly, wallAttachment, entry.animal)) {
+    if (shouldCastPropContactShadow(propSpec, entry.floorY, isHitOnly, wallAttachment, entry.animal)) {
       const w = propSpec.bounds3d.maxX - propSpec.bounds3d.minX;
       const d = propSpec.bounds3d.maxZ - propSpec.bounds3d.minZ;
       const shadowW = Math.min(w * 1.18, w + 0.28);

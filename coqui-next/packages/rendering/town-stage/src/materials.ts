@@ -269,8 +269,8 @@ const PRESET_TUNING: Readonly<Record<StageMaterialPreset, PresetTuning>> = {
     roughness: 0.22,
     metalness: 0.1,
     transparent: true,
-    opacity: 0.68,
-    emissiveIntensity: 0.25,
+    opacity: 0.44,
+    emissiveIntensity: 0.36,
   },
   window_glow: {
     roughness: 0.25,
@@ -503,7 +503,7 @@ export function createSunPatchMaterial(registry: DisposableRegistry): THREE.Mesh
     new THREE.MeshBasicMaterial({
       map: tex,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.48,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       polygonOffset: true,
@@ -511,6 +511,46 @@ export function createSunPatchMaterial(registry: DisposableRegistry): THREE.Mesh
       side: THREE.DoubleSide,
     }),
   );
+}
+
+/**
+ * Generates an offscreen radial alpha stamp using ImageData so feathered glows and
+ * cumulus clouds blend smoothly without hard ring edges or CSS color strings.
+ */
+function createFeatheredRadialCanvas(
+  color: THREE.Color,
+  maxAlpha: number,
+  size = 64,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx || typeof ctx.createImageData !== 'function' || typeof ctx.putImageData !== 'function') {
+    return null;
+  }
+  const img = ctx.createImageData(size, size);
+  const r = Math.round(color.r * 255);
+  const g = Math.round(color.g * 255);
+  const b = Math.round(color.b * 255);
+  const half = (size - 1) * 0.5;
+
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const dx = (x - half) / half;
+      const dy = (y - half) / half;
+      const dist = Math.hypot(dx, dy);
+      const alpha = dist < 1 ? Math.round(Math.pow(1 - dist, 2.2) * maxAlpha * 255) : 0;
+      const idx = (y * size + x) * 4;
+      img.data[idx] = r;
+      img.data[idx + 1] = g;
+      img.data[idx + 2] = b;
+      img.data[idx + 3] = alpha;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
 }
 
 export function createBackdropTexture(
@@ -536,7 +576,12 @@ export function createBackdropTexture(
   const hasFull2d =
     typeof ctx.createRadialGradient === 'function' && typeof ctx.arc === 'function';
 
-  if (hasFull2d) {
+  if (
+    hasFull2d &&
+    typeof ctx.createImageData === 'function' &&
+    typeof ctx.putImageData === 'function' &&
+    typeof ctx.drawImage === 'function'
+  ) {
     if (isExterior) {
       canvas.width = 512;
       canvas.height = 256;
@@ -550,32 +595,25 @@ export function createBackdropTexture(
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 512, 256);
 
-      const cloudCrown = new THREE.Color(nocheColors.dayPage).getStyle();
-      const cloudUnder = new THREE.Color(nocheColors.sepiaLit).getStyle();
-      const rng = mulberry32(911);
-      for (let c = 0; c < 6; c += 1) {
-        const cx = 42 + (c / 6) * 440 + rng() * 24;
-        const cy = 96 + rng() * 42;
-        const scale = 0.7 + rng() * 0.45;
-        for (let p = 0; p < 5; p += 1) {
-          const px = cx + (p - 2) * 15 * scale;
-          const crown = Math.sin(((p + 0.5) / 5) * Math.PI);
-          const py = cy - crown * 8 * scale;
-          const rx = (18 + rng() * 12) * scale;
-          const ry = (8 + crown * 7) * scale;
-          ctx.globalAlpha = 0.14;
-          ctx.fillStyle = cloudUnder;
-          ctx.beginPath();
-          ctx.arc(px, py + 4 * scale, rx * 0.8, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.globalAlpha = 0.22;
-          ctx.fillStyle = cloudCrown;
-          ctx.beginPath();
-          ctx.arc(px, py, (rx + ry) * 0.46, 0, Math.PI * 2);
-          ctx.fill();
+      const underStamp = createFeatheredRadialCanvas(new THREE.Color(nocheColors.sepiaLit), 0.16, 64);
+      const crownStamp = createFeatheredRadialCanvas(new THREE.Color(nocheColors.dayPage), 0.26, 64);
+      if (underStamp && crownStamp) {
+        const rng = mulberry32(911);
+        for (let c = 0; c < 6; c += 1) {
+          const cx = 42 + (c / 6) * 440 + rng() * 24;
+          const cy = 44 + rng() * 48;
+          const scale = 0.7 + rng() * 0.45;
+          for (let p = 0; p < 5; p += 1) {
+            const px = cx + (p - 2) * 15 * scale;
+            const crown = Math.sin(((p + 0.5) / 5) * Math.PI);
+            const py = cy - crown * 8 * scale;
+            const ry = (10 + crown * 6 + rng() * 3) * scale;
+            const rx = 2.4 * ry;
+            ctx.drawImage(underStamp, px - rx, py + 4 * scale - ry, rx * 2, ry * 2);
+            ctx.drawImage(crownStamp, px - rx, py - ry, rx * 2, ry * 2);
+          }
         }
       }
-      ctx.globalAlpha = 1;
     } else {
       canvas.width = 256;
       canvas.height = 256;
@@ -585,17 +623,11 @@ export function createBackdropTexture(
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, 256, 256);
 
-      const midBackdrop = topColor.clone().lerp(bottomColor, 0.5);
       const glowColor = blendToken(nocheColors.bar, nocheColors.listening, 0.22);
-      const glow = ctx.createRadialGradient(128, 112, 8, 128, 112, 120);
-      glow.addColorStop(0, glowColor.getStyle());
-      glow.addColorStop(1, midBackdrop.getStyle());
-      ctx.globalAlpha = 0.22;
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(128, 112, 120, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
+      const glowStamp = createFeatheredRadialCanvas(glowColor, 0.22, 128);
+      if (glowStamp) {
+        ctx.drawImage(glowStamp, 0, 0, 256, 256);
+      }
     }
   } else {
     const grad = ctx.createLinearGradient(0, 0, 0, 128);

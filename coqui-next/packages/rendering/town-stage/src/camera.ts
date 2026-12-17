@@ -282,7 +282,7 @@ export class TownCameraController {
         inputs.sceneCamera.position.z - inputs.sceneCamera.target.z,
       );
       const scale =
-        inputs.mode === 'overview' || this.zoomStep === 1 ? 1.24 * portraitBoost : portraitBoost;
+        inputs.mode === 'overview' || this.zoomStep === 1 ? 1.12 * portraitBoost : portraitBoost;
       baseOffset.multiplyScalar(scale);
       if (this.freeOrbitEnabled) {
         baseOffset.applyAxisAngle(Y_AXIS, this.orbitYawOffset);

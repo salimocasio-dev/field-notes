@@ -195,7 +195,9 @@ export function resolveAtmosphereLighting(
       break;
     case 'afternoon':
       keyColor = blendColors(baseKey, new THREE.Color(nocheColors.next), 0.18);
-      backdropBottom = blendColors(baseBackdropBottom, new THREE.Color(nocheColors.sepiaLit), 0.25);
+      if (isExterior) {
+        backdropBottom = blendColors(baseBackdropBottom, new THREE.Color(nocheColors.sepiaLit), 0.25);
+      }
       break;
     case 'evening':
       hemiSky = blendColors(baseSky, duskTint, 0.45);
