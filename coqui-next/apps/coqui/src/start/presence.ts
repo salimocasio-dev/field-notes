@@ -38,8 +38,11 @@ export interface Presence {
 export interface PresenceOptions {
   /** Browser only. A phone has one page. */
   readonly windows: WindowChannel | undefined;
-  /** Another window wants to be alone, and this run holds its place: end the run. */
-  readonly onStepAside: () => void;
+  /**
+   * Another window has a restore waiting for this run's place: end the run, or keep it. Called
+   * only for a request that still stands, and while this run holds its place.
+   */
+  readonly onStepAside: () => void | Promise<void>;
   readonly timeoutMs?: number;
 }
 
@@ -86,10 +89,23 @@ export function createPresence({
     return released;
   };
 
+  /** Whether an exclusive request for the place is waiting now. If that cannot be told: yes. */
+  const requested = (): Promise<boolean> =>
+    locks.query().then(
+      (snapshot) =>
+        (snapshot.pending ?? []).some((l) => l.name === RUN_LOCK && l.mode === 'exclusive'),
+      () => true,
+    );
+
   // A message that comes while this run holds no place is not about it: before the lock is
-  // granted the restore is queued ahead and this run waits behind it.
+  // granted the restore is queued ahead and this run waits behind it. A message that comes after
+  // the restore gave up or finished is about nothing: only a request that still stands counts.
   const stopListening = windows.listen(() => {
-    if (giveBack !== null) onStepAside();
+    if (giveBack === null) return;
+    void requested().then((standing) => {
+      if (standing && giveBack !== null && !closed) return onStepAside();
+      return undefined;
+    });
   });
 
   const exclusively = async <T>(work: () => Promise<T>): Promise<T> => {

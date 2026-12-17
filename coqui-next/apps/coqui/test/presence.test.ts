@@ -99,20 +99,40 @@ describe('presence', () => {
     expect(locks.holders('coqui.run')).toBe(0);
   });
 
-  it('steps aside once per message, only while it holds a place', async () => {
-    stubWebLocks();
+  it('steps aside once per message, only while it holds a place and a request stands', async () => {
+    const locks = stubWebLocks();
     const heard = channel();
     const step = vi.fn();
     const presence = createPresence({ windows: heard.windows, onStepAside: step });
     heard.hear();
+    await flush();
     expect(step).not.toHaveBeenCalled();
     await presence.join();
+    // Nobody waits for the place: the message is about a request that is over.
     heard.hear();
+    await flush();
+    expect(step).not.toHaveBeenCalled();
+    // An exclusive request is queued behind this run's place.
+    let done = (): void => undefined;
+    void locks.request(
+      'coqui.run',
+      { mode: 'exclusive' },
+      () =>
+        new Promise<void>((resolve) => {
+          done = resolve;
+        }),
+    );
+    await flush();
+    heard.hear();
+    await flush();
     expect(step).toHaveBeenCalledTimes(1);
     presence.leave();
     heard.hear();
+    await flush();
     expect(step).toHaveBeenCalledTimes(1);
     expect(heard.listening()).toBe(0);
+    done();
+    await flush();
   });
 
   it('runs the work alone, then takes the place back before it settles', async () => {

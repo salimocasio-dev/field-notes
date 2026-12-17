@@ -23,7 +23,7 @@ import { ProgressStores } from '@coqui/progress';
 import { prepareActiveTownPack } from '@coqui/town-overlays';
 import type { CoquiServices } from '@coqui/wiring';
 
-import { GuardedProgressBackup, readableWords } from './backup.ts';
+import { GuardedProgressBackup, isOwnRecord, readableWords } from './backup.ts';
 import { preBillingEntitlements } from './entitlements.ts';
 import type { Host } from './host.ts';
 import type { IntentInbox } from './intents.ts';
@@ -171,6 +171,8 @@ interface RunParts {
   readonly presence: Presence;
   readonly restarts: ReturnType<typeof restartRequests>;
   readonly made: Undo[];
+  /** Set once the run has started: whether it may end for another window's restore. */
+  readonly aside: { mayEnd: (() => Promise<boolean>) | null };
 }
 
 /** Starts one run, and once more at once when the copy of an old learner's progress failed. */
@@ -197,14 +199,24 @@ async function startOnce(host: Host, options: StartOptions): Promise<CoquiRun> {
     onStale: restarts.whenShown,
   });
   // Another window that wants to restore asks this run to end: it saves first, then lets go.
-  const presence = createPresence({ windows: host.windows, onStepAside: restarts.now });
+  // A run that is still starting holds nothing of the learner's: it ends at once. One that has
+  // started ends only when nothing it holds would be lost.
+  const aside: RunParts['aside'] = { mayEnd: null };
+  const presence = createPresence({
+    windows: host.windows,
+    onStepAside: async () => {
+      const { mayEnd } = aside;
+      if (mayEnd !== null && !(await mayEnd().catch(() => false))) return;
+      restarts.now();
+    },
+  });
   const made: Undo[] = [];
   // The first thing made, so the last thing undone: the place is kept until all of the run is gone.
   made.push(() => {
     presence.leave();
   });
   try {
-    return await assemble(host, options, { gate, presence, restarts, made });
+    return await assemble(host, options, { gate, presence, restarts, made, aside });
   } catch (error) {
     restarts.end();
     // Nothing more is written, and what is being written is done, before anyone tries again.
@@ -224,7 +236,7 @@ async function startOnce(host: Host, options: StartOptions): Promise<CoquiRun> {
 async function assemble(
   host: Host,
   options: StartOptions,
-  { gate, presence, restarts, made }: RunParts,
+  { gate, presence, restarts, made, aside }: RunParts,
 ): Promise<CoquiRun> {
   // Before anything of storage is read: a restore under way in another window ends first.
   await presence.join();
@@ -322,6 +334,20 @@ async function assemble(
     await engine.flushWrites();
     await storage.flush();
   };
+  // A language, shared or Town record that the device has not taken is held in memory only: a run
+  // that ended would lose it. A feature's own records are its feature's to keep.
+  const holdsUnsaved = (): boolean =>
+    !gate.retired &&
+    ([...gate.unsaved().keys()].some(isOwnRecord) ||
+      (engine.characterCreated && engine.saveFailed.get()));
+  aside.mayEnd = async () => {
+    try {
+      await flush();
+    } catch (error) {
+      console.error('could not save before stepping aside', error);
+    }
+    return !holdsUnsaved();
+  };
   const stopLifecycle = host.lifecycle.onStateChange((state) => {
     if (state !== 'background') {
       restarts.shown();
@@ -359,6 +385,7 @@ async function assemble(
     unsaved: {
       records: () => gate.newest(),
       overtaken: (key) => gate.overtaken(key),
+      retired: () => gate.retired,
       // Nothing is saved before the character exists, and a run that is over has nothing newer.
       town: () =>
         gate.retired || !engine.characterCreated || !engine.saveFailed.get()
@@ -413,6 +440,9 @@ async function assemble(
       // A replace or erase that is running holds this run's writes. It needs nothing from the
       // run, so wait for its outcome: the writes are then dropped or written, never held.
       await gate.settled();
+      // A backup being made reads the books after the progress: it ends first, whole or refused,
+      // and does not find its run retired halfway.
+      await progressBackup.filesMade();
       try {
         try {
           await flush();

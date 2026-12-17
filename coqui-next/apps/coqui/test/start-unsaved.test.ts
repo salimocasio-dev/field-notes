@@ -239,7 +239,7 @@ describe('a backup made while a write is under way', () => {
 });
 
 describe('a backup made by a run another tab has overtaken', () => {
-  it('holds the other tab\'s progress and nothing older', async () => {
+  it('makes no file of it, and the next run holds the other tab\'s progress and nothing older', async () => {
     stubWebLocks();
     const browser = fakeBrowser();
     browser.memory.setItem(townKey, SEED[townKey] ?? '');
@@ -262,10 +262,19 @@ describe('a backup made by a run another tab has overtaken', () => {
 
     // A has not heard yet: its own save is refused by the comparison, and it is overtaken.
     language(a.run).markMet('gato');
-    const file = await a.run.extras.progressBackup.makeFile();
+    await expect(a.run.extras.progressBackup.makeFile()).rejects.toThrow(
+      /no file was made: the app started again meanwhile/,
+    );
+    await vi.waitFor(() => {
+      const state = a.controller.get();
+      expect(state.phase === 'ready' && state.run !== a.run).toBe(true);
+    });
+    const state = a.controller.get();
+    if (state.phase !== 'ready') throw new Error('not ready');
+    const file = await state.run.extras.progressBackup.makeFile();
     expect(keysOf(file)[wordsKey]).toBe(theirs);
     expect(keysOf(file)[wordsKey]).not.toContain('gato');
     await b.run.dispose();
-    await a.run.dispose();
+    await state.run.dispose();
   });
 });

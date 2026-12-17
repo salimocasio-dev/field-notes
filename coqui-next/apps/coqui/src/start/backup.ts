@@ -30,6 +30,12 @@ const wordRecordKey = /^coqui\.[^.\s]+\.palabras\.v1$/u;
 const leavesOutEmpty = (key: string): boolean =>
   wordRecordKey.test(key) || key === SHARED_PROGRESS_KEY || townSaveKey.test(key);
 
+/**
+ * Whether `key` is one of the app's own records: a language's progress, the shared record or a
+ * Town save. A feature's key is not: its feature is told when its own write fails.
+ */
+export const isOwnRecord = leavesOutEmpty;
+
 /** What a run holds that the device did not take, for a file to carry. */
 export interface UnsavedProgress {
   /**
@@ -41,12 +47,15 @@ export interface UnsavedProgress {
   readonly town: () => { readonly key: string; readonly text: string } | null;
   /** Whether another tab has changed `key` since this run last knew it. Changes nothing. */
   readonly overtaken: (key: string) => boolean;
+  /** Whether this run has ended: another tab overtook it, a restore or an erase here, or closing. */
+  readonly retired: () => boolean;
 }
 
 const NOTHING_UNSAVED: UnsavedProgress = {
   records: () => new Map(),
   town: () => null,
   overtaken: () => false,
+  retired: () => false,
 };
 
 export interface GuardedProgressBackupOptions extends AppProgressBackupOptions {
@@ -129,13 +138,30 @@ function exportValues(
 export class GuardedProgressBackup implements ProgressBackup {
   private readonly stored: AppProgressBackup;
   private readonly clock: Clock;
+  /** The files being made now. */
+  private readonly making = new Set<Promise<string>>();
 
   constructor(private readonly options: GuardedProgressBackupOptions) {
     this.clock = options.clock;
     this.stored = new AppProgressBackup(options);
   }
 
-  async makeFile(): Promise<string> {
+  makeFile(): Promise<string> {
+    const made = this.make();
+    this.making.add(made);
+    const done = (): void => {
+      this.making.delete(made);
+    };
+    made.then(done, done);
+    return made;
+  }
+
+  /** Resolves when no file is being made. A run that ends waits for this first. */
+  async filesMade(): Promise<void> {
+    while (this.making.size > 0) await Promise.allSettled([...this.making]);
+  }
+
+  private async make(): Promise<string> {
     const { options } = this;
     const unsaved = options.unsaved ?? NOTHING_UNSAVED;
     const { keys: live } = options;
@@ -169,6 +195,9 @@ export class GuardedProgressBackup implements ProgressBackup {
           if (tries === SNAPSHOT_TRIES) throw new Error('no file was made: progress kept changing');
           snapshot = await options.snapshot();
         }
+        // A run that has ended holds nothing that is newer: it would make the file of whatever
+        // another tab or a restore left, and call it its own.
+        if (unsaved.retired()) throw new Error('no file was made: the app started again meanwhile');
         // No await from the comparison to here: this run's newer saves are not replaced by older.
         values = exportValues(snapshot.keys, unsaved);
         books = snapshot.books;

@@ -253,7 +253,7 @@ describe('a backup on a phone without Web Locks', () => {
     return { fake, first, second, file };
   }
 
-  it('waits for a restore under way in the same run, and is complete', async () => {
+  it('waits for a restore under way in the same run, and then makes no file of the run that ended', async () => {
     const { fake, first, file } = await twoRuns();
     const hold = holdFirstBookDeletion(fake);
     const restoring = first.extras.progressBackup.restore(file);
@@ -266,9 +266,14 @@ describe('a backup on a phone without Web Locks', () => {
     expect(done).toBe(false);
     hold.release();
     await restoring;
-    const exported = await made;
-    expect(minutesOf(first, exported)).toBe(90);
+    // The restore ended the run: a file from it would be of a run that no longer holds anything.
+    await expect(made).rejects.toThrow(/no file was made: the app started again meanwhile/);
+    // A new run of the phone makes it complete.
+    const next = await startCoqui(fake.host, startOptions);
+    const exported = await next.extras.progressBackup.makeFile();
+    expect(minutesOf(next, exported)).toBe(90);
     expect(booksOf(exported)).toEqual({ nuevo: 'B body' });
+    await next.dispose();
     await first.dispose();
   });
 

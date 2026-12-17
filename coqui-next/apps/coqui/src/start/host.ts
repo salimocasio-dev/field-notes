@@ -35,12 +35,12 @@ export interface Host {
   readonly stageFactory: TownStageFactory<HTMLElement>;
   readonly stageAssets: TownStageAssetResolver;
   openStorage(): Promise<CoquiStorage>;
+  /** Browser only: the other windows of the app, to tell them to step aside for a restore. */
+  readonly windows?: WindowChannel;
   /**
    * Browser only: hears what other tabs change in the storage. `key` is null when all of it was
    * cleared. Returns the unsubscribe.
    */
-  /** Browser only: the other windows of the app, to tell them to step aside for a restore. */
-  readonly windows?: WindowChannel;
   onOtherTabChange(listener: (key: string | null) => void): () => void;
   createBooks(): ProgressStorageOptions['books'];
   createRestoreJournal(): ProgressStorageOptions['journal'];

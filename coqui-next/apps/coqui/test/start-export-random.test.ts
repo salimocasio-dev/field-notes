@@ -12,7 +12,13 @@
 // Book bodies are not judged at all: books are not compared across tabs.
 //
 // A restore or an erase in B runs only while A has stepped aside, so the message between the
-// windows is one more thing the play delivers or holds back. One more check at the end of each
+// windows is one more thing the play delivers or holds back, and B's ten seconds of waiting are
+// one more thing the play lets pass (B then changes nothing, and a late message is about nothing).
+// A writes that its device refuses can be A's alone, so that B's restores are not refused too.
+//
+// A second check: a file that is made holds A's newest records, whatever its device took, unless
+// another tab has changed the record in the time the file was made. A run that has ended (another
+// tab overtook it, a restore or an erase here, closing) makes no file. One more check at the end of each
 // browser play: every word, hearing, minute and Town day that was in storage after an ordinary
 // save is in storage after a cold start, unless a completed restore or erase replaced it later.
 import {
@@ -26,6 +32,7 @@ import { openWebStorage } from '@coqui/platform';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createRunController, type RunController } from '../src/start/controller.ts';
+import { STEP_ASIDE_MS } from '../src/start/presence.ts';
 import { startCoqui, type CoquiRun } from '../src/start/start.ts';
 import { TOWN_SAVE_KEY } from '../src/start/town-engine.ts';
 import { townPackStorageSpace } from '../src/start/town-packs.ts';
@@ -35,6 +42,7 @@ import { encodeSave, makeSave } from './helpers.ts';
 import { stubWebLocks } from './web-locks.ts';
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -153,6 +161,8 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     return new Promise<void>((go) => waiting.push({ label, go }));
   };
   const faults = new Map<string, FaultKind>();
+  // Writes of A's tab alone are refused or lost (a browser only: a phone has one run).
+  const faultsOnA = new Map<string, FaultKind>();
   // Truth, per record: what A's run held in memory, in order, while no other tab had changed the
   // record. Values only a restore passes through are never in it.
   const heldByA = Object.fromEntries(NAMES.map((name) => [name, [] as string[]])) as Record<
@@ -165,6 +175,10 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
   // What A's run last knew to be stored, as its write gate does: a record whose stored text is
   // another is one another tab has changed, and what is stored is then the truth.
   const knows = new Map<Record3, string | null>();
+  // Per record, whether another tab has changed it since A's run last knew it, and how many
+  // samples found it so.
+  const foreign = Object.fromEntries(NAMES.map((name) => [name, false])) as Record<Record3, boolean>;
+  const foreignSamples = Object.fromEntries(NAMES.map((name) => [name, 0])) as Record<Record3, number>;
   // A restore's record is in the journal (a restore or a rollback is changing the storage, or a
   // recovery has still to), or an erase has begun to delete: what is stored then is not a state to
   // make a file from. A restore or an erase still waiting for the lock changes nothing yet.
@@ -224,8 +238,10 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
       if (run !== null && knows.has(name) && FROM_RUN[name](run) === FROM_TEXT[name](stored)) {
         knows.set(name, stored);
       }
-      const foreign = knows.has(name) && knows.get(name) !== stored;
-      const live = run !== null && !foreign;
+      const changedByOther = knows.has(name) && knows.get(name) !== stored;
+      foreign[name] = changedByOther;
+      if (changedByOther) foreignSamples[name] += 1;
+      const live = run !== null && !changedByOther;
       if (!live) continue;
       const now = FROM_RUN[name](run);
       const list = heldByA[name];
@@ -271,6 +287,8 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     };
   };
 
+  // B's ten seconds are the play's to let pass.
+  if (web) vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const hosts = web ? makeWeb() : makePhone();
   function makeWeb() {
     // The browser's Web Locks, shared and exclusive, first come first served.
@@ -318,7 +336,12 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
           if (name !== undefined && next !== null && now === next && !journaled) noteSaved(name, next);
           sample();
         },
-        (key, value) => verdictOf(faults.get(key), value, memory.getItem(key)?.length ?? 0),
+        (key, value) =>
+          verdictOf(
+            (who === 'A' ? faultsOnA.get(key) : undefined) ?? faults.get(key),
+            value,
+            memory.getItem(key)?.length ?? 0,
+          ),
       );
       if (who === 'A') lifecycleOfA = fake.lifecycle;
       return { ...fake.host, openStorage: () => Promise.resolve(openWebStorage(tagged)) };
@@ -374,6 +397,8 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
       number
     >,
     state: Math.max(0, completed.length - 1),
+    foreignAtStart: { ...foreign },
+    foreignSamples: { ...foreignSamples },
   });
   const check = async (file: string, from: ReturnType<typeof startOf>): Promise<void> => {
     const madeAt = stepNow;
@@ -394,6 +419,15 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
       }
       return true;
     };
+    // A record another tab has changed in this time may be that tab's. Any other is A's own, as A
+    // held it in memory in this time, whatever the device took.
+    for (const name of NAMES) {
+      const changed = from.foreignAtStart[name] || foreignSamples[name] > from.foreignSamples[name];
+      if (changed || held[name].has(FROM_TEXT[name](keys[RECORDS[name]]))) continue;
+      problems.push(
+        `the file (made at step ${String(madeAt)}) holds ${name} ${FROM_TEXT[name](keys[RECORDS[name]])}, and A held ${[...held[name]].join('|')}: no other tab had changed it`,
+      );
+    }
     const window = completed.slice(from.state);
     if (!window.some((state) => isRight(state.keys))) {
       const differs = (state: Readonly<Record<string, string>>): string =>
@@ -445,9 +479,19 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     setFault(RECORDS[name], kindOfFault);
     return `${name} writes ${kindOfFault ?? 'work again'}`;
   };
+  const faultA = (): string => {
+    if (!web) return fault();
+    const name = pick(NAMES);
+    const kindOfFault = pick<FaultKind | null>(['reject', 'drop', 'quota', null]);
+    if (kindOfFault === null) faultsOnA.delete(RECORDS[name]);
+    else faultsOnA.set(RECORDS[name], kindOfFault);
+    return `${name} writes of A alone ${kindOfFault ?? 'work again'}`;
+  };
   const actions: (() => string)[] = [
     fault,
     fault,
+    faultA,
+    faultA,
     ...[0, 1, 2, 3].map((how) => () => `A ${record(0, how)}`),
     ...[0, 1, 2, 3].map((how) => () => `B ${record(1, how)}`),
     () => {
@@ -517,6 +561,11 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
       return 'a message between windows is delivered';
     },
     () => {
+      if (!web) return 'no other window waits';
+      vi.advanceTimersByTime(STEP_ASIDE_MS + 1);
+      return 'ten seconds pass';
+    },
+    () => {
       // As a person taps "Try again" on a run that did not start.
       const failedTabs = tabs.filter((tab) => tab.get().phase === 'failed');
       for (const tab of failedTabs) tab.retry();
@@ -533,6 +582,7 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
   // erase replaced it. The run is not the one that was playing: it reads what is stored.
   const checkKept = async (): Promise<void> => {
     faults.clear();
+    faultsOnA.clear();
     const run = await coldStart();
     const store = run.extras.progressStores.forLanguage(SPANISH);
     for (const [word, heard] of confirmed.words) {
@@ -578,6 +628,8 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     for (const next of waiting.splice(0)) next.go();
     while (events.waiting() > 0) events.deliverOne(0);
     messages.releaseAll();
+    // A restore that is still waiting for a window that stays gives up after ten seconds.
+    if (web && i % 20 === 19) vi.advanceTimersByTime(STEP_ASIDE_MS + 1);
     await tick();
   }
   if (exporting > 0) problems.push('an export never ended');
@@ -585,6 +637,7 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
   messages.releaseAll();
   for (let index = 0; index < tabs.length; index += 1) await runOf(index)?.dispose();
   if (web) await checkKept();
+  vi.useRealTimers();
   if (problems.length > 0) {
     throw new Error(`seed ${String(seed)} (${kind})\n${log.join('\n')}\n${problems.join('\n')}`);
   }

@@ -20,6 +20,8 @@ const quiet = async () => {
 };
 
 const stops: RunController[] = [];
+/** The tab each first run belongs to. */
+const owners = new WeakMap<CoquiRun, RunController>();
 
 beforeEach(() => {
   // The browser's Web Locks, which a restore and an erase need.
@@ -51,6 +53,20 @@ async function openTab(browser: Browser, unaware = false): Promise<CoquiRun> {
   controller.start();
   await vi.waitFor(() => {
     expect(controller.get().phase).toBe('ready');
+  });
+  const state = controller.get();
+  if (state.phase !== 'ready') throw new Error('not ready');
+  owners.set(state.run, controller);
+  return state.run;
+}
+
+/** The run a tab has once it has started again, in place of `old`. */
+async function restarted(old: CoquiRun): Promise<CoquiRun> {
+  const controller = owners.get(old);
+  if (controller === undefined) throw new Error('not a run of a tab');
+  await vi.waitFor(() => {
+    const state = controller.get();
+    expect(state.phase === 'ready' && state.run !== old).toBe(true);
   });
   const state = controller.get();
   if (state.phase !== 'ready') throw new Error('not ready');
@@ -101,7 +117,7 @@ function holdFirstBookDeletion(browser: Browser) {
 }
 
 describe("a backup made in a tab that has not heard of another tab's restore", () => {
-  it('waits for the restore and holds what it made', async () => {
+  it('waits for the restore, makes no file of the run it overtook, and the next run makes a complete one', async () => {
     const file = await otherLearnersFile();
     const browser = seeded();
     await browser.books.writeBook('viejo', 'A body');
@@ -118,22 +134,31 @@ describe("a backup made in a tab that has not heard of another tab's restore", (
     // B has deleted the progress keys and not yet the books; A has had no storage event.
     expect(browser.memory.getItem(wordsKey)).toBeNull();
     let done = false;
-    const made = a.extras.progressBackup.makeFile().finally(() => {
-      done = true;
-    });
+    const made = a.extras.progressBackup.makeFile();
+    made.then(
+      () => {
+        done = true;
+      },
+      () => {
+        done = true;
+      },
+    );
     await quiet();
     expect(done).toBe(false);
 
     hold.release();
     await restoring;
-    const exported = await made;
+    // A heard of the restore only by its own storage: the run is over, and no file is made of it.
+    await expect(made).rejects.toThrow(/no file was made: the app started again meanwhile/);
+    const next = await restarted(a);
+    const exported = await next.extras.progressBackup.makeFile();
     expect(keysOf(exported)[wordsKey]).toContain('gato');
     expect(keysOf(exported)[wordsKey]).not.toContain('perro');
-    expect(minutesOf(a, exported)).toBe(90);
+    expect(minutesOf(next, exported)).toBe(90);
     expect(booksOf(exported)).toEqual({ nuevo: 'B body' });
   });
 
-  it('does not hang when this same run is the one restoring', async () => {
+  it('does not hang when this same run is the one restoring, and makes no file of the run that ended', async () => {
     const file = await otherLearnersFile();
     const browser = seeded();
     await browser.books.writeBook('viejo', 'A body');
@@ -142,11 +167,14 @@ describe("a backup made in a tab that has not heard of another tab's restore", (
     const restoring = a.extras.progressBackup.restore(file);
     await hold.reached;
     const made = a.extras.progressBackup.makeFile();
+    made.catch(() => undefined);
     await quiet();
     hold.release();
     await restoring;
-    const exported = await made;
-    expect(minutesOf(a, exported)).toBe(90);
+    await expect(made).rejects.toThrow(/no file was made: the app started again meanwhile/);
+    const next = await restarted(a);
+    const exported = await next.extras.progressBackup.makeFile();
+    expect(minutesOf(next, exported)).toBe(90);
     expect(booksOf(exported)).toEqual({ nuevo: 'B body' });
   });
 
@@ -261,15 +289,17 @@ describe('a backup made in a tab whose saves were refused after another tab dele
     expect(minutesOf(a, file)).toBe(0);
   };
 
-  // This one holds nothing of A before the fix too: A's export first flushes its words, finds that
-  // they were deleted, and that retires its run. It stays as the plain case of the same promise.
+  // A's export first flushes its words, finds that they were deleted, and that retires its run.
   it('holds nothing of A after the other tab started over', async () => {
     const { browser, a, b } = await refusedThenDeleted();
     expect(browser.memory.getItem(SHARED_PROGRESS_KEY)).not.toBeNull();
     await b.extras.progressBackup.eraseAll();
     expect(browser.memory.getItem(SHARED_PROGRESS_KEY)).toBeNull();
-    const exported = await a.extras.progressBackup.makeFile();
-    holdsNothingOfA(a, exported);
+    // A's own run is over (it found the records gone): no file is made of it, and the next run
+    // holds nothing of A either.
+    await expect(a.extras.progressBackup.makeFile()).rejects.toThrow(/started again/);
+    const next = await restarted(a);
+    holdsNothingOfA(next, await next.extras.progressBackup.makeFile());
   });
 
   it('holds nothing of A after the other tab restored a file without those records', async () => {
@@ -281,6 +311,8 @@ describe('a backup made in a tab whose saves were refused after another tab dele
     );
     await b.extras.progressBackup.restore(JSON.stringify({ ...parsed, keys }));
     expect(browser.memory.getItem(SHARED_PROGRESS_KEY)).toBeNull();
+    // A has heard nothing and its run is not retired: only the records another tab changed are
+    // left out, as before.
     const exported = await a.extras.progressBackup.makeFile();
     holdsNothingOfA(a, exported);
   });
