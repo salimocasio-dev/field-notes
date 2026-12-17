@@ -14,15 +14,15 @@ export function findChrome(): string | undefined {
   return candidates.find((candidate): candidate is string => candidate !== undefined && candidate !== "" && existsSync(candidate));
 }
 
-/** Builds the probe page into `<dir>/site` and returns that folder. */
-export async function buildProbe(dir: string): Promise<string> {
+/** Builds a probe page (`index.html` unless another is named) into `<dir>/site` and returns that folder. */
+export async function buildProbe(dir: string, entry = "index.html"): Promise<string> {
   const site = path.join(dir, "site");
   await build({
     root: path.join(packageRoot, "test/browser/probe"),
     base: "./",
     logLevel: "silent",
     configFile: false,
-    build: { outDir: site, emptyOutDir: true },
+    build: { outDir: site, emptyOutDir: true, rolldownOptions: { input: path.join(packageRoot, "test/browser/probe", entry) } },
   });
   return site;
 }

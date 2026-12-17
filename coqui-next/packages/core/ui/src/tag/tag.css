@@ -50,9 +50,11 @@ button.noche-tag {
   inline-size: 8px;
 }
 
+/* The reveal fills the chip's height, so the clip below cuts across the width only. */
 .noche-tag__reveal {
   display: grid;
   grid-template-columns: 0fr;
+  align-self: stretch;
   min-inline-size: 0;
 }
 
@@ -63,6 +65,7 @@ button.noche-tag {
 .noche-tag__clip {
   display: flex;
   align-items: center;
+  block-size: 100%;
   min-inline-size: 0;
   overflow: hidden;
 }
@@ -75,6 +78,8 @@ button.noche-tag {
   display: block;
   flex: 0 1 auto;
   min-inline-size: 0;
+  padding-block: 0.25em;
+  margin-block: -0.25em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

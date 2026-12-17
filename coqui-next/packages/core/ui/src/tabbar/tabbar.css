@@ -1,0 +1,172 @@
+/* A full-width block: 16 in from the edges and the home bar, 64 high, the Map disc raised 24.
+   It lets touches through, except on the panel and the tabs. The parent decides where it sits. */
+.noche-tab-bar {
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding-block: 0 calc(16px + env(safe-area-inset-bottom, 0px));
+  padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  pointer-events: none;
+}
+
+.noche-tab-bar__box {
+  position: relative;
+  block-size: 88px;
+}
+
+.noche-tab-bar__panel {
+  position: absolute;
+  inset-block: 24px 0;
+  inset-inline: 0;
+  border: 1px solid var(--noche-line);
+  border-radius: 32px;
+  background: var(--noche-panel);
+  pointer-events: auto;
+}
+
+.noche-tab-bar__pill-layer {
+  position: absolute;
+  inset-block: 24px 0;
+  inset-inline: 0;
+}
+
+/* One fifth wide, at its column from the start edge. */
+.noche-tab-bar__pill-slot {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--column) * 20%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  inline-size: 20%;
+}
+
+.noche-tab-bar__pill {
+  flex: none;
+  inline-size: 48px;
+  block-size: 28px;
+  border-radius: 14px;
+  background: var(--noche-line);
+}
+
+.noche-tab-bar__pill-slot[data-shown="false"] .noche-tab-bar__pill {
+  opacity: 0;
+  transform: scale(0.5);
+}
+
+.noche-tab-bar__metric {
+  visibility: hidden;
+}
+
+.noche-tab-bar__row {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.noche-tab-bar__row .noche-tab-bar__tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-inline-size: 0;
+  margin: 24px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  color: var(--noche-label);
+  pointer-events: auto;
+}
+
+.noche-tab-bar__row .noche-tab-bar__tab:first-child {
+  border-start-start-radius: 32px;
+  border-end-start-radius: 32px;
+}
+
+.noche-tab-bar__row .noche-tab-bar__tab:last-child {
+  border-start-end-radius: 32px;
+  border-end-end-radius: 32px;
+}
+
+.noche-tab-bar__row .noche-tab-bar__tab[aria-selected="true"] {
+  color: var(--noche-text);
+}
+
+.noche-tab-bar__icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 48px;
+  block-size: 28px;
+}
+
+/* One line with an ellipsis. The line is as tall as the type, so the padding gives the accents and
+   the tails of g, p and y room to be drawn, and the equal negative margin keeps the layout. */
+.noche-tab-bar__label {
+  max-inline-size: 100%;
+  padding-block: 0.25em;
+  margin-block: -0.25em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.noche-tab-bar__row .noche-tab-bar__tab--map {
+  margin: 0;
+  justify-content: flex-start;
+  border-radius: 32px;
+}
+
+.noche-tab-bar__ring {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  inline-size: 64px;
+  block-size: 64px;
+  border-radius: 50%;
+  background: var(--noche-ground);
+}
+
+.noche-tab-bar__disc {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 56px;
+  block-size: 56px;
+  border-radius: 50%;
+  background: var(--noche-next);
+  color: var(--noche-on-accent);
+}
+
+.noche-tab-bar__tab--map .noche-tab-bar__label {
+  position: absolute;
+  inset-block-end: 8px;
+  inset-inline: 0;
+}
+
+.noche-tab-bar__tab--map .noche-tab-bar__label[data-script="Arab"] {
+  inset-block-end: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .noche-tab-bar__pill-slot {
+    transition: inset-inline-start var(--noche-motion-move) var(--noche-ease-travel);
+  }
+
+  .noche-tab-bar__pill {
+    transition:
+      opacity var(--noche-motion-quick) var(--noche-ease-enter),
+      transform var(--noche-motion-quick) var(--noche-ease-enter);
+  }
+
+  .noche-tab-bar__row .noche-tab-bar__tab {
+    transition: color var(--noche-motion-quick) var(--noche-ease-enter);
+  }
+}

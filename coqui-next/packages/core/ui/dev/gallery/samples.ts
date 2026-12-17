@@ -1,4 +1,4 @@
-import type { CaptionWord, CourseLanguage, NocheIconName, NocheMicState } from "../../src/index.ts";
+import type { CaptionWord, CourseLanguage, NocheIconName, NocheMicState, NocheTabId } from "../../src/index.ts";
 
 export type Direction = "ltr" | "rtl";
 
@@ -13,6 +13,15 @@ export interface Sample {
   readonly mic: Readonly<Record<NocheMicState, string>>;
   readonly pill: string;
   readonly button: string;
+  /** The names under the tab bar. */
+  readonly tabs: Readonly<Record<NocheTabId, string>>;
+  readonly switchLabel: string;
+  readonly switchSubtitle: string;
+  readonly segments: readonly [string, string, string];
+  readonly card: string;
+  readonly chip: string;
+  readonly section: string;
+  readonly count: string;
 }
 
 type Glossary = Readonly<Record<string, string>>;
@@ -57,6 +66,14 @@ export const spanishSample: Sample = {
   },
   pill: "Hola",
   button: "Seguir",
+  tabs: { library: "Biblioteca", words: "Palabras", map: "Mapa", speak: "Hablar", me: "Yo" },
+  switchLabel: "Leer en voz alta",
+  switchSubtitle: "La voz sigue el texto",
+  segments: ["Lento", "Normal", "Rápido"],
+  card: "Hoy repasas diez palabras",
+  chip: "la ventana",
+  section: "Esta semana",
+  count: "3",
 };
 
 export const arabicSample: Sample = {
@@ -80,6 +97,14 @@ export const arabicSample: Sample = {
   },
   pill: "مرحبا",
   button: "التالي",
+  tabs: { library: "المكتبة", words: "الكلمات", map: "الخريطة", speak: "تحدث", me: "أنا" },
+  switchLabel: "قراءة بصوت عال",
+  switchSubtitle: "الصوت يتبع النص",
+  segments: ["بطيء", "عادي", "سريع"],
+  card: "اليوم تراجع عشر كلمات",
+  chip: "النافذة",
+  section: "هذا الأسبوع",
+  count: "٣",
 };
 
 export const galleryIcons: readonly NocheIconName[] = [

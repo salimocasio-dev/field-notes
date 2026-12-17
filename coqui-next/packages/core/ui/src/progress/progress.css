@@ -1,0 +1,42 @@
+.noche-progress {
+  box-sizing: border-box;
+  inline-size: 100%;
+  block-size: 8px;
+  border-radius: 4px;
+  background: var(--noche-line);
+}
+
+.noche-progress[data-thin="true"] {
+  block-size: 4px;
+  border-radius: 2px;
+}
+
+.noche-progress__fill {
+  display: block;
+  inline-size: calc(var(--progress) * 100%);
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--progress-fill, var(--noche-text));
+}
+
+.noche-progress[data-tone="next"] {
+  --progress-fill: var(--noche-next);
+}
+
+.noche-progress[data-tone="listening"] {
+  --progress-fill: var(--noche-listening);
+}
+
+.noche-progress[data-tone="right"] {
+  --progress-fill: var(--noche-right);
+}
+
+.noche-progress[data-tone="bar"] {
+  --progress-fill: var(--noche-bar);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .noche-progress__fill {
+    transition: inline-size var(--noche-motion-settle) var(--noche-ease-enter);
+  }
+}

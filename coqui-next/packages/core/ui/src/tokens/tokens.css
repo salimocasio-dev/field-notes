@@ -958,6 +958,118 @@
   font-family: system-ui, sans-serif;
 }
 
+.noche-type-switch-label {
+  font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 20px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-synthesis: none;
+  font-feature-settings: "liga" 0, "clig" 0;
+  font-variant-ligatures: none;
+}
+
+.noche-type-switch-label[data-script="Arab"] {
+  font-family: "Noto Sans Arabic", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 28px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-synthesis: none;
+  font-feature-settings: "liga" 0, "clig" 0;
+  font-variant-ligatures: none;
+}
+
+.noche-type-switch-label[data-script]:not([data-script="Latn"], [data-script="Arab"]) {
+  font-family: system-ui, sans-serif;
+}
+
+.noche-type-switch-subtitle {
+  font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  font-weight: 500;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-synthesis: none;
+  font-feature-settings: "liga" 0, "clig" 0;
+  font-variant-ligatures: none;
+}
+
+.noche-type-switch-subtitle[data-script="Arab"] {
+  font-family: "Noto Sans Arabic", system-ui, sans-serif;
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 24px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-synthesis: none;
+  font-feature-settings: "liga" 0, "clig" 0;
+  font-variant-ligatures: none;
+}
+
+.noche-type-switch-subtitle[data-script]:not([data-script="Latn"], [data-script="Arab"]) {
+  font-family: system-ui, sans-serif;
+}
+
+.noche-type-segment-large {
+  font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 16px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-synthesis: none;
+  font-feature-settings: "liga" 0, "clig" 0;
+  font-variant-ligatures: none;
+}
+
+.noche-type-segment-large[data-script="Arab"] {
+  font-family: "Noto Sans Arabic", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 32px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-synthesis: none;
+  font-feature-settings: "liga" 0, "clig" 0;
+  font-variant-ligatures: none;
+}
+
+.noche-type-segment-large[data-script]:not([data-script="Latn"], [data-script="Arab"]) {
+  font-family: system-ui, sans-serif;
+}
+
+.noche-type-segment-large-strong {
+  font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 16px;
+  line-height: 16px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-synthesis: none;
+  font-feature-settings: "liga" 0, "clig" 0;
+  font-variant-ligatures: none;
+}
+
+.noche-type-segment-large-strong[data-script="Arab"] {
+  font-family: "Noto Sans Arabic", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 32px;
+  letter-spacing: 0;
+  text-transform: none;
+  font-synthesis: none;
+  font-feature-settings: "liga" 0, "clig" 0;
+  font-variant-ligatures: none;
+}
+
+.noche-type-segment-large-strong[data-script]:not([data-script="Latn"], [data-script="Arab"]) {
+  font-family: system-ui, sans-serif;
+}
+
 .noche-caption[data-fit="28"] {
   font-size: 28px;
   line-height: 36px;
