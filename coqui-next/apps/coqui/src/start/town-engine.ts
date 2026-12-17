@@ -106,15 +106,15 @@ export function openableTownSave(raw: string): TownSave | null {
   return save;
 }
 
-function featureFlagsOf(save: TownSave): Record<string, unknown> {
+function featureFlagsOf(save: TownSave, familyHouse: boolean): Record<string, unknown> {
   return Object.fromEntries(
-    Object.entries(save.worldFlags).filter(([key]) => !isEngineOwnedFlag(key)),
+    Object.entries(save.worldFlags).filter(([key]) => !isEngineOwnedFlag(key, familyHouse)),
   );
 }
 
-function engineFlagsOf(save: TownSave): Record<string, unknown> {
+function engineFlagsOf(save: TownSave, familyHouse: boolean): Record<string, unknown> {
   return Object.fromEntries(
-    Object.entries(save.worldFlags).filter(([key]) => isEngineOwnedFlag(key)),
+    Object.entries(save.worldFlags).filter(([key]) => isEngineOwnedFlag(key, familyHouse)),
   );
 }
 
@@ -177,7 +177,7 @@ export class AppTownEngine implements TownEngine {
 
   constructor(private readonly options: AppTownEngineOptions) {
     const saved = this.readSaved();
-    if (saved !== null) this.featureFlags = featureFlagsOf(saved);
+    if (saved !== null) this.featureFlags = featureFlagsOf(saved, this.playsHouse);
     this.innerGender = houseGender(saved ?? undefined);
     this.inner = this.world(
       resolveHomeBuildingId(options.pack, options.progress, saved),
@@ -189,6 +189,11 @@ export class AppTownEngine implements TownEngine {
 
   get state(): TownSnapshot {
     return this.inner.state;
+  }
+
+  /** Whether the world engine plays the Family House, and so keeps its place in the save. */
+  private get playsHouse(): boolean {
+    return this.options.familyHouse === true;
   }
 
   get homeBuildingId(): string {
@@ -243,11 +248,11 @@ export class AppTownEngine implements TownEngine {
   /** The world engine's own state and flags, plus the feature-owned flags. */
   exportSave(): TownSave {
     const save = this.inner.exportSave();
-    return { ...save, worldFlags: { ...engineFlagsOf(save), ...this.featureFlags } };
+    return { ...save, worldFlags: { ...engineFlagsOf(save, this.playsHouse), ...this.featureFlags } };
   }
 
   loadSave(save: TownSave): void {
-    this.featureFlags = featureFlagsOf(save);
+    this.featureFlags = featureFlagsOf(save, this.playsHouse);
     this.adopt(save);
   }
 
@@ -270,7 +275,7 @@ export class AppTownEngine implements TownEngine {
     if (this.disposed) return Promise.reject(new Error('This Town engine is closed.'));
     const parsed = decodeSave(value);
     if (parsed === null) return this.enqueue(() => this.writeRaw(() => value, true));
-    const change = changeOf(parsed, this.exportSave(), this.characterCreated);
+    const change = changeOf(parsed, this.exportSave(), this.characterCreated, this.playsHouse);
     if (isMove(change)) {
       // Memory takes the move only after its own write; until then it lives in the write.
       let written = '';
@@ -426,7 +431,7 @@ export class AppTownEngine implements TownEngine {
   private applyChange(change: ExternalChange): void {
     const current = this.exportSave();
     const next = withChange(current, change);
-    this.featureFlags = featureFlagsOf(next);
+    this.featureFlags = featureFlagsOf(next, this.playsHouse);
     const worldChanged =
       !jsonEqual(
         characterAppearanceToJson(next.appearance),
@@ -434,7 +439,7 @@ export class AppTownEngine implements TownEngine {
       ) ||
       next.currentBuildingId !== current.currentBuildingId ||
       next.currentRoomId !== current.currentRoomId ||
-      !jsonEqual(engineFlagsOf(next), engineFlagsOf(current));
+      !jsonEqual(engineFlagsOf(next, this.playsHouse), engineFlagsOf(current, this.playsHouse));
     if (worldChanged) this.adopt(next);
   }
 
