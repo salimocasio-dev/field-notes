@@ -48,13 +48,15 @@ const LEGACY_GENERIC_CLIP_NAMES = new Set([
 ]);
 
 function extractClipBaseName(name: string): string {
-  const trimmed = name.trim();
+  // Starter clips can end in a layer label, e.g. Armature|walking_man|baselayer.
+  const trimmed = name.trim().replace(/[|/:](?:baselayer|layer\d+)$/i, '').trim();
   const lastSep = Math.max(
     trimmed.lastIndexOf('|'),
     trimmed.lastIndexOf('/'),
     trimmed.lastIndexOf(':'),
   );
-  return lastSep >= 0 ? trimmed.slice(lastSep + 1).trim() : trimmed;
+  const action = lastSep >= 0 ? trimmed.slice(lastSep + 1).trim() : trimmed;
+  return action.toLowerCase() === 'walking_man' ? 'walk' : action;
 }
 
 function tokenizeClipName(name: string): readonly string[] {

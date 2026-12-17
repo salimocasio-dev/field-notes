@@ -413,6 +413,22 @@ describe('Raycast picking, A* pathfinding, rigging, and zero-React check', () =>
     reg.disposeAll();
   });
 
+  it('uses the action before an exporter layer on starter rigs without walking on gestures', () => {
+    const registry = new DisposableRegistry();
+    const rigFor = (name: string) => buildRiggedCharacter(
+      makeSkeletonBodyGltf([makeNamedClip(name, 'RightArm', 0.4)]),
+      null, 'hair_short_messy', null, registry,
+    );
+    const starter = rigFor('Armature|walking_man|baselayer');
+    expect(starter.walkAction?.getClip().name).toBe('Armature|walking_man|baselayer');
+    expect(starter.idleAction?.getClip().name).toBe('idle_standing');
+    expect(rigFor('Walking').walkAction?.getClip().name).toBe('Walking');
+    expect(rigFor('Armature|Idle|Layer0').walkAction).toBeNull();
+    expect(rigFor('Armature|Wave|Layer0').walkAction).toBeNull();
+    expect(rigFor('Armature|Talk|baselayer').walkAction).toBeNull();
+    registry.disposeAll();
+  });
+
   it('selects authored Idle and Walk by normalized name regardless of order, preserves legacy single walk, handles missing walk/no clips, and keeps actor mixers & cached GLTF isolated', () => {
     const reg = new DisposableRegistry();
 
