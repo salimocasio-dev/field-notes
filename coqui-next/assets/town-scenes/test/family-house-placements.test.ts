@@ -239,12 +239,9 @@ function measureAnchorCameraVisibility(
   const staticBlockers: WorldBox3[] = [];
   for (const prop of scene.props) {
     if (prop.id === anchor.linkedPlacementId) continue;
-    if (prop.modelId === null && prop.touchAreaId === null) continue;
-    // Empty facade/window touch colliders or co-located NPC touch wrappers do not render solid occlusion over the paired NPC.
+    // Empty window and portrait touch colliders do not obscure their paired NPC.
     if (
-      (scene.id === 'family_house_front' &&
-        anchor.id === 'abuela' &&
-        (prop.id === 'front_house_facade' || prop.id === 'front_window')) ||
+      (scene.id === 'family_house_front' && anchor.id === 'abuela' && prop.id === 'front_window') ||
       (scene.id === 'family_house_living' &&
         ((anchor.id === 'mama' && prop.id === 'living_portrait_mom') ||
           (anchor.id === 'papa' && prop.id === 'living_portrait_dad')))
@@ -295,6 +292,29 @@ function measureAnchorCameraVisibility(
     }
   }
   return { withoutPlayer, withPlayer, total: pts.length };
+}
+
+// Town Stage's actor hit proxy is wider than the child mesh. It rotates with
+// the actor and takes priority even up to 0.85 m behind an item (raycast.ts).
+function countUncoveredTaps(scene: TownSceneDescriptor, anchor: SceneInteractionAnchor): number {
+  const p = anchor.approach;
+  const yaw = Math.atan2(anchor.facing.x - p.x, anchor.facing.z - p.z);
+  const sin = Math.sin(yaw);
+  const cos = Math.cos(yaw);
+  const local = (v: Vec3): Vec3 => ({
+    x: (v.x - p.x) * cos - (v.z - p.z) * sin,
+    y: v.y - p.y,
+    z: (v.z - p.z) * cos + (v.x - p.x) * sin,
+  });
+  const player = { minX: -0.31, maxX: 0.31, minY: 0, maxY: 1.56, minZ: -0.31, maxZ: 0.31 };
+  const camera = scene.camera.position;
+  const origin = local(camera);
+  const target = resolveAnchorTargetBox(scene, anchor);
+  return sampleBox27(target).filter((point) => {
+    const itemHit = intersectRayBox(camera, rayDirection(camera, point), target);
+    const actorHit = intersectRayBox(origin, rayDirection(origin, local(point)), player);
+    return itemHit !== null && (actorHit === null || actorHit > itemHit + 0.85);
+  }).length;
 }
 
 const EXPECTED_ANCHOR_IDS: Record<(typeof FAMILY_HOUSE_ROOM_IDS)[number], readonly string[]> = {
@@ -572,6 +592,10 @@ describe('Family House measured interaction anchors and placements (#1736)', () 
     expect(patio.spots['patio_ball_small']?.position).toEqual(smallBall.approach);
     expect(dist2d(bigBall.contact, smallBall.contact)).toBeGreaterThanOrEqual(0.55);
     expect(smallBall.contact.y).toBeCloseTo(0.18, 3);
+    const footprint = patio.obstacles.find((obstacle) => obstacle.id === smallBall.id);
+    if (!footprint) throw new Error('Missing small ball footprint');
+    expect((footprint.minX + footprint.maxX) / 2).toBeCloseTo(smallBall.contact.x);
+    expect((footprint.minZ + footprint.maxZ) / 2).toBeCloseTo(smallBall.contact.z);
 
     const bedAnchor = FAMILY_HOUSE_INTERACTION_ANCHORS.family_house_bedroom['bedroom_bed'];
     expect(bedAnchor?.seatRoles).toContain('sleepBed');
@@ -629,6 +653,28 @@ describe('Family House measured interaction anchors and placements (#1736)', () 
     expect(firstBlockingPropFromCamera(patio, 'patio_ball_big')).toBeNull();
   });
 
+  it('leaves the porch door and window clear of the house vocabulary target', () => {
+    const front = requireScene('family_house_front');
+    const house = requireProp(front, 'front_house_facade');
+    const door = front.doorways.find((d) => d.id === 'door_to_living');
+    if (!door) throw new Error('Missing front door');
+    expect(house.hitBox.minY).toBeGreaterThan(door.hitBox.maxY);
+    expect(house.hitBox.minY).toBeGreaterThan(requireProp(front, 'front_window').hitBox.maxY);
+  });
+
+  it('keeps item taps clear of the player hit proxy at the interaction point', () => {
+    for (const roomId of FAMILY_HOUSE_ROOM_IDS) {
+      const scene = requireScene(roomId);
+      for (const anchor of Object.values(scene.interactionAnchors ?? {})) {
+        if (anchor.touchAreaId === null || anchor.kind === 'door' || anchor.kind === 'npc') continue;
+        const prop = requireProp(scene, anchor.linkedPlacementId ?? '');
+        if (!prop.interactive) continue;
+        // Reserve at least a quarter of the sample grid for picking.
+        expect(countUncoveredTaps(scene, anchor), `${roomId}.${anchor.id}`).toBeGreaterThanOrEqual(7);
+      }
+    }
+  });
+
   it('keeps all Family House anchors visible on a 27-point grid with and without 1.3m player + held prop', () => {
     const lowNoPlayer: string[] = [];
     const lowWithPlayer: string[] = [];
@@ -638,10 +684,10 @@ describe('Family House measured interaction anchors and placements (#1736)', () 
       const anchors = Object.values(scene.interactionAnchors ?? {});
       for (const anchor of anchors) {
         const res = measureAnchorCameraVisibility(scene, anchor);
-        if (res.withoutPlayer / res.total < 0.25) {
+        if (res.withoutPlayer / res.total < 0.5) {
           lowNoPlayer.push(`${roomId}.${anchor.id}: ${String(res.withoutPlayer)}/${String(res.total)}`);
         }
-        if (res.withPlayer / res.total < 0.25) {
+        if (res.withPlayer / res.total < 0.5) {
           lowWithPlayer.push(
             `${roomId}.${anchor.id}: ${String(res.withPlayer)}/${String(res.total)} (noPlayer ${String(res.withoutPlayer)}/${String(res.total)})`,
           );

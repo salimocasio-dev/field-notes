@@ -65,10 +65,12 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       id: 'front_house_facade',
       touchAreaId: 'ta_fh_front_house',
       itemId: 'item_house',
-      position: vec3(0, 1.92, FACADE_Z),
-      hitBox: box3(-3.6, 0.16, -2.18, 3.6, 3.68, -1.84),
+      // Keep the house tap on the lintel. The full wall would intercept the
+      // door and window because items have priority over doorways.
+      position: vec3(0, 3.11, FACADE_Z),
+      hitBox: box3(-3.6, 2.54, -2.18, 3.6, 3.68, -1.84),
       walkTo: vec3(0, 0, 2.15),
-      faceTarget: vec3(0, 1.9, FACADE_Z),
+      faceTarget: vec3(0, 3.11, FACADE_Z),
       beaconPos: vec3(1.85, 2.86, FACADE_Z + 0.16),
     }),
     archProp({
@@ -113,7 +115,7 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       targetHeight: 0.28,
       surfaceGroup: 'front_bistro_table',
       size: [0.125, 0.28, 0.122],
-      walkTo: vec3(bistroX + 0.2, PORCH_Y, -0.5),
+      walkTo: vec3(1.78, PORCH_Y, -0.5),
       faceTarget: vec3(bistroX + 0.2, tableTopY, bistroZ),
       beaconPos: vec3(bistroX + 0.2, tableTopY + 0.56, bistroZ - 0.08),
     }),
@@ -124,7 +126,7 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       position: vec3(bistroX + 0.18, tableTopY, bistroZ + 0.18),
       surfaceGroup: 'front_bistro_table',
       hitBox: box3FromCenter(bistroX + 0.18, tableTopY, bistroZ + 0.18, 0.14, 0.2, 0.14),
-      walkTo: vec3(2.68, PORCH_Y, -0.5),
+      walkTo: vec3(1.74, PORCH_Y, -0.5),
       faceTarget: vec3(bistroX + 0.18, tableTopY, bistroZ),
       beaconPos: vec3(bistroX + 0.18, tableTopY + 0.48, bistroZ + 0.18),
     }),
@@ -137,7 +139,7 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       rotationY: Math.PI * 0.5,
       targetHeight: 0.82,
       size: [0.49, 0.82, 0.48],
-      walkTo: vec3(1.46, PORCH_Y, -0.5),
+      walkTo: vec3(1.91, PORCH_Y, -0.5),
       faceTarget: vec3(1.46, PORCH_Y + 0.45, bistroZ),
       beaconPos: vec3(1.46, PORCH_Y + 1.18, bistroZ),
     }),
@@ -150,7 +152,7 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       rotationY: -Math.PI * 0.5,
       targetHeight: 0.82,
       size: [0.49, 0.82, 0.48],
-      walkTo: vec3(2.6, PORCH_Y, -0.5),
+      walkTo: vec3(2.29, PORCH_Y, -0.5),
       faceTarget: vec3(3.08, PORCH_Y + 0.45, bistroZ),
       beaconPos: vec3(3.08, PORCH_Y + 1.18, bistroZ),
     }),
@@ -243,15 +245,9 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
     propAnchor(roomId, 'ta_fh_front_house', byId(props, 'front_house_facade')),
     doorAnchor(roomId, 'door_to_living', byId(doorways, 'door_to_living')),
     propAnchor(roomId, 'porch_shutters', frontWindow),
-    propAnchor(roomId, 'porch_table_water', byId(props, 'front_water'), {
-      approach: vec3(bistroX + 0.24, PORCH_Y, -0.5),
-    }),
-    propAnchor(roomId, 'porch_table_juice', byId(props, 'front_juice'), {
-      approach: vec3(1.56, PORCH_Y, -0.5),
-    }),
-    propAnchor(roomId, 'porch_chair_empty_glass', byId(props, 'front_drinking_glass'), {
-      approach: vec3(2.68, PORCH_Y, -0.5),
-    }),
+    propAnchor(roomId, 'porch_table_water', byId(props, 'front_water')),
+    propAnchor(roomId, 'porch_table_juice', byId(props, 'front_juice')),
+    propAnchor(roomId, 'porch_chair_empty_glass', byId(props, 'front_drinking_glass')),
     propAnchor(roomId, 'porch_chair_empty_glass_on_chair', frontChair1, {
       itemId: 'item_drinking_glass',
       touchAreaId: null,
@@ -261,7 +257,7 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
     }),
     propAnchor(roomId, 'porch_side_table', frontBistro, {
       itemId: 'item_table',
-      approach: vec3(bistroX, PORCH_Y, -0.52),
+      approach: vec3(1.58, PORCH_Y, -0.5),
       facing: vec3(bistroX, tableTopY, bistroZ),
       contact: vec3(bistroX, tableTopY, bistroZ),
     }),
@@ -527,7 +523,7 @@ export function buildFamilyHouseLivingScene(layout?: TownRoomLayout): TownSceneD
       targetMaxDim: 0.36,
       surfaceGroup: 'living_coffee_table',
       size: [0.36, 0.28, 0.36],
-      walkTo: vec3(-1.46, 0, -1.06),
+      walkTo: vec3(-0.96, 0, -1.06),
       faceTarget: vec3(-1.4, cTop, -0.36),
       beaconPos: vec3(-1.4, cTop + 0.65, -0.36),
     }),
@@ -581,7 +577,7 @@ export function buildFamilyHouseLivingScene(layout?: TownRoomLayout): TownSceneD
       rotationY: -0.8,
       targetHeight: 0.85,
       size: [0.51, 0.85, 0.5],
-      walkTo: vec3(1.55, 0, 1.05),
+      walkTo: vec3(2, 0, 1.05),
       faceTarget: vec3(1.55, 0.45, 0.35),
       beaconPos: vec3(1.55, 1.15, 0.35),
     }),
@@ -665,7 +661,7 @@ export function buildFamilyHouseLivingScene(layout?: TownRoomLayout): TownSceneD
       itemId: 'item_dad',
       position: vec3(1.25, 0.9, -1.75),
       hitBox: box3FromCenter(1.25, 0.1, -1.75, 0.54, 1.56, 0.54),
-      walkTo: vec3(1.15, 0, -0.95),
+      walkTo: vec3(1.77, 0, -0.95),
       faceTarget: vec3(1.25, 1.1, -1.75),
     }),
     archProp({
@@ -765,7 +761,7 @@ export function buildFamilyHouseLivingScene(layout?: TownRoomLayout): TownSceneD
       hairTokenId: 'hair_black',
       position: vec3(1.25, 0, -1.75),
       rotationY: -0.4,
-      walkTo: vec3(1.15, 0, -0.95),
+      walkTo: vec3(1.77, 0, -0.95),
       spotId: 'papa',
       obstacleId: 'living_papa',
       interactive: true,
@@ -842,6 +838,8 @@ export function buildFamilyHouseLivingScene(layout?: TownRoomLayout): TownSceneD
       interactionAnchors,
       cameraPos: vec3(0, 6.4, 8.6),
       cameraTarget: vec3(0, 0.6, -0.3),
+      // Frame the east and west door handles on the 360 × 800 follow camera.
+      cameraFov: 61,
       estimatedArchitectureTriangles: 2672,
       estimatedArchitectureDrawCalls: 13,
     },
@@ -881,7 +879,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
       hairTokenId: GRANDPARENT_HAIR_TOKEN_ID,
       position: vec3(-0.92, 0, -1.78),
       rotationY: Math.PI * 0.88,
-      walkTo: vec3(-0.92, 0, -1.02),
+      walkTo: vec3(-0.37, 0, -1.02),
       spotId: 'abuela',
       obstacleId: 'kitchen_abuela',
       interactive: true,
@@ -908,7 +906,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           itemId: 'item_kitchen',
           position: vec3(0.45, 0.9, -3.02),
           hitBox: box3(0.11, COUNTER_Y, -3.25, 0.79, 1.2, -2.79),
-          walkTo: vec3(0.45, 0, -2.05),
+          walkTo: vec3(0.9, 0, -2.05),
           faceTarget: vec3(0.45, 0.95, -3.02),
         }),
         archProp({
@@ -984,7 +982,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           targetMaxDim: 0.28,
           surfaceGroup: 'kitchen_counter_main',
           size: [0.28, 0.26, 0.28],
-          walkTo: vec3(1.25, 0, -2.05),
+          walkTo: vec3(1.71, 0, -2.15),
           faceTarget: vec3(1.25, COUNTER_Y, -2.84),
         }),
         glbProp({
@@ -1020,7 +1018,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           targetHeight: 0.28,
           surfaceGroup: 'kitchen_counter_main',
           size: [0.22, 0.28, 0.23],
-          walkTo: vec3(2.55, 0, -2.05),
+          walkTo: vec3(2.96, 0, -2.15),
           faceTarget: vec3(2.55, COUNTER_Y, -2.96),
         }),
         glbProp({
@@ -1032,7 +1030,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           targetMaxDim: 0.28,
           surfaceGroup: 'kitchen_counter_main',
           size: [0.28, 0.23, 0.27],
-          walkTo: vec3(2.96, 0, -2.05),
+          walkTo: vec3(2.25, 0, -2.2),
           faceTarget: vec3(2.96, COUNTER_Y, -2.96),
         }),
         glbProp({
@@ -1056,7 +1054,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           targetMaxDim: 0.2,
           surfaceGroup: 'kitchen_counter_main',
           size: [0.2, 0.141, 0.143],
-          walkTo: vec3(-0.12, 0, -2.05),
+          walkTo: vec3(0.36, 0, -2.18),
           faceTarget: vec3(-0.12, COUNTER_Y + 0.114, -2.86),
         }),
         archProp({
@@ -1066,7 +1064,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           position: vec3(0.98, COUNTER_Y, -2.96),
           surfaceGroup: 'kitchen_counter_main',
           hitBox: box3FromCenter(0.98, COUNTER_Y, -2.96, 0.14, 0.16, 0.14),
-          walkTo: vec3(0.56, 0, -2.05),
+          walkTo: vec3(0.4, 0, -2.15),
           faceTarget: vec3(0.98, COUNTER_Y, -2.96),
         }),
         archProp({
@@ -1076,7 +1074,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           position: vec3(1.68, COUNTER_Y, -3.22),
           surfaceGroup: 'kitchen_counter_main',
           hitBox: box3FromCenter(1.68, COUNTER_Y, -3.22, 0.14, 0.16, 0.14),
-          walkTo: vec3(1.68, 0, -2.05),
+          walkTo: vec3(2.15, 0, -2.16),
           faceTarget: vec3(1.68, COUNTER_Y, -3.22),
         }),
         glbProp({
@@ -1088,7 +1086,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           targetHeight: 0.32,
           surfaceGroup: 'kitchen_counter_left',
           size: [0.3, 0.32, 0.29],
-          walkTo: vec3(-2.56, 0, -2.05),
+          walkTo: vec3(-3.03, 0, -2.1),
           faceTarget: vec3(-2.56, COUNTER_Y, -3.14),
         }),
         glbProp({
@@ -1100,7 +1098,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           targetHeight: 0.26,
           surfaceGroup: 'kitchen_counter_left',
           size: [0.15, 0.26, 0.15],
-          walkTo: vec3(-2.02, 0, -2.05),
+          walkTo: vec3(-2.48, 0, -2.15),
           faceTarget: vec3(-2.02, COUNTER_Y, -2.84),
         }),
         archProp({
@@ -1110,7 +1108,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           position: vec3(-2.26, COUNTER_Y, -3.18),
           surfaceGroup: 'kitchen_counter_left',
           hitBox: box3FromCenter(-2.26, COUNTER_Y, -3.18, 0.16, 0.18, 0.16),
-          walkTo: vec3(-2.26, 0, -2.05),
+          walkTo: vec3(-2.66, 0, -2.2),
           faceTarget: vec3(-2.26, COUNTER_Y, -3.18),
         }),
         archProp({
@@ -1120,7 +1118,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           position: vec3(-2.72, COUNTER_Y, -2.82),
           surfaceGroup: 'kitchen_counter_left',
           hitBox: box3FromCenter(-2.72, COUNTER_Y, -2.82, 0.22, 0.16, 0.18),
-          walkTo: vec3(-2.22, 0, -2.05),
+          walkTo: vec3(-3.18, 0, -2.11),
           faceTarget: vec3(-2.72, COUNTER_Y, -2.82),
         }),
         glbProp({
@@ -1176,7 +1174,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           position: vec3(dtX, 0, dtZ),
           targetMaxDim: 1.35,
           size: [1.35, kTop, 1.35],
-          walkTo: vec3(dtX, 0, dtZ + 1.05),
+          walkTo: vec3(2.2, 0, dtZ + 1.05),
           faceTarget: vec3(dtX, 0.5, dtZ),
         }),
         glbProp({
@@ -1210,7 +1208,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           targetMaxDim: 0.24,
           surfaceGroup: 'kitchen_dining_table',
           size: [0.24, 0.02, 0.24],
-          walkTo: vec3(1.22, 0, dtZ + 1.05),
+          walkTo: vec3(1.67, 0, dtZ + 1.05),
           faceTarget: vec3(1.22, kTop, 0.54),
         }),
         glbProp({
@@ -1223,7 +1221,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           targetMaxDim: 0.18,
           surfaceGroup: 'kitchen_dining_table',
           size: [0.06, 0.17, 0.18],
-          walkTo: vec3(1.46, 0, dtZ + 1.05),
+          walkTo: vec3(1.91, 0, dtZ + 1.05),
           faceTarget: vec3(1.46, kTop, 0.54),
         }),
         glbProp({
@@ -1236,7 +1234,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           targetMaxDim: 0.18,
           surfaceGroup: 'kitchen_dining_table',
           size: [0.06, 0.17, 0.18],
-          walkTo: vec3(1.64, 0, dtZ + 1.05),
+          walkTo: vec3(2.09, 0, dtZ + 1.05),
           faceTarget: vec3(1.64, kTop, 0.54),
         }),
         glbProp({
@@ -1249,7 +1247,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           targetMaxDim: 0.18,
           surfaceGroup: 'kitchen_dining_table',
           size: [0.06, 0.17, 0.18],
-          walkTo: vec3(1.82, 0, dtZ + 1.05),
+          walkTo: vec3(2.27, 0, dtZ + 1.05),
           faceTarget: vec3(1.82, kTop, 0.54),
         }),
         glbProp({
@@ -1261,7 +1259,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           targetHeight: 0.16,
           surfaceGroup: 'kitchen_dining_table',
           size: [0.2, 0.16, 0.14],
-          walkTo: vec3(2.04, 0, dtZ + 1.05),
+          walkTo: vec3(2.49, 0, dtZ + 1.05),
           faceTarget: vec3(2.04, kTop, 0.54),
         }),
         glbProp({
@@ -1273,7 +1271,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           targetMaxDim: 0.18,
           surfaceGroup: 'kitchen_dining_table',
           size: [0.18, 0.1, 0.17],
-          walkTo: vec3(1.26, 0, dtZ - 1.05),
+          walkTo: vec3(0.81, 0, dtZ - 1.05),
           faceTarget: vec3(1.26, kTop, 0.02),
         }),
         glbProp({
@@ -1285,7 +1283,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           targetMaxDim: 0.3,
           surfaceGroup: 'kitchen_dining_table',
           size: [0.3, 0.13, 0.15],
-          walkTo: vec3(1.65, 0, dtZ - 1.05),
+          walkTo: vec3(1.2, 0, dtZ - 1.05),
           faceTarget: vec3(1.65, kTop, 0.02),
         }),
         glbProp({
@@ -1297,7 +1295,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
           targetMaxDim: 0.22,
           surfaceGroup: 'kitchen_dining_table',
           size: [0.22, 0.2, 0.22],
-          walkTo: vec3(2.04, 0, dtZ - 1.05),
+          walkTo: vec3(1.59, 0, dtZ - 1.05),
       faceTarget: vec3(2.04, kTop, 0.02),
     }),
   ];

@@ -116,6 +116,7 @@ export interface FamilyHouseRoomConfig {
   readonly interactionAnchors?: Readonly<Record<string, SceneInteractionAnchor>>;
   readonly cameraPos: Vec3;
   readonly cameraTarget: Vec3;
+  readonly cameraFov?: number;
   readonly estimatedArchitectureTriangles: number;
   readonly estimatedArchitectureDrawCalls: number;
 }
@@ -386,7 +387,7 @@ export function buildFamilyHouseScene(
     camera: {
       position: config.cameraPos,
       target: config.cameraTarget,
-      fov: 45,
+      fov: config.cameraFov ?? 45,
       supportsCornerTurn: false,
     },
     guardrails: MOBILE_SCENE_GUARDRAILS,

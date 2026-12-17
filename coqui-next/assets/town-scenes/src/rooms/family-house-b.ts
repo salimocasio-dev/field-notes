@@ -282,7 +282,7 @@ export function buildFamilyHouseBathroomScene(layout?: TownRoomLayout): TownScen
           targetHeight: 0.24,
           surfaceGroup: 'bath_vanity',
           size: [0.23, 0.24, 0.06],
-          walkTo: vec3(V_X - 0.54, 0, -1.78),
+          walkTo: vec3(-0.27, 0, -1.78),
           faceTarget: vec3(V_X - 0.62, V_Y, V_Z),
         }),
         glbProp({
@@ -294,7 +294,7 @@ export function buildFamilyHouseBathroomScene(layout?: TownRoomLayout): TownScen
           targetHeight: 0.22,
           surfaceGroup: 'bath_vanity',
           size: [0.21, 0.22, 0.06],
-          walkTo: vec3(V_X - 0.3, 0, -1.78),
+          walkTo: vec3(0.06, 0, -1.78),
           faceTarget: vec3(V_X - 0.3, V_Y, V_Z),
         }),
         archProp({
@@ -450,7 +450,7 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
       bodyModelId: 'body_child_walking',
       hairModelId: 'hair_ponytail',
       hairTokenId: 'hair_espresso',
-      position: vec3(1.45, 0, 0.45),
+      position: vec3(1.55, 0, 0.45),
       rotationY: -0.5,
       walkTo: vec3(0.75, 0, 0.85),
       spotId: 'hermana',
@@ -479,7 +479,7 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
           position: vec3(-0.55, 0, -2.55),
           targetHeight: 0.92,
           size: [0.79, 0.92, 0.75],
-          walkTo: vec3(-0.55, 0, -1.65),
+          walkTo: vec3(-1.02, 0, -1.65),
           faceTarget: vec3(-0.55, 0.5, -2.55),
           beaconPos: vec3(-0.55, 1.32, -2.55),
         }),
@@ -616,7 +616,7 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
           touchAreaId: 'ta_fh_patio_boy',
           itemId: 'item_boy',
           position: vec3(-1.32, 0.22, -0.22),
-          surfaceGroup: 'patio_ball_small_spot',
+          surfaceGroup: 'patio_boy_spot',
       hitBox: box3FromCenter(-1.32, 0.0, -0.22, 0.48, 0.48, 0.48),
       walkTo: vec3(-1.32, 0, -0.82),
       faceTarget: vec3(-1.32, 0.22, -0.22),
@@ -625,15 +625,17 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
 
   const patioFlower = byId(props, 'patio_flower_prop');
   const patioBallBig = byId(props, 'patio_ball_big');
+  const smallBallCenter = vec3(0.4, 0.18, 0.25);
+  const smallBallApproach = vec3(0.42, 0, -0.35);
   const interactionAnchors = indexInteractionAnchors([
     ...props.filter((prop) => prop.walkTo !== null).map((prop) => propAnchor(roomId, prop.id, prop)),
     propAnchor(roomId, 'patio_flowers', patioFlower),
     propAnchor(roomId, 'patio_ball_small', patioBallBig, {
       touchAreaId: null,
       itemId: 'adj_small',
-      approach: vec3(0.42, 0, -0.35),
-      facing: vec3(0.4, 0.18, 0.25),
-      contact: vec3(0.4, 0.18, 0.25),
+      approach: smallBallApproach,
+      facing: smallBallCenter,
+      contact: smallBallCenter,
     }),
     doorAnchor(roomId, 'door_to_living', byId(doorways, 'door_to_living')),
     npcAnchor(roomId, 'hermana', byId(npcs, 'hermana')),
@@ -664,7 +666,7 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
         mama_spot: vec3(-0.7, 0, 2.05),
         hermana: vec3(0.75, 0, 0.85),
         coqui_mascota: vec3(-0.55, 0, -1.65),
-        patio_ball_small: vec3(0.42, 0, -0.35),
+        patio_ball_small: smallBallApproach,
         spouse_f: vec3(0.75, 0, 0.85),
         spouse_m: vec3(0.75, 0, 0.85),
       },
@@ -677,8 +679,13 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
         { id: 'patio_planter_sw', minX: -3.82, maxX: -3.08, minZ: 1.88, maxZ: 2.62 },
         { id: 'patio_planter_se', minX: 3.12, maxX: 3.78, minZ: 1.92, maxZ: 2.58 },
         { id: 'patio_ball', minX: -0.62, maxX: 0.12, minZ: -0.12, maxZ: 0.62 },
-        { id: 'patio_ball_small', minX: -1.58, maxX: -1.06, minZ: -0.48, maxZ: 0.04 },
-        { id: 'patio_sofia', minX: 1.11, maxX: 1.79, minZ: 0.11, maxZ: 0.79 },
+        { id: 'patio_boy_marker', minX: -1.58, maxX: -1.06, minZ: -0.48, maxZ: 0.04 },
+        {
+          id: 'patio_ball_small',
+          minX: smallBallCenter.x - 0.18, maxX: smallBallCenter.x + 0.18,
+          minZ: smallBallCenter.z - 0.18, maxZ: smallBallCenter.z + 0.18,
+        },
+        { id: 'patio_sofia', minX: 1.21, maxX: 1.89, minZ: 0.11, maxZ: 0.79 },
         { id: 'patio_dog', minX: -2.6, maxX: -1.9, minZ: 0.58, maxZ: 1.26 },
         { id: 'patio_cat', minX: 2.02, maxX: 2.62, minZ: 1.15, maxZ: 1.75 },
       ],
