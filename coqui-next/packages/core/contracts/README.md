@@ -16,8 +16,13 @@ surface.
 | Platform seams | `platform.ts`, `audio.ts`, `speech.ts`, `phone-voice.ts`, `external-url.ts`, `import-sources.ts`, `subscribable.ts`, `time.ts` |
 | Text rules | `normalize.ts`, `latin-rules.ts`, `normalize-table.ts`, `language.ts`, `dart-lowercase.ts`, `dart-unicode-classes.ts` |
 | Words and progress | `word-progress-key.ts`, `word-keys.ts`, `added-words.ts`, `progress-records.ts`, `progress-store.ts` |
-| Saved data | `storage-keys.ts`, `backup.ts`, `backup-envelope.ts`, `backup-books.ts`, `book-store.ts` |
-| Course and app | `course.ts`, `dictionary.ts`, `entitlements.ts`, `routes.ts` |
+| Saved data | `storage-keys.ts`, `backup.ts`, `backup-envelope.ts`, `backup-books.ts`, `book-store.ts` (also the file picker types) |
+| Course and app | `course.ts`, `dictionary.ts`, `entitlements.ts`, `routes.ts` (also the stage exam route) |
+| Repaso | `repaso.ts` (data, parser, catalog capability), `repaso-serving.ts` (serving rules) |
+| Word pictures | `word-pictures.ts` |
+| Level check and stage exams | `check.ts` (levels, scoring, records, `CheckProgressStore`), `check-test.ts` (test shapes, parser, `CheckCatalog`) |
+| Calls | `call.ts` |
+| Videos | `video-link.ts`, `video-shelf.ts` |
 | Town | `town/` |
 | Town renderer seam | `town-stage.ts` |
 | Random | `mulberry32.ts` |
@@ -27,20 +32,22 @@ surface.
 
 ## Deliberately not ported
 
-- `check.dart`
-- `repaso.dart`
-- `call.dart`
-- `video_shelf.dart`
-- `video_link.dart`
-- `word_pictures.dart`
-- the rest of `import_sources.dart` (`ScannedPageReader`, `WebPageBlockedException` and the Share inbox types; only `FetchedWebPage` and `WebPageFetcher` are here)
-- the file picker types of `book_import.dart` (only `BookFileStore` and its
-  storage-full error are here)
-- what depends on the files above: the stage exam route, and the `CourseCatalog`
-  extensions declared in `word_pictures.dart` and `repaso.dart`
+- The stage exam route is not a member of the `AppRoute` union: the shell's route handling
+  is an exhaustive switch and would stop compiling. It is published on its own as
+  `StageExamRoute`, `stageExamRoute` and `isStageExamRoute`, and joins the union once the
+  shell handles it (see `coqui/requests/1705-next-contracts-needs-next-app-stage-exam-route.md`).
+- From `check.dart`: the JSON codec and constructor checks of the result records
+  (`@coqui/progress` owns them), `StageExamGroupResult` and the `toJson` of the test classes.
+  `parseCheckTest` is the check feature's parser, which is stricter than `CheckTest.fromJson`
+  (the header of `check-test.ts` lists how).
+- The `CourseCatalog` capabilities of `repaso.dart` and `word_pictures.dart` accept a parsed
+  value or null; a catalog that still returns raw JSON is read through `repasoDataOf` and
+  `wordPictureIndexOf`, not through the `supports...` guards.
+- Building a picture's address (`defaultWordImageUrl`) stays with the feature that shows it.
+- Value equality, `hashCode` and `toString` of every ported Dart class.
 
-Each is ported when the story that uses it files a request in `coqui/requests/` to the
-`next-contracts` lane.
+Each piece that is still missing is ported when the story that uses it files a request in
+`coqui/requests/` to the `next-contracts` lane.
 
 The backup file codec (version conversion, restore, rollback, summaries) is not here
 either: `parseProgressBackupEnvelope` checks only the shape of a file.
