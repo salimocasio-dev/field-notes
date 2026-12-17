@@ -6,6 +6,7 @@ export const repo = resolve(import.meta.dirname, "../../../..");
 export const packageRoot = resolve(import.meta.dirname, "..");
 export const manifestRoot = "coqui-next/assets/manifests/";
 export const noticeRoot = "coqui-next/assets/notices/";
+export const releaseNoticeRoot = "coqui-next/assets/packs/starter-notices/";
 
 export function expect(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);

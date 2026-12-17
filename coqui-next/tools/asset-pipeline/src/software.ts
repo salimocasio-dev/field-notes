@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { digest, expect, json, noticeRoot, object, read, repo } from "./io.ts";
+import { digest, expect, json, object, read, releaseNoticeRoot, repo } from "./io.ts";
 import type { Asset } from "./content.ts";
 import type { Component } from "./licenses.ts";
 
@@ -37,7 +37,7 @@ export function runtimeNotices(): Asset[] {
   const rows = new Map(npmSoftware.filter(([, id]) => id !== "three" && id !== "capacitor")
     .map(([, id, , file, hash]) => [file, { id, hash }] as const));
   return [...rows].map(([file, { id, hash }]) => {
-    const bytes = read(repo, noticeRoot + file);
+    const bytes = read(repo, releaseNoticeRoot + file);
     expect(digest(bytes) === hash, `Pinned runtime notice changed: ${file}`);
     return { path: "notices/" + file, bytes, component: file === "MIT-React.txt" ? "react" : id };
   });

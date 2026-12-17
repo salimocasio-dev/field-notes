@@ -1,4 +1,4 @@
-import { digest, expect, json, noticeRoot, object, packageRoot, read, repo, string } from "./io.ts";
+import { digest, expect, json, object, packageRoot, read, releaseNoticeRoot, repo, string } from "./io.ts";
 import type { Asset } from "./content.ts";
 import type { Component } from "./licenses.ts";
 
@@ -45,7 +45,7 @@ const texts = [
 
 export function nativeNotices(): Asset[] {
   const licenses = texts.map(([file, component, sha256]) => {
-    const bytes = read(repo, noticeRoot + file);
+    const bytes = read(repo, releaseNoticeRoot + file);
     expect(digest(bytes) === sha256, `Pinned native notice changed: ${file}`);
     return { path: "notices/" + file, bytes, component };
   });

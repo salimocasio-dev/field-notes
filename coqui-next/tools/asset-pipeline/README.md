@@ -111,6 +111,10 @@ actual packaged MP3s for both character variants. It exercises the six
 rooms and all 85 steps. Installed browser/WebView interaction, sound
 output, and clean airplane-mode tests belong to the app and release lanes.
 
+The release-only notice sources live in
+[`assets/packs/starter-notices`](../../assets/packs/starter-notices).
+The existing profile notice panel uses the original M16 source inventory.
+
 ## Publish or install optional media
 
 ```sh
