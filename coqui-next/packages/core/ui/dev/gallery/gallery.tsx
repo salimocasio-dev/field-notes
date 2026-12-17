@@ -125,9 +125,13 @@ export interface GalleryProps {
 export function Gallery({ startDirection = "ltr", startOpen = null }: GalleryProps) {
   const [dir, setDir] = useState<"ltr" | "rtl">(startDirection);
   const [sheet, setSheet] = useState(startOpen === "sheet" || startOpen === "sheet-popover");
+  const [fixedSheet, setFixedSheet] = useState(false);
   const sample = dir === "rtl" ? arabicSample : spanishSample;
   const close = (): void => {
     setSheet(false);
+  };
+  const closeFixed = (): void => {
+    setFixedSheet(false);
   };
   return (
     <NocheRoot dir={dir}>
@@ -174,12 +178,20 @@ export function Gallery({ startDirection = "ltr", startOpen = null }: GalleryPro
           <Captions sample={sample} startOpen={startOpen} />
         </Specimen>
         <Specimen title="Sheet">
-          <NocheOutlineButton
-            label="Open sheet"
-            onPress={() => {
-              setSheet(true);
-            }}
-          />
+          <div className="gallery__row">
+            <NocheOutlineButton
+              label="Open sheet"
+              onPress={() => {
+                setSheet(true);
+              }}
+            />
+            <NocheOutlineButton
+              label="Open fixed sheet"
+              onPress={() => {
+                setFixedSheet(true);
+              }}
+            />
+          </div>
         </Specimen>
         <Specimen title="Icons">
           <div className="gallery__icons">
@@ -194,6 +206,9 @@ export function Gallery({ startDirection = "ltr", startOpen = null }: GalleryPro
         <NocheSheet open={sheet} title="Sheet" onClose={close}>
           <NocheCaption course={sample.course} words={sample.caption} defaultOpenIndex={startOpen === "sheet-popover" ? 1 : undefined} onReplayWord={nothing} />
           <NocheNextButton label={sample.button} course={sample.course} onPress={close} />
+        </NocheSheet>
+        <NocheSheet open={fixedSheet} dismissible={false} title="Fixed sheet" onClose={closeFixed}>
+          <NocheNextButton label={sample.button} course={sample.course} onPress={closeFixed} />
         </NocheSheet>
       </div>
     </NocheRoot>

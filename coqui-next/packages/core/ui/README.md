@@ -34,6 +34,7 @@ screen in `NocheScreen`. Import only from the package root (`src/index.ts`).
 - **Motion.** Every transition and animation is inside `prefers-reduced-motion: no-preference`.
   No `requestAnimationFrame`, no `.animate()`.
   The sheet's dialog clips and never scrolls, so the focus cannot cancel the slide.
+- **A sheet that cannot be dismissed.** `dismissible={false}` removes the close button and makes Escape, the scrim and a drag do nothing, even Chrome's second Escape. Only the caller closes it, by setting `open` to false.
 - **No red.** There is no error colour. A miss is an outline and a word.
 - Accessible names are English; the course words are announced in their own language.
 

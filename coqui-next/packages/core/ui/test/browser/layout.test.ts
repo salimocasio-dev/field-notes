@@ -1,20 +1,12 @@
 // @vitest-environment node
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import { createServer } from "node:http";
+import { mkdtempSync, rmSync } from "node:fs";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { build } from "vite";
-
-const packageRoot = path.resolve(import.meta.dirname, "../..");
-const onCi = process.env["CI"] !== undefined && process.env["CI"] !== "";
-
-function findChrome(): string | undefined {
-  const candidates = [process.env["CHROME_PATH"], "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"];
-  return candidates.find((candidate): candidate is string => candidate !== undefined && candidate !== "" && existsSync(candidate));
-}
+import { buildProbe, findChrome, onCi, serveSite } from "./helpers.ts";
+import { registerSheetKeys } from "./sheetKeys.ts";
 
 interface Box { x: number; y: number; w: number; h: number; r: number; b: number }
 interface Captioned { rows: number; overflow: string | undefined; clientH: number; scrollH: number; fit: string | undefined }
@@ -81,43 +73,18 @@ function expectBeside({ popover, word }: Entrance): void {
 suite("layout in headless Chrome at 360 px", () => {
   let dir = "";
   let server: Server | undefined;
+  let port = 0;
   let result: Probe;
   let entrance: Entrances;
   let reduced: Entrances;
 
   beforeAll(async () => {
     dir = mkdtempSync(path.join(tmpdir(), "noche-probe-"));
-    await build({
-      root: path.join(packageRoot, "test/browser/probe"),
-      base: "./",
-      logLevel: "silent",
-      configFile: false,
-      build: { outDir: path.join(dir, "site"), emptyOutDir: true },
-    });
-    const site = path.join(dir, "site");
     let answer: (body: string) => void = () => undefined;
-    server = createServer((request, response) => {
-      if (request.method === "POST") {
-        let body = "";
-        request.on("data", (chunk: Buffer) => { body += chunk.toString(); });
-        request.on("end", () => {
-          response.writeHead(204).end();
-          answer(body);
-        });
-        return;
-      }
-      const name = decodeURIComponent((request.url ?? "/").split("?")[0] ?? "/");
-      const file = path.join(site, name === "/" ? "index.html" : name);
-      if (!file.startsWith(site) || !existsSync(file) || !statSync(file).isFile()) {
-        response.writeHead(404).end();
-        return;
-      }
-      const type = file.endsWith(".html") ? "text/html" : file.endsWith(".js") ? "text/javascript" : file.endsWith(".css") ? "text/css" : file.endsWith(".ttf") ? "font/ttf" : "application/octet-stream";
-      response.writeHead(200, { "content-type": type }).end(readFileSync(file));
-    });
-    await new Promise<void>((done) => server?.listen(0, "127.0.0.1", done));
-    const address = server.address();
-    const port = typeof address === "object" && address ? address.port : 0;
+    const site = await buildProbe(dir);
+    const served = await serveSite(site, (body) => { answer(body); });
+    server = served.server;
+    port = served.port;
     const flags = ["--headless=new", "--disable-gpu", "--window-size=500,2000"];
     if (onCi) flags.push("--no-sandbox");
     // Motion is on unless a run asks for it off, whatever the machine is set to.
@@ -355,4 +322,7 @@ suite("layout in headless Chrome at 360 px", () => {
   it("the fonts load", () => {
     expect(result.fonts.loaded).toBeGreaterThan(0);
   });
+
+  // After everything above, in this file: one probe build and server, and Chrome never runs twice at once.
+  registerSheetKeys(chrome ?? "", () => port);
 });
