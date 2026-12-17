@@ -18,6 +18,8 @@ export interface AvatarPreview3DProps {
   readonly assets?: TownStageAssetResolver | undefined;
   /** False pauses the draw loop, for a screen that is not showing. */
   readonly active?: boolean;
+  /** Called when a pointer drag ends on a different cardinal facing. */
+  readonly onDirectionChange?: ((direction: CreatorDirection) => void) | undefined;
   /** Replaces the WebGL renderer, so tests can run without a GPU. */
   readonly createRenderer?: ((canvas: HTMLCanvasElement) => AvatarRenderer | null) | undefined;
 }
@@ -45,6 +47,7 @@ export function AvatarPreview3D({
   pose,
   assets,
   active = true,
+  onDirectionChange,
   createRenderer,
 }: AvatarPreview3DProps) {
   const reducedMotion = useReducedMotion();
@@ -56,10 +59,23 @@ export function AvatarPreview3D({
   const reducedMotionRef = useRef(reducedMotion);
   reducedMotionRef.current = reducedMotion;
   const shownPose: CreatorPose = pose === 'walk' && !reducedMotion ? 'walk' : 'idle';
+  const [syncedDirection, setSyncedDirection] = useState<CreatorDirection>(direction);
+  const [shownDirection, setShownDirection] = useState<CreatorDirection>(direction);
+  if (syncedDirection !== direction) {
+    setSyncedDirection(direction);
+    setShownDirection(direction);
+  }
+  const directionRef = useRef(direction);
+  directionRef.current = direction;
+  const onDirectionChangeRef = useRef(onDirectionChange);
+  onDirectionChangeRef.current = onDirectionChange;
+  const skipDirectionSyncRef = useRef<CreatorDirection | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
     if (showFallback || container === null) return undefined;
+    skipDirectionSyncRef.current = null;
+    setShownDirection(directionRef.current);
     // Every scene gets its own canvas: a canvas whose context was force-lost cannot be drawn on again.
     const canvas = document.createElement('canvas');
     canvas.className = 'town-avatar-preview__canvas';
@@ -88,19 +104,37 @@ export function AvatarPreview3D({
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null;
     observer?.observe(container);
 
-    let drag: { readonly pointerId: number; x: number } | null = null;
+    let drag: { readonly pointerId: number; x: number; moved: boolean } | null = null;
     const onPointerDown = (event: PointerEvent): void => {
-      drag = { pointerId: event.pointerId, x: event.clientX };
-      canvas.setPointerCapture(event.pointerId);
+      drag = { pointerId: event.pointerId, x: event.clientX, moved: false };
+      try {
+        canvas.setPointerCapture(event.pointerId);
+      } catch {
+        // Synthetic pointer events or environments without pointer capture still drag cleanly.
+      }
     };
     const onPointerMove = (event: PointerEvent): void => {
       if (drag === null || drag.pointerId !== event.pointerId) return;
       const dx = event.clientX - drag.x;
+      if (dx === 0) return;
       drag.x = event.clientX;
+      drag.moved = true;
       scene.rotateBy(dx * DRAG_RADIANS_PER_PX);
     };
     const onPointerEnd = (event: PointerEvent): void => {
-      if (drag?.pointerId === event.pointerId) drag = null;
+      if (drag === null || drag.pointerId !== event.pointerId) return;
+      const { moved } = drag;
+      drag = null;
+      if (!moved) return;
+      const nextFacing = scene.facing;
+      setShownDirection(nextFacing);
+      if (
+        onDirectionChangeRef.current !== undefined &&
+        nextFacing !== directionRef.current
+      ) {
+        skipDirectionSyncRef.current = nextFacing;
+        onDirectionChangeRef.current(nextFacing);
+      }
     };
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
@@ -127,6 +161,11 @@ export function AvatarPreview3D({
   }, [appearance, assets, createRenderer, showFallback]);
 
   useEffect(() => {
+    if (skipDirectionSyncRef.current === direction) {
+      skipDirectionSyncRef.current = null;
+      return;
+    }
+    skipDirectionSyncRef.current = null;
     sceneRef.current?.setDirection(direction);
   }, [direction, assets, createRenderer, showFallback]);
 
@@ -149,7 +188,7 @@ export function AvatarPreview3D({
     <div
       ref={containerRef}
       className="town-avatar-preview"
-      data-direction={direction}
+      data-direction={shownDirection}
       data-pose={shownPose}
       data-body={appearance.bodyId}
       data-hair={appearance.hairId}
@@ -159,7 +198,7 @@ export function AvatarPreview3D({
       data-accent={appearance.accentColorId}
       data-fallback={showFallback ? 'true' : undefined}
       role="img"
-      aria-label={TOWN_WORDING.previewDescription(direction, pose)}
+      aria-label={TOWN_WORDING.previewDescription(shownDirection, shownPose)}
     >
       {showFallback ? (
         <span className="town-avatar-preview__placeholder" aria-hidden="true" />

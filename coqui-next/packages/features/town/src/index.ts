@@ -7,6 +7,7 @@ export {
 export {
   AvatarPreviewScene,
   createAvatarRenderer,
+  directionFromYaw,
   type AvatarPreviewSceneOptions,
   type AvatarRenderer,
 } from './avatar-preview-scene.ts';

@@ -23,6 +23,26 @@ const DIRECTION_YAW: Readonly<Record<CreatorDirection, number>> = {
   left: -Math.PI / 2,
 };
 
+const TWO_PI = Math.PI * 2;
+const QUARTER_TURN = Math.PI / 2;
+
+/** Nearest cardinal facing for a yaw in radians (matching `DIRECTION_YAW`). */
+export function directionFromYaw(yaw: number): CreatorDirection {
+  if (!Number.isFinite(yaw)) return 'front';
+  const normalized = ((yaw % TWO_PI) + TWO_PI) % TWO_PI;
+  const quadrant = Math.round(normalized / QUARTER_TURN) % 4;
+  switch (quadrant) {
+    case 1:
+      return 'right';
+    case 2:
+      return 'back';
+    case 3:
+      return 'left';
+    default:
+      return 'front';
+  }
+}
+
 const TURN_SECONDS = 0.3;
 const MAX_DPR = 2;
 const CAMERA_FOV_DEGREES = 26;
@@ -114,6 +134,11 @@ export class AvatarPreviewScene {
 
   get hasRenderer(): boolean {
     return this.renderer !== null;
+  }
+
+  /** Nearest cardinal facing for the figure's current yaw. */
+  get facing(): CreatorDirection {
+    return directionFromYaw(this.yaw);
   }
 
   private buildLights(): void {

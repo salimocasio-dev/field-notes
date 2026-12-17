@@ -8,6 +8,7 @@ import {
   AvatarPreviewScene,
   DEFAULT_ADULT_APPEARANCE,
   DEFAULT_KID_APPEARANCE,
+  directionFromYaw,
   TOWN_WORDING,
   TownEntryScreen,
 } from '../src/index.ts';
@@ -297,7 +298,200 @@ describe('3D character preview', () => {
     scene.setAppearance(DEFAULT_KID_APPEARANCE);
     scene.dispose();
   });
+
+  it('maps yaw angles to the nearest cardinal direction', () => {
+    expect(directionFromYaw(0)).toBe('front');
+    expect(directionFromYaw(Math.PI / 2)).toBe('right');
+    expect(directionFromYaw(Math.PI)).toBe('back');
+    expect(directionFromYaw(-Math.PI)).toBe('back');
+    expect(directionFromYaw(-Math.PI / 2)).toBe('left');
+    expect(directionFromYaw(3 * Math.PI)).toBe('back');
+    expect(directionFromYaw(-3 * Math.PI / 2)).toBe('right');
+    expect(directionFromYaw(2 * Math.PI - 0.05)).toBe('front');
+    expect(directionFromYaw(Number.NaN)).toBe('front');
+  });
+
+  it('updates preview description after a drag ends and reflects shown pose under reduced motion', () => {
+    const original = window.matchMedia.bind(window);
+    let reduced = true;
+    const listeners = new Set<() => void>();
+    window.matchMedia = ((query: string) =>
+      ({
+        get matches() {
+          return reduced;
+        },
+        media: query,
+        addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+        removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+        dispatchEvent: () => false,
+      }) as unknown as MediaQueryList);
+    try {
+      const stub = stubRenderer();
+      const create = (): THREE.WebGLRenderer => stub.renderer;
+      const view = render(
+        <AvatarPreview3D
+          appearance={DEFAULT_KID_APPEARANCE}
+          direction="front"
+          pose="walk"
+          createRenderer={create}
+        />,
+      );
+      const preview = screen.getByRole('img');
+      expect(preview).toHaveAttribute(
+        'aria-label',
+        TOWN_WORDING.previewDescription('front', 'idle'),
+      );
+      expect(preview).toHaveAttribute('data-direction', 'front');
+      expect(preview).toHaveAttribute('data-pose', 'idle');
+
+      const canvas = preview.querySelector('canvas');
+      if (canvas === null) throw new Error('expected preview canvas');
+
+      dispatchPointer(canvas, 'pointerdown', 1, 0);
+      dispatchPointer(canvas, 'pointermove', 1, 286);
+      expect(preview).toHaveAttribute(
+        'aria-label',
+        TOWN_WORDING.previewDescription('front', 'idle'),
+      );
+
+      dispatchPointer(canvas, 'pointerup', 1, 286);
+      expect(preview).toHaveAttribute(
+        'aria-label',
+        TOWN_WORDING.previewDescription('back', 'idle'),
+      );
+      expect(preview).toHaveAttribute('data-direction', 'back');
+      expect(preview).toHaveAttribute('data-pose', 'idle');
+
+      reduced = false;
+      act(() => {
+        listeners.forEach((listener) => {
+          listener();
+        });
+      });
+      expect(preview).toHaveAttribute(
+        'aria-label',
+        TOWN_WORDING.previewDescription('back', 'walk'),
+      );
+      expect(preview).toHaveAttribute('data-direction', 'back');
+
+      view.rerender(
+        <AvatarPreview3D
+          appearance={DEFAULT_KID_APPEARANCE}
+          direction="left"
+          pose="walk"
+          createRenderer={create}
+        />,
+      );
+      expect(preview).toHaveAttribute(
+        'aria-label',
+        TOWN_WORDING.previewDescription('left', 'walk'),
+      );
+      expect(preview).toHaveAttribute('data-direction', 'left');
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it('ignores zero-movement taps and avoids snapping on echoed onDirectionChange', () => {
+    const stub = stubRenderer();
+    const create = (): THREE.WebGLRenderer => stub.renderer;
+    const onDirectionChange = vi.fn();
+    const setDirectionSpy = vi.spyOn(AvatarPreviewScene.prototype, 'setDirection');
+    try {
+      const view = render(
+        <AvatarPreview3D
+          appearance={DEFAULT_KID_APPEARANCE}
+          direction="front"
+          pose="idle"
+          onDirectionChange={onDirectionChange}
+          createRenderer={create}
+        />,
+      );
+      const preview = screen.getByRole('img');
+      const canvas = preview.querySelector('canvas');
+      if (canvas === null) throw new Error('expected preview canvas');
+
+      setDirectionSpy.mockClear();
+
+      dispatchPointer(canvas, 'pointerdown', 1, 50);
+      dispatchPointer(canvas, 'pointerup', 1, 50);
+      expect(onDirectionChange).not.toHaveBeenCalled();
+      expect(preview).toHaveAttribute('data-direction', 'front');
+
+      dispatchPointer(canvas, 'pointerdown', 2, 0);
+      dispatchPointer(canvas, 'pointermove', 2, 286);
+      dispatchPointer(canvas, 'pointerup', 2, 286);
+      expect(onDirectionChange).toHaveBeenCalledTimes(1);
+      expect(onDirectionChange).toHaveBeenLastCalledWith('back');
+
+      view.rerender(
+        <AvatarPreview3D
+          appearance={DEFAULT_KID_APPEARANCE}
+          direction="back"
+          pose="idle"
+          onDirectionChange={onDirectionChange}
+          createRenderer={create}
+        />,
+      );
+      expect(setDirectionSpy).not.toHaveBeenCalled();
+
+      view.rerender(
+        <AvatarPreview3D
+          appearance={DEFAULT_KID_APPEARANCE}
+          direction="left"
+          pose="idle"
+          onDirectionChange={onDirectionChange}
+          createRenderer={create}
+        />,
+      );
+      expect(setDirectionSpy).toHaveBeenCalledTimes(1);
+      expect(setDirectionSpy).toHaveBeenLastCalledWith('left');
+    } finally {
+      setDirectionSpy.mockRestore();
+    }
+  });
+
+  it('uses the shown idle pose in fallback mode when reduced motion is on and walk is selected', () => {
+    const original = window.matchMedia.bind(window);
+    window.matchMedia = ((query: string) =>
+      ({
+        matches: true,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      }) as unknown as MediaQueryList);
+    try {
+      render(
+        <AvatarPreview3D
+          appearance={DEFAULT_KID_APPEARANCE}
+          direction="front"
+          pose="walk"
+        />,
+      );
+      const preview = screen.getByRole('img', {
+        name: TOWN_WORDING.previewDescription('front', 'idle'),
+      });
+      expect(preview).toHaveAttribute('data-fallback', 'true');
+      expect(preview).toHaveAttribute('data-pose', 'idle');
+    } finally {
+      window.matchMedia = original;
+    }
+  });
 });
+
+function dispatchPointer(
+  target: Element,
+  type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
+  pointerId: number,
+  clientX: number,
+): void {
+  const event = new MouseEvent(type, { bubbles: true, clientX });
+  Object.defineProperty(event, 'pointerId', { value: pointerId });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+}
 
 function drawnScene(stub: StubRenderer): THREE.Scene {
   const call = stub.render.mock.calls.at(-1) as [THREE.Scene] | undefined;
