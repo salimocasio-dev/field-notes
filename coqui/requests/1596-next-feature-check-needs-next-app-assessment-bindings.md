@@ -11,8 +11,9 @@ space. Register assessment recordings in the same playback catalog
 used by `CoquiProvider`. Pass the active language's real progress store.
 
 The Spanish A1 scripts currently identify unrecorded clips. Connect published
-recordings when available. Pass the loader result intact so missing required
-recordings prevent a sitting from starting.
+recordings when available. Pass the loader result intact so missing exam
+recordings prevent a sitting from starting. The unscored sound check alone
+can use a tone instead.
 
 ## Why
 

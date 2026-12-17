@@ -182,13 +182,63 @@ test('keeps independent writing drafts and stores chosen material and accents', 
   expect(fields(saved?.answers['_check_writing_choices'])[second?.id ?? '']).toBe(second?.passages[1]?.id);
 });
 
+test.each(['absent', 'preload', 'play'] as const)('loops a tone for a %s sample failure and cancels it on Start', async (reason) => {
+  vi.useFakeTimers();
+  const hosted = host();
+  if (reason === 'preload') hosted.clipPlayer.missingClips.add(levelSound);
+  if (reason === 'play') hosted.clipPlayer.outcomes.push(false, false);
+  const { Screen } = await createCheckModule({
+    levelCheck: levelForm, ...(reason === 'absent' ? {} : { levelSoundTestClipId: levelSound }),
+  }).load();
+  render(<CoquiProvider services={hosted.services}><Screen route={levelRoute} /></CoquiProvider>);
+  press('Start listening');
+  await flush();
+  const tones = () => hosted.clipPlayer.calls.filter((call) => call.kind === 'tone');
+  expect(tones()).toEqual([{ kind: 'tone', hz: 440, options: { dur: 0.25 } }]);
+  await tick(hosted, 1500);
+  expect(tones()).toHaveLength(2);
+  press(copy.soundStart);
+  await tick(hosted, 1500);
+  expect(tones()).toHaveLength(2);
+  expect(hosted.progress.skillCheckInProgress('listening')).not.toBeNull();
+});
+
+test('a pending sound sample cannot block the microphone check or count as speech', async () => {
+  const hosted = host();
+  hosted.clipPlayer.outcomes.push('pending');
+  await mount(hosted, levelRoute);
+  press('Start speaking');
+  await flush();
+  press(copy.soundContinue);
+  expect(hosted.clipPlayer.calls.some(({ kind }) => kind === 'stop')).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: copy.startSpeaking }).disabled).toBe(true);
+  expect(hosted.progress.skillCheckInProgress('speaking')).toBeNull();
+});
+
+test('a missing sound-test recording alone does not block the DELE sitting', async () => {
+  const hosted = host();
+  const sound = loadedExam.soundTestClipId;
+  if (sound === null) throw new Error('Missing exam sound reference.');
+  hosted.clipPlayer.missingClips.add(sound);
+  const session = freshExam(examForm, 0);
+  new CheckStore(hosted.progress, hosted.keyValueStore, 'es').saveExamSession(
+    withExamPaper(session, 'reading', { ...examPaper(session, 'reading'), startedAtMs: 0, finishedAtMs: 1000 }),
+  );
+  await mount(hosted, stageRoute, { stageExam: { ...loadedExam, missingRecordedClipIds: [sound] } });
+  press('Start listening');
+  await flush();
+  expect(hosted.clipPlayer.calls).toContainEqual({ kind: 'tone', hz: 440, options: { dur: 0.25 } });
+  press(copy.soundStart);
+  await flush();
+  expect(screen.getByText(copy.example)).toBeTruthy();
+});
+
 test('unlocks listening from a click, retries failure, saves two plays and ignores an unmounted turn', async () => {
   vi.useFakeTimers();
   const hosted = host();
   const view = await mount(hosted, levelRoute);
   press('Start listening');
   expect(hosted.clipPlayer.calls[0]?.kind).toBe('unlock');
-  press(copy.sample);
   await flush();
   press(copy.soundStart);
   await flush();
@@ -223,7 +273,6 @@ test('requires actual mic input, cancels on timeout, and ignores a recognizer ca
   const hosted = host();
   await mount(hosted, levelRoute);
   press('Start speaking');
-  press(copy.sample);
   await flush();
   press(copy.soundContinue);
   expect(screen.getByRole<HTMLButtonElement>('button', { name: copy.startSpeaking }).disabled).toBe(true);
@@ -258,7 +307,6 @@ test('runs a DELE sitting in paper order, shows the picture example, and persist
   hosted.clock.advance(paperFor(examForm, 'reading').timeLimitSeconds * 1000);
   await tick(hosted, 1000);
   press('Start listening');
-  press(copy.sample);
   await flush();
   press(copy.soundStart);
   await flush();
@@ -269,7 +317,6 @@ test('runs a DELE sitting in paper order, shows the picture example, and persist
   press(copy.finishPaper);
   confirm(copy.finishPaper);
   press('Start speaking');
-  press(copy.sample);
   await flush();
   press(copy.soundContinue);
   hosted.speechListener.outcomes.push(heard('Buenas tardes.'));

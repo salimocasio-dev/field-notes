@@ -30,7 +30,7 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
   const speaking = run.paper.skill === 'speaking';
   const writing = run.paper.skill === 'writing';
   const [phase, setPhase] = useState<Phase>(() => {
-    if (!run.resumed && run.paper.requiresAudioCheck && (!speaking || run.mode === 'level' || soundClip !== undefined)) return 'sound';
+    if (!run.resumed && run.paper.requiresAudioCheck) return 'sound';
     return speaking && !run.resumed ? 'mic' : 'run';
   });
   const [audioReady, setAudioReady] = useState(unlock);
@@ -139,7 +139,7 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
     <CheckFrame title={title} back={askLeave} detail={phase === 'run' && state.startedAtMs !== undefined ?
       <TimerLabel label={copy.time} ms={remainingMs(run)} /> : null}>
       {storageError ? <p role="alert">{copy.storageError}</p> : null}
-      {phase === 'sound' ? <SoundGate services={media} clip={soundClip} speaking={speaking} ready={() => {
+      {phase === 'sound' ? <SoundGate services={media} unlock={unlock} clip={soundClip} speaking={speaking} ready={() => {
         setAudioReady(unlockAudio(media.clipPlayer));
         setPhase(speaking ? 'mic' : 'run');
       }} /> : null}
