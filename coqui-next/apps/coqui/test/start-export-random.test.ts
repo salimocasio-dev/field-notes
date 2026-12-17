@@ -60,13 +60,15 @@ const wordList = (entries: readonly (readonly [string, unknown])[]): string =>
     .map(([word, count]) => `${word}:${String(count)}`)
     .sort()
     .join(',');
+const scalar = (value: unknown, none: string): string =>
+  typeof value === 'number' || typeof value === 'string' ? String(value) : none;
 const FROM_TEXT: Record<Record3, (text: string | null | undefined) => string> = {
   words: (text) => {
     const words = (readText(text)['palabras'] ?? {}) as Record<string, { oida?: number }>;
     return wordList(Object.entries(words).map(([word, record]) => [word, record.oida ?? 0]));
   },
-  shared: (text) => String(readText(text)['minutos'] ?? 0),
-  town: (text) => String(readText(text)['townDay'] ?? 'none'),
+  shared: (text) => scalar(readText(text)['minutos'], '0'),
+  town: (text) => scalar(readText(text)['townDay'], 'none'),
 };
 /** What a run holds in memory, in the same words. */
 const FROM_RUN: Record<Record3, (run: CoquiRun) => string> = {
@@ -165,7 +167,10 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
   let stored: () => Record<string, string> = () => ({});
   let setPhoneFault: (fault: Fault | null) => void = () => undefined;
   let lifecycleOfA: { move: (state: 'active' | 'background') => void } = { move: () => undefined };
-  let events = { waiting: () => 0, deliverOne: (_index: number): void => undefined };
+  let events: { waiting: () => number; deliverOne: (index: number) => void } = {
+    waiting: () => 0,
+    deliverOne: () => undefined,
+  };
 
   const runOf = (index: number): CoquiRun | null => {
     const state = tabs[index]?.get();
@@ -244,7 +249,12 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     book(browser, 'book');
     wrapJournal(browser.journal);
     stored = () => Object.fromEntries(memory.values);
-    events = { waiting: browser.waitingEvents, deliverOne: browser.deliverOne };
+    events = {
+      waiting: () => browser.waitingEvents(),
+      deliverOne: (index: number) => {
+        browser.deliverOne(index);
+      },
+    };
     return ['A', 'B'].map((who) => {
       const fake = fakeHost({ browser });
       const tagged = new TaggedStorage(
@@ -305,7 +315,6 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
 
   const files = [known];
   let exporting = 0;
-  let exportsMade = 0;
   const check = async (file: string, from: Record<Record3, number>): Promise<void> => {
     const to = Object.fromEntries(NAMES.map((name) => [name, history[name].length - 1])) as Record<
       Record3,
@@ -340,7 +349,6 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     await cold.dispose();
     await (await startCoqui(fresh.host, startOptions)).dispose();
     files.push(file);
-    exportsMade += 1;
   };
 
   const record = (who: number, how: number): string => {
@@ -447,7 +455,6 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
   if (problems.length > 0) {
     throw new Error(`seed ${String(seed)} (${kind})\n${log.join('\n')}\n${problems.join('\n')}`);
   }
-  void exportsMade;
 }
 
 /** A file of a learner with a word, 90 minutes and a Town day, made on a device of its own. */
