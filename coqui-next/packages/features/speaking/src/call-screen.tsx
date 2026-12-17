@@ -1,6 +1,5 @@
 import { courseLanguage, type Language, type ProgressStore } from '@coqui/contracts';
 import {
-  a11yLabel,
   CourseText,
   NocheIconButton,
   NocheNextButton,
@@ -52,7 +51,7 @@ function CallTopBar({
   return (
     <div className="coqui-call-topbar">
       <div data-testid="call-close" className="coqui-call-close">
-        <NocheIconButton icon="close" iconSize={20} label={a11yLabel('close')} onPress={onClose} />
+        <NocheIconButton icon="close" iconSize={20} label={CALL_TEXTS.closeCall} onPress={onClose} />
       </div>
       {minutes !== null && <MinutesPill minutes={minutes} variant="call" />}
     </div>
@@ -103,7 +102,7 @@ function CallUnavailableView({
 }) {
   return (
     <NocheScreen className="coqui-call-screen">
-      <div
+      <section
         data-testid="call-screen"
         className="coqui-call-shell"
         data-reduce={reduceMotion ? 'true' : 'false'}
@@ -119,7 +118,7 @@ function CallUnavailableView({
             onBack={onBack}
           />
         </div>
-      </div>
+      </section>
     </NocheScreen>
   );
 }
@@ -138,7 +137,7 @@ function CallDoneView({
   readonly onBack: () => void;
 }) {
   return (
-    <div
+    <section
       data-testid="call-screen"
       className="coqui-call-shell"
       data-reduce={reduceMotion ? 'true' : 'false'}
@@ -173,7 +172,7 @@ function CallDoneView({
       <div data-testid="call-end-back" className="coqui-call-end">
         <NocheNextButton label={backLabel} onPress={onBack} />
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -305,7 +304,13 @@ function CallLiveScreen({ placeId, callId = null }: CallScreenProps) {
   if (controller === null || snapshot === null) {
     return (
       <NocheScreen className="coqui-call-screen">
-        <div className="coqui-call-shell" data-testid="call-screen" />
+        <section
+          data-testid="call-screen"
+          className="coqui-call-shell"
+          data-reduce={reduceMotion ? 'true' : 'false'}
+          dir={language.direction}
+          aria-label={CALL_TEXTS.callPartner(language.partnerName)}
+        />
       </NocheScreen>
     );
   }
@@ -333,7 +338,7 @@ function CallLiveScreen({ placeId, callId = null }: CallScreenProps) {
 
   return (
     <NocheScreen className="coqui-call-screen">
-      <div
+      <section
         data-testid="call-screen"
         className="coqui-call-shell"
         data-reduce={reduceMotion ? 'true' : 'false'}
@@ -436,7 +441,7 @@ function CallLiveScreen({ placeId, callId = null }: CallScreenProps) {
             </div>
           </>
         )}
-      </div>
+      </section>
     </NocheScreen>
   );
 }

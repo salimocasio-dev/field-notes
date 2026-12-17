@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { makeLanguage, SPANISH } from '@coqui/contracts';
 import { NocheRoot } from '@coqui/ui';
 import { CoquiProvider } from '@coqui/wiring';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AudioDiagnosticsPanel,
   CALL_TEXTS,
@@ -679,5 +681,213 @@ describe('Speak and call visual parity (#1789)', () => {
     expect(screen.getByTestId('call-screen')).toHaveAccessibleName(
       CALL_TEXTS.callPartner(SPANISH.partnerName),
     );
+  });
+});
+
+function mockReducedMotionMedia(reduced: boolean): () => void {
+  const original = Object.getOwnPropertyDescriptor(window, 'matchMedia');
+  const matchMedia = vi.fn((query: string): MediaQueryList =>
+    ({
+      matches: query === '(prefers-reduced-motion: reduce)' ? reduced : false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => false),
+    }) as unknown as MediaQueryList,
+  );
+  Object.defineProperty(window, 'matchMedia', {
+    configurable: true,
+    writable: true,
+    value: matchMedia,
+  });
+  return () => {
+    if (original !== undefined) {
+      Object.defineProperty(window, 'matchMedia', original);
+    } else {
+      Reflect.deleteProperty(window, 'matchMedia');
+    }
+  };
+}
+
+function readSpeakingCss(): string {
+  return readFileSync(path.resolve(import.meta.dirname, '../src/speaking.css'), 'utf8');
+}
+
+describe('Speak and call follow-ups (#1798)', () => {
+  let restoreMatchMedia: (() => void) | null = null;
+
+  afterEach(() => {
+    restoreMatchMedia?.();
+    restoreMatchMedia = null;
+  });
+
+  it('propagates service reduceMotion separately from OS reduced-motion on HablarTab and CallScreen', async () => {
+    // OS motion allowed (matches: false) + service reduceMotion: true
+    restoreMatchMedia = mockReducedMotionMedia(false);
+
+    const tabReduced = createTestContext({ speakingOptions: { reduceMotion: true } });
+    tabReduced.progressStore.seedUnlockedWords(5);
+    const { container: tabReducedContainer, unmount: unmountTabReduced } = mountHablar(tabReduced);
+    expect(tabReducedContainer.querySelector('.coqui-speak-shell')).toHaveAttribute('data-reduce', 'true');
+    unmountTabReduced();
+
+    const tabNormal = createTestContext({ speakingOptions: { reduceMotion: false } });
+    tabNormal.progressStore.seedUnlockedWords(5);
+    const { container: tabNormalContainer, unmount: unmountTabNormal } = mountHablar(tabNormal);
+    expect(tabNormalContainer.querySelector('.coqui-speak-shell')).toHaveAttribute('data-reduce', 'false');
+    unmountTabNormal();
+
+    // CallScreen connecting (thinking) & live (danny / listening) with service reduceMotion: true
+    const callReduced = createTestContext({
+      callsAllowed: true,
+      speakingOptions: { reduceMotion: true },
+    });
+    callReduced.progressStore.seedUnlockedWords(20);
+    callReduced.callSession.startDeferred = new Promise<void>(() => {});
+    const { container: callReducedContainer, unmount: unmountCallReduced } = mountCall(callReduced);
+
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('call-mic-stage')).getByRole('button'));
+      await Promise.resolve();
+    });
+    // Connecting -> thinking state
+    expect(screen.getByTestId('call-screen')).toHaveAttribute('data-reduce', 'true');
+    expect(screen.getByTestId('call-mic-stage')).toHaveAttribute('data-reduce', 'true');
+    expect(callReducedContainer.querySelector('.noche-mic')).toHaveAttribute('data-state', 'thinking');
+    unmountCallReduced();
+
+    // Live speaking (danny) & listening states keep level = 0 on mic bars
+    const liveReduced = createTestContext({
+      callsAllowed: true,
+      speakingOptions: { reduceMotion: true },
+    });
+    liveReduced.progressStore.seedUnlockedWords(20);
+    const { container: liveReducedContainer, unmount: unmountLiveReduced } = mountCall(liveReduced);
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('call-mic-stage')).getByRole('button'));
+      await Promise.resolve();
+    });
+    act(() => {
+      liveReduced.callSession.emit({ type: 'connected' });
+      liveReduced.callSession.emit({ type: 'mode', mode: 'speaking' });
+    });
+    expect(screen.getByTestId('call-screen')).toHaveAttribute('data-reduce', 'true');
+    expect(screen.getByTestId('call-mic-stage')).toHaveAttribute('data-reduce', 'true');
+    expect(liveReducedContainer.querySelector('.noche-mic')).toHaveAttribute('data-state', 'theySpeak');
+    const speakingBars = Array.from(liveReducedContainer.querySelectorAll<HTMLElement>('.noche-mic__bar'));
+    expect(speakingBars.length).toBeGreaterThan(0);
+    for (const bar of speakingBars) {
+      expect(bar.style.getPropertyValue('--bar-lo')).toBe('8px');
+      expect(bar.style.getPropertyValue('--bar-delay')).toBe('0ms');
+    }
+
+    act(() => {
+      liveReduced.callSession.emit({ type: 'mode', mode: 'listening' });
+    });
+    expect(liveReducedContainer.querySelector('.noche-mic')).toHaveAttribute('data-state', 'listening');
+    const listeningBars = Array.from(liveReducedContainer.querySelectorAll<HTMLElement>('.noche-mic__bar'));
+    expect(listeningBars.length).toBeGreaterThan(0);
+    for (const bar of listeningBars) {
+      expect(bar.style.getPropertyValue('--bar-lo')).toBe('8px');
+      expect(bar.style.getPropertyValue('--bar-delay')).toBe('0ms');
+    }
+    unmountLiveReduced();
+
+    // Contrast: OS reduced-motion (matches: true) with service reduceMotion: false
+    restoreMatchMedia();
+    restoreMatchMedia = mockReducedMotionMedia(true);
+    const osReduced = createTestContext({
+      callsAllowed: true,
+      speakingOptions: { reduceMotion: false },
+    });
+    osReduced.progressStore.seedUnlockedWords(20);
+    const { container: osContainer } = mountCall(osReduced);
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('call-mic-stage')).getByRole('button'));
+      await Promise.resolve();
+    });
+    act(() => {
+      osReduced.callSession.emit({ type: 'connected' });
+      osReduced.callSession.emit({ type: 'mode', mode: 'speaking' });
+    });
+    expect(screen.getByTestId('call-screen')).toHaveAttribute('data-reduce', 'false');
+    expect(screen.getByTestId('call-mic-stage')).toHaveAttribute('data-reduce', 'true');
+    for (const bar of osContainer.querySelectorAll<HTMLElement>('.noche-mic__bar')) {
+      expect(bar.style.getPropertyValue('--bar-lo')).toBe('8px');
+    }
+  });
+
+  it('scopes reduced-motion transitions and NocheMic animation suppression in speaking.css', () => {
+    const css = readSpeakingCss();
+    expect(css).toContain('.coqui-speak-shell[data-reduce="false"] .coqui-speak-gate__fill');
+    expect(css).not.toMatch(/@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{\s*\.coqui-speak-gate__fill/);
+    expect(css).toContain('.coqui-call-shell[data-reduce="false"] .coqui-call-help');
+    expect(css).toContain('.coqui-call-shell[data-reduce="true"] .noche-mic__bar');
+    expect(css).toContain('.coqui-call-shell[data-reduce="true"] .noche-mic__dot');
+    expect(css).toContain('.coqui-call-mic-stage[data-reduce="true"] .noche-mic__bar');
+    expect(css).toContain('.coqui-call-mic-stage[data-reduce="true"] .noche-mic__dot');
+    expect(css).toContain('animation: none;');
+  });
+
+  it('exposes a named Call region landmark and Close call button across call states', async () => {
+    // 1. Unavailable state (callsAllowed: false)
+    const unavailCtx = createTestContext({ callsAllowed: false });
+    const { unmount: unmountUnavail } = mountCall(unavailCtx);
+    expect(screen.getByRole('region', { name: 'Call Juan' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: CALL_TEXTS.closeCall })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close story' })).not.toBeInTheDocument();
+    unmountUnavail();
+
+    // 2. Live -> Done states (Spanish: Call Juan)
+    const liveCtx = createTestContext({ callsAllowed: true });
+    liveCtx.progressStore.seedUnlockedWords(20);
+    const { unmount: unmountLive } = mountCall(liveCtx);
+    expect(screen.getByRole('region', { name: 'Call Juan' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: CALL_TEXTS.closeCall })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close story' })).not.toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('call-mic-stage')).getByRole('button'));
+      await Promise.resolve();
+    });
+    act(() => {
+      liveCtx.callSession.emit({ type: 'connected' });
+      liveCtx.callSession.emit({ type: 'ended', reason: 'user' });
+    });
+    expect(screen.getByRole('region', { name: 'Call Juan' })).toBeInTheDocument();
+    unmountLive();
+
+    // 3. Error state
+    const errCtx = createTestContext({ callsAllowed: true });
+    errCtx.progressStore.seedUnlockedWords(20);
+    errCtx.callSession.startError = new CallStartError('serviceBusy', '503');
+    const { unmount: unmountErr } = mountCall(errCtx);
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('call-mic-stage')).getByRole('button'));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole('region', { name: 'Call Juan' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: CALL_TEXTS.closeCall })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close story' })).not.toBeInTheDocument();
+    unmountErr();
+
+    // 4. Arabic RTL (Call Layla)
+    const arCtx = createTestContext({
+      callsAllowed: true,
+      courseCatalog: new FakeCourseCatalog({ language: ARABIC }),
+    });
+    arCtx.progressStore.seedUnlockedWords(20);
+    mountCall(arCtx);
+    const arRegion = screen.getByRole('region', { name: 'Call Layla' });
+    expect(arRegion).toBeInTheDocument();
+    expect(arRegion).toHaveAttribute('dir', 'rtl');
+  });
+
+  it('enforces call layout height constraints and top-aligned error CSS invariants', () => {
+    const css = readSpeakingCss();
+    expect(css).toMatch(/\.coqui-call-screen\s*\{[^}]*block-size:\s*100dvh;[^}]*overflow:\s*hidden;/s);
+    expect(css).not.toMatch(/\.coqui-call-shell\s*\{[^}]*min-block-size:\s*100dvh;/s);
+    expect(css).toMatch(/\.coqui-call-error\s*\{[^}]*justify-content:\s*flex-start;/s);
   });
 });
