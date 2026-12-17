@@ -40,7 +40,6 @@ html {
 
 .coqui-screen[data-bleed='true'] {
   max-inline-size: none;
-  overflow: hidden;
 }
 
 .coqui-screen[data-margins='true'] {
