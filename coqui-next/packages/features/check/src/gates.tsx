@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Outline, Primary } from './components.tsx';
+import { PinnedLinkFooter, ScrollFooterLayout } from './chrome.tsx';
+import { AudioBars, BulletLine, Card, Outline, tx } from './components.tsx';
 import { assessmentTiming, fatalSpeechErrors, unlockAudio } from './media.ts';
 import { useMedia, type MediaServices } from './use-media.ts';
-import { copy } from './wording.ts';
+import { copy, examCopy } from './wording.ts';
 
-export function SoundGate({ services, clip, speaking, ready, unlock }: {
+/** The sound test of the listening paper, and the first half of the speaking test: a sample that repeats. */
+export function SoundGate({ services, clip, speaking, ready, unlock, leave }: {
   readonly services: MediaServices; readonly clip: string | undefined; readonly speaking: boolean;
-  readonly ready: () => void; readonly unlock: Promise<boolean> | undefined;
+  readonly ready: () => void; readonly unlock: Promise<boolean> | undefined; readonly leave: () => void;
 }) {
   const media = useMedia(services);
   const [retry, setRetry] = useState<Promise<boolean>>();
@@ -33,30 +35,37 @@ export function SoundGate({ services, clip, speaking, ready, unlock }: {
     return media.stop;
   }, [clip, player, unlocked]);
 
+  const proceed = () => { media.stop(); ready(); };
   return (
-    <section className="check-card">
-      <h2>{copy.soundTest}</h2>
-      <p>{copy.soundBody}</p>
-      {failed ? <>
-        <p role="status">{copy.audioFailed}</p>
-        <Outline label={copy.audioRetry} onPress={() => {
-          setFailed(false);
-          setRetry(unlockAudio(player));
-        }} />
-      </> : null}
-      <Primary label={speaking ? copy.soundContinue : copy.soundStart} onPress={() => {
-        media.stop();
-        ready();
-      }} />
-    </section>
+    <ScrollFooterLayout padding={[24, 16, 16]} start
+      footer={<PinnedLinkFooter primaryLabel={speaking ? copy.continueSpeaking : copy.canHearStart} onPrimary={proceed}
+        quietLabel={speaking ? copy.leaveForNow : copy.cantHearLeave} onQuiet={() => { media.stop(); leave(); }} />}>
+      <h2 className={tx('placeTitle')}>{speaking ? copy.speakingMicTestTitle : copy.soundTest}</h2>
+      <p className={tx('lessonPrompt', 'check-gap-14')}>{speaking ? copy.speakingMicTestBodyPlaying : copy.soundTestBody}</p>
+      <Card className="check-status-card">
+        <div className="check-status-card__row">
+          <AudioBars active={!failed} />
+          <p className={tx('primarySmall')} role="status">{failed ? copy.audioFailedTitle : speaking ? copy.speakingTestStatusPlaying : copy.sampleAudioPlaying}</p>
+        </div>
+        <p className={tx('bodySmall', 'check-label-text')}>{failed ? copy.audioFailedSub : speaking ? copy.notScored : copy.sampleRepeats}</p>
+        {failed ? <Outline label={copy.audioTryAgain} expand={false} onPress={() => { setFailed(false); setRetry(unlockAudio(player)); }} /> : null}
+      </Card>
+      <div className="check-bullets">
+        {(speaking ? copy.speakingTestBullets : copy.soundTestBullets).map((line) => <BulletLine key={line}>{line}</BulletLine>)}
+      </div>
+    </ScrollFooterLayout>
   );
 }
 
-export function MicGate({ services, locale, ready }: {
-  readonly services: MediaServices; readonly locale: string; readonly ready: () => void;
+type MicStatus = 'checking' | 'listening' | 'heard' | 'silent' | 'failed';
+
+/** The microphone half of the speaking test. It starts listening by itself. */
+export function MicGate({ services, locale, ready, leave, exam }: {
+  readonly services: MediaServices; readonly locale: string; readonly ready: () => void; readonly leave: () => void;
+  readonly exam: boolean;
 }) {
   const media = useMedia(services);
-  const [status, setStatus] = useState<'idle' | 'checking' | 'listening' | 'heard' | 'silent' | 'failed'>('idle');
+  const [status, setStatus] = useState<MicStatus>('checking');
   function testMic() {
     const turn = media.begin(() => true);
     setStatus('checking');
@@ -71,17 +80,44 @@ export function MicGate({ services, locale, ready }: {
       else setStatus((result?.alternatives[0]?.trim() ?? '') === '' ? 'silent' : 'heard');
     })();
   }
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => { if (active) testMic(); });
+    return () => { active = false; media.stop(); };
+  }, []);
+
+  if (status === 'failed') {
+    return (
+      <ScrollFooterLayout padding={[40, 16, 16]} start
+        footer={<PinnedLinkFooter primaryLabel={copy.checkMicAgain} onPrimary={testMic}
+          quietLabel={exam ? examCopy.backToExamPage : copy.backToLevelCheck} onQuiet={leave} />}>
+        <h2 className={tx('placeTitle')}>{exam ? examCopy.micNeededTitle : copy.micNeededTitle}</h2>
+        <p className={tx('lessonPrompt', 'check-gap-14')}>{exam ? examCopy.micNeededBody : copy.micNeededBody}</p>
+      </ScrollFooterLayout>
+    );
+  }
+  const body = status === 'heard' ? copy.speakingMicTestBodyHeard : status === 'silent' ? copy.speakingMicTestBodyNothing
+    : copy.speakingMicTestBodyListening;
+  const line = status === 'heard' ? copy.speakingTestStatusHeard : status === 'silent' ? copy.speakingTestStatusNothing
+    : status === 'checking' ? copy.checkingMicrophone : copy.speakingTestStatusListening;
+  const primary = status === 'heard' ? copy.startSpeaking : status === 'silent' ? copy.recordTestAgain : copy.finishRecording;
   return (
-    <section className="check-card">
-      <h2>{copy.micTest}</h2>
-      <p>{copy.micBody}</p>
-      <div role="status">{{
-        idle: '', checking: copy.checkingMic, listening: copy.micListening,
-        heard: copy.micHeard, silent: copy.noSpeech, failed: copy.micUnavailable,
-      }[status]}</div>
-      <Outline label={status === 'silent' || status === 'failed' ? copy.retryMic : copy.testMic}
-        onPress={status === 'checking' || status === 'listening' ? undefined : testMic} />
-      <Primary label={copy.startSpeaking} onPress={status === 'heard' ? ready : undefined} />
-    </section>
+    <ScrollFooterLayout padding={[24, 16, 16]} start
+      footer={<PinnedLinkFooter primaryLabel={primary}
+        onPrimary={status === 'heard' ? () => { media.stop(); ready(); } : status === 'silent' ? testMic : undefined}
+        quietLabel={copy.leaveForNow} onQuiet={() => { media.stop(); leave(); }} />}>
+      <h2 className={tx('placeTitle')}>{copy.speakingMicTestTitle}</h2>
+      <p className={tx('lessonPrompt', 'check-gap-14')}>{body}</p>
+      <Card className="check-status-card">
+        <div className="check-status-card__row">
+          <AudioBars active={status === 'listening'} />
+          <p className={tx('primarySmall')} role="status">{line}</p>
+        </div>
+        <p className={tx('bodySmall', 'check-label-text')}>{copy.notScored}</p>
+      </Card>
+      <div className="check-bullets">
+        {copy.speakingTestBullets.map((text) => <BulletLine key={text}>{text}</BulletLine>)}
+      </div>
+    </ScrollFooterLayout>
   );
 }

@@ -1,6 +1,8 @@
-import { Fragment, useEffect, useState } from 'react';
+import { NocheIcon } from '@coqui/ui';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { ContextCard, DockPill, PillPair, ScrollFooterLayout } from './chrome.tsx';
 import {
-  Choice, CourseText, Outline, PassageView, Picture, Primary,
+  AudioBars, Card, CourseText, LetterBadge, Outline, Picture, ProgressBar, Segmented, letterFor, tx,
 } from './components.tsx';
 import { assessmentTiming, playSequence, unlockAudio, type AudioPhase } from './media.ts';
 import { scoredItems, strings, type CheckItem, type CheckOption, type CheckPassage, type CheckTask } from './models.ts';
@@ -8,19 +10,23 @@ import { countTaskAnswered, itemQuestionCount, optionsFor, orderedOptionsForTask
 import type { PaperContext } from './paper-context.ts';
 import { withAnswer } from './store.ts';
 import { useMedia } from './use-media.ts';
-import { audioText, copy } from './wording.ts';
+import { copy, examCopy } from './wording.ts';
 
-function AudioSequence({ ctx, ids, playKey, task }: {
+type AudioStatus = AudioPhase | 'unlock';
+const phaseProgress: Readonly<Record<AudioStatus, number>> = { unlock: 0, preRead: 0, playing: 0.35, between: 0.5, finished: 1, failed: 0 };
+
+/** The recording card of a listening task: what is playing, how many plays are used. */
+function AudioCard({ ctx, ids, playKey, task }: {
   readonly ctx: PaperContext; readonly ids: readonly string[]; readonly playKey: string; readonly task: CheckTask;
 }) {
   const media = useMedia(ctx.media);
   const max = task.maxPlays || 2;
   const preReadMs = task.preReadSeconds === undefined ? assessmentTiming.preRead : task.preReadSeconds * 1000;
-  const [status, setStatus] = useState<AudioPhase | 'unlock'>('unlock');
+  const [status, setStatus] = useState<AudioStatus>('unlock');
   const [retry, setRetry] = useState<Promise<boolean> | undefined>(undefined);
   const isExam = ctx.run.mode === 'exam';
   const { run, live, change } = ctx;
-  const initial = run.state.plays[playKey] ?? 0;
+  const plays = run.state.plays[playKey] ?? 0;
   const unlocked = retry ?? ctx.audioReady;
   const idsKey = ids.join('\n');
   useEffect(() => {
@@ -42,29 +48,45 @@ function AudioSequence({ ctx, ids, playKey, task }: {
     // Identity is the clip key plus the caller's explicit unlock or retry gesture.
   }, [run, playKey, max, preReadMs, isExam, idsKey, unlocked]);
 
+  // The level counts a play when it ends, the exam when it starts.
+  const playing = status === 'playing' ? (isExam ? plays : plays + 1) : plays;
+  const title = status === 'failed' ? copy.audioFailedTitle
+    : status === 'finished' ? copy.endOfRecording
+    : status === 'between' ? copy.playingSecondTimeSoon
+    : status === 'playing' ? (playing >= 2 ? copy.secondPlay : copy.firstPlay)
+    : copy.recordingStartsSoon;
+  const sub = status === 'failed' ? copy.audioFailedSub : status === 'finished' ? copy.playedTwiceFinishAnswers : copy.playsTwiceNoReplay;
+  const progress = status === 'playing' ? (playing >= 2 ? 0.85 : 0.35) : phaseProgress[status];
   return (
-    <section className="check-card">
-      <p role="status">{status === 'unlock' ? copy.audioReady : audioText[status]}</p>
-      <progress max={max} value={Math.min(max, initial)} aria-label={copy.chosen(initial, max)} />
+    <Card className="check-audio-card">
+      <div className="check-status-card__row">
+        <AudioBars active={status === 'playing'} />
+        <p className={tx('primarySmall')} role="status">{title}</p>
+        <span className="check-plays" aria-hidden="true">
+          {Array.from({ length: max }, (_unused, index) => (
+            <span key={index} className={tx('bodySmall', 'check-play')} data-lit={playing > index}>{index + 1}</span>
+          ))}
+        </span>
+      </div>
+      <ProgressBar value={progress} />
+      <p className={tx('bodySmall', 'check-label-text')}>{sub}</p>
       {status === 'failed' || status === 'unlock' ? (
-        <Outline label={status === 'failed' ? copy.audioRetry : copy.audioUnlock}
-          onPress={() => {
-            setStatus('preRead');
-            setRetry(unlockAudio(ctx.media.clipPlayer));
-          }} />
+        <Outline label={copy.audioTryAgain} expand={false} onPress={() => {
+          setStatus('preRead');
+          setRetry(unlockAudio(ctx.media.clipPlayer));
+        }} />
       ) : null}
-    </section>
+    </Card>
   );
 }
 
-function optionContent(option: CheckOption, marker: string, ctx: PaperContext) {
+function optionContent(option: CheckOption, ctx: PaperContext, tile = false) {
   const text = option.text ?? (option.picture === undefined ? option.label : undefined);
   return (
     <>
-      {marker === '' ? null : <span>{marker}</span>}
       {option.picture === undefined ? null : <Picture path={option.picture} resolve={ctx.picture}
-        description={option.text ?? option.label ?? marker} />}
-      {text === undefined || text === marker ? null : <CourseText course={ctx.language}>{marker === '' ? '' : ' '}{text}</CourseText>}
+        description={option.text ?? option.label} size={tile ? 96 : 64} />}
+      {text === undefined ? null : <CourseText as="span" course={ctx.language} type="bodyLarge">{text}</CourseText>}
     </>
   );
 }
@@ -75,8 +97,8 @@ function GapPassage({ passage, task, items, page, goTo, ctx }: {
 }) {
   const ordered = ctx.run.mode === 'level' ? orderedOptionsForTask(task, ctx.run.seed) : undefined;
   const pieces = (passage.text ?? '').split(/(\{\d+\})/u);
-  const body = (
-    <CourseText as="p" course={ctx.language}>
+  return (
+    <CourseText as="p" course={ctx.language} type="transcript">
       {pieces.map((piece, i) => {
         const match = /^\{(\d+)\}$/u.exec(piece);
         const gap = Number(match?.[1]) - 1;
@@ -88,28 +110,51 @@ function GapPassage({ passage, task, items, page, goTo, ctx }: {
         const answer = option?.text ?? option?.label ?? '';
         const number = String(gap + 1);
         const suffix = selected < 0 ? '' : answer.length > 0 && answer.length <= 16 && options.length <= 4
-          ? answer : String.fromCharCode(65 + selected);
+          ? answer : letterFor(selected, true);
         return (
-          <button key={i} className="check-gap check-choice" type="button" aria-pressed={page === gap}
-            aria-label={copy.gap(gap + 1, items.length)} onClick={() => { goTo(gap); }}>
+          <button key={i} className={tx('bodySmall', 'check-gap')} type="button" aria-pressed={page === gap} data-filled={suffix !== ''}
+            aria-label={copy.gapOf(gap + 1, items.length)} onClick={() => { goTo(gap); }}>
             {suffix === '' ? number : `${number} · ${suffix}`}
           </button>
         );
       })}
     </CourseText>
   );
-  return <PassageView passage={passage} language={ctx.language} resolve={ctx.picture} body={body} />;
 }
 
-function Example({ item, task, ctx }: { readonly item: CheckItem; readonly task: CheckTask; readonly ctx: PaperContext }) {
+/** The example of a task: the question and its answer, already given. */
+function ExampleCallout({ item, task, ctx }: { readonly item: CheckItem; readonly task: CheckTask; readonly ctx: PaperContext }) {
   const { correctOptionId, correctOptionIds } = item.answerKey;
-  const matches = optionsFor(task, item).filter(({ id }) => id === correctOptionId || correctOptionIds.includes(id));
+  const options = optionsFor(task, item);
+  const matches = options.map((option, index) => ({ option, index }))
+    .filter(({ option }) => option.id === correctOptionId || correctOptionIds.includes(option.id));
+  const upper = task.kind !== 'threeOptions' || ctx.run.paper.skill === 'reading';
   return (
-    <section className="check-card" aria-label={copy.example}>
-      <h3>{copy.example}</h3>
-      <CourseText as="p" course={ctx.language}>{item.prompt}</CourseText>
-      <div aria-label={copy.exampleAnswer}>{matches.map((option, i) => <div key={option.id}>{optionContent(option, option.label ?? String.fromCharCode(65 + i), ctx)}</div>)}</div>
-    </section>
+    <div className="check-example" role="group" aria-label={copy.exampleLabel}>
+      <p className={tx('label', 'check-label-text')}>{copy.exampleLabel.toUpperCase()}</p>
+      {item.prompt === '' ? null : <CourseText as="p" course={ctx.language} type="body">{item.prompt}</CourseText>}
+      {matches.map(({ option, index }) => (
+        <div key={option.id} className="check-example__answer">
+          <LetterBadge letter={option.label ?? letterFor(index, upper)} selected small />
+          {optionContent(option, ctx)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function OptionCard({ option, letter, selected, disabled, onPress, ctx, tile = false }: {
+  readonly option: CheckOption; readonly letter: string; readonly selected: boolean; readonly disabled: boolean;
+  readonly onPress: () => void; readonly ctx: PaperContext; readonly tile?: boolean;
+}) {
+  const name = [letter, option.text ?? option.label].filter((part) => part !== undefined && part !== '').join(' ');
+  return (
+    <button type="button" className="check-option" data-selected={selected} data-tile={tile} disabled={disabled}
+      aria-pressed={selected} aria-label={name} onClick={onPress}>
+      <LetterBadge letter={letter} selected={selected} />
+      <span className="check-option__content">{optionContent(option, ctx, tile)}</span>
+      {selected ? <span className="check-option__tick"><NocheIcon icon="check" size={18} /></span> : null}
+    </button>
   );
 }
 
@@ -143,28 +188,28 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
     setPassage(undefined);
     ctx.change({ taskIndex: index, pageIndex: nextPage });
   }
-  function advance() {
-    if (page < items.length - 1) {
-      goTo(saved.taskIndex, page + 1);
-      return;
-    }
-    if (!nextTaskAllowed) {
-      askFinish();
-      return;
-    }
-    const next = () => { goTo(saved.taskIndex + 1, 0); };
-    if (run.paper.allowsTaskNavigation || answered >= total) next();
-    else ctx.confirm({ title: copy.continueQuestion, body: `${copy.answered(answered, total)}. ${copy.noReturn}`, label: copy.nextTask, confirm: next });
-  }
   function askFinish() {
     if (run.mode === 'level') {
-      ctx.confirm({ title: copy.finishQuestion, body: `${copy.answered(answered, total)}. ${copy.confirmFinish}`,
-        label: copy.finishTask, confirm: ctx.nextTask });
+      ctx.confirm({
+        title: copy.confirmFinishTitle,
+        body: answered >= total ? copy.confirmAllAnswered(total) : copy.confirmSomeAnswered(answered, total),
+        label: copy.finishTask, confirm: ctx.nextTask, keep: copy.keepWorkingOnIt,
+      });
     } else {
       const all = run.paper.tasks.reduce((count, entry) => count + countTaskAnswered(entry, saved.answers), 0);
-      ctx.confirm({ title: copy.finishPaperQuestion, body: `${copy.answered(all, paperQuestionCount(run.paper))}. ${copy.confirmFinish}`,
-        label: copy.finishPaper, confirm: ctx.finish });
+      ctx.confirm({
+        title: examCopy.finishTitle(skillName(run.paper.skill)), body: examCopy.finishBody(all, paperQuestionCount(run.paper)),
+        label: examCopy.finishPaper, confirm: ctx.finish, keep: copy.keepGoing,
+      });
     }
+  }
+  function advance() {
+    if (page < items.length - 1) { goTo(saved.taskIndex, page + 1); return; }
+    if (!nextTaskAllowed) { askFinish(); return; }
+    const next = () => { goTo(saved.taskIndex + 1, 0); };
+    if (run.paper.allowsTaskNavigation || answered >= total) next();
+    else ctx.confirm({ title: examCopy.nextTaskTitle, body: examCopy.cantReturnToTask(answered, total),
+      label: examCopy.nextTask, confirm: next, keep: copy.keepGoing });
   }
   function choose(option: CheckOption) {
     if (item === undefined || item.isExample) return;
@@ -177,73 +222,83 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
   const questionIndex = items.slice(0, page + 1).filter((entry) => !entry.isExample).length;
   const previousTask = run.paper.tasks[saved.taskIndex - 1];
   const canBackTask = exam && run.paper.allowsTaskNavigation && previousTask !== undefined;
+  const back = page > 0 ? () => { goTo(saved.taskIndex, page - 1); }
+    : canBackTask ? () => { goTo(saved.taskIndex - 1, previousTask.items.length - 1); } : undefined;
+  const unit = task.kind === 'match' ? copy.statementOf(questionIndex, questionTotal)
+    : task.kind === 'fillGap' ? copy.gapOf(questionIndex, questionTotal) : copy.questionOf(questionIndex, questionTotal);
+  const upper = exam || !listening;
+  const picturesIn = opts.some(({ picture }) => picture !== undefined);
+  const grid = !exam && (opts.length >= 10 || picturesIn);
+  const letters = exam && (task.kind === 'match' || task.kind === 'optionBank') && opts.length > 4;
+
+  const dockFooter = exam ? (
+    <PillPair backLabel={copy.backOne} onBack={back} nextLabel={page < items.length - 1 ? copy.next
+      : nextTaskAllowed ? examCopy.nextTask : examCopy.finishPaper} onNext={advance} />
+  ) : (
+    <div className="check-dock__footer">
+      <button type="button" className="check-pill check-pill--icon" aria-label={copy.backOne} disabled={back === undefined} onClick={back}>
+        <NocheIcon icon="back" size={20} />
+      </button>
+      <p className={tx('bodySmall', 'check-label-text check-dock__count')}>
+        {oneMulti ? copy.chosenOf(selected.length, itemQuestionCount(item)) : copy.answeredOf(answered, total)}
+      </p>
+      {page < items.length - 1
+        ? <DockPill label={copy.next} onPress={advance} trailing />
+        : <DockPill label={copy.finishTask} onPress={askFinish} accent />}
+    </div>
+  );
+
+  const context: ReactNode = passage === undefined ? null : (
+    <>
+      {task.passages.length < 2 ? null : (
+        <Segmented label={copy.taskLabel(task.number)} selected={passage.id}
+          options={task.passages.map((entry, index) => ({ value: entry.id, label: entry.title ?? String(index + 1) }))}
+          onChange={setPassage} />
+      )}
+      <ContextCard passage={passage} resolve={ctx.picture} language={ctx.language}
+        {...(!exam && task.kind === 'fillGap' ? { bodyNode: <GapPassage passage={passage} task={task} items={items} page={page}
+          goTo={(index) => { goTo(saved.taskIndex, index); }} ctx={ctx} /> } : {})} />
+    </>
+  );
+
   return (
     <>
-      <CourseText as="h2" course={ctx.language}>{task.title}</CourseText>
-      <CourseText as="p" course={ctx.language}>{task.instructions}</CourseText>
-      {exam && run.paper.allowsTaskNavigation ? (
-        <div className="check-nav" role="group" aria-label={copy.tasks}>
-          {run.paper.tasks.map((entry, index) => (
-            <Choice key={entry.id} selected={index === saved.taskIndex} onPress={() => { goTo(index, 0); }}>{copy.taskLabel(entry.number)}</Choice>
-          ))}
-        </div>
-      ) : null}
-      {listening && (!exam || ids.length > 0) ? <AudioSequence key={playKey} ctx={ctx} ids={ids} playKey={playKey} task={task} /> : null}
-      <div className="check-columns">
-        {passage === undefined ? null : (
-          <div className="check-stack">
-            {task.passages.length < 2 ? null : (
-              <div className="check-nav" role="group" aria-label={copy.passages}>
-                {task.passages.map((entry, index) => <Choice key={entry.id} selected={entry.id === passage.id}
-                  onPress={() => { setPassage(entry.id); }}>{entry.title ?? copy.option(index + 1)}</Choice>)}
-              </div>
-            )}
-            {!exam && task.kind === 'fillGap'
-              ? <GapPassage passage={passage} task={task} items={items} page={page}
-                goTo={(index) => { goTo(saved.taskIndex, index); }} ctx={ctx} />
-              : <PassageView passage={passage} language={ctx.language} resolve={ctx.picture} />}
-            {!exam ? task.items.filter((entry) => entry.isExample).map((entry) => <Example key={entry.id} item={entry} task={task} ctx={ctx} />) : null}
-          </div>
-        )}
-        <section className="check-card">
-          {item.isExample ? <Example item={item} task={task} ctx={ctx} /> : (
-            <>
-              <h3>{copy.question(questionIndex, questionTotal)}</h3>
-              <CourseText as="p" course={ctx.language}>{item.prompt}</CourseText>
-              {item.picture === undefined ? null : <Picture path={item.picture} resolve={ctx.picture} />}
-              {multi ? <p>{copy.chooseCount(item.selectCount)}</p> : null}
-              <div className={opts.some(({ picture }) => picture !== undefined) ? 'check-options check-picture-options' : 'check-stack'}>
-                {opts.map((option, position) => (
-                  <Choice key={option.id} selected={selected.includes(option.id)}
-                    disabled={multi && selected.length >= item.selectCount && !selected.includes(option.id)}
-                    onPress={() => { choose(option); }}>
-                    {optionContent(option, oneMulti ? '' : exam ? option.label ?? String.fromCharCode(65 + position) :
-                      String.fromCharCode((listening ? 97 : 65) + position), ctx)}
-                  </Choice>
-                ))}
-              </div>
-              <p className="check-muted">{oneMulti ? copy.chosen(selected.length, itemQuestionCount(item)) : copy.answered(answered, total)}</p>
-            </>
-          )}
-          {!listening && !exam ? (
-            <div className="check-nav" role="group" aria-label={copy.questions}>
-              {items.map((entry, i) => <Choice key={entry.id} selected={i === page} onPress={() => { goTo(saved.taskIndex, i); }}>{copy.goToQuestion(i + 1)}</Choice>)}
+      <ScrollFooterLayout padding={[8, 16, 16]} footer={null}>
+        <CourseText as="h2" course={ctx.language} type="primarySmall">{task.title}</CourseText>
+        <CourseText as="p" course={ctx.language} type="bodyLarge" className="check-label-text">{task.instructions}</CourseText>
+        {listening && (!exam || ids.length > 0) ? <AudioCard key={playKey} ctx={ctx} ids={ids} playKey={playKey} task={task} /> : null}
+        {context}
+        {!exam ? task.items.filter((entry) => entry.isExample).map((entry) => <ExampleCallout key={entry.id} item={entry} task={task} ctx={ctx} />) : null}
+      </ScrollFooterLayout>
+      <div className="check-dock">
+        {item.isExample ? (
+          <>
+            <ExampleCallout item={item} task={task} ctx={ctx} />
+            {exam ? <p className={tx('bodySmall', 'check-label-text')}>{examCopy.exampleLabel}</p> : null}
+          </>
+        ) : (
+          <>
+            <p className={tx('label', 'check-label-text')} aria-live="polite">{unit}</p>
+            {item.prompt === '' ? null : <CourseText as="p" course={ctx.language} type="lessonPrompt">{item.prompt}</CourseText>}
+            {item.picture === undefined ? null : <Picture path={item.picture} resolve={ctx.picture} size={96} />}
+            {multi ? <p className={tx('bodySmall', 'check-label-text')}>{copy.chooseCountOf(item.selectCount, opts.length)}</p> : null}
+            <div className="check-options" data-grid={grid} data-letters={letters} role={multi ? 'group' : 'radiogroup'}>
+              {opts.map((option, position) => (
+                <OptionCard key={option.id} option={option} tile={picturesIn}
+                  letter={exam ? option.label ?? letterFor(position, true) : letterFor(position, upper)}
+                  selected={selected.includes(option.id)} ctx={ctx}
+                  disabled={multi && selected.length >= item.selectCount && !selected.includes(option.id)}
+                  onPress={() => { choose(option); }} />
+              ))}
             </div>
-          ) : null}
-          <div className="check-actions">
-            <Outline label={copy.backOne} onPress={page > 0 ? () => { goTo(saved.taskIndex, page - 1); } :
-              canBackTask ? () => { goTo(saved.taskIndex - 1, previousTask.items.length - 1); } : undefined} />
-            {exam ? (
-              <Primary label={page < items.length - 1 ? copy.next : nextTaskAllowed ? copy.nextTask : copy.finishPaper} onPress={advance} />
-            ) : (
-              <>
-                {page < items.length - 1 ? <Primary label={copy.next} onPress={() => { goTo(saved.taskIndex, page + 1); }} /> : null}
-                {page < items.length - 1 ? <Outline label={copy.finishTask} onPress={askFinish} /> : <Primary label={copy.finishTask} onPress={askFinish} />}
-              </>
-            )}
-          </div>
-        </section>
+          </>
+        )}
+        {dockFooter}
       </div>
     </>
   );
+}
+
+function skillName(skill: PaperContext['run']['paper']['skill']): string {
+  return skill.charAt(0).toUpperCase() + skill.slice(1);
 }

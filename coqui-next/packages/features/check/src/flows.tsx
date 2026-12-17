@@ -1,16 +1,21 @@
 import type { AppNavigator } from '@coqui/contracts';
 import type { CheckSkill, StageExamResult } from '@coqui/progress';
 import { useLayoutEffect, useState } from 'react';
-import { CheckFrame, Outline, Primary, type PictureResolver } from './components.tsx';
+import { CheckPage, SkillEndView } from './chrome.tsx';
+import { type PictureResolver } from './components.tsx';
+import { ExamEntrance, ExamPaperEnd, ExamResultScreen } from './exam-screens.tsx';
 import { examPassed } from './exam-scoring.ts';
 import { currentPaper, examPaper, freshExam, type ExamSession } from './exam-session.ts';
 import { unlockAudio } from './media.ts';
-import { paperFor, skills, type LevelCheckTest, type StageExamTest } from './models.ts';
+import { paperFor, scoredItems, string, type LevelCheckTest, type StageExamTest } from './models.ts';
+import { countTaskAnswered, paperQuestionCount } from './objective.ts';
 import { PaperRunner, type PaperEnd } from './paper-runner.tsx';
+import { ResultScreen } from './result-screen.tsx';
 import { ExamRun, LevelRun, recoverExam, type RunServices } from './run.ts';
-import { placementStage } from './store.ts';
+import { StartScreen } from './start-screen.tsx';
+import type { SkillOutcome } from './store.ts';
 import type { MediaServices } from './use-media.ts';
-import { copy, levelName, skillNames } from './wording.ts';
+import { copy, skillNames } from './wording.ts';
 
 interface FlowProps {
   readonly services: RunServices;
@@ -29,125 +34,69 @@ function openAudio(skill: CheckSkill, audio: MediaServices) {
   return skill === 'listening' || skill === 'speaking' ? unlockAudio(audio.clipPlayer) : undefined;
 }
 
-function StorageStatus({ failed }: { readonly failed: boolean }) {
-  return failed ? <p role="alert">{copy.storageError}</p> : null;
-}
-
 export function LevelFlow({ test, services, audio, navigator, picture, soundClip, storageError }: FlowProps & { readonly test: LevelCheckTest }) {
   const [view, setView] = useState<PlacementView>({ screen: 'start' });
+  // The skills taken in this visit, and whether the start page is in "take a skill again" mode.
+  const [outcomes, setOutcomes] = useState<ReadonlyMap<CheckSkill, SkillOutcome>>(new Map());
+  const [retakeMode, setRetakeMode] = useState(false);
   const startScreen = () => { setView({ screen: 'start' }); };
   const resultsScreen = () => { setView({ screen: 'results' }); };
   const { store } = services;
   const results = store.results();
-  const stage = placementStage(results);
   function open(skill: CheckSkill) {
     setView({ screen: 'paper', run: new LevelRun(test, paperFor(test, skill), services), unlock: openAudio(skill, audio) });
   }
   if (view.screen === 'paper') {
     return <PaperRunner run={view.run} media={audio} picture={picture} soundClip={soundClip} unlock={view.unlock} storageError={storageError}
-      exit={startScreen} finish={(end) => { setView({ screen: 'end', skill: view.run.paper.skill, end }); }} />;
+      exit={startScreen} finish={(end) => {
+        const { outcome } = end;
+        if (outcome !== undefined) setOutcomes((known) => new Map(known).set(view.run.paper.skill, outcome));
+        setView({ screen: 'end', skill: view.run.paper.skill, end });
+      }} />;
   }
   if (view.screen === 'end') {
-    const { end, skill } = view;
-    const next = skills.find((entry) => !results.has(entry));
+    const { skill, end } = view;
+    const lower = skillNames[skill].toLowerCase();
+    const allDone = results.size === 4;
+    const next = (['reading', 'listening', 'writing', 'speaking'] as const).find((entry) => !results.has(entry));
+    const early = end.stoppedEarly;
+    const extra = skill === 'writing' ? (allDone ? copy.writingSavedAllDoneBody : copy.writingSavedWaitBody)
+      : skill === 'speaking' ? (allDone ? copy.speakingSavedAllDoneBody : copy.speakingSavedWaitBody)
+      : allDone ? copy.answersInAllDoneBody : copy.answersInWaitBody;
     return (
-      <CheckFrame title={copy.paperComplete(skillNames[skill])} back={startScreen}>
-        <StorageStatus failed={storageError} />
-        {end.timedOut ? <p>{copy.timedOut}</p> : end.stoppedEarly ? <p>{copy.stoppedEarly}</p> : null}
-        {end.outcome === undefined ? null : (
-          <div className="check-card">
-            <p>{levelName(end.outcome.kept.level)} · {end.outcome.kept.points}/250</p>
-            {end.outcome.kept !== end.outcome.attempt ? <p>{copy.kept}</p> : null}
-          </div>
-        )}
-        <Primary label={next === undefined ? copy.seeLevel : copy.startPaper(skillNames[next])}
-          onPress={next === undefined ? resultsScreen : () => { open(next); }} />
-        <Outline label={copy.back} onPress={startScreen} />
-      </CheckFrame>
+      <CheckPage>
+        {storageError ? <p role="alert" className="noche-type-body-small check-error">{copy.storageError}</p> : null}
+        <SkillEndView title={early ? copy.enoughSkillTitle(lower) : copy.allSkillTitle(lower)}
+          body={early ? copy.stoppedEarlyBody : copy.finishedAllBody} extra={extra}
+          primaryLabel={allDone || next === undefined ? copy.seeYourLevel : copy.nextSkill(skillNames[next].toLowerCase())}
+          onPrimary={allDone || next === undefined ? resultsScreen : () => { open(next); }} onLeave={startScreen} />
+      </CheckPage>
     );
   }
   if (view.screen === 'results') {
-    return (
-      <CheckFrame title={copy.seeResults} back={startScreen}>
-        <StorageStatus failed={storageError} />
-        <div className="check-grid">
-          {skills.map((skill) => {
-            const result = results.get(skill);
-            return (
-              <section className="check-card" key={skill}>
-                <h2>{skillNames[skill]}</h2>
-                <p>{result === undefined ? copy.notStarted : copy.skillResult(levelName(result.level), result.points)}</p>
-                {result === undefined ? null : <meter min={0} max={250} value={result.points} aria-label={skillNames[skill]} />}
-                <Outline label={result === undefined ? copy.start : copy.retake} onPress={() => { open(skill); }} />
-              </section>
-            );
-          })}
-        </div>
-        {stage === null ? null : <h2>{copy.stage(levelName(stage))}</h2>}
-        <Primary label={copy.startLearning} onPress={() => { navigator.go({ type: 'tabRoute', tab: 'map' }); }} />
-      </CheckFrame>
-    );
+    const presumed = [...outcomes.values()].some((outcome) => outcome.placed > 0);
+    return <ResultScreen store={store} outcomes={outcomes} presumed={presumed} storageError={storageError}
+      onBack={() => { setRetakeMode(false); startScreen(); }}
+      onRetake={() => { setRetakeMode(true); startScreen(); }}
+      onStartLearning={() => { navigator.go({ type: 'tabRoute', tab: 'map' }); }} />;
   }
-  return (
-    <CheckFrame title={copy.level} back={() => { navigator.back(); }}>
-      <StorageStatus failed={storageError} />
-      <p>{copy.levelIntro(services.language.englishName)}</p>
-      <div className="check-grid">
-        {skills.map((skill) => {
-          const paper = paperFor(test, skill);
-          const result = results.get(skill);
-          const saved = store.inProgress(skill);
-          const resumed = saved?.testId === test.id && saved.taskIndex < paper.tasks.length;
-          return (
-            <section className="check-card" key={skill}>
-              <h2>{skillNames[skill]}</h2>
-              <p className="check-muted">{copy.paperMeta(paper.tasks.length, Math.ceil(paper.timeLimitSeconds / 60))}</p>
-              {result === undefined ? null : <p>{levelName(result.level)} · {result.points}/250</p>}
-              {resumed ? <p>{copy.task(saved.taskIndex + 1, paper.tasks.length)}</p> : null}
-              <Outline label={resumed ? copy.resumePaper(skillNames[skill]) : result === undefined ?
-                copy.startPaper(skillNames[skill]) : copy.retakeSkill(skillNames[skill])}
-                onPress={() => { open(skill); }} />
-            </section>
-          );
-        })}
-      </div>
-      {results.size > 0 ? <Primary label={copy.seeLevel} onPress={resultsScreen} /> : null}
-    </CheckFrame>
-  );
+  return <StartScreen test={test} languageName={services.language.englishName} store={store} retakeMode={retakeMode}
+    storageError={storageError} onBack={() => { navigator.back(); }} onStartSkill={open} onOpenResults={resultsScreen} />;
 }
 
 type ExamView =
   | { readonly screen: 'start' | 'result' }
   | { readonly screen: 'paper'; readonly run: ExamRun; readonly unlock: Promise<boolean> | undefined }
-  | { readonly screen: 'end'; readonly skill: CheckSkill; readonly timedOut: boolean };
+  | { readonly screen: 'end'; readonly skill: CheckSkill; readonly timedOut: boolean; readonly answered: number; readonly total: number; readonly minutes: number };
 
-function ExamResult({ result, back, navigator, retake }: {
-  readonly result: StageExamResult; readonly back: () => void; readonly navigator: AppNavigator; readonly retake: string | null;
-}) {
-  const passed = examPassed(result);
-  return (
-    <CheckFrame title={passed ? copy.pass : copy.fail} back={back}>
-      <p>{copy.passingRule}</p>
-      <div className="check-grid">
-        {([
-          [copy.readingWriting, result.reading, result.writing],
-          [copy.listeningSpeaking, result.listening, result.speaking],
-        ] as const).map(([group, first, second]) => (
-          <section className="check-card" key={group}>
-            <h2>{group}</h2>
-            <p>{first.points + second.points}/50</p>
-            <dl>
-              <dt>{skillNames[first.skill]}</dt><dd>{first.points}/25</dd>
-              <dt>{skillNames[second.skill]}</dt><dd>{second.points}/25</dd>
-            </dl>
-          </section>
-        ))}
-      </div>
-      {passed ? <p>{copy.openedA2}</p> : retake === null ? null : <p>{retake}</p>}
-      {passed ? <Primary label={copy.startLearning} onPress={() => { navigator.go({ type: 'tabRoute', tab: 'map' }); }} /> :
-        <Primary label={copy.back} onPress={back} />}
-    </CheckFrame>
-  );
+function paperCounts(run: ExamRun): { readonly answered: number; readonly total: number } {
+  const { paper } = run;
+  const answers = run.state.answers;
+  if (paper.skill === 'reading' || paper.skill === 'listening') {
+    return { answered: paper.tasks.reduce((sum, task) => sum + countTaskAnswered(task, answers), 0), total: paperQuestionCount(paper) };
+  }
+  const items = paper.tasks.flatMap((task) => scoredItems(task));
+  return { answered: items.filter((item) => string(answers[item.id]).trim() !== '').length, total: items.length };
 }
 
 export function StageFlow({ test, services, audio, navigator, picture, soundClip, storageError }: FlowProps & { readonly test: StageExamTest }) {
@@ -165,7 +114,6 @@ export function StageFlow({ test, services, audio, navigator, picture, soundClip
   const next = session === null ? undefined : currentPaper(session);
   const retakeAt = store.retakeAt(test.stage);
   const days = retakeAt === null ? 0 : Math.max(0, Math.ceil((retakeAt - services.clock.nowMs()) / 86400000));
-  const retake = days === 0 ? null : copy.retakeAfter(days);
 
   function open() {
     if (session === null || next === undefined || days > 0 || (latest !== null && examPassed(latest))) return;
@@ -178,46 +126,26 @@ export function StageFlow({ test, services, audio, navigator, picture, soundClip
       finish={({ timedOut }) => {
         setSession(run.session);
         if (run.result !== undefined) setOutcome(run.result);
-        setView({ screen: 'end', skill: run.paper.skill, timedOut });
+        const { answered, total } = paperCounts(run);
+        setView({ screen: 'end', skill: run.paper.skill, timedOut, answered, total, minutes: Math.round(run.paper.timeLimitSeconds / 60) });
       }} />;
   }
   const result = latest !== null && examPassed(latest) ? latest : outcome ?? latest;
-  if (view.screen === 'result' && result !== null) return <ExamResult result={result} back={startScreen} navigator={navigator} retake={retake} />;
+  if (view.screen === 'result' && result !== null) {
+    return <ExamResultScreen result={result} navigator={navigator} onBackToExam={startScreen}
+      retakeAtMs={retakeAt} nowMs={services.clock.nowMs()} />;
+  }
   if (view.screen === 'end') {
     return (
-      <CheckFrame title={copy.paperComplete(skillNames[view.skill])} back={startScreen}>
-        <StorageStatus failed={storageError} />
-        {view.timedOut ? <p>{copy.timedOut}</p> : null}
-        <Primary label={next === undefined ? copy.seeResults : copy.startPaper(skillNames[next])}
-          onPress={next === undefined ? resultScreen : open} />
-        {next === undefined ? null : <Outline label={copy.leave} onPress={startScreen} />}
-      </CheckFrame>
+      <CheckPage>
+        {storageError ? <p role="alert" className="noche-type-body-small check-error">{copy.storageError}</p> : null}
+        <ExamPaperEnd skill={view.skill} timedOut={view.timedOut} minutes={view.minutes} answered={view.answered} total={view.total}
+          next={next} onNext={next === undefined ? resultScreen : open} onLeave={startScreen} />
+      </CheckPage>
     );
   }
-  const openSkill = next === undefined ? null : skillNames[next];
   const previous = session === null || next === undefined ? null : examPaper(session, next);
   const resumed = previous?.startedAtMs !== undefined || previous?.prepStartedAtMs !== undefined;
-  return (
-    <CheckFrame title={copy.exam} back={() => { navigator.back(); }}>
-      <StorageStatus failed={storageError} />
-      <p>{copy.examIntro}</p>
-      <p className="check-muted">{copy.passingRule}</p>
-      <div className="check-grid">
-        {skills.map((skill) => {
-          const paper = paperFor(test, skill);
-          return (
-            <section key={skill} className="check-card">
-              <h2>{skillNames[skill]}</h2>
-              <p>{copy.paperMeta(paper.tasks.length, Math.ceil(paper.timeLimitSeconds / 60))}</p>
-            </section>
-          );
-        })}
-      </div>
-      {retake === null ? null : <p>{retake}</p>}
-      {openSkill === null || days > 0 || (latest !== null && examPassed(latest)) ? null : (
-        <Primary label={resumed ? copy.resumePaper(openSkill) : copy.startPaper(openSkill)} onPress={open} />
-      )}
-      {latest === null ? null : <Outline label={copy.seeResults} onPress={resultScreen} />}
-    </CheckFrame>
-  );
+  return <ExamEntrance test={test} session={session} latest={latest} days={days} resumed={resumed} next={next}
+    storageError={storageError} onBack={() => { navigator.back(); }} onStart={open} onSeeResult={resultScreen} />;
 }

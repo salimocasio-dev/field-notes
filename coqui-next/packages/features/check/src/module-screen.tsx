@@ -4,12 +4,12 @@ import {
   useLanguage, useProgressStore, useRng, useSpeechListener, useStorageSpace, useTownPack,
 } from '@coqui/wiring';
 import { useMemo, useState } from 'react';
-import { CheckFrame } from './components.tsx';
+import { UnavailablePage } from './chrome.tsx';
 import { LevelFlow, StageFlow } from './flows.tsx';
 import type { CheckModuleOptions, CheckRoute } from './index.ts';
 import { parseCheckTest, type CheckTest } from './models.ts';
 import { CheckStore } from './store.ts';
-import { copy } from './wording.ts';
+import { copy, examCopy } from './wording.ts';
 
 function readTest(input: unknown): CheckTest | null {
   try { return parseCheckTest(input); } catch { return null; }
@@ -64,6 +64,8 @@ export function makeCheckScreen(options: CheckModuleOptions) {
     if (route.type === 'levelCheckRoute' && level?.kind === 'levelCheck' && level.languageCode === language.code) {
       return <LevelFlow key={`${level.id}-${String(progressIdentity(progress))}`} {...common} test={level} soundClip={options.levelSoundTestClipId} />;
     }
-    return <CheckFrame title={isExam ? copy.exam : copy.level} back={() => { navigator.back(); }}><p>{copy.unavailable}</p></CheckFrame>;
+    const stage = isExam ? route.stage.toUpperCase() : '';
+    return <UnavailablePage title={isExam ? examCopy.title(stage) : copy.levelCheckTitle}
+      message={isExam ? examCopy.notReady(stage) : copy.testNotReady} back={() => { navigator.back(); }} />;
   };
 }

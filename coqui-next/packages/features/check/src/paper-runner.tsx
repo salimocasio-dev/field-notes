@@ -1,7 +1,9 @@
 import { SpeechFinalizer } from './speech-finalizer.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Key } from 'react';
-import { CheckFrame, Confirm, Primary, TimerLabel, type Confirmation, type PictureResolver } from './components.tsx';
+import { NocheIcon } from '@coqui/ui';
+import { PinnedLinkFooter, RunnerScaffold, ScrollFooterLayout } from './chrome.tsx';
+import { Card, ConfirmSheet, CourseText, tx, type Confirmation, type PictureResolver } from './components.tsx';
 import { ExamPreparation, ExamSpeaking, PlacementSpeaking } from './speaking-runner.tsx';
 import { ObjectiveRunner } from './objective-runner.tsx';
 import { WritingRunner } from './writing-runner.tsx';
@@ -13,7 +15,7 @@ import type { PaperContext } from './paper-context.ts';
 import { remainingMs, type AssessmentRun } from './run.ts';
 import type { SkillOutcome } from './store.ts';
 import type { MediaServices } from './use-media.ts';
-import { copy, skillNames } from './wording.ts';
+import { copy, examCopy, skillNames, timeText } from './wording.ts';
 
 export interface PaperEnd {
   readonly timedOut: boolean;
@@ -100,7 +102,7 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
   const state = run.state;
   const taskIndex = Math.min(state.taskIndex, run.paper.tasks.length - 1);
   const task = run.paper.tasks[taskIndex];
-  const title = skillNames[run.paper.skill];
+  const name = skillNames[run.paper.skill];
 
   function nextTask() {
     if (task === undefined || !live()) return;
@@ -126,8 +128,11 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
   }
   function askLeave() {
     if (phase === 'mic' || phase === 'sound') { leave(); return; }
-    setConfirmation({ title: copy.leaveQuestion, body: run.mode === 'exam' ? copy.saveExam : copy.saveLevel,
-      label: copy.leave, confirm: leave });
+    const lower = skillNames[run.paper.skill].toLowerCase();
+    setConfirmation(run.mode === 'exam'
+      ? { title: examCopy.leaveTitle, body: examCopy.leaveBody, label: examCopy.leave, confirm: leave, keep: copy.keepGoing, keepFirst: true }
+      : { title: copy.leaveSkillTitle(lower), body: copy.leaveSkillBody, label: copy.leaveForNow, confirm: leave,
+        keep: copy.keepGoing, keepFirst: true });
   }
 
   const ctx: PaperContext = {
@@ -141,6 +146,7 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
     nextTask,
     finish: () => { if (live()) finishPaper(false); },
     confirm: setConfirmation,
+    leave: askLeave,
     micFailed: () => {
       if (!live()) return;
       if (run.mode === 'level') run.pause();
@@ -149,33 +155,50 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
   };
   const preparing = phase === 'run' && run.mode === 'exam' && speaking && state.prepStartedAtMs !== undefined && state.startedAtMs === undefined;
   const key: Key = task?.id ?? run.paper.id;
+  const skillUpper = run.mode === 'exam' ? examCopy.skillUpper(run.test.stage, name) : name.toUpperCase();
+  const started = phase === 'run' && state.startedAtMs !== undefined;
+  const subtitle = phase === 'sound' ? (speaking ? copy.speakingTestSubtitle : copy.soundTest)
+    : phase === 'mic' ? copy.speakingTestSubtitle
+    : copy.taskOf(taskIndex + 1, run.paper.tasks.length);
+  const clock = timeText(started ? remainingMs(run) : run.paper.timeLimitSeconds * 1000);
   return (
-    <CheckFrame title={title} back={askLeave} detail={phase === 'run' && state.startedAtMs !== undefined ?
-      <TimerLabel label={copy.time} ms={remainingMs(run)} /> : null}>
-      {storageError ? <p role="alert">{copy.storageError}</p> : null}
-      {phase === 'sound' ? <SoundGate services={media} unlock={unlock} clip={soundClip} speaking={speaking} ready={() => {
+    <RunnerScaffold skillUpper={skillUpper} subtitle={subtitle} clock={clock} total={run.paper.tasks.length}
+      current={phase === 'sound' || phase === 'mic' ? 0 : taskIndex + 1} onClose={askLeave}>
+      {storageError ? <p role="alert" className={tx('bodySmall', 'check-error')}>{copy.storageError}</p> : null}
+      {phase === 'sound' ? <SoundGate services={media} unlock={unlock} clip={soundClip} speaking={speaking} leave={leave} ready={() => {
         setAudioReady(unlockAudio(media.clipPlayer));
         setPhase(speaking ? 'mic' : 'run');
       }} /> : null}
-      {phase === 'mic' ? <MicGate services={media} locale={ctx.language.recognitionLocale} ready={() => {
+      {phase === 'mic' ? <MicGate services={media} exam={run.mode === 'exam'} locale={ctx.language.recognitionLocale} leave={leave} ready={() => {
         setAudioReady(unlockAudio(media.clipPlayer));
         setPhase('run');
       }} /> : null}
       {phase === 'jump' ? (
-        <section className="check-card">
-          <h2>{copy.taskFinished(taskIndex)}</h2>
-          <Primary label={copy.startTask(taskIndex + 1)} onPress={() => { setPhase('run'); }} />
-        </section>
+        <ScrollFooterLayout padding={[28, 16, 16]} start
+          footer={<PinnedLinkFooter primaryLabel={copy.startTask(taskIndex + 1)} onPrimary={() => { setPhase('run'); }}
+            quietLabel={copy.leaveForNow} onQuiet={askLeave} />}>
+          <div className="check-jump-head">
+            <span className="check-jump-head__disc"><NocheIcon icon="check" size={20} /></span>
+            <p className={tx('rowTitle', 'check-jump-head__text')}>{copy.taskFinished(taskIndex)}</p>
+          </div>
+          <Card className="check-jump-card">
+            <p className={tx('label', 'check-label-text')}>{copy.nextEyebrow.toUpperCase()}</p>
+            <h2 className={tx('placeTitle')}>{copy.taskOf(taskIndex + 1, run.paper.tasks.length)}</h2>
+            {task === undefined ? null : <CourseText as="p" course={ctx.language} type="lessonPrompt">{task.instructions}</CourseText>}
+            {task === undefined || task.title === '' ? null : (
+              <CourseText as="p" course={ctx.language} type="bodySmall" className="check-label-text">
+                {`${task.title}. ${copy.cantComeBackToTask(taskIndex)}`}
+              </CourseText>
+            )}
+          </Card>
+        </ScrollFooterLayout>
       ) : null}
       {phase === 'run' && task !== undefined && (state.startedAtMs !== undefined || preparing) ? (
-        <>
-          <p className="check-muted">{copy.task(taskIndex + 1, run.paper.tasks.length)}</p>
-          {preparing ? <ExamPreparation ctx={ctx} /> : speaking ? (
-            run.mode === 'exam' ? <ExamSpeaking key={key} task={task} ctx={ctx} /> : <PlacementSpeaking key={key} task={task} ctx={ctx} />
-          ) : writing ? <WritingRunner key={key} task={task} ctx={ctx} /> : <ObjectiveRunner key={key} task={task} ctx={ctx} />}
-        </>
+        preparing ? <ExamPreparation ctx={ctx} /> : speaking ? (
+          run.mode === 'exam' ? <ExamSpeaking key={key} task={task} ctx={ctx} /> : <PlacementSpeaking key={key} task={task} ctx={ctx} />
+        ) : writing ? <WritingRunner key={key} task={task} ctx={ctx} /> : <ObjectiveRunner key={key} task={task} ctx={ctx} />
       ) : null}
-      {confirmation === undefined ? null : <Confirm request={confirmation} close={() => { setConfirmation(undefined); }} />}
-    </CheckFrame>
+      <ConfirmSheet request={confirmation} close={() => { setConfirmation(undefined); }} />
+    </RunnerScaffold>
   );
 }

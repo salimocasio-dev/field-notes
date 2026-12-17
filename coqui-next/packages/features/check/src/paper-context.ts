@@ -19,4 +19,5 @@ export interface PaperContext {
   readonly nextTask: () => void;
   readonly confirm: (request: Confirmation) => void;
   readonly micFailed: () => void;
+  readonly leave: () => void;
 }

@@ -1,9 +1,17 @@
 import type { Language } from '@coqui/contracts';
-import { CourseText as NocheCourseText, NocheNextButton, NocheOutlineButton, NocheRoot, NocheScreen } from '@coqui/ui';
-import { useLayoutEffect, useRef, type ComponentProps, type ReactNode } from 'react';
-import type { CheckPassage } from './models.ts';
-import { copy, timeText } from './wording.ts';
+import {
+  CourseText as NocheCourseText, NocheIcon, NocheNextButton, NocheOutlineButton, NocheSheet, typeClass,
+  type NocheIconData, type NocheIconName, type NocheTypeName,
+} from '@coqui/ui';
+import { type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { checkIcons } from './icons.ts';
+import { copy, examCopy } from './wording.ts';
 import './check.css';
+
+/** The type class of a Noche text style. */
+export function tx(name: NocheTypeName, ...extra: (string | false | undefined)[]): string {
+  return [typeClass(name), ...extra].filter(Boolean).join(' ');
+}
 
 export function CourseText({ course, ...props }: Omit<ComponentProps<typeof NocheCourseText>, 'course'> & { readonly course: Language }) {
   return <NocheCourseText {...props} course={{ lang: course.code, dir: course.direction, script: course.script }} />;
@@ -11,104 +19,138 @@ export function CourseText({ course, ...props }: Omit<ComponentProps<typeof Noch
 
 export type PictureResolver = (path: string) => string | null | undefined;
 
-export function CheckFrame({ title, detail, back, children }: {
-  readonly title: string; readonly detail?: ReactNode; readonly back?: () => void; readonly children: ReactNode;
+/** The one next action of a screen (orange when it is granted). 56 high, as the Flutter primary button. */
+export function Primary({ label, onPress }: { readonly label: string; readonly onPress?: (() => void) | undefined }) {
+  return <NocheNextButton label={label} small onPress={onPress} />;
+}
+export { NocheOutlineButton as Outline };
+
+/** A word picture, or its placeholder when the file is not there. */
+export function Picture({ path, resolve, description, size = 64 }: {
+  readonly path: string; readonly resolve: PictureResolver; readonly description?: string | undefined; readonly size?: number;
 }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => { heading.current?.focus(); }, [title]);
+  const src = resolve(path.trim());
+  const style = { '--check-picture': `${String(size)}px` } as CSSProperties;
+  return src == null || src === '' ? (
+    <span className={tx('bodySmall', 'check-picture check-picture--missing')} style={style} role="img"
+      aria-label={description ?? copy.comingSoon}>{examCopy.pictureNotLoaded}</span>
+  ) : <img className="check-picture" style={style} src={src} alt={description ?? ''} />;
+}
+
+export function Chevron({ size = 18 }: { readonly size?: number }) {
+  return <NocheIcon icon={checkIcons.chevronForward} size={size} />;
+}
+export function Icon({ icon, size = 24 }: { readonly icon: NocheIconName | NocheIconData; readonly size?: number }) {
+  return <NocheIcon icon={icon} size={size} />;
+}
+
+/** A small label above content, in capitals. */
+export function SectionLabel({ children }: { readonly children: ReactNode }) {
+  return <p className={tx('label', 'check-section-label')}>{children}</p>;
+}
+
+/** The panel card of the Noche boards: standard, or the highlighted next-coloured border. */
+export function Card({ children, highlight = false, className }: {
+  readonly children: ReactNode; readonly highlight?: boolean; readonly className?: string;
+}) {
+  return <div className={['check-card', highlight && 'check-card--highlight', className].filter(Boolean).join(' ')}>{children}</div>;
+}
+
+/** A dot list line. */
+export function BulletLine({ children }: { readonly children: ReactNode }) {
   return (
-    <NocheRoot>
-      <NocheScreen className="check-screen">
-        <header className="check-header">
-          {back === undefined ? null : <NocheOutlineButton label={copy.back} onPress={back} expand={false} />}
-          <h1 ref={heading} tabIndex={-1} className="noche-type-page-title">{title}</h1>
-          {detail}
-        </header>
-        <div className="check-body">{children}</div>
-      </NocheScreen>
-    </NocheRoot>
+    <p className={tx('bodyLarge', 'check-bullet')}>
+      <span className="check-bullet__dot" aria-hidden="true" />
+      <span>{children}</span>
+    </p>
   );
 }
 
-export function TimerLabel({ label, ms }: { readonly label: string; readonly ms: number }) {
-  return <span className="check-clock" role="timer" aria-label={label}><span>{label}</span> {timeText(ms)}</span>;
-}
-
-export function Picture({ path, resolve, description = copy.picture }: {
-  readonly path: string; readonly resolve: PictureResolver; readonly description?: string;
-}) {
-  const src = resolve(path);
-  return src == null || src === '' ? <span role="img" aria-label={description}>{copy.pictureUnavailable}</span> :
-    <img className="check-picture" src={src} alt={description} />;
-}
-
-export function PassageView({ passage, language, resolve, points, body }: {
-  readonly passage: CheckPassage; readonly language: Language; readonly resolve: PictureResolver;
-  readonly points?: readonly string[] | undefined;
-  readonly body?: ReactNode;
-}) {
-  const visiblePoints = points ?? passage.points;
+/** Five bars that move while `active`, and sit still otherwise or when motion is reduced. */
+export function AudioBars({ active, scale = 1 }: { readonly active: boolean; readonly scale?: number }) {
+  const style = { '--check-bars-scale': String(scale) } as CSSProperties;
   return (
-    <article className="check-passage">
-      {passage.title === undefined ? null : <CourseText as="h3" course={language}>{passage.title}</CourseText>}
-      {passage.picture === undefined ? null : <Picture path={passage.picture} resolve={resolve} />}
-      {body ?? (passage.text === undefined ? null : <CourseText as="p" course={language}>{passage.text}</CourseText>)}
-      {visiblePoints.length === 0 ? null : (
-        <ul>{visiblePoints.map((point, index) => <li key={index}><CourseText course={language}>{point}</CourseText></li>)}</ul>
-      )}
-    </article>
+    <span className="check-bars" data-active={active} style={style} aria-hidden="true">
+      {[0, 1, 2, 3, 4].map((index) => <span key={index} style={{ '--check-bar-index': String(index) } as CSSProperties} />)}
+    </span>
   );
 }
 
-export function Choice({ children, selected, disabled = false, onPress }: {
-  readonly children: ReactNode; readonly selected: boolean; readonly disabled?: boolean; readonly onPress: () => void;
+export function ProgressBar({ value, tone = 'listening', track = 'chip' }: {
+  readonly value: number; readonly tone?: 'listening' | 'other'; readonly track?: 'chip' | 'ground';
+}) {
+  const style = { '--check-fill': `${String(Math.round(Math.min(1, Math.max(0, value)) * 1000) / 10)}%` } as CSSProperties;
+  return <div className="check-progress" data-tone={tone} data-track={track} style={style} aria-hidden="true"><span /></div>;
+}
+
+/** The round letter of an option. */
+export function LetterBadge({ letter, selected, small = false }: {
+  readonly letter: string; readonly selected: boolean; readonly small?: boolean;
+}) {
+  return <span className={tx('bodySmall', 'check-letter', selected && 'check-letter--selected', small && 'check-letter--small')}
+    aria-hidden="true">{letter}</span>;
+}
+
+/** The displayed letter of the option at `index`. */
+export function letterFor(index: number, uppercase: boolean): string {
+  return index >= 0 && index < 26 ? String.fromCharCode((uppercase ? 65 : 97) + index) : String(index + 1);
+}
+
+/** Tabs in a rounded track: one is selected. */
+export function Segmented<T extends string | number>({ label, options, selected, onChange }: {
+  readonly label?: string | undefined;
+  readonly options: readonly { readonly value: T; readonly label: string }[];
+  readonly selected: T;
+  readonly onChange: (value: T) => void;
 }) {
   return (
-    <button className="check-choice" type="button" aria-pressed={selected} disabled={disabled} onClick={onPress}>
-      {children}
-    </button>
+    <div className="check-segmented" role="tablist" aria-label={label}>
+      {options.map((option) => (
+        <button key={String(option.value)} type="button" role="tab" aria-selected={option.value === selected}
+          className={tx(option.value === selected ? 'buttonStrong' : 'button', 'check-segmented__tab')}
+          onClick={() => { onChange(option.value); }}>{option.label}</button>
+      ))}
+    </div>
   );
 }
 
 export interface Confirmation {
   readonly title: string;
   readonly body: string;
+  /** The label of the button that does the thing. */
   readonly label: string;
   readonly confirm: () => void;
+  /** The label of the button that goes back to the work. */
+  readonly keep: string;
+  /** Leaving: the keep button is the first and orange one, and the thing is the second. */
+  readonly keepFirst?: boolean;
 }
-export function Confirm({ request, close }: { readonly request: Confirmation; readonly close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const element = dialog.current;
-    if (typeof element?.showModal === 'function') element.showModal();
-    else element?.setAttribute('open', '');
-    return () => { if (typeof element?.close === 'function') element.close(); };
-  }, []);
+
+/** The two-button confirmation sheet of a runner. */
+export function ConfirmSheet({ request, close }: { readonly request: Confirmation | undefined; readonly close: () => void }) {
+  if (request === undefined) return null;
+  const doit = () => { close(); request.confirm(); };
+  const keep = () => { close(); };
+  const first = request.keepFirst === true;
   return (
-    <dialog ref={dialog} className="check-dialog" aria-label={request.title}
-      onCancel={(event) => { event.preventDefault(); close(); }}>
-      <h2>{request.title}</h2>
-      <p>{request.body}</p>
-      <NocheOutlineButton label={copy.keepWorking} onPress={close} />
-      <button className="check-choice" type="button" onClick={() => { close(); request.confirm(); }}>{request.label}</button>
-    </dialog>
+    <NocheSheet open title={request.title} onClose={close}>
+      <div className="check-sheet">
+        <p className={tx('bodyLarge')}>{request.body}</p>
+        <Primary label={first ? request.keep : request.label} onPress={first ? keep : doit} />
+        <NocheOutlineButton label={first ? request.label : request.keep} onPress={first ? doit : keep} />
+      </div>
+    </NocheSheet>
   );
 }
 
-export function CardChoices({ cards, selection, choose, language, resolve }: {
-  readonly cards: readonly CheckPassage[]; readonly selection: string | undefined;
-  readonly choose: (id: string) => void; readonly language: Language; readonly resolve: PictureResolver;
-}) {
+/** The sheet of a skill that has no test yet. */
+export function NoticeSheet({ title, body, close }: { readonly title: string; readonly body: string; readonly close: () => void }) {
   return (
-    <div className="check-options" role="group" aria-label={copy.chooseCard}>
-      {cards.map((card, i) => (
-        <section key={card.id} className="check-card">
-          <PassageView passage={card} language={language} resolve={resolve} />
-          <Choice selected={card.id === selection} onPress={() => { choose(card.id); }}>{copy.option(i + 1)}</Choice>
-        </section>
-      ))}
-    </div>
+    <NocheSheet open title={title} onClose={close}>
+      <div className="check-sheet">
+        <p className={tx('bodyLarge', 'check-label-text')}>{body}</p>
+        <Primary label={copy.gotIt} onPress={close} />
+      </div>
+    </NocheSheet>
   );
 }
-
-export { NocheNextButton as Primary, NocheOutlineButton as Outline };
