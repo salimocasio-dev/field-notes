@@ -207,6 +207,14 @@ importers:
 
   packages/core/world: {}
 
+  packages/features/profile: {}
+
+  packages/features/speaking: {}
+
+  packages/features/video: {}
+
+  packages/features/words: {}
+
   packages/rendering/town-stage: {}
 
   services/caption-proxy: {}

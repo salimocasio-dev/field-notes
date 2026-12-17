@@ -1,7 +1,11 @@
 // Owned by lane `next-workspace` (CODEOWNERS-locked).
 // Story #1575 adds the deeper adversarial checkers; this file is the baseline.
 import js from "@eslint/js";
+import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+import process from "node:process";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "eslint/config";
 import tseslint from "typescript-eslint";
 
@@ -36,6 +40,54 @@ const packageRoot = (rel) => {
     return seg.slice(0, 2).join("/");
   return "";
 };
+
+// `pnpm run check:lint` calls this. It lints one workspace package per fresh ESLint process so typed
+// linting never holds every package's TypeScript program in one heap (a single `eslint .` ran out of
+// memory on CI, #1696). ESLint itself reads only the default export.
+export async function lintWorkspace() {
+  const root = import.meta.dirname;
+  const { ESLint } = await import("eslint");
+  const eslint = new ESLint({ cwd: root });
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      if (entry.name === "node_modules" || entry.name === ".git") continue;
+      const rel = dir ? `${dir}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(rel);
+      else if (entry.isFile() && /\.(?:js|mjs|cjs|jsx|ts|mts|cts|tsx)$/.test(entry.name)) found.push(rel);
+    }
+  };
+  walk("");
+  const groups = new Map();
+  let eligible = 0;
+  for (const rel of found) {
+    if (await eslint.isPathIgnored(rel)) continue;
+    eligible += 1;
+    const key = packageRoot(rel);
+    groups.set(key, [...(groups.get(key) ?? []), rel]);
+  }
+  const eslintPkg = fileURLToPath(import.meta.resolve("eslint/package.json"));
+  const { bin } = JSON.parse(readFileSync(eslintPkg, "utf8"));
+  const eslintBin = path.join(path.dirname(eslintPkg), typeof bin === "string" ? bin : bin.eslint);
+  const failed = [];
+  let total = 0;
+  for (const key of [...groups.keys()].sort()) {
+    const files = groups.get(key);
+    const name = key || "(root)";
+    total += files.length;
+    process.stdout.write(`check:lint: ${name} (${files.length} files)\n`);
+    const run = spawnSync(process.execPath, [eslintBin, "--max-warnings=0", "--", ...files], {
+      cwd: root,
+      stdio: "inherit",
+      env: process.env,
+    });
+    if (run.status !== 0 || run.error) failed.push(name);
+  }
+  process.stdout.write(
+    `check:lint: ${groups.size} partitions, ${total} files, failed: ${failed.join(", ") || "none"}\n`,
+  );
+  if (failed.length > 0 || total === 0 || total !== eligible) process.exitCode = 1;
+}
 
 // The one import rule: static specifiers only, and the package boundaries of the workspace.
 const importBoundaries = {
