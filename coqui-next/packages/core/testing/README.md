@@ -26,3 +26,35 @@ await played; // true
 
 The default package export is blocked. The workspace-wide production import
 check is tracked in `coqui/requests/1581-next-testing-needs-next-guardrails-production-imports.md`.
+
+## Quest Factory playtesting
+
+Pass QF06 compile options, typed QF05 rooms, decoded navcat meshes keyed by each
+room's `navmesh.path`, and a fresh learner progress adapter for each session.
+
+```ts
+import {
+  createQuestHarness, fuzzQuest, playQuest, QUEST_FUZZ_COMMANDS,
+} from '@coqui/testing';
+
+const harness = createQuestHarness({ ...compileInput, rooms, navmeshes, createProgress });
+const { checkpoints } = playQuest(harness);
+const first = checkpoints.at(0);
+if (first) playQuest(harness, { session: harness.createSession(JSON.stringify(first)) });
+
+fuzzQuest(harness, { seed: 1767, numRuns: 256, requiredCommands: QUEST_FUZZ_COMMANDS });
+```
+
+The bot walks baked corridors in fixed distance and time steps. Every step
+checkpoint is taken at its trigger position before the trigger fires. For a
+room entry or door trigger, this is the source side of the crossing.
+A version-1 checkpoint carries the serialized QF06 world (including its RNG
+and dialogue state), virtual time, player pose and spawn, step prompt and
+target, and separate learner progress JSON from the injected adapter. Restore
+against the same quest definitions, room data and movement options.
+
+Set `requiredCommands` to the commands your chapter can exercise. A
+`QuestFuzzFailure` carries fast-check's seed, property path, command path,
+and the applied command trace after shrinking. Use `fuzzQuest` with
+`{ seed, replay: { path, commandPath } }` to reproduce the fast-check run, or
+`replayQuestFuzz(harness, trace)` to replay the named commands directly.
