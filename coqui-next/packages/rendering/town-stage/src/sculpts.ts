@@ -1,74 +1,25 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { buildFallbackCategorySculpt } from './fallback-sculpts.ts';
 import type { DisposableRegistry } from './materials.ts';
 import { resolveMaterialColor } from './palette.ts';
+import {
+  type ColoredGeometryPart,
+  finalizeMergedParts,
+  makeBox,
+  makeCone,
+  makeCyl,
+  makeIco,
+  mergeColoredParts,
+  mergeUniformParts,
+  type PropSculptContext,
+} from './sculpt-primitives.ts';
 import type {
   StageScenePropPlacement,
   StageSceneShell,
   ThreeTownStagePaletteOverrides,
 } from './types.ts';
 
-export interface ColoredGeometryPart {
-  readonly geometry: THREE.BufferGeometry;
-  readonly color: THREE.Color;
-}
-
-/**
- * Merges multiple Three.js geometries into a single non-indexed BufferGeometry
- * with per-vertex linear RGB colors, disposing every temporary input geometry.
- */
-export function mergeColoredParts(parts: readonly ColoredGeometryPart[]): THREE.BufferGeometry {
-  const prepared: THREE.BufferGeometry[] = [];
-  for (const part of parts) {
-    const base = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry.clone();
-    part.geometry.dispose();
-    if (!base.hasAttribute('normal')) {
-      base.computeVertexNormals();
-    }
-    if (base.hasAttribute('uv')) {
-      base.deleteAttribute('uv');
-    }
-    const pos = base.getAttribute('position');
-    const colors = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i += 1) {
-      colors[i * 3] = part.color.r;
-      colors[i * 3 + 1] = part.color.g;
-      colors[i * 3 + 2] = part.color.b;
-    }
-    base.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    prepared.push(base);
-  }
-
-  const merged = mergeGeometries(prepared, false);
-  for (const g of prepared) {
-    g.dispose();
-  }
-  return merged;
-}
-
-/**
- * Merges multiple geometries sharing one material into a single BufferGeometry,
- * disposing every temporary input geometry.
- */
-export function mergeUniformParts(geometries: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
-  if (geometries.length === 1 && geometries[0]) {
-    return geometries[0];
-  }
-  const prepared: THREE.BufferGeometry[] = [];
-  for (const geo of geometries) {
-    const base = geo.index ? geo.toNonIndexed() : geo.clone();
-    geo.dispose();
-    if (!base.hasAttribute('normal')) {
-      base.computeVertexNormals();
-    }
-    prepared.push(base);
-  }
-  const merged = mergeGeometries(prepared, false);
-  for (const g of prepared) {
-    g.dispose();
-  }
-  return merged;
-}
+export { type ColoredGeometryPart, mergeColoredParts, mergeUniformParts };
 
 function createStripedBallTexture(
   stripeA: THREE.Color,
@@ -132,99 +83,6 @@ function buildBallSculpt(
   mesh.position.set(cx, minY + radius, cz);
   group.add(mesh);
   return group;
-}
-
-function makeBox(
-  w: number,
-  h: number,
-  d: number,
-  x: number,
-  y: number,
-  z: number,
-): THREE.BoxGeometry {
-  const geo = new THREE.BoxGeometry(Math.max(0.01, w), Math.max(0.01, h), Math.max(0.01, d));
-  geo.translate(x, y, z);
-  return geo;
-}
-
-function makeCyl(
-  rt: number,
-  rb: number,
-  h: number,
-  x: number,
-  y: number,
-  z: number,
-  segs = 10,
-): THREE.CylinderGeometry {
-  const geo = new THREE.CylinderGeometry(
-    Math.max(0.005, rt),
-    Math.max(0.005, rb),
-    Math.max(0.01, h),
-    segs,
-  );
-  geo.translate(x, y, z);
-  return geo;
-}
-
-function makeCone(
-  r: number,
-  h: number,
-  x: number,
-  y: number,
-  z: number,
-  segs = 10,
-): THREE.ConeGeometry {
-  const geo = new THREE.ConeGeometry(Math.max(0.005, r), Math.max(0.01, h), segs);
-  geo.translate(x, y, z);
-  return geo;
-}
-
-function makeIco(
-  r: number,
-  x: number,
-  y: number,
-  z: number,
-  detail = 1,
-): THREE.IcosahedronGeometry {
-  const geo = new THREE.IcosahedronGeometry(Math.max(0.01, r), detail);
-  geo.translate(x, y, z);
-  return geo;
-}
-
-function finalizeMergedParts(
-  group: THREE.Group,
-  parts: readonly ColoredGeometryPart[],
-  registry: DisposableRegistry,
-  roughness = 0.72,
-  metalness = 0.04,
-): THREE.Group {
-  const merged = registry.trackGeometry(mergeColoredParts(parts));
-  const mat = registry.trackMaterial(
-    new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      roughness,
-      metalness,
-    }),
-  );
-  group.add(new THREE.Mesh(merged, mat));
-  return group;
-}
-
-interface PropSculptContext {
-  readonly spec: StageScenePropPlacement;
-  readonly key: string;
-  readonly idKey: string;
-  readonly tokens: ReadonlySet<string>;
-  readonly boxW: number;
-  readonly boxH: number;
-  readonly boxD: number;
-  readonly cx: number;
-  readonly minY: number;
-  readonly cz: number;
-  readonly group: THREE.Group;
-  readonly registry: DisposableRegistry;
-  readonly overrides?: ThreeTownStagePaletteOverrides | undefined;
-  readonly shell?: StageSceneShell | undefined;
 }
 
 function buildFacadeSculpt(ctx: PropSculptContext): THREE.Group {
@@ -749,7 +607,16 @@ function buildNamedDetailSculpt(ctx: PropSculptContext): THREE.Group | null {
   }
 
   // Drinking glass (translucent glass cylinder)
-  if (key.includes('drinking_glass')) {
+  if (
+    key.includes('drinking_glass') ||
+    ctx.idKey.includes('drinking_glass') ||
+    ((tokens.has('glass') || tokens.has('vaso')) &&
+      boxH < 0.6 &&
+      !key.includes('shower') &&
+      !key.includes('partition') &&
+      !key.includes('screen') &&
+      !key.includes('door'))
+  ) {
     const r = Math.min(boxW, boxD) * 0.36;
     const glassGeo = registry.trackGeometry(makeCyl(r, r * 0.8, boxH, cx, minY + boxH * 0.5, cz, 12));
     const glassMat = registry.trackMaterial(
@@ -766,7 +633,7 @@ function buildNamedDetailSculpt(ctx: PropSculptContext): THREE.Group | null {
   }
 
   // Plate
-  if (tokens.has('plate') || key.includes('_plate')) {
+  if (tokens.has('plate') || key.includes('_plate') || ctx.idTokens.has('plate')) {
     const r = Math.min(boxW, boxD) * 0.46;
     const h = Math.min(0.04, Math.max(0.018, boxH));
     return finalizeMergedParts(
@@ -1023,6 +890,7 @@ export function buildProceduralPropVisual(
     ? semanticKey
     : `${spec.id} ${spec.touchAreaId ?? ''}`.toLowerCase();
   const tokens = new Set(key.split(/[^a-z0-9]+/).filter(Boolean));
+  const idTokens = new Set(idKey.split(/[^a-z0-9]+/).filter(Boolean));
   const boxW = Math.max(0.16, spec.bounds3d.maxX - spec.bounds3d.minX);
   const boxH = Math.max(0.03, spec.bounds3d.maxY - spec.bounds3d.minY);
   const boxD = Math.max(0.16, spec.bounds3d.maxZ - spec.bounds3d.minZ);
@@ -1040,6 +908,7 @@ export function buildProceduralPropVisual(
     key,
     idKey,
     tokens,
+    idTokens,
     boxW,
     boxH,
     boxD,
@@ -1099,7 +968,15 @@ export function buildProceduralPropVisual(
   }
 
   // Shower / glass partitions
-  if (key.includes('shower') || key.includes('glass') || key.includes('ducha')) {
+  if (
+    key.includes('shower') ||
+    key.includes('ducha') ||
+    (key.includes('glass') &&
+      (key.includes('partition') ||
+        key.includes('door') ||
+        key.includes('screen') ||
+        boxH >= 1.0))
+  ) {
     const postW = 0.05;
     finalizeMergedParts(
       group,
@@ -1180,14 +1057,19 @@ export function buildProceduralPropVisual(
     spec.displayKind === 'easel' ||
     key.includes('easel') ||
     key.includes('mirror') ||
+    idTokens.has('mirror') ||
     key.includes('frame') ||
     key.includes('painting') ||
+    idTokens.has('painting') ||
     key.includes('picture') ||
+    idTokens.has('picture') ||
     key.includes('portrait') ||
-    key.includes('marker')
+    idTokens.has('portrait') ||
+    key.includes('marker') ||
+    idTokens.has('marker')
   ) {
     const frameThick = Math.min(0.08, boxD);
-    if (key.includes('mirror')) {
+    if (key.includes('mirror') || idTokens.has('mirror')) {
       const panelColor = resolveMaterialColor('shower_glass', overrides);
       return finalizeMergedParts(
         group,
@@ -1258,6 +1140,10 @@ export function buildProceduralPropVisual(
       0.04,
     );
   }
+
+  // 6a-2. Readable GLB-less category fallbacks (seating/beds, appliances, food/drinks, animals)
+  const fallbackCategory = buildFallbackCategorySculpt(ctx);
+  if (fallbackCategory) return fallbackCategory;
 
   // 6b. Default warm interior_plaster architectural silhouette (NEVER dark mahogany)
   const plasterColor = resolveMaterialColor('interior_plaster', overrides);

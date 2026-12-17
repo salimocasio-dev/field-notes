@@ -1,10 +1,11 @@
 // @vitest-environment node
-import { access, mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { chromium, type Browser } from 'playwright';
+import type { Browser } from 'playwright';
 import { createServer, type ViteDevServer } from 'vite';
 import { describe, expect, it } from 'vitest';
+import { launchHeadlessChromium } from './webgl-browser.ts';
 import type {
   Scenario1Result,
   Scenario2Result,
@@ -12,29 +13,6 @@ import type {
 } from './webgl-restore-harness.ts';
 
 const WEBGL_ERROR_RE = /WebGL.*(?:INVALID_|OUT_OF_MEMORY|failed)/i;
-
-async function launchHeadlessChromium(): Promise<Browser> {
-  const args = [
-    '--mute-audio',
-    '--enable-unsafe-swiftshader',
-    '--use-angle=swiftshader',
-    '--enable-webgl',
-  ];
-  if (!process.env['CI']) {
-    const found = await access(chromium.executablePath()).then(
-      () => true,
-      () => false,
-    );
-    if (found) {
-      try {
-        return await chromium.launch({ headless: true, args });
-      } catch {
-        // Fall back to installed Chrome when Playwright's bundled Chromium cannot launch.
-      }
-    }
-  }
-  return chromium.launch({ headless: true, args, channel: 'chrome' });
-}
 
 describe('Real headless Chromium WebGL2 context loss & restore regression', () => {
   it(

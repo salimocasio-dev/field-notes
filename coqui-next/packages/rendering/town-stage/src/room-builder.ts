@@ -446,7 +446,6 @@ const WALL_FIXTURE_KEYWORDS = [
 function matchesShellWindow(
   spec: StageScenePropPlacement,
   shellWindows: readonly StageSceneWindowSpec[],
-  builtWallSides: ReadonlySet<CutawayWallSide>,
 ): boolean {
   if (spec.modelId !== null) return false;
   const key = (spec.itemId ?? spec.id).toLowerCase();
@@ -457,7 +456,6 @@ function matchesShellWindow(
   const cz = (spec.bounds3d.minZ + spec.bounds3d.maxZ) * 0.5;
 
   for (const win of shellWindows) {
-    if (!builtWallSides.has(win.wall)) continue;
     if (
       win.touchAreaId !== undefined &&
       (win.touchAreaId === spec.touchAreaId || win.touchAreaId === spec.id) &&
@@ -474,6 +472,53 @@ function matchesShellWindow(
       return true;
     }
   }
+  return false;
+}
+
+function isHitOnlyArchitecturalProp(
+  spec: StageScenePropPlacement,
+  shell: StageSceneShell,
+  builtWallSides: ReadonlySet<CutawayWallSide>,
+  npcs: readonly StageSceneNpcAnchor[],
+): boolean {
+  if (spec.modelId !== null) return false;
+  if (matchesShellWindow(spec, shell.windows ?? [])) return true;
+  if (propOverlapsNpcAnchor(spec.bounds3d, npcs)) return true;
+
+  if (spec.displayKind === 'architecture' && (spec.touchAreaId !== null || spec.itemId !== null)) {
+    const idKey = spec.id.toLowerCase();
+    const idTokens = new Set(idKey.split(/[^a-z0-9]+/).filter(Boolean));
+    const itemKey = (spec.itemId ?? '').toLowerCase();
+    const itemTokens = new Set(itemKey.split(/[^a-z0-9]+/).filter(Boolean));
+    const boxW = Math.max(0.04, spec.bounds3d.maxX - spec.bounds3d.minX);
+    const boxH = Math.max(0.04, spec.bounds3d.maxY - spec.bounds3d.minY);
+
+    if (
+      builtWallSides.has('north') &&
+      (idTokens.has('facade') ||
+        itemTokens.has('facade') ||
+        ((itemTokens.has('house') || idTokens.has('house')) && boxW >= 2.0 && boxH >= 1.8))
+    ) {
+      return true;
+    }
+
+    if (
+      idKey.includes('room_space') ||
+      itemKey.includes('room_space') ||
+      (boxH <= 0.16 &&
+        (idTokens.has('bedroom') ||
+          idTokens.has('bathroom') ||
+          itemTokens.has('bedroom') ||
+          itemTokens.has('bathroom')))
+    ) {
+      return true;
+    }
+
+    if (idTokens.has('area')) {
+      return true;
+    }
+  }
+
   return false;
 }
 
@@ -630,12 +675,9 @@ function buildPropEntry(
       isOccludable = false;
       wallAttachment = { side: wallSide, object: visualGroup };
     }
-  } else if (
-    matchesShellWindow(spec, shell.windows ?? [], builtWallSides) ||
-    (spec.modelId === null && propOverlapsNpcAnchor(spec.bounds3d, npcs))
-  ) {
-    // Keep only the Layer-1 hitbox proxy when a shell window already renders inside its wall
-    // or when a model-less prop marks an authored NPC spot.
+  } else if (isHitOnlyArchitecturalProp(spec, shell, builtWallSides, npcs)) {
+    // Keep only the Layer-1 hitbox proxy for hit-only architectural zones,
+    // shell-backed facades/windows, and NPC-spot props.
     isOccludable = false;
   } else {
     const visualGroup = buildProceduralPropVisual(
@@ -804,7 +846,7 @@ export function buildSceneFromDescriptor(
   const doorwayWallVisuals: { side: CutawayWallSide; object: THREE.Object3D }[] = [];
   for (const doorwaySpec of descriptor.doorways) {
     const wallSide = resolveDoorwayWallSide(doorwaySpec, shell.halfW, shell.halfD);
-    const isLowProfileThreshold = isOutdoor && !builtSides.has(wallSide);
+    const isLowProfileThreshold = !builtSides.has(wallSide);
     const entry = buildDoorway(
       doorwaySpec,
       wallSide,
