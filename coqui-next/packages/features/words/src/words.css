@@ -470,10 +470,6 @@ span.words-game-chip {
   cursor: pointer;
 }
 
-.words-disc-button:active {
-  transform: scale(var(--noche-motion-press-scale-disc));
-}
-
 .words-disc-button--chip {
   border-color: transparent;
   background: var(--noche-chip);
@@ -905,6 +901,10 @@ p.words-remove-confirm__question {
 
   .words-disc-button {
     transition: transform var(--noche-motion-press-back) var(--noche-ease-enter);
+  }
+
+  .words-disc-button:active {
+    transform: scale(var(--noche-motion-press-scale-disc));
   }
 
   .words-stage-bar__fill {

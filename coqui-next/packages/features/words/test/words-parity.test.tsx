@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { AddBoxSheetBody, WORDS_WORDING, WordsTab } from '../src/index.ts';
+import { AddBoxSheetBody, RepasoData, WORDS_WORDING, WordsTab } from '../src/index.ts';
 import {
   chartBarHeight,
   NocheBarChart,
@@ -13,7 +13,16 @@ import {
   WordTag,
 } from '../src/word-parts.tsx';
 import { skillFollowSide } from '../src/motion.ts';
-import { addedRig, withProvider, type Rig } from './support.tsx';
+import {
+  ARABIC,
+  addedRig,
+  makePair,
+  makeRepasoWord,
+  Rig as TestRig,
+  TestCourseCatalog,
+  withProvider,
+  type Rig,
+} from './support.tsx';
 
 const css = readFileSync(resolve(process.cwd(), 'src/words.css'), 'utf8');
 
@@ -169,6 +178,42 @@ describe('small parts', () => {
     const outside = css.slice(0, css.indexOf('@media (prefers-reduced-motion: no-preference)'));
     expect(outside).not.toMatch(/\n\s*(transition|animation)[a-z-]*:/);
   });
+
+  it('keeps every press or hover transform inside the no-preference media block', () => {
+    const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    const open: string[] = [];
+    const found: { readonly selector: string; readonly gated: boolean }[] = [];
+    let head = '';
+    let body = '';
+    let inBody = false;
+    for (const char of stripped) {
+      if (char === '{') {
+        open.push(head.trim());
+        head = '';
+        inBody = true;
+        body = '';
+      } else if (char === '}') {
+        const selector = open.pop() ?? '';
+        if (inBody && /(^|[\s;])transform\s*:/.test(body)) {
+          found.push({
+            selector,
+            gated: open.some((entry) => /prefers-reduced-motion:\s*no-preference/.test(entry)),
+          });
+        }
+        inBody = false;
+        body = '';
+        head = '';
+      } else if (inBody) {
+        body += char;
+      } else {
+        head += char;
+      }
+    }
+    const presses = found.filter(({ selector }) => /:(active|hover)/.test(selector));
+    expect(presses.length).toBeGreaterThan(0);
+    expect(presses.filter(({ gated }) => !gated)).toEqual([]);
+    expect(presses.map(({ selector }) => selector)).toContain('.words-disc-button:active');
+  });
 });
 
 describe('Words tab layout (Flutter Column: scroll area with notice overlay, then footer)', () => {
@@ -259,7 +304,7 @@ describe('Add box (no course direction on the body)', () => {
     expect(screen.getByTestId('add-word-field')).toHaveAttribute('dir', 'ltr');
   });
 
-  it('does not force a direction on the meaning of a known word', async () => {
+  it('shows the meaning of a known word as English, left to right', async () => {
     const rig = addedRig({ zapatoInCourse: true });
     const { container } = render(
       withProvider(
@@ -278,8 +323,38 @@ describe('Add box (no course direction on the body)', () => {
     );
     fireEvent.change(screen.getByTestId('add-word-field'), { target: { value: 'zapato' } });
     const meaning = await screen.findByText('shoe');
-    expect(meaning.hasAttribute('dir')).toBe(false);
+    expect(meaning).toHaveAttribute('dir', 'ltr');
     expect(container.querySelector('.words-add-card-main > .words-tag')).not.toBeNull();
+  });
+});
+
+describe('Add box in an Arabic course', () => {
+  it('keeps the English meaning of a known word left to right', async () => {
+    const course = new TestCourseCatalog({
+      language: ARABIC,
+      pairs: [makePair('أين')],
+      repaso: new RepasoData([], [makeRepasoWord({ word: 'أين', meaning: 'Where?' })]),
+    });
+    const rig = new TestRig({ course });
+    render(
+      withProvider(
+        rig,
+        <AddBoxSheetBody
+          course={rig.course}
+          progress={rig.progress}
+          clock={rig.clock}
+          clips={rig.clips}
+          haptics={rig.haptics}
+          close={() => undefined}
+          onAdded={() => undefined}
+          onSee={() => undefined}
+        />,
+      ),
+    );
+    fireEvent.change(screen.getByTestId('add-word-field'), { target: { value: 'أين' } });
+    const meaning = await screen.findByText('Where?');
+    expect(meaning).toHaveAttribute('dir', 'ltr');
+    expect(meaning).toHaveAttribute('lang', 'en');
   });
 });
 

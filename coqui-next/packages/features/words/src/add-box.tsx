@@ -521,7 +521,9 @@ function AddWordCard({
             {word}
           </CourseText>
           {meaning !== null && (
-            <span className={typeClass('bodyLarge')}>{meaning}</span>
+            <span dir="ltr" lang="en" className={typeClass('bodyLarge')}>
+              {meaning}
+            </span>
           )}
           <WordTag label={tagLabel} />
         </div>
