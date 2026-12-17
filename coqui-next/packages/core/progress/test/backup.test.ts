@@ -469,6 +469,42 @@ test('export keeps the pre-captured read-only view when there is only a top-leve
   expect(options.snapshot).not.toHaveBeenCalled();
 });
 
+test.each(storageOperations)('a provider without snapshot waits for book capture before %s', async (operation, method) => {
+  const keys = new Keys({ 'coqui.progress': 'before' });
+  const books = new Books({ body: 'before' });
+  const reading = deferredWrite();
+  const release = deferredWrite();
+  const original = books.readBook.bind(books);
+  vi.spyOn(books, 'readBook').mockImplementationOnce(async (id) => {
+    reading.resolve();
+    await release.promise;
+    return original(id);
+  });
+  const storage = {
+    replaceAll: vi.fn(async () => {
+      await keys.write('coqui.progress', 'after');
+      await books.writeBook('body', 'after');
+    }),
+    eraseAll: vi.fn(async () => {
+      await keys.delete('coqui.progress');
+      await books.deleteBook('body');
+    }),
+  };
+  const exporting = backup({ keys, books, storage }).makeFile();
+  await reading.promise;
+  const replacing = backup({ keys, books, storage })[operation](file({
+    keys: { 'coqui.progress': 'after' }, books: { body: 'after' },
+  }));
+  await Promise.resolve();
+  expect(storage[method]).not.toHaveBeenCalled();
+  release.resolve();
+  expect(JSON.parse(await exporting)).toMatchObject({
+    keys: { 'coqui.progress': 'before' }, books: { body: 'before' },
+  });
+  await replacing;
+  expect(storage[method]).toHaveBeenCalledOnce();
+});
+
 test.each(storageOperations)('direct capture holds the same KV queue as %s on another instance', async (operation) => {
   const keys = new Keys({ 'coqui.old': 'old' });
   const books = new Books({ old: 'old book' });

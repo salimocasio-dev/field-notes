@@ -27,7 +27,7 @@ import { PalabrasStore } from './palabras-store';
 import {
   clearProgressWrites,
   progressSnapshotRevision,
-  replaceDirectProgress,
+  replaceProgress,
 } from './progress-storage';
 import { ProgressStores } from './progress-stores';
 import { SharedProgress } from './shared-progress';
@@ -45,12 +45,22 @@ interface BackupSnapshot {
   readonly books: Readonly<Record<string, string>>;
 }
 
-const directQueues = new WeakMap<KeyValueStore, Promise<void>>();
+// Older providers implement replaceAll and eraseAll but have no snapshot method.
+// Serialize those writes with direct captures too, across instances using the same KV.
+const queues = new WeakMap<KeyValueStore, Promise<void>>();
 
-function withDirectStorage<T>(keys: KeyValueStore, action: () => Promise<T>): Promise<T> {
-  const result = (directQueues.get(keys) ?? Promise.resolve()).then(action);
-  directQueues.set(keys, result.then(() => {}, () => {}));
-  return result;
+async function withStorage<T>(keys: KeyValueStore, action: () => Promise<T>): Promise<T> {
+  const previous = queues.get(keys);
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => { release = resolve; });
+  queues.set(keys, current);
+  try {
+    if (previous !== undefined) await previous;
+    return await action();
+  } finally {
+    if (queues.get(keys) === current) queues.delete(keys);
+    release();
+  }
 }
 
 export interface AppProgressBackupOptions {
@@ -177,10 +187,9 @@ export class AppProgressBackup implements ProgressBackup {
   async makeFile(): Promise<string> {
     await this.options.flush();
     const storage = this.options.storage;
-    const capture = storage?.snapshot?.bind(storage);
-    const snapshot = capture === undefined
-      ? await withDirectStorage(this.keys, () => this.captureWithoutLostWrites(() => this.capture()))
-      : await this.captureWithoutLostWrites(capture);
+    const snapshot = await withStorage(this.keys, () =>
+      this.captureWithoutLostWrites(storage?.snapshot?.bind(storage) ?? (() => this.capture())),
+    );
     const keys = backupKeys(snapshot.keys);
     const books = new Map(Object.entries(snapshot.books));
     const header = JSON.stringify({
@@ -331,23 +340,22 @@ export class AppProgressBackup implements ProgressBackup {
     const file = this.inspectFile(text);
     await this.options.flush();
 
-    const storage = this.options.storage;
-    if (storage !== undefined) {
-      const next = { keys: Object.fromEntries(file.keys), books: Object.fromEntries(file.books) };
-      try {
-        await storage.replaceAll(next);
-      } catch (error) {
-        throw new BackupFileError('writeFailed', String(error));
-      }
-      clearProgressWrites(this.keys, isReplacedKey);
-    } else {
-      await withDirectStorage(this.keys, () =>
-        replaceDirectProgress(this.keys, async () => {
+    await withStorage(this.keys, () =>
+      replaceProgress(this.keys, async () => {
+        const storage = this.options.storage;
+        if (storage === undefined) {
           await this.restoreDirect(file);
-          clearProgressWrites(this.keys, isReplacedKey);
-        }),
-      );
-    }
+        } else {
+          const next = { keys: Object.fromEntries(file.keys), books: Object.fromEntries(file.books) };
+          try {
+            await storage.replaceAll(next);
+          } catch (error) {
+            throw new BackupFileError('writeFailed', String(error));
+          }
+        }
+        clearProgressWrites(this.keys, isReplacedKey);
+      }),
+    );
     this.options.onRestored();
   }
 
@@ -397,25 +405,24 @@ export class AppProgressBackup implements ProgressBackup {
 
   async eraseAll(): Promise<void> {
     await this.options.flush();
-    const storage = this.options.storage;
-    if (storage !== undefined) {
-      try {
-        await storage.eraseAll();
-      } catch (error) {
-        throw new BackupFileError('writeFailed', String(error));
-      }
-      clearProgressWrites(this.keys, isErasedKey);
-    } else {
-      await withDirectStorage(this.keys, () =>
-        replaceDirectProgress(this.keys, async () => {
+    await withStorage(this.keys, () =>
+      replaceProgress(this.keys, async () => {
+        const storage = this.options.storage;
+        if (storage === undefined) {
           for (const key of this.keys.keys()) {
             if (isErasedKey(key)) await this.keys.delete(key);
           }
           for (const id of await this.books.bookIds()) await this.books.deleteBook(id);
-          clearProgressWrites(this.keys, isErasedKey);
-        }),
-      );
-    }
+        } else {
+          try {
+            await storage.eraseAll();
+          } catch (error) {
+            throw new BackupFileError('writeFailed', String(error));
+          }
+        }
+        clearProgressWrites(this.keys, isErasedKey);
+      }),
+    );
     this.options.onErased();
   }
 }

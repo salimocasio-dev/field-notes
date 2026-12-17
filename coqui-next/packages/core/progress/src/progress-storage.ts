@@ -199,15 +199,15 @@ export function clearProgressWrites(kv: KeyValueStore, remove: (key: string) => 
   writes.revision += 1;
 }
 
-/** Existing writes finish first. Store saves during a direct replacement cannot overwrite it. */
-export async function replaceDirectProgress(
+/** Existing writes finish first. Store saves during a replacement cannot overwrite it. */
+export async function replaceProgress(
   kv: KeyValueStore,
   action: () => Promise<void>,
 ): Promise<void> {
   const writes = writesFor(kv);
   writes.replacing = true;
   try {
-    await drainProgressWrites(kv);
+    if (writes.pending.size > 0) await drainProgressWrites(kv);
     await action();
   } finally {
     writes.replacing = false;
