@@ -308,6 +308,10 @@ describe('Raycast picking, A* pathfinding, rigging, and zero-React check', () =>
     const base = makeTestSceneDescriptor('family_house_front_test');
     const descriptor = {
       ...base,
+      shell: {
+        ...base.shell,
+        hasNorthWall: false,
+      },
       npcs: [
         {
           id: 'abuela',
