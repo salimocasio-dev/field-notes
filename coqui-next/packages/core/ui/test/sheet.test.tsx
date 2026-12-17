@@ -313,7 +313,8 @@ describe("NocheSheet dismissible", () => {
     expect(dialog()).toHaveAttribute("data-modal", "true");
     const heading = screen.getByRole("heading", { name: "Words" });
     expect(dialog().getAttribute("aria-labelledby")).toBe(heading.id);
-    expect(heading).toHaveAttribute("tabindex", "-1");
+    // Focusable only once the focus has to land on it, so it never takes the opening focus.
+    expect(heading).not.toHaveAttribute("tabindex");
     expect(grab()).toHaveClass("noche-sheet__grab--fixed");
   });
 
@@ -364,7 +365,11 @@ describe("NocheSheet dismissible", () => {
     const original = prototype.showModal;
     vi.spyOn(HTMLDialogElement.prototype, "showModal").mockImplementation(function showModal(this: HTMLDialogElement) {
       original.call(this);
-      this.querySelector<HTMLElement>("h2")?.focus();
+      const heading = this.querySelector<HTMLElement>("h2");
+      if (heading) {
+        heading.tabIndex = -1;
+        heading.focus();
+      }
     });
     renderScreen(fixedSheet(vi.fn(), { dismissible: false }));
     const done = screen.getByRole("button", { name: "Done" });
@@ -416,6 +421,84 @@ describe("NocheSheet dismissible", () => {
     done.focus();
     view.rerender(fixedSheet(vi.fn(), { dismissible: false }));
     expect(done).toHaveFocus();
+  });
+
+  it("true to false in mid-drag: the offset goes at once, a further move does nothing, and no close follows", () => {
+    const onClose = vi.fn();
+    const view = renderScreen(fixedSheet(onClose));
+    const surface = (): HTMLElement | null => document.querySelector<HTMLElement>(".noche-sheet__surface");
+    fireEvent.pointerDown(grab(), { clientY: 0 });
+    fireEvent.pointerMove(window, { clientY: 100 });
+    expect(surface()?.style.transform).toBe("translateY(100px)");
+    view.rerender(fixedSheet(onClose, { dismissible: false }));
+    expect(surface()?.style.transform).toBe("");
+    fireEvent.pointerMove(window, { clientY: 150 });
+    expect(surface()?.style.transform).toBe("");
+    fireEvent.pointerUp(window);
+    expect(onClose).not.toHaveBeenCalled();
+    view.rerender(fixedSheet(onClose, { dismissible: true }));
+    expect(surface()?.style.transform).toBe("");
+    fireEvent.pointerUp(window);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("a scrim press begun while fixed does not close once the sheet turns dismissible", () => {
+    const onClose = vi.fn();
+    const view = renderScreen(fixedSheet(onClose, { dismissible: false }));
+    fireEvent.pointerDown(dialog());
+    view.rerender(fixedSheet(onClose, { dismissible: true }));
+    fireEvent.click(dialog());
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  function busySheet(busy: boolean, dismissible: boolean) {
+    return (
+      <NocheSheet open dismissible={dismissible} title="Words" onClose={vi.fn()}>
+        <button type="button" disabled={busy}>Act</button>
+        <button type="button">Other</button>
+      </NocheSheet>
+    );
+  }
+
+  it("a focused button disabled in the same render as the flip to fixed: the focus goes to the title", () => {
+    const view = renderScreen(busySheet(false, true));
+    screen.getByRole("button", { name: "Act" }).focus();
+    view.rerender(busySheet(true, false));
+    expect(screen.getByRole("heading", { name: "Words" })).toHaveFocus();
+  });
+
+  it("a focused control that stays usable keeps the focus in both directions", () => {
+    const view = renderScreen(busySheet(false, true));
+    const other = screen.getByRole("button", { name: "Other" });
+    other.focus();
+    view.rerender(busySheet(true, false));
+    expect(other).toHaveFocus();
+    view.rerender(busySheet(false, true));
+    expect(other).toHaveFocus();
+  });
+
+  it("a flip to dismissible while the title has the focus keeps it there", () => {
+    const view = renderScreen(fixedSheet(vi.fn(), { dismissible: false }));
+    const heading = screen.getByRole("heading", { name: "Words" });
+    heading.tabIndex = -1;
+    heading.focus();
+    view.rerender(fixedSheet(vi.fn(), { dismissible: true }));
+    expect(heading).toHaveFocus();
+  });
+
+  it("a forced close made while fixed is undone when the sheet turns dismissible, before its event", () => {
+    const onClose = vi.fn();
+    const view = renderScreen(fixedSheet(onClose, { dismissible: false }));
+    // A browser queues the close event; hold the stub's synchronous one back to show the order.
+    const dispatch = vi.spyOn(dialog(), "dispatchEvent").mockImplementation(() => true);
+    dialog().close();
+    dispatch.mockRestore();
+    expect(dialog()).not.toHaveAttribute("open");
+    view.rerender(fixedSheet(onClose, { dismissible: true }));
+    expect(dialog()).toHaveAttribute("open");
+    dialog().dispatchEvent(new Event("close"));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dialog()).toHaveAttribute("open");
   });
 
   it("opening not dismissible does not move the focus by itself", () => {

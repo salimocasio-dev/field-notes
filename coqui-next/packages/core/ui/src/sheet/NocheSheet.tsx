@@ -32,6 +32,19 @@ export interface NocheSheetProps {
 /** How far the sheet is dragged down, in CSS px, before letting go closes it. */
 export const nocheSheetDragToClose = 72;
 
+/** Shows a natively closed dialog as modal again and puts the focus back where it was in the sheet. */
+function showAgain(dialog: HTMLDialogElement, before: HTMLElement | null): void {
+  dialog.showModal();
+  if (before?.isConnected && dialog.contains(before)) before.focus();
+}
+
+/** The title is made focusable only when the focus has to land on it, so it never takes the opening focus. */
+function focusTitle(heading: HTMLHeadingElement | null): void {
+  if (!heading) return;
+  heading.tabIndex = -1;
+  heading.focus();
+}
+
 function OpenSheet({ title, titleCourse, onClose, dismissible = true, closeLabel, children }: Omit<NocheSheetProps, "open">) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -71,15 +84,24 @@ function OpenSheet({ title, titleCourse, onClose, dismissible = true, closeLabel
     closeNow.current = requestClose;
   });
 
-  // The sheet becomes busy while open: the focused close button has just gone, and a native close
-  // may have come in between. Only on a change, so the focus showModal chose on opening stays.
+  // The sheet turns busy or free while open. Only on a change, never on mount, so the focus
+  // showModal chose on opening stays.
   useLayoutEffect(() => {
     const was = wasDismissible.current;
     wasDismissible.current = dismissible;
     const dialog = dialogRef.current;
-    if (!was || dismissible || leaving.current || !dialog) return;
-    if (!dialog.open) dialog.showModal();
-    if (!dialog.contains(document.activeElement)) titleRef.current?.focus();
+    if (was === dismissible || leaving.current || !dialog) return;
+    // A close that came in meanwhile is undone before its queued event can report it.
+    if (!dialog.open) showAgain(dialog, lastFocus.current);
+    // A drag under way stops, and the offset goes.
+    if (!dismissible) {
+      dragged.current = 0;
+      setDragging(false);
+      setDrag(0);
+    }
+    // Focus is lost when the focused control has gone, or is disabled (Chrome lets go of it only at the next frame).
+    const active = document.activeElement;
+    if (!active || !dialog.contains(active) || active.matches(":disabled")) focusTitle(titleRef.current);
   }, [dismissible]);
 
   useEffect(() => {
@@ -130,7 +152,7 @@ function OpenSheet({ title, titleCourse, onClose, dismissible = true, closeLabel
           if (!escapeWasHandled()) requestClose();
         }}
         onPointerDown={(event) => {
-          scrimDown.current = event.target === event.currentTarget;
+          scrimDown.current = dismissible && event.target === event.currentTarget;
         }}
         // On click, not on pointerup: the click a touch makes afterwards must not land on the page.
         onClick={(event) => {
@@ -147,10 +169,7 @@ function OpenSheet({ title, titleCourse, onClose, dismissible = true, closeLabel
             closeNow.current();
             return;
           }
-          // Read it first: showModal moves the focus, and that is noted as the last focus too.
-          const before = lastFocus.current;
-          element.showModal();
-          if (before?.isConnected && element.contains(before)) before.focus();
+          showAgain(element, lastFocus.current);
         }}
       >
         <div className="noche-sheet__stage">
@@ -158,7 +177,7 @@ function OpenSheet({ title, titleCourse, onClose, dismissible = true, closeLabel
             <div className={dismissible ? "noche-sheet__grab" : "noche-sheet__grab noche-sheet__grab--fixed"} onPointerDown={startDrag}>
               <span className="noche-sheet__handle" />
               <div className="noche-sheet__header">
-                <h2 id={titleId} ref={titleRef} tabIndex={dismissible ? undefined : -1} {...titleAttributes} className={`${typeClass("pageTitle")} noche-sheet__title`}>
+                <h2 id={titleId} ref={titleRef} {...titleAttributes} className={`${typeClass("pageTitle")} noche-sheet__title`}>
                   {title}
                 </h2>
                 {dismissible ? <NocheIconButton icon="close" label={closeLabel ?? a11yLabel("closeSheet")} onPress={onClose} /> : null}

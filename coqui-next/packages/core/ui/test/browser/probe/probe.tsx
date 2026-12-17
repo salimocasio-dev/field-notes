@@ -437,26 +437,30 @@ async function runEntrance(): Promise<unknown> {
 }
 
 // One sheet for the key presses a real browser sends, at "?sheetkeys=fixed" or "?sheetkeys=default".
-// The page counts what the sheet reports; the test drives the keys from outside.
+// The page counts what the sheet reports; the test drives the keys from outside. `render` draws it
+// again at once with another dismissible and busy (busy disables the action in the body).
 function mountSheetKeys(fixed: boolean): void {
   const mount = document.getElementById("app");
   if (!mount) throw new Error("no mount");
   const seen = { onClose: 0, closeEvents: 0 };
-  Object.assign(window, { sheetKeys: seen });
   const root = createRoot(mount);
-  flushSync(() => {
-    root.render(
-      <NocheRoot>
-        <NocheScreen>
-          <button type="button" id="opener">Opener</button>
-          <NocheSheet open dismissible={!fixed} title="Keys" onClose={() => { seen.onClose += 1; }}>
-            <p id="inside">Inside</p>
-            <NocheNextButton label="Done" onPress={nothing} />
-          </NocheSheet>
-        </NocheScreen>
-      </NocheRoot>,
-    );
-  });
+  const draw = (dismissible: boolean, busy: boolean): void => {
+    flushSync(() => {
+      root.render(
+        <NocheRoot>
+          <NocheScreen>
+            <button type="button" id="opener">Opener</button>
+            <NocheSheet open dismissible={dismissible} title="Keys" onClose={() => { seen.onClose += 1; }}>
+              <p id="inside">Inside</p>
+              <NocheNextButton label="Done" onPress={busy ? undefined : nothing} />
+            </NocheSheet>
+          </NocheScreen>
+        </NocheRoot>,
+      );
+    });
+  };
+  Object.assign(window, { sheetKeys: Object.assign(seen, { render: (view: { dismissible: boolean; busy: boolean }) => { draw(view.dismissible, view.busy); } }) });
+  draw(!fixed, false);
   document.querySelector("dialog")?.addEventListener("close", () => { seen.closeEvents += 1; });
   Object.assign(window, { sheetKeysReady: true });
 }

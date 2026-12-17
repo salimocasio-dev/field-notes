@@ -14,8 +14,8 @@ if (chrome === undefined && onCi) throw new Error("Chrome is required when CI is
 const suite = chrome === undefined ? describe.skip : describe;
 if (chrome === undefined) console.warn("sheet keys test skipped: no Chrome found (set CHROME_PATH)");
 
-interface Seen { onClose: number; closeEvents: number }
-interface State { seen: Seen; modal: boolean; open: boolean; inSheet: boolean; focusedName: string }
+interface Seen { onClose: number; closeEvents: number; render: (view: { dismissible: boolean; busy: boolean }) => void }
+interface State { seen: { onClose: number; closeEvents: number }; focusedTag: string; modal: boolean; open: boolean; inSheet: boolean; focusedName: string }
 
 suite("sheet keys in real Chrome", () => {
   let dir = "";
@@ -54,7 +54,8 @@ suite("sheet keys in real Chrome", () => {
       const dialog = document.querySelector("dialog");
       const active = document.activeElement;
       return {
-        seen: (window as unknown as { sheetKeys: Seen }).sheetKeys,
+        seen: { onClose: (window as unknown as { sheetKeys: Seen }).sheetKeys.onClose, closeEvents: (window as unknown as { sheetKeys: Seen }).sheetKeys.closeEvents },
+        focusedTag: active?.tagName ?? "",
         modal: dialog?.matches(":modal") ?? false,
         open: dialog?.open ?? false,
         inSheet: dialog?.contains(active) ?? false,
@@ -118,6 +119,91 @@ suite("sheet keys in real Chrome", () => {
       await escapes(page, 1);
       const after = await state(page);
       expect(after.seen.onClose).toBeGreaterThanOrEqual(1);
+    } finally {
+      await page.close();
+    }
+  });
+  // The queued close event and at least one rendered frame.
+  const settle = (page: Page): Promise<unknown> =>
+    page.evaluate(() => new Promise<void>((done) => { requestAnimationFrame(() => { requestAnimationFrame(() => { setTimeout(done, 80); }); }); }));
+
+  const change = (page: Page, view: { dismissible: boolean; busy: boolean }): Promise<void> =>
+    page.evaluate((next) => { (window as unknown as { sheetKeys: Seen }).sheetKeys.render(next); }, view);
+
+  it("a fixed sheet closed by force, then made dismissible before the close event, stays open and silent", async () => {
+    const page = await open("fixed");
+    try {
+      await page.evaluate(() => {
+        document.querySelector("dialog")?.close();
+        (window as unknown as { sheetKeys: Seen }).sheetKeys.render({ dismissible: true, busy: false });
+      });
+      await settle(page);
+      const after = await state(page);
+      expect(after.modal).toBe(true);
+      expect(after.seen.onClose).toBe(0);
+      expect(after.seen.closeEvents).toBe(1);
+      expect(after.inSheet).toBe(true);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("a dismissible sheet closed by force, then made fixed before the close event, stays open and silent", async () => {
+    const page = await open("default");
+    try {
+      await page.evaluate(() => {
+        document.querySelector("dialog")?.close();
+        (window as unknown as { sheetKeys: Seen }).sheetKeys.render({ dismissible: false, busy: false });
+      });
+      await settle(page);
+      const after = await state(page);
+      expect(after.modal).toBe(true);
+      expect(after.seen.onClose).toBe(0);
+      expect(after.seen.closeEvents).toBe(1);
+      expect(after.inSheet).toBe(true);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("the Done button disabled with the flip to fixed: the focus goes to the title, and stays in the sheet on the way back", async () => {
+    const page = await open("default");
+    try {
+      await page.focus("button:has-text('Done')");
+      await change(page, { dismissible: false, busy: true });
+      await settle(page);
+      const busy = await state(page);
+      expect(busy.focusedTag).toBe("H2");
+      expect(busy.inSheet).toBe(true);
+      await change(page, { dismissible: true, busy: false });
+      await settle(page);
+      expect((await state(page)).inSheet).toBe(true);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("a fixed sheet opens with the focus on its first usable control, not on the title", async () => {
+    const page = await open("fixed");
+    try {
+      await settle(page);
+      const after = await state(page);
+      expect(after.focusedName).toBe("Done");
+      expect(after.focusedTag).toBe("BUTTON");
+    } finally {
+      await page.close();
+    }
+  });
+
+  it("the Close button focused, then the flip to fixed: the focus goes to the title", async () => {
+    const page = await open("default");
+    try {
+      await page.focus("button[aria-label='Close']");
+      await change(page, { dismissible: false, busy: false });
+      await settle(page);
+      const after = await state(page);
+      expect(after.focusedTag).toBe("H2");
+      expect(after.inSheet).toBe(true);
     } finally {
       await page.close();
     }
