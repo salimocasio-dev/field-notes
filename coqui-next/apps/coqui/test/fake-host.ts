@@ -20,6 +20,7 @@ import { Mulberry32 } from '@coqui/contracts';
 import { vi } from 'vitest';
 
 import type { Host } from '../src/start/host.ts';
+import type { WindowChannel } from '../src/start/presence.ts';
 import { readRepo, SEED_NOW } from './helpers.ts';
 
 /** A browser's storage that stays in memory. */
@@ -155,6 +156,10 @@ export function fakeBrowser(memory = new MemoryStorage()) {
   const journal = createMemoryRestoreJournal();
   const tabs = new Set<Set<StorageListener>>();
   let waiting: (() => void)[] = [];
+  // The channel the windows tell each other to step aside over, a tab not hearing its own.
+  const callers = new Set<Set<() => void>>();
+  let heldMessages = false;
+  let delayed: (() => void)[] = [];
   return {
     memory,
     books,
@@ -165,6 +170,24 @@ export function fakeBrowser(memory = new MemoryStorage()) {
       waiting = [];
       for (const event of events) event();
     },
+    /** From now on a message between windows waits until `releaseMessages`. */
+    holdMessages(): void {
+      heldMessages = true;
+    },
+    /** Hands over every message that waits, and lets later ones through at once. */
+    releaseMessages(): void {
+      heldMessages = false;
+      const late = delayed;
+      delayed = [];
+      for (const send of late) send();
+    },
+    /** Hands over the message at `index` of those waiting. */
+    deliverOneMessage(index: number): void {
+      const [send] = delayed.splice(index, 1);
+      send?.();
+    },
+    /** How many messages between windows wait. */
+    waitingMessages: (): number => delayed.length,
     /** How many storage events wait. */
     waitingEvents: (): number => waiting.length,
     /** Hands over the event at `index` of those waiting. */
@@ -182,7 +205,26 @@ export function fakeBrowser(memory = new MemoryStorage()) {
           }
         });
       });
-      return { storage, listeners };
+      const calls = new Set<() => void>();
+      callers.add(calls);
+      const windows: WindowChannel = {
+        announce: () => {
+          const send = () => {
+            for (const other of callers) {
+              if (other !== calls) for (const listener of [...other]) listener();
+            }
+          };
+          if (heldMessages) delayed.push(send);
+          else setTimeout(send, 0);
+        },
+        listen: (listener) => {
+          calls.add(listener);
+          return () => {
+            calls.delete(listener);
+          };
+        },
+      };
+      return { storage, listeners, windows };
     },
   };
 }
@@ -190,7 +232,12 @@ export function fakeBrowser(memory = new MemoryStorage()) {
 export type FakeBrowser = ReturnType<typeof fakeBrowser>;
 
 export function fakeHost(
-  seed: { readonly storage?: MemoryStorage; readonly browser?: FakeBrowser } = {},
+  seed: {
+    readonly storage?: MemoryStorage;
+    readonly browser?: FakeBrowser;
+    /** A window of an older build: it holds no place and hears no one. */
+    readonly unaware?: boolean;
+  } = {},
 ) {
   // A tab of a browser, or else a phone.
   const tab = seed.browser?.open();
@@ -219,6 +266,7 @@ export function fakeHost(
     readText: readRepo,
     stageFactory: new FakeTownStageFactory<HTMLElement>(),
     stageAssets: (assetId) => `models/${assetId}.glb`,
+    ...(tab === undefined || seed.unaware === true ? {} : { windows: tab.windows }),
     openStorage: () => Promise.resolve(openWebStorage(tab?.storage ?? memory)),
     onOtherTabChange: (listener) => {
       tab?.listeners.add(listener);

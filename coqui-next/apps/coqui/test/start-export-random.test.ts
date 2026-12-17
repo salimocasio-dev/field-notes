@@ -10,6 +10,11 @@
 // language, shared or Town record may instead be what A itself held in memory at some moment of
 // that time while no other tab had changed the record (a save the device refused is in a file).
 // Book bodies are not judged at all: books are not compared across tabs.
+//
+// A restore or an erase in B runs only while A has stepped aside, so the message between the
+// windows is one more thing the play delivers or holds back. One more check at the end of each
+// browser play: every word, hearing, minute and Town day that was in storage after an ordinary
+// save is in storage after a cold start, unless a completed restore or erase replaced it later.
 import {
   isBackupKey,
   languageProgressKey,
@@ -27,6 +32,7 @@ import { townPackStorageSpace } from '../src/start/town-packs.ts';
 import { device, startOptions, type DeviceKind, type Fault } from './device.ts';
 import { fakeBrowser, fakeHost, fakeNavigator, MemoryStorage } from './fake-host.ts';
 import { encodeSave, makeSave } from './helpers.ts';
+import { stubWebLocks } from './web-locks.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -173,6 +179,37 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     waiting: () => 0,
     deliverOne: () => undefined,
   };
+  // The messages between windows, held back until the play delivers them.
+  let messages: {
+    waiting: () => number;
+    deliverOne: (index: number) => void;
+    releaseAll: () => void;
+  } = { waiting: () => 0, deliverOne: () => undefined, releaseAll: () => undefined };
+  // What a run saved in an ordinary save and storage then held, since the last completed restore
+  // or erase: per word the most hearings, the most minutes, the latest Town day.
+  const confirmed = { words: new Map<string, number>(), minutes: 0, townDay: 0 };
+  let restoring = 0;
+  let coldStart: () => Promise<CoquiRun> = () => startCoqui(device('phone', {}).host, startOptions);
+  const noteSaved = (name: Record3, text: string): void => {
+    if (name === 'words') {
+      const words = (readText(text)['palabras'] ?? {}) as Record<string, { oida?: number }>;
+      for (const [word, record] of Object.entries(words)) {
+        const heard = record.oida ?? 0;
+        if (heard >= (confirmed.words.get(word) ?? -1)) confirmed.words.set(word, heard);
+      }
+    } else if (name === 'shared') {
+      const minutes = readText(text)['minutos'];
+      if (typeof minutes === 'number') confirmed.minutes = Math.max(confirmed.minutes, minutes);
+    } else {
+      const day = readText(text)['townDay'];
+      if (typeof day === 'number') confirmed.townDay = Math.max(confirmed.townDay, day);
+    }
+  };
+  const forgetSaved = (): void => {
+    confirmed.words.clear();
+    confirmed.minutes = 0;
+    confirmed.townDay = 0;
+  };
 
   const runOf = (index: number): CoquiRun | null => {
     const state = tabs[index]?.get();
@@ -236,23 +273,26 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
 
   const hosts = web ? makeWeb() : makePhone();
   function makeWeb() {
-    // The browser's Web Locks: one lock for every tab.
-    let tail: Promise<unknown> = Promise.resolve();
-    vi.stubGlobal('navigator', {
-      locks: {
-        request: (_name: string, _how: unknown, work: () => Promise<unknown>) => {
-          const next = tail.then(work);
-          tail = next.catch(() => undefined);
-          return next;
-        },
-      },
-    });
+    // The browser's Web Locks, shared and exclusive, first come first served.
+    stubWebLocks();
     const memory = new MemoryStorage();
     memory.setItem(townKey, encodeSave(makeSave()));
     const browser = fakeBrowser(memory);
     void browser.books.writeBook('libro', 'a body');
     book(browser, 'book');
     wrapJournal(browser.journal);
+    browser.holdMessages();
+    messages = {
+      waiting: () => browser.waitingMessages(),
+      deliverOne: (index) => {
+        browser.deliverOneMessage(index);
+      },
+      releaseAll: () => {
+        browser.releaseMessages();
+        browser.holdMessages();
+      },
+    };
+    coldStart = () => startCoqui(fakeHost({ browser }).host, startOptions);
     stored = () => Object.fromEntries(memory.values);
     events = {
       waiting: () => browser.waitingEvents(),
@@ -274,6 +314,8 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
           // for; it then knows what is there.
           const knowsIt = knows.get(name as Record3) === before || before === next;
           if (who === 'A' && name !== undefined && knowsIt) knows.set(name, now);
+          // An ordinary save the storage took: not a restore's write, a rollback's or a recovery's.
+          if (name !== undefined && next !== null && now === next && !journaled) noteSaved(name, next);
           sample();
         },
         (key, value) => verdictOf(faults.get(key), value, memory.getItem(key)?.length ?? 0),
@@ -413,7 +455,13 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
       if (!web || run === null) return 'B cannot restore';
       sample();
       const file = pick(files);
-      void run.extras.progressBackup.restore(file).catch(() => undefined);
+      restoring += 1;
+      run.extras.progressBackup
+        .restore(file)
+        .then(forgetSaved, () => undefined)
+        .finally(() => {
+          restoring -= 1;
+        });
       return 'B restores a known file';
     },
     () => {
@@ -421,10 +469,12 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
       if (!web || run === null) return 'B cannot start over';
       sample();
       erasePending += 1;
+      restoring += 1;
       run.extras.progressBackup
         .eraseAll()
-        .catch(() => undefined)
+        .then(forgetSaved, () => undefined)
         .finally(() => {
+          restoring -= 1;
           erasePending -= 1;
           eraseDeleting = false;
           sample();
@@ -462,6 +512,11 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
       return 'a storage event is delivered';
     },
     () => {
+      if (messages.waiting() === 0) return 'no message between windows waits';
+      messages.deliverOne(Math.floor(rng.next() * messages.waiting()));
+      return 'a message between windows is delivered';
+    },
+    () => {
       // As a person taps "Try again" on a run that did not start.
       const failedTabs = tabs.filter((tab) => tab.get().phase === 'failed');
       for (const tab of failedTabs) tab.retry();
@@ -473,6 +528,31 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
       return 'A goes to the background and back';
     },
   ];
+
+  // After a cold start, what was saved in an ordinary save is there, unless a completed restore or
+  // erase replaced it. The run is not the one that was playing: it reads what is stored.
+  const checkKept = async (): Promise<void> => {
+    faults.clear();
+    const run = await coldStart();
+    const store = run.extras.progressStores.forLanguage(SPANISH);
+    for (const [word, heard] of confirmed.words) {
+      const now = store.word(word);
+      if (now === null) problems.push(`the word ${word} was saved and is gone after a cold start`);
+      else if (now.oida < heard) {
+        problems.push(`${word} was heard ${String(heard)} times when saved, ${String(now.oida)} after a cold start`);
+      }
+    }
+    if (run.extras.progressStores.minutes < confirmed.minutes) {
+      problems.push(
+        `${String(confirmed.minutes)} minutes were saved, ${String(run.extras.progressStores.minutes)} after a cold start`,
+      );
+    }
+    const day = run.engine.characterCreated ? run.engine.exportSave().townDay : 0;
+    if (day < confirmed.townDay) {
+      problems.push(`Town day ${String(confirmed.townDay)} was saved, ${String(day)} after a cold start`);
+    }
+    await run.dispose();
+  };
 
   for (let step = 0; step < STEPS; step += 1) {
     stepNow = step;
@@ -487,15 +567,24 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
   pausing = false;
   for (
     let i = 0;
-    i < 300 && (exporting > 0 || waiting.length > 0 || events.waiting() > 0);
+    i < 300 &&
+    (exporting > 0 ||
+      restoring > 0 ||
+      waiting.length > 0 ||
+      events.waiting() > 0 ||
+      messages.waiting() > 0);
     i += 1
   ) {
     for (const next of waiting.splice(0)) next.go();
     while (events.waiting() > 0) events.deliverOne(0);
+    messages.releaseAll();
     await tick();
   }
   if (exporting > 0) problems.push('an export never ended');
+  if (restoring > 0) problems.push('a restore or an erase never ended');
+  messages.releaseAll();
   for (let index = 0; index < tabs.length; index += 1) await runOf(index)?.dispose();
+  if (web) await checkKept();
   if (problems.length > 0) {
     throw new Error(`seed ${String(seed)} (${kind})\n${log.join('\n')}\n${problems.join('\n')}`);
   }

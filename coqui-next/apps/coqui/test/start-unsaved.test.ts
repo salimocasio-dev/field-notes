@@ -9,6 +9,7 @@ import { startCoqui, type CoquiRun } from '../src/start/start.ts';
 import { encode, TOWN_SAVE_KEY } from '../src/start/town-engine.ts';
 import { townPackStorageSpace } from '../src/start/town-packs.ts';
 import { device, DEVICES, startOptions, type DeviceKind, type Fault } from './device.ts';
+import { stubWebLocks } from './web-locks.ts';
 import { fakeBrowser, fakeHost, fakeNavigator } from './fake-host.ts';
 import { encodeSave, makeSave } from './helpers.ts';
 
@@ -239,15 +240,7 @@ describe('a backup made while a write is under way', () => {
 
 describe('a backup made by a run another tab has overtaken', () => {
   it('holds the other tab\'s progress and nothing older', async () => {
-    let tail: Promise<unknown> = Promise.resolve();
-    vi.stubGlobal('navigator', {
-      locks: {
-        request: (_name: string, _how: unknown, work: () => Promise<unknown>) => {
-          tail = tail.then(work);
-          return tail;
-        },
-      },
-    });
+    stubWebLocks();
     const browser = fakeBrowser();
     browser.memory.setItem(townKey, SEED[townKey] ?? '');
     const open = async () => {

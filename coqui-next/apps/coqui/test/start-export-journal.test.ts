@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createRunController, type RunController } from '../src/start/controller.ts';
 import { startCoqui, type CoquiRun } from '../src/start/start.ts';
 import { device, startOptions } from './device.ts';
+import { stubWebLocks } from './web-locks.ts';
 import { fakeBrowser, fakeHost, fakeNavigator, MemoryStorage } from './fake-host.ts';
 
 const wordsKey = languageProgressKey(SPANISH.code);
@@ -16,20 +17,6 @@ const quiet = async () => {
 };
 
 const stops: RunController[] = [];
-
-/** The browser's Web Locks: one lock for every tab. */
-function stubWebLocks(): void {
-  let tail: Promise<unknown> = Promise.resolve();
-  vi.stubGlobal('navigator', {
-    locks: {
-      request: (_name: string, _options: unknown, work: () => Promise<unknown>) => {
-        const next = tail.then(work);
-        tail = next.catch(() => undefined);
-        return next;
-      },
-    },
-  });
-}
 
 beforeEach(stubWebLocks);
 
@@ -52,13 +39,14 @@ const minutesOf = (run: CoquiRun, file: string): number =>
   run.extras.progressBackup.inspect(file).totalMinutes;
 
 /** A tab whose first run starts now, and whose later runs (after a restart) wait for `open`. */
-async function openTab(browser: Browser, gated = false) {
+/** `unaware`: a window of an older build, which holds no place and hears no one. */
+async function openTab(browser: Browser, gated = false, unaware = false) {
   let open = (): void => undefined;
   const gate = new Promise<void>((done) => {
     open = done;
   });
   let first = true;
-  const controller = createRunController(fakeHost({ browser }).host, {
+  const controller = createRunController(fakeHost({ browser, unaware }).host, {
     navigator: fakeNavigator,
     run: async (host, options) => {
       if (!first && gated) await gate;
@@ -164,7 +152,7 @@ describe('a backup queued behind a restore that failed and could not be rolled b
     const file = await otherLearnersFile();
     const browser = fakeBrowser(new MemoryStorage());
     await browser.books.writeBook('viejo', 'A body');
-    const a = await openTab(browser, true);
+    const a = await openTab(browser, true, true);
     words(a.run).markMet('perro');
     words(a.run).addMinutes(7);
     await a.run.flush();

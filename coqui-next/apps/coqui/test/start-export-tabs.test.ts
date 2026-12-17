@@ -10,6 +10,7 @@ import { TOWN_SAVE_KEY } from '../src/start/town-engine.ts';
 import { townPackStorageSpace } from '../src/start/town-packs.ts';
 import { fakeBrowser, fakeHost, fakeNavigator, MemoryStorage } from './fake-host.ts';
 import { encodeSave, makeSave } from './helpers.ts';
+import { stubWebLocks } from './web-locks.ts';
 
 const saveKey = `coqui.${townPackStorageSpace('es')}.${TOWN_SAVE_KEY}`;
 const wordsKey = languageProgressKey(SPANISH.code);
@@ -21,17 +22,8 @@ const quiet = async () => {
 const stops: RunController[] = [];
 
 beforeEach(() => {
-  // The browser's Web Locks: one lock for every tab.
-  let tail: Promise<unknown> = Promise.resolve();
-  vi.stubGlobal('navigator', {
-    locks: {
-      request: (_name: string, _options: unknown, work: () => Promise<unknown>) => {
-        const next = tail.then(work);
-        tail = next.catch(() => undefined);
-        return next;
-      },
-    },
-  });
+  // The browser's Web Locks, which a restore and an erase need.
+  stubWebLocks();
 });
 
 afterEach(async () => {
@@ -50,8 +42,9 @@ function seeded(): Browser {
   return fakeBrowser(memory);
 }
 
-async function openTab(browser: Browser): Promise<CoquiRun> {
-  const controller = createRunController(fakeHost({ browser }).host, {
+/** `unaware`: a window of an older build, which holds no place and hears no one. */
+async function openTab(browser: Browser, unaware = false): Promise<CoquiRun> {
+  const controller = createRunController(fakeHost({ browser, unaware }).host, {
     navigator: fakeNavigator,
   });
   stops.push(controller);
@@ -112,7 +105,7 @@ describe("a backup made in a tab that has not heard of another tab's restore", (
     const file = await otherLearnersFile();
     const browser = seeded();
     await browser.books.writeBook('viejo', 'A body');
-    const a = await openTab(browser);
+    const a = await openTab(browser, true);
     words(a).markMet('perro');
     words(a).addMinutes(7);
     await a.flush();
@@ -241,7 +234,7 @@ describe('a backup made in a tab whose saves were refused after another tab dele
    */
   async function refusedThenDeleted() {
     const browser = seeded();
-    const a = await openTab(browser);
+    const a = await openTab(browser, true);
     words(a).addMinutes(10);
     await a.flush();
     const b = await openTab(browser);

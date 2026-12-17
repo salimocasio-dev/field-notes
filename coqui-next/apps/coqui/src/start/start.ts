@@ -28,6 +28,7 @@ import { preBillingEntitlements } from './entitlements.ts';
 import type { Host } from './host.ts';
 import type { IntentInbox } from './intents.ts';
 import { languageOnlyCatalog } from './language-catalog.ts';
+import { createPresence, type Presence } from './presence.ts';
 import { NO_SHELL_NAMES, parseShellNames, SHELL_NAMES_PATH, type ShellNames } from './shell-names.ts';
 import { appStorageLock, refusingWhileRestoring } from './storage-lock.ts';
 import { AppTownEngine, encode, TOWN_SAVE_KEY } from './town-engine.ts';
@@ -167,6 +168,7 @@ function restartRequests(lifecycle: AppLifecycle, restart: () => void) {
 
 interface RunParts {
   readonly gate: WriteGate;
+  readonly presence: Presence;
   readonly restarts: ReturnType<typeof restartRequests>;
   readonly made: Undo[];
 }
@@ -194,9 +196,15 @@ async function startOnce(host: Host, options: StartOptions): Promise<CoquiRun> {
     sharedWithOtherTabs: host.appInfo.isWeb,
     onStale: restarts.whenShown,
   });
+  // Another window that wants to restore asks this run to end: it saves first, then lets go.
+  const presence = createPresence({ windows: host.windows, onStepAside: restarts.now });
   const made: Undo[] = [];
+  // The first thing made, so the last thing undone: the place is kept until all of the run is gone.
+  made.push(() => {
+    presence.leave();
+  });
   try {
-    return await assemble(host, options, { gate, restarts, made });
+    return await assemble(host, options, { gate, presence, restarts, made });
   } catch (error) {
     restarts.end();
     // Nothing more is written, and what is being written is done, before anyone tries again.
@@ -216,8 +224,10 @@ async function startOnce(host: Host, options: StartOptions): Promise<CoquiRun> {
 async function assemble(
   host: Host,
   options: StartOptions,
-  { gate, restarts, made }: RunParts,
+  { gate, presence, restarts, made }: RunParts,
 ): Promise<CoquiRun> {
+  // Before anything of storage is read: a restore under way in another window ends first.
+  await presence.join();
   const books = host.createBooks();
   const credentials = host.createCredentials();
   const backupSaver = host.createBackupSaver();
@@ -333,7 +343,7 @@ async function assemble(
   const overProgress = async (work: () => Promise<void>): Promise<void> => {
     const keepsRun = (error: unknown) => error instanceof RestoreFailedError && error.rolledBack;
     try {
-      await gate.replacing(work, keepsRun);
+      await gate.replacing(() => presence.alone(work), keepsRun);
     } catch (error) {
       if (!keepsRun(error)) restarts.now();
       throw error;
@@ -404,16 +414,21 @@ async function assemble(
       // run, so wait for its outcome: the writes are then dropped or written, never held.
       await gate.settled();
       try {
-        await flush();
-      } catch (error) {
-        console.error('could not save before closing', error);
+        try {
+          await flush();
+        } catch (error) {
+          console.error('could not save before closing', error);
+        }
+        // Whatever still holds this run's stores writes nothing from here on.
+        gate.retire();
+        await gate.drained();
+        await engine.dispose();
+        stores.dispose();
+        audio.dispose();
+      } finally {
+        // Last: another window's restore may start the moment this is let go.
+        presence.leave();
       }
-      // Whatever still holds this run's stores writes nothing from here on.
-      gate.retire();
-      await gate.drained();
-      await engine.dispose();
-      stores.dispose();
-      audio.dispose();
     },
   };
 }

@@ -19,6 +19,7 @@ import { getTownScene } from '@coqui/town-scenes';
 import { createTownStageFactory } from '@coqui/town-stage';
 
 import type { Host } from './host.ts';
+import type { WindowChannel } from './presence.ts';
 import { fetchingReadText } from './read-text.ts';
 
 function appInfoOf(native: boolean): AppInfo {
@@ -49,6 +50,30 @@ function hapticsOf(info: AppInfo): Haptics {
   };
 }
 
+/**
+ * The other windows of the app, over one channel for the page. A page does not hear its own
+ * messages. Without a channel nothing is announced, and a restore then waits for the others to
+ * close and gives up.
+ */
+function windowChannel(): WindowChannel {
+  const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('coqui.run') : null;
+  return {
+    announce: () => {
+      channel?.postMessage('step-aside');
+    },
+    listen: (listener) => {
+      if (channel === null) return () => undefined;
+      const heard = (): void => {
+        listener();
+      };
+      channel.addEventListener('message', heard);
+      return () => {
+        channel.removeEventListener('message', heard);
+      };
+    },
+  };
+}
+
 export function createPlatformHost(): Host {
   const native = isNativeHost();
   const appInfo = appInfoOf(native);
@@ -74,6 +99,7 @@ export function createPlatformHost(): Host {
         : { loadGltf: () => Promise.reject(new Error('no models in this build')) }),
     }),
     stageAssets: (assetId) => new URL(`models/${assetId}.glb`, base).href,
+    ...(native ? {} : { windows: windowChannel() }),
     openStorage: async () => (native ? openNativeStorage() : openWebStorage()),
     onOtherTabChange: (listener) => {
       // Only another tab's changes arrive here, those of `sessionStorage` among them.

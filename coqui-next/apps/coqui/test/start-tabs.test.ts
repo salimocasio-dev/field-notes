@@ -9,6 +9,7 @@ import { TOWN_SAVE_KEY } from '../src/start/town-engine.ts';
 import { townPackStorageSpace } from '../src/start/town-packs.ts';
 import { fakeBrowser, fakeHost, fakeNavigator, MemoryStorage } from './fake-host.ts';
 import { encodeSave, makeSave } from './helpers.ts';
+import { stubWebLocks } from './web-locks.ts';
 
 const saveKey = `coqui.${townPackStorageSpace('es')}.${TOWN_SAVE_KEY}`;
 const wordsKey = languageProgressKey(SPANISH.code);
@@ -18,16 +19,7 @@ const stops: RunController[] = [];
 
 beforeEach(() => {
   // The browser's Web Locks, which a restore and an erase need.
-  let tail: Promise<unknown> = Promise.resolve();
-  vi.stubGlobal('navigator', {
-    locks: {
-      request: (_name: string, _options: unknown, work: () => Promise<unknown>) => {
-        const next = tail.then(work);
-        tail = next.catch(() => undefined);
-        return next;
-      },
-    },
-  });
+  stubWebLocks();
 });
 
 afterEach(async () => {
@@ -49,8 +41,9 @@ function seeded(money = 40): MemoryStorage {
 type Browser = ReturnType<typeof fakeBrowser>;
 
 /** A tab of `browser` with the app running in it. `runs` counts its starts. */
-async function openTab(browser: Browser) {
-  const fake = fakeHost({ browser });
+/** `unaware`: a window of an older build, which holds no place and hears no one. */
+async function openTab(browser: Browser, unaware = false) {
+  const fake = fakeHost({ browser, unaware });
   const controller = createRunController(fake.host, { navigator: fakeNavigator });
   stops.push(controller);
   let runs = 0;
@@ -158,7 +151,7 @@ describe('two tabs', () => {
 
   it('do not let one bring back what the other erased', async () => {
     const browser = fakeBrowser(seeded());
-    const a = await openTab(browser);
+    const a = await openTab(browser, true);
     words(a.run).markMet('perro');
     await a.run.flush();
     const b = await openTab(browser);
@@ -178,7 +171,7 @@ describe('two tabs', () => {
 
   it('do not let one write over what the other restored', async () => {
     const browser = fakeBrowser(seeded(40));
-    const a = await openTab(browser);
+    const a = await openTab(browser, true);
     const file = await a.run.extras.progressBackup.makeFile();
     a.run.engine.dispatch({ type: 'setQuietMode', enabled: true });
     words(a.run).markMet('perro');
