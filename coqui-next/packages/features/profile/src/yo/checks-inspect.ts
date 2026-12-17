@@ -1,6 +1,7 @@
 import {
   a1Done,
   cefrLevel,
+  supportsLevelProgress,
   type ProgressStore,
   type WordRecord,
 } from "@coqui/contracts";
@@ -55,6 +56,11 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
+function hasValidOptionalTestId(record: Record<string, unknown>): boolean {
+  const testId = own(record, "testId");
+  return testId === undefined || testId === null || typeof testId === "string";
+}
+
 function checkLevelRank(level: CheckLevel): number {
   return CHECK_LEVELS.indexOf(level);
 }
@@ -87,8 +93,7 @@ export function decodeSkillCheckResult(
   const completedAtMs = own(value, "completedAtMs");
   if (!isFiniteNumber(points) || points < 0 || points > 250) return null;
   if (!isFiniteNumber(completedAtMs)) return null;
-  const testId = own(value, "testId");
-  if (testId !== undefined && testId !== null && typeof testId !== "string") return null;
+  if (!hasValidOptionalTestId(value)) return null;
   return { skill, points, level, completedAtMs: Math.trunc(completedAtMs) };
 }
 
@@ -101,12 +106,16 @@ export function decodeSkillCheckInProgress(
   const testId = own(value, "testId");
   if (typeof testId !== "string") return null;
   const taskIndex = own(value, "taskIndex");
+  const itemIndex = own(value, "itemIndex") ?? 0;
+  const elapsedSeconds = own(value, "elapsedSeconds") ?? 0;
   const startedAtMs = own(value, "startedAtMs");
   const updatedAtMs = own(value, "updatedAtMs");
-  if (!isFiniteNumber(taskIndex) || taskIndex < 0) return null;
+  if (!isFiniteNumber(taskIndex) || Math.trunc(taskIndex) < 0) return null;
+  if (!isFiniteNumber(itemIndex) || Math.trunc(itemIndex) < 0) return null;
+  if (!isFiniteNumber(elapsedSeconds) || Math.trunc(elapsedSeconds) < 0) return null;
   if (!isFiniteNumber(startedAtMs) || !isFiniteNumber(updatedAtMs)) return null;
-  const answers = own(value, "answers");
-  if (answers !== undefined && !isRecord(answers)) return null;
+  const answers = own(value, "answers") ?? {};
+  if (!isRecord(answers)) return null;
   return {
     skill,
     testId,
@@ -138,6 +147,7 @@ export function decodeStageExamResult(value: unknown): DecodedStageExamResult | 
   if (stage === undefined) return null;
   const completedAtMs = own(value, "completedAtMs");
   if (!isFiniteNumber(completedAtMs)) return null;
+  if (!hasValidOptionalTestId(value)) return null;
   const reading = decodeExamPaper("reading", own(value, "reading"));
   const writing = decodeExamPaper("writing", own(value, "writing"));
   const listening = decodeExamPaper("listening", own(value, "listening"));
@@ -215,11 +225,13 @@ export function hasSavedChecksFromRaw(checks: unknown): boolean {
 }
 
 /**
- * Resolves the learner's effective CEFR level from `progress` (`cefrLevel`,
- * `a1Done`, completed 4-skill placement, and passed stage exams).
+ * Resolves the learner's effective CEFR level from `progress` (`override`,
+ * authoritative `LevelProgressStore.cefrLevel` when supported, or fallback
+ * `cefrLevel` / `a1Done` / strictly validated `checks` records).
  */
 export function resolveEffectiveCefr(progress: ProgressStore, override?: string): string {
   if (override !== undefined && override !== "") return override;
+  if (supportsLevelProgress(progress)) return progress.cefrLevel;
   let level = cefrLevel(progress);
   if (a1Done(progress)) level = higherCefr(level, "A2");
   const checks = progress.raw["checks"];

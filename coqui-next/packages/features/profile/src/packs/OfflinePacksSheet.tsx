@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import type { OfflinePackInfo, OfflinePackManager } from "../types.ts";
 import {
   formatStorageBytes,
+  offlinePackArchiveSizeLabel,
+  offlinePackFilesCount,
   offlinePacksActionFailed,
   offlinePacksCancelRemoveButton,
   offlinePacksConfirmRemoveButton,
@@ -26,6 +28,8 @@ export interface OfflinePacksSheetProps {
   readonly onClose: () => void;
 }
 
+type LocalVerifyState = "verified" | "failed";
+
 function packStorageUsed(packs: readonly OfflinePackInfo[]): number {
   return packs.reduce((sum, pack) => {
     if (pack.status === "bundled" || pack.status === "installed") {
@@ -37,14 +41,16 @@ function packStorageUsed(packs: readonly OfflinePackInfo[]): number {
 
 /**
  * Offline packs management sheet (`Yo -> Offline packs`): displays bundled and
- * downloadable language/media packs, offline storage usage, download, verify,
- * and two-step confirmed removal.
+ * downloadable language/media packs, compressed pack archive size, download,
+ * verify, and two-step confirmed removal.
  */
 export function OfflinePacksSheet({ open, services, manager, onClose }: OfflinePacksSheetProps) {
   const [, setVersion] = useState(0);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [verifiedIds, setVerifiedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [verifyStates, setVerifyStates] = useState<ReadonlyMap<string, LocalVerifyState>>(
+    () => new Map(),
+  );
   const [actionErrors, setActionErrors] = useState<Readonly<Record<string, string>>>({});
 
   useEffect(() => {
@@ -68,6 +74,15 @@ export function OfflinePacksSheet({ open, services, manager, onClose }: OfflineP
     });
   };
 
+  const setPackVerifyState = (packId: string, state: LocalVerifyState | null): void => {
+    setVerifyStates((prev) => {
+      const next = new Map(prev);
+      if (state === null) next.delete(packId);
+      else next.set(packId, state);
+      return next;
+    });
+  };
+
   const handleInstall = async (packId: string): Promise<void> => {
     if (manager?.install === undefined || busyId !== null) return;
     services.haptics.tick();
@@ -75,6 +90,7 @@ export function OfflinePacksSheet({ open, services, manager, onClose }: OfflineP
     setPackError(packId, null);
     try {
       await manager.install(packId);
+      setPackVerifyState(packId, null);
     } catch {
       setPackError(packId, offlinePacksActionFailed);
     } finally {
@@ -89,16 +105,15 @@ export function OfflinePacksSheet({ open, services, manager, onClose }: OfflineP
     setPackError(packId, null);
     try {
       const ok = await manager.verify(packId);
-      setVerifiedIds((prev) => {
-        const next = new Set(prev);
-        if (ok) next.add(packId);
-        else next.delete(packId);
-        return next;
-      });
-      if (!ok) {
+      if (ok) {
+        setPackVerifyState(packId, "verified");
+        setPackError(packId, null);
+      } else {
+        setPackVerifyState(packId, "failed");
         setPackError(packId, offlinePacksVerifyFailed);
       }
     } catch {
+      setPackVerifyState(packId, "failed");
       setPackError(packId, offlinePacksVerifyFailed);
     } finally {
       setBusyId(null);
@@ -113,11 +128,7 @@ export function OfflinePacksSheet({ open, services, manager, onClose }: OfflineP
     setPackError(packId, null);
     try {
       await manager.remove(packId);
-      setVerifiedIds((prev) => {
-        const next = new Set(prev);
-        next.delete(packId);
-        return next;
-      });
+      setPackVerifyState(packId, null);
     } catch {
       setPackError(packId, offlinePacksActionFailed);
     } finally {
@@ -140,7 +151,13 @@ export function OfflinePacksSheet({ open, services, manager, onClose }: OfflineP
           {packs.map((pack) => {
             const isBusy =
               busyId === pack.id || pack.status === "downloading" || pack.status === "verifying";
-            const isVerified = pack.verified === true || verifiedIds.has(pack.id);
+            const localVerify = verifyStates.get(pack.id);
+            const isVerified =
+              localVerify === "verified"
+                ? true
+                : localVerify === "failed"
+                  ? false
+                  : pack.verified === true;
             const errorText = actionErrors[pack.id] ?? pack.errorMessage;
             const canInstall =
               (pack.status === "available" || pack.status === "error") &&
@@ -152,10 +169,14 @@ export function OfflinePacksSheet({ open, services, manager, onClose }: OfflineP
               pack.status === "installed" && pack.removable && manager?.remove !== undefined;
             const isConfirmingRemove = confirmRemoveId === pack.id;
 
+            const baseSizeLabel =
+              pack.status === "bundled"
+                ? offlinePackArchiveSizeLabel(pack.sizeBytes)
+                : formatStorageBytes(pack.sizeBytes);
             const sizeDetail =
               pack.entryCount !== undefined
-                ? `${formatStorageBytes(pack.sizeBytes)} · ${String(pack.entryCount)} files`
-                : formatStorageBytes(pack.sizeBytes);
+                ? `${baseSizeLabel} · ${offlinePackFilesCount(pack.entryCount)}`
+                : baseSizeLabel;
 
             return (
               <div

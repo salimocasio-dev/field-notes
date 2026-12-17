@@ -1,4 +1,9 @@
-import { makeSkillRecord, makeTownSnapshot, type Place } from "@coqui/contracts";
+import {
+  makeSkillRecord,
+  makeTownSnapshot,
+  type LevelProgressStore,
+  type Place,
+} from "@coqui/contracts";
 import { describe, expect, it } from "vitest";
 import {
   activeTownMapBuildings,
@@ -8,6 +13,7 @@ import {
   jsRound,
   levelCheckHelpText,
   readMinutesOn,
+  resolveLevel,
   resolveTownPlaceProgress,
   RETIRED_TOWN_BUILDING_ID,
   townBuildingDisplayName,
@@ -252,5 +258,51 @@ describe("me-data & town-place-progress", () => {
       "Market square",
     );
     expect(civilIsoDay({ year: 2026, month: 1, day: 5 })).toBe("2026-01-05");
+  });
+
+  it("rejects numeric testId on stageExams and treats LevelProgressStore.cefrLevel as authoritative", () => {
+    const c1ExamNumericTestId = {
+      stage: "c1",
+      completedAtMs: 1_700_000_000_000,
+      groupPassThreshold: 30,
+      testId: 7,
+      reading: { skill: "reading", points: 22, maxPoints: 25 },
+      writing: { skill: "writing", points: 22, maxPoints: 25 },
+      listening: { skill: "listening", points: 22, maxPoints: 25 },
+      speaking: { skill: "speaking", points: 22, maxPoints: 25 },
+    };
+
+    // 1. Without LevelProgressStore: invalid numeric testId must NOT promote A1 -> C2
+    const legacyStore = new FakeProgressStore();
+    legacyStore.setRawChecks({ stageExams: [c1ExamNumericTestId] });
+    expect(resolveLevel(legacyStore)).toBe("A1");
+
+    // 2. With LevelProgressStore: progress.cefrLevel is authoritative regardless of raw.checks
+    class LevelAwareStore extends FakeProgressStore implements LevelProgressStore {
+      cefrLevel = "A1";
+      a1Done = false;
+      markA1Done(): void {
+        this.a1Done = true;
+      }
+    }
+
+    const levelStore = new LevelAwareStore();
+    levelStore.setRawChecks({ stageExams: [c1ExamNumericTestId] });
+    expect(resolveLevel(levelStore)).toBe("A1");
+
+    // Even a valid string-testId stageExam in raw.checks must not override authoritative cefrLevel
+    levelStore.setRawChecks({
+      stageExams: [{ ...c1ExamNumericTestId, testId: "exam-c1-1" }],
+    });
+    expect(resolveLevel(levelStore)).toBe("A1");
+
+    levelStore.cefrLevel = "B2";
+    const view = buildMeViewData({
+      progress: levelStore,
+      course: new FakeCourseCatalog(),
+      nowMs: Date.UTC(2026, 11, 16, 12, 0, 0),
+    });
+    expect(resolveLevel(levelStore)).toBe("B2");
+    expect(view.level).toBe("B2");
   });
 });

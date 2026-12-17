@@ -75,13 +75,39 @@ const ARABIC: Language = makeLanguage({
 
 describe("PlansScreen, LanguagesSheet, WelcomeGate & WelcomeSheet", () => {
   it("PlansScreen is pre-billing honest across free, course, and courseAndCalls with zero purchase CTAs", () => {
-    for (const plan of ["free", "course", "courseAndCalls"] as const) {
+    const cases: readonly {
+      readonly plan: "free" | "course" | "courseAndCalls";
+      readonly has: Entitlements["has"];
+      readonly expectedBody: string;
+      readonly expectEverythingOpen: boolean;
+    }[] = [
+      {
+        plan: "free",
+        has: () => false,
+        expectedBody: "Paid plans aren't open yet. No purchases are available while we build Coquí.",
+        expectEverythingOpen: false,
+      },
+      {
+        plan: "course",
+        has: (feature) => feature !== "calls",
+        expectedBody:
+          "The course, Town, and library are open at no cost while we build Coquí. Live speaking calls aren't enabled in this build.",
+        expectEverythingOpen: false,
+      },
+      {
+        plan: "courseAndCalls",
+        has: () => true,
+        expectedBody: "Everything in Coquí is open at no cost while we build it.",
+        expectEverythingOpen: true,
+      },
+    ];
+
+    for (const testCase of cases) {
       const buy = vi.fn();
       const restore = vi.fn();
       const entitlements: Entitlements = {
-        plan,
-        has: (feature) =>
-          plan === "courseAndCalls" || (plan === "course" && feature !== "calls"),
+        plan: testCase.plan,
+        has: testCase.has,
         changes: new Emitter<void>(),
         priceOf: () => "$9.99",
         callMinutes: () => 30,
@@ -91,10 +117,15 @@ describe("PlansScreen, LanguagesSheet, WelcomeGate & WelcomeSheet", () => {
       const { services, navigator } = createTestServices({ entitlements });
       const { unmount } = render(<PlansScreen services={services} />);
 
+      const card = screen.getByTestId("plans-unavailable-card");
+      expect(card).toBeInTheDocument();
       expect(screen.getByText("Plans aren't open yet")).toBeInTheDocument();
-      expect(
-        screen.getByText("Everything in Coquí is open at no cost while we build it."),
-      ).toBeInTheDocument();
+      expect(screen.getByText(testCase.expectedBody)).toBeInTheDocument();
+      if (!testCase.expectEverythingOpen) {
+        expect(screen.queryByText(/Everything in Coquí is open/i)).not.toBeInTheDocument();
+      }
+      expect(screen.queryByText(/What is open on this build/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Current access:/i)).not.toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: /buy|subscribe|upgrade|restore/i }),
       ).not.toBeInTheDocument();

@@ -27,7 +27,7 @@ describe("MoveProgressSheet & StartOverSheet", () => {
       savedVideoCount: 1,
     };
     expect(formatBackupSummary(summary)).toBe(
-      "From Dec 8, 2026. Spanish: 120 words. French: 1 word. 7-day streak. 2 h 15 min. 2 books. 1 video.",
+      "From Dec 8, 2026 (UTC). Spanish: 120 words. French: 1 word. 7-day streak. 2 h 15 min. 2 books. 1 video.",
     );
   });
 
@@ -105,7 +105,7 @@ describe("MoveProgressSheet & StartOverSheet", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open a backup file" }));
     expect(await screen.findByTestId("backup-restore-confirm-view")).toBeInTheDocument();
     expect(screen.getByTestId("backup-restore-summary")).toHaveTextContent(
-      "From Dec 8, 2026. Spanish: 42 words. 5-day streak. 1 h. 1 book. 0 videos.",
+      "From Dec 8, 2026 (UTC). Spanish: 42 words. 5-day streak. 1 h. 1 book. 0 videos.",
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Replace" }));

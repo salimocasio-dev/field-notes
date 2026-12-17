@@ -1,4 +1,4 @@
-import type { BackupFileReason, BackupSummary, Feature, Plan } from "@coqui/contracts";
+import type { BackupFileReason, BackupSummary, Entitlements } from "@coqui/contracts";
 import type { OfflinePackStatus } from "./types.ts";
 
 // ---- Yo / Me ----
@@ -61,10 +61,44 @@ export const aboutDictionaryCredit =
   "Word meanings: Wiktionary (en.wiktionary.org), by its contributors, under CC BY-SA 4.0 (creativecommons.org/licenses/by-sa/4.0). We shortened them. Extracted with wiktextract by Tatu Ylonen (kaikki.org). Which words, and their order: FrequencyWords by Hermit Dave, from OpenSubtitles, CC BY-SA 4.0. The dictionary file is free to copy under the same licence.";
 export const aboutExportDictionaryButton = "Export dictionary";
 export const aboutExportDictionaryBusy = "Exporting dictionary…";
-export const aboutExportDictionaryUnavailable = "Dictionary export is not available here.";
-export const aboutExportDictionaryFailed =
-  "Coquí could not export the dictionary files. Nothing was changed.";
+export const aboutExportDictionaryUnavailable =
+  "Exporting the dictionary is not available on this device yet.";
+export const aboutExportDictionaryFailed = "Coquí could not export the dictionary files.";
+export const aboutExportDictionaryWebNextNotice =
+  "Saved es-en.tsv to your downloads. Select Save NOTICE.md to download the license notice.";
 export const aboutRow = "About";
+
+export function aboutExportSaveMissingButton(fileName: string): string {
+  return `Save ${fileName}`;
+}
+
+function formatSavedDictionaryList(
+  saved: readonly { readonly fileName: string; readonly place: string }[],
+): string {
+  return saved
+    .map((item) => (item.place.trim() !== "" ? `${item.fileName} (${item.place})` : item.fileName))
+    .join(", ");
+}
+
+export function aboutExportDictionaryPartialSaved(
+  saved: readonly { readonly fileName: string; readonly place: string }[],
+  missingFileNames: readonly string[],
+): string {
+  const savedList = formatSavedDictionaryList(saved);
+  const actions = missingFileNames.map((name) => aboutExportSaveMissingButton(name)).join(", ");
+  return `Saved ${savedList}. Select ${actions} to export ${missingFileNames.join(", ")}.`;
+}
+
+export function aboutExportDictionarySavedSummary(
+  saved: readonly { readonly fileName: string; readonly place: string }[],
+): string {
+  return `Saved ${formatSavedDictionaryList(saved)}.`;
+}
+
+export function aboutExportDictionaryPartialFailed(missingFileNames: readonly string[]): string {
+  const actions = missingFileNames.map((name) => aboutExportSaveMissingButton(name)).join(", ");
+  return `Could not save ${missingFileNames.join(", ")}. Select ${actions} to try again.`;
+}
 
 export function aboutExportDictionarySuccess(places: readonly string[]): string {
   const clean = places.filter((place) => place.trim() !== "");
@@ -205,29 +239,20 @@ export const plansBackLabel = "Back";
 export const plansUnavailableTitle = "Plans aren't open yet";
 export const plansUnavailableBody =
   "Everything in Coquí is open at no cost while we build it.";
-export const plansCurrentAccessHeading = "What is open on this build";
+export const plansCourseAndLibraryOpenBody =
+  "The course, Town, and library are open at no cost while we build Coquí. Live speaking calls aren't enabled in this build.";
+export const plansPreBillingBody =
+  "Paid plans aren't open yet. No purchases are available while we build Coquí.";
 
-export function plansCurrentPlanLabel(plan: Plan): string {
-  switch (plan) {
-    case "free":
-      return "Current access: Free";
-    case "course":
-      return "Current access: Course";
-    case "courseAndCalls":
-      return "Current access: Course and calls";
+export function plansAvailabilityBody(entitlements: Pick<Entitlements, "plan" | "has">): string {
+  const hasCourse = entitlements.has("everyPlace") && entitlements.has("library");
+  if (hasCourse && entitlements.has("calls")) {
+    return plansUnavailableBody;
   }
-}
-
-export function plansFeatureLine(feature: Feature, enabled: boolean): string {
-  const status = enabled ? "Open" : "Closed";
-  switch (feature) {
-    case "everyPlace":
-      return `Every place in town: ${status}`;
-    case "library":
-      return `Library books: ${status}`;
-    case "calls":
-      return `Live speaking calls: ${status}`;
+  if (hasCourse) {
+    return plansCourseAndLibraryOpenBody;
   }
+  return plansPreBillingBody;
 }
 
 // ---- Languages Sheet ----
@@ -308,7 +333,7 @@ export function formatBackupSummary(
   const made = new Date(summary.made);
   const monthName = BACKUP_MONTHS[made.getUTCMonth()] ?? "Jan";
   const parts: string[] = [
-    `From ${monthName} ${String(made.getUTCDate())}, ${String(made.getUTCFullYear())}.`,
+    `From ${monthName} ${String(made.getUTCDate())}, ${String(made.getUTCFullYear())} (UTC).`,
   ];
 
   for (const [code, count] of Object.entries(summary.wordsByLanguage)) {
@@ -372,7 +397,7 @@ export const offlinePacksActionFailed = "Coquí could not update this pack. Try 
 export function offlinePackStatusLabel(status: OfflinePackStatus): string {
   switch (status) {
     case "bundled":
-      return "Included offline";
+      return "Included offline archive";
     case "installed":
       return "Installed";
     case "available":
@@ -384,6 +409,14 @@ export function offlinePackStatusLabel(status: OfflinePackStatus): string {
     case "error":
       return "Error";
   }
+}
+
+export function offlinePackFilesCount(count: number): string {
+  return `${String(count)} ${pluralWord(count, "file")}`;
+}
+
+export function offlinePackArchiveSizeLabel(bytes: number): string {
+  return `Archive size: ${formatStorageBytes(bytes)}`;
 }
 
 export function formatStorageBytes(bytes: number): string {
@@ -398,5 +431,5 @@ export function formatStorageBytes(bytes: number): string {
 }
 
 export function offlinePacksTotalUsageLabel(bytes: number): string {
-  return `Offline storage on device: ${formatStorageBytes(bytes)}`;
+  return `Offline pack archive size: ${formatStorageBytes(bytes)}`;
 }

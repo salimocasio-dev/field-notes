@@ -1,24 +1,36 @@
 import { NocheOutlineButton, NocheSheet, typeClass } from "@coqui/ui";
 import type { CoquiServices } from "@coqui/wiring";
 import { useState } from "react";
-import type { ProfileExtras } from "../types.ts";
+import type { ExportedTextFile, ProfileExtras } from "../types.ts";
 import {
   aboutContactBody,
   aboutContactHeading,
   aboutDictionaryCredit,
+  aboutDictionaryHeading,
   aboutExportDictionaryBusy,
   aboutExportDictionaryButton,
   aboutExportDictionaryFailed,
+  aboutExportDictionaryPartialFailed,
+  aboutExportDictionaryPartialSaved,
+  aboutExportDictionarySavedSummary,
   aboutExportDictionarySuccess,
   aboutExportDictionaryUnavailable,
-  aboutDictionaryHeading,
+  aboutExportDictionaryWebNextNotice,
+  aboutExportSaveMissingButton,
   aboutLicensesHeading,
   aboutLicensesRow,
   aboutPrivacyBody,
   aboutPrivacyHeading,
   aboutRow,
 } from "../wording.ts";
-import { exportDictionaryBundle } from "./dictionary-export.ts";
+import {
+  DICTIONARY_NOTICE_FILE_NAME,
+  DICTIONARY_TSV_FILE_NAME,
+  exportDictionaryBundle,
+  saveSingleDictionaryFile,
+  WEB_DOWNLOADS_PLACE,
+  type SavedDictionaryFile,
+} from "./dictionary-export.ts";
 import { LicensesView } from "./LicensesView.tsx";
 
 export interface AboutSheetProps {
@@ -28,6 +40,31 @@ export interface AboutSheetProps {
   readonly onClose: () => void;
 }
 
+function partialStatusMessage(
+  saved: readonly SavedDictionaryFile[],
+  missing: readonly ExportedTextFile[],
+  usingWebDownload: boolean,
+): string {
+  const firstSaved = saved[0];
+  const firstMissing = missing[0];
+  const onlyTsvWeb =
+    usingWebDownload &&
+    saved.length === 1 &&
+    missing.length === 1 &&
+    firstSaved !== undefined &&
+    firstMissing !== undefined &&
+    firstSaved.fileName === DICTIONARY_TSV_FILE_NAME &&
+    firstSaved.place === WEB_DOWNLOADS_PLACE &&
+    firstMissing.fileName === DICTIONARY_NOTICE_FILE_NAME;
+  if (onlyTsvWeb) {
+    return aboutExportDictionaryWebNextNotice;
+  }
+  return aboutExportDictionaryPartialSaved(
+    saved,
+    missing.map((file) => file.fileName),
+  );
+}
+
 /**
  * About sheet (`Yo -> About`): Contact, Privacy, Offline dictionary export
  * (verbatim `es-en.tsv` + `NOTICE.md`), and Licenses browser.
@@ -35,11 +72,15 @@ export interface AboutSheetProps {
 export function AboutSheet({ open, services, extras, onClose }: AboutSheetProps) {
   const [view, setView] = useState<"about" | "licenses">("about");
   const [exportBusy, setExportBusy] = useState(false);
+  const [savedFiles, setSavedFiles] = useState<readonly SavedDictionaryFile[]>([]);
+  const [missingFiles, setMissingFiles] = useState<readonly ExportedTextFile[]>([]);
   const [exportMessage, setExportMessage] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
   const handleClose = (): void => {
     setView("about");
+    setSavedFiles([]);
+    setMissingFiles([]);
     setExportMessage(null);
     setExportError(null);
     onClose();
@@ -50,31 +91,99 @@ export function AboutSheet({ open, services, extras, onClose }: AboutSheetProps)
     services.haptics.tick();
     const source = extras?.dictionaryExport;
     if (source === undefined) {
+      setSavedFiles([]);
+      setMissingFiles([]);
       setExportMessage(null);
       setExportError(aboutExportDictionaryUnavailable);
       return;
     }
 
+    const usingWebDownload = extras?.dictionaryFileSaver === undefined && services.appInfo.isWeb;
     setExportBusy(true);
     setExportMessage(null);
     setExportError(null);
-    try {
-      const result = await exportDictionaryBundle({
-        source,
-        dictionaryFileSaver: extras?.dictionaryFileSaver,
-        backupFileSaver: extras?.backupFileSaver,
-      });
-      setExportBusy(false);
-      if (result.cancelled) return;
-      if (result.unavailable) {
-        setExportError(aboutExportDictionaryUnavailable);
-        return;
+    const result = await exportDictionaryBundle({
+      source,
+      dictionaryFileSaver: extras?.dictionaryFileSaver,
+      isWeb: services.appInfo.isWeb,
+    });
+    setExportBusy(false);
+
+    if (result.status === "complete") {
+      setSavedFiles(result.saved);
+      setMissingFiles([]);
+      setExportMessage(aboutExportDictionarySuccess(result.saved.map((item) => item.place)));
+      return;
+    }
+    if (result.status === "partial") {
+      setSavedFiles(result.saved);
+      setMissingFiles(result.missing);
+      if (result.reason === "failed") {
+        setExportMessage(aboutExportDictionarySavedSummary(result.saved));
+        setExportError(
+          aboutExportDictionaryPartialFailed(result.missing.map((file) => file.fileName)),
+        );
+      } else {
+        setExportMessage(partialStatusMessage(result.saved, result.missing, usingWebDownload));
       }
-      if (result.exported) {
-        setExportMessage(aboutExportDictionarySuccess(result.places));
+      return;
+    }
+    if (result.status === "cancelled") {
+      setSavedFiles([]);
+      setMissingFiles([]);
+      return;
+    }
+    if (result.status === "unavailable") {
+      setSavedFiles([]);
+      setMissingFiles([]);
+      setExportError(aboutExportDictionaryUnavailable);
+      return;
+    }
+    setSavedFiles([]);
+    setMissingFiles([]);
+    setExportError(aboutExportDictionaryFailed);
+  };
+
+  const handleSaveMissingFile = async (file: ExportedTextFile): Promise<void> => {
+    if (exportBusy) return;
+    services.haptics.tick();
+    const usingWebDownload = extras?.dictionaryFileSaver === undefined && services.appInfo.isWeb;
+    setExportBusy(true);
+    setExportError(null);
+    const outcome = await saveSingleDictionaryFile({
+      file,
+      dictionaryFileSaver: extras?.dictionaryFileSaver,
+      isWeb: services.appInfo.isWeb,
+    });
+    setExportBusy(false);
+
+    if (outcome.status === "saved") {
+      const nextSaved = [...savedFiles, outcome.saved];
+      const nextMissing = missingFiles.filter((item) => item.fileName !== file.fileName);
+      setSavedFiles(nextSaved);
+      setMissingFiles(nextMissing);
+      if (nextMissing.length === 0) {
+        setExportMessage(aboutExportDictionarySuccess(nextSaved.map((item) => item.place)));
+      } else {
+        setExportMessage(partialStatusMessage(nextSaved, nextMissing, usingWebDownload));
       }
-    } catch {
-      setExportBusy(false);
+      return;
+    }
+
+    if (outcome.status === "cancelled") {
+      setExportMessage(partialStatusMessage(savedFiles, missingFiles, usingWebDownload));
+      return;
+    }
+
+    if (outcome.status === "unavailable") {
+      setExportError(aboutExportDictionaryUnavailable);
+      return;
+    }
+
+    if (savedFiles.length > 0) {
+      setExportMessage(aboutExportDictionarySavedSummary(savedFiles));
+      setExportError(aboutExportDictionaryPartialFailed([file.fileName]));
+    } else {
       setExportError(aboutExportDictionaryFailed);
     }
   };
@@ -117,7 +226,7 @@ export function AboutSheet({ open, services, extras, onClose }: AboutSheetProps)
             >
               {aboutDictionaryCredit}
             </p>
-            <div className="profile-align-start">
+            <div className="profile-pack-actions">
               <NocheOutlineButton
                 label={exportBusy ? aboutExportDictionaryBusy : aboutExportDictionaryButton}
                 expand={false}
@@ -129,6 +238,20 @@ export function AboutSheet({ open, services, extras, onClose }: AboutSheetProps)
                       }
                 }
               />
+              {missingFiles.map((file) => (
+                <NocheOutlineButton
+                  key={file.fileName}
+                  label={aboutExportSaveMissingButton(file.fileName)}
+                  expand={false}
+                  onPress={
+                    exportBusy
+                      ? undefined
+                      : () => {
+                          void handleSaveMissingFile(file);
+                        }
+                  }
+                />
+              ))}
             </div>
             {exportMessage !== null && (
               <p

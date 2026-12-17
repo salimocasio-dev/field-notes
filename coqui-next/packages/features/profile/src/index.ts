@@ -3,15 +3,23 @@ import "./profile.css";
 export { AboutSheet } from "./about/AboutSheet.tsx";
 export type { AboutSheetProps } from "./about/AboutSheet.tsx";
 export {
+  DICTIONARY_BLOB_REVOKE_AFTER_MS,
   DICTIONARY_NOTICE_FILE_NAME,
   DICTIONARY_NOTICE_MIME,
   DICTIONARY_TSV_FILE_NAME,
   DICTIONARY_TSV_MIME,
   exportDictionaryBundle,
+  saveSingleDictionaryFile,
+  WEB_DOWNLOADS_PLACE,
 } from "./about/dictionary-export.ts";
 export type {
   DictionaryExportResult,
+  DictionaryExportStatus,
   ExportDictionaryBundleParams,
+  SavedDictionaryFile,
+  SaveSingleDictionaryFileParams,
+  SingleDictionaryFileResult,
+  WebDownloadHost,
 } from "./about/dictionary-export.ts";
 export { LicensesView } from "./about/LicensesView.tsx";
 export type { LicensesViewProps } from "./about/LicensesView.tsx";
@@ -124,8 +132,13 @@ export {
   aboutExportDictionaryBusy,
   aboutExportDictionaryButton,
   aboutExportDictionaryFailed,
+  aboutExportDictionaryPartialFailed,
+  aboutExportDictionaryPartialSaved,
+  aboutExportDictionarySavedSummary,
   aboutExportDictionarySuccess,
   aboutExportDictionaryUnavailable,
+  aboutExportDictionaryWebNextNotice,
+  aboutExportSaveMissingButton,
   aboutLicensesBack,
   aboutLicensesHeading,
   aboutLicensesRow,
@@ -178,6 +191,8 @@ export {
   meWeekChartLabel,
   meWeekdayInitials,
   minutePillLabel,
+  offlinePackArchiveSizeLabel,
+  offlinePackFilesCount,
   offlinePacksActionFailed,
   offlinePacksCancelRemoveButton,
   offlinePacksConfirmRemoveButton,
@@ -190,10 +205,10 @@ export {
   offlinePacksVerifyButton,
   offlinePacksVerifyFailed,
   offlinePackStatusLabel,
+  plansAvailabilityBody,
   plansBackLabel,
-  plansCurrentAccessHeading,
-  plansCurrentPlanLabel,
-  plansFeatureLine,
+  plansCourseAndLibraryOpenBody,
+  plansPreBillingBody,
   plansTitle,
   plansUnavailableBody,
   plansUnavailableTitle,

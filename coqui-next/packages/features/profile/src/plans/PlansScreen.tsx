@@ -1,16 +1,12 @@
-import { FEATURES } from "@coqui/contracts";
 import { NocheIconButton, NocheScreen, typeClass } from "@coqui/ui";
 import type { CoquiServices } from "@coqui/wiring";
 import { useEffect, useState } from "react";
 import { useWiringServices } from "../services.tsx";
 import type { ProfileServicesProps } from "../types.ts";
 import {
+  plansAvailabilityBody,
   plansBackLabel,
-  plansCurrentAccessHeading,
-  plansCurrentPlanLabel,
-  plansFeatureLine,
   plansTitle,
-  plansUnavailableBody,
   plansUnavailableTitle,
 } from "../wording.ts";
 
@@ -28,8 +24,6 @@ function PlansScreenView({ services }: { readonly services: CoquiServices }) {
     services.appNavigator.back();
   };
 
-  const { entitlements } = services;
-
   return (
     <NocheScreen>
       <div className="profile-page" data-testid="plans-screen">
@@ -38,24 +32,14 @@ function PlansScreenView({ services }: { readonly services: CoquiServices }) {
           <h1 className={`${typeClass("pageTitle")} profile-header__title`}>{plansTitle}</h1>
         </div>
         <div className="profile-section profile-stack">
-          <section className="profile-card profile-stack profile-stack--compact">
+          <section
+            className="profile-card profile-stack profile-stack--compact"
+            data-testid="plans-unavailable-card"
+          >
             <h2 className={`${typeClass("sheetTitle")} profile-text`}>{plansUnavailableTitle}</h2>
-            <p className={`${typeClass("bodyLarge")} profile-muted`}>{plansUnavailableBody}</p>
-          </section>
-          <section className="profile-card profile-stack profile-stack--compact">
-            <h2 className={`${typeClass("rowTitle")} profile-text`}>
-              {plansCurrentAccessHeading}
-            </h2>
-            <p className={`${typeClass("body")} profile-text`} data-testid="plans-current-plan">
-              {plansCurrentPlanLabel(entitlements.plan)}
+            <p className={`${typeClass("bodyLarge")} profile-muted`}>
+              {plansAvailabilityBody(services.entitlements)}
             </p>
-            <ul className="profile-bullet-list">
-              {FEATURES.map((feature) => (
-                <li key={feature} className={typeClass("bodySmall")}>
-                  {plansFeatureLine(feature, entitlements.has(feature))}
-                </li>
-              ))}
-            </ul>
           </section>
         </div>
       </div>
@@ -70,7 +54,7 @@ function PlansScreenFromWiring() {
 
 /**
  * Pre-billing Plans placeholder screen (`PlansRoute`).
- * Shows honest availability copy and read-only entitlement state with zero purchase CTAs.
+ * Shows a single calm card with honest availability copy and zero purchase CTAs.
  */
 export function PlansScreen({ services }: ProfileServicesProps) {
   if (services !== undefined) {

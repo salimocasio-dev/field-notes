@@ -1,6 +1,6 @@
 import type { OfflinePackInfo } from "../types.ts";
 
-/** Measured starter bundle size in `coqui-next/assets/manifests/starter-assets.json`. */
+/** Measured compressed starter archive size in `coqui-next/assets/manifests/starter-assets.json`. */
 export const STARTER_PACK_SIZE_BYTES = 18_462_859;
 
 /** Entry count in `coqui-next/assets/manifests/starter-assets.json`. */
