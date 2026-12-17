@@ -1,15 +1,32 @@
-import {
-  townStagePixelRatio,
-  type TownStageAnimation,
-  type TownStageQuality,
-  type TownStageSnapshot,
-  type TownStageTarget,
-  type TownStageViewport,
+import type {
+  SpatialRoom,
+  TownPoint,
+  TownStageAnimation,
+  TownStageQuality,
+  TownStageSnapshot,
+  TownStageTarget,
+  TownStageViewport,
 } from '@coqui/contracts';
+import { townStagePixelRatio } from '@coqui/contracts';
+import type { NavMesh, NodeRef } from 'navcat';
 import * as THREE from 'three';
+import type { GuideBeacon, TapPulseRing } from './beacon.ts';
+import { prepareMeshForBvh } from './bvh-raycast.ts';
+import { shortestAngleDiff, type TownCameraController } from './camera.ts';
 import type { GlbAssetLoader } from './glb-loader.ts';
-import { DisposableRegistry } from './materials.ts';
-import { resolveHairColor } from './palette.ts';
+import {
+  createBackdropTexture,
+  DisposableRegistry,
+  releaseObjectTreeGpuResources,
+} from './materials.ts';
+import {
+  NAV_POINT_TOLERANCE,
+  type NavWaypoint,
+  RoomNavController,
+  type StageNavPortal,
+} from './nav-locomotion.ts';
+import { resolveAtmosphereLighting, resolveHairColor } from './palette.ts';
+import { auditRoomLayout } from './pathfinding.ts';
 import { layoutPointToWorld } from './raycast.ts';
 import {
   buildFallbackCharacter,
@@ -20,13 +37,22 @@ import {
 } from './rigging.ts';
 import type { BuiltScene } from './room-builder.ts';
 import {
+  type FloorPartitionedSpatialIndex,
+  resolveFloorIndex,
+  type StageSpatialTriggerEvent,
+} from './spatial-index.ts';
+import {
   type CharacterPoseDiagnostics,
   getUserData,
   HITBOX_LAYER,
+  isMesh,
+  isSkinnedMesh,
   MOBILE_STAGE_LIMITS,
+  type StageLayoutAuditResult,
   type StageRigDiagnostics,
   type StageSceneDescriptor,
   type StageVec3,
+  type ThreeTownStageFactoryConfig,
   type ThreeTownStageRendererAdapter,
 } from './types.ts';
 
@@ -127,9 +153,22 @@ export interface ActorState {
   targetYaw: number | null;
   poseKind: TownStageAnimation;
   walkQueue: StageVec3[];
+  navWaypoints: NavWaypoint[];
+  navNodeRef: NodeRef | null;
+  navOffMeshCrossing: { readonly doorId: string | null } | null;
   activeWalkRequestId: string | null;
   footstepTimer: number;
   readonly phaseOffset: number;
+}
+
+function cancelActorWalk(actor: ActorState): string | null {
+  const reqId = actor.activeWalkRequestId;
+  actor.activeWalkRequestId = null;
+  actor.walkQueue = [];
+  actor.navWaypoints = [];
+  actor.navNodeRef = null;
+  actor.navOffMeshCrossing = null;
+  return reqId;
 }
 
 export interface DynamicItemEntry {
@@ -206,6 +245,7 @@ function buildActorVisual(
   hitProxy.position.set(0, 0.78, 0);
   hitProxy.visible = true;
   hitProxy.layers.set(HITBOX_LAYER);
+  prepareMeshForBvh(hitProxy, { registry: reg });
   const ud = getUserData(hitProxy);
   ud['stageTarget'] = { kind: 'actor', id: view.id };
   ud['hitPriority'] = 4;
@@ -224,17 +264,19 @@ export function reconcileActorsState(
   elapsedSec: number,
   reducedMotion: boolean,
   onRejectWalk: (requestId: string, reason: 'unreachable') => void,
+  spatialIndex?: FloorPartitionedSpatialIndex,
 ): { readonly missingAssetIds: readonly string[] } {
   const keepIds = new Set(snapshot.actors.map((a) => a.id));
   const missingAssets = new Set<string>();
 
   for (const [id, actor] of actors) {
     if (!keepIds.has(id)) {
-      if (actor.activeWalkRequestId !== null) {
-        const reqId = actor.activeWalkRequestId;
-        actor.activeWalkRequestId = null;
-        actor.walkQueue = [];
+      const reqId = cancelActorWalk(actor);
+      if (reqId !== null) {
         onRejectWalk(reqId, 'unreachable');
+      }
+      if (actor.kind === 'npc') {
+        spatialIndex?.removeNpc(id);
       }
       scene.remove(actor.rig.root);
       actor.registry.disposeAll();
@@ -293,6 +335,9 @@ export function reconcileActorsState(
         targetYaw: null,
         poseKind: view.animation,
         walkQueue: [],
+        navWaypoints: [],
+        navNodeRef: null,
+        navOffMeshCrossing: null,
         activeWalkRequestId: null,
         footstepTimer: 0,
         phaseOffset: idx * 0.75,
@@ -302,6 +347,8 @@ export function reconcileActorsState(
       if (actor.activeWalkRequestId === null) {
         actor.position = worldPos;
         actor.yaw = yaw;
+        actor.navNodeRef = null;
+        actor.navOffMeshCrossing = null;
       }
       if (actor.rigSignature !== nextSignature) {
         scene.remove(actor.rig.root);
@@ -338,6 +385,23 @@ export function reconcileActorsState(
   return { missingAssetIds: Array.from(missingAssets) };
 }
 
+function syncPropHitTargets(
+  prop: BuiltScene['props'][number],
+  targetId: string,
+  hitDisabled: boolean,
+): void {
+  const target: TownStageTarget = { kind: 'item', id: targetId };
+  getUserData(prop.hitProxy)['stageTarget'] = target;
+  getUserData(prop.hitProxy)['hitDisabled'] = hitDisabled;
+  prop.group.traverse((obj) => {
+    if (!isMesh(obj) || isSkinnedMesh(obj) || obj === prop.hitProxy) return;
+    if (!obj.layers.isEnabled(HITBOX_LAYER)) return;
+    const ud = getUserData(obj);
+    ud['stageTarget'] = target;
+    ud['hitDisabled'] = hitDisabled;
+  });
+}
+
 export function reconcileItemsState(
   scene: THREE.Scene,
   builtScene: BuiltScene,
@@ -354,12 +418,11 @@ export function reconcileItemsState(
     const prop = builtScene.propsById.get(itemView.id);
     if (prop) {
       seenProps.add(prop);
-      getUserData(prop.hitProxy)['stageTarget'] = { kind: 'item', id: itemView.id };
       prop.resolvedTargetId = itemView.id;
 
       const isHidden = itemView.state === 'hidden';
       prop.group.visible = !isHidden;
-      getUserData(prop.hitProxy)['hitDisabled'] = isHidden || !prop.spec.interactive;
+      syncPropHitTargets(prop, itemView.id, isHidden || !prop.spec.interactive);
 
       if (itemView.position !== null) {
         const worldXZ = layoutPointToWorld(descriptor.floorSpace, itemView.position, 0);
@@ -413,6 +476,7 @@ export function reconcileItemsState(
       hitProxy.position.set(0, 0.3, 0);
       hitProxy.visible = true;
       hitProxy.layers.set(HITBOX_LAYER);
+      prepareMeshForBvh(hitProxy, { registry: reg });
       getUserData(hitProxy)['stageTarget'] = { kind: 'item', id: itemView.id };
       getUserData(hitProxy)['hitPriority'] = 3;
       getUserData(hitProxy)['isHitProxy'] = true;
@@ -442,8 +506,7 @@ export function reconcileItemsState(
       prop.group.position.set(0, 0, 0);
       prop.animal?.syncBaseOrigin();
       prop.resolvedTargetId = defaultId;
-      getUserData(prop.hitProxy)['stageTarget'] = { kind: 'item', id: defaultId };
-      getUserData(prop.hitProxy)['hitDisabled'] = !prop.spec.interactive;
+      syncPropHitTargets(prop, defaultId, !prop.spec.interactive);
     }
   }
 
@@ -611,6 +674,9 @@ export function settleActiveWalksState(
       };
     }
     actor.walkQueue = [];
+    actor.navWaypoints = [];
+    actor.navNodeRef = null;
+    actor.navOffMeshCrossing = null;
     actor.activeWalkRequestId = null;
     actor.poseKind = 'idle';
     resetCharacterToIdle(actor.rig);
@@ -738,5 +804,540 @@ export function disposeBuiltAnimals(builtScene: BuiltScene | null): void {
   if (!builtScene) return;
   for (const animal of builtScene.animals) {
     animal.dispose();
+  }
+}
+
+function collectSceneNavPortals(
+  descriptor: StageSceneDescriptor,
+  configNavPortals?: readonly StageNavPortal[],
+): readonly StageNavPortal[] {
+  const portals: StageNavPortal[] = [];
+  const seenDoorIds = new Set<string>();
+  const addPortal = (portal: StageNavPortal): void => {
+    if (seenDoorIds.has(portal.doorId)) return;
+    seenDoorIds.add(portal.doorId);
+    portals.push(portal);
+  };
+
+  for (const portal of configNavPortals ?? []) {
+    addPortal(portal);
+  }
+  for (const portal of descriptor.navPortals ?? []) {
+    addPortal(portal);
+  }
+  for (const dw of descriptor.doorways) {
+    if (Math.hypot(dw.arrival.x - dw.walkTo.x, dw.arrival.z - dw.walkTo.z) <= 0.05) {
+      continue;
+    }
+    addPortal({
+      doorId: dw.id,
+      fromRoomId: descriptor.id,
+      toRoomId: dw.targetRoomId ?? descriptor.id,
+      start: dw.walkTo,
+      end: dw.arrival,
+      traversal: dw.traversal ?? 'bidirectional',
+      ...(dw.locked !== undefined ? { locked: dw.locked } : {}),
+    });
+  }
+  return portals;
+}
+
+export async function resolveStageAsyncNavAndSpatial(params: {
+  readonly sceneId: string;
+  readonly navMeshResolver: ThreeTownStageFactoryConfig['navMeshResolver'];
+  readonly spatialRoomResolver: ThreeTownStageFactoryConfig['spatialRoomResolver'];
+  readonly isStale: () => boolean;
+  readonly onAssetError: (detail: string) => void;
+}): Promise<{
+  readonly stale: boolean;
+  readonly navMesh: NavMesh | string | null;
+  readonly spatialRoom: SpatialRoom | null;
+}> {
+  const { sceneId, navMeshResolver, spatialRoomResolver, isStale, onAssetError } = params;
+  let navMesh: NavMesh | string | null = null;
+  if (navMeshResolver) {
+    try {
+      navMesh = await navMeshResolver(sceneId);
+    } catch (error: unknown) {
+      if (isStale()) return { stale: true, navMesh: null, spatialRoom: null };
+      const message = error instanceof Error ? error.message : String(error);
+      onAssetError(`Failed to resolve navMesh for "${sceneId}": ${message}`);
+      navMesh = null;
+    }
+    if (isStale()) return { stale: true, navMesh: null, spatialRoom: null };
+  }
+
+  let spatialRoom: SpatialRoom | null = null;
+  if (spatialRoomResolver) {
+    try {
+      spatialRoom = await spatialRoomResolver(sceneId);
+    } catch (error: unknown) {
+      if (isStale()) return { stale: true, navMesh: null, spatialRoom: null };
+      const message = error instanceof Error ? error.message : String(error);
+      onAssetError(`Failed to resolve spatialRoom for "${sceneId}": ${message}`);
+      spatialRoom = null;
+    }
+    if (isStale()) return { stale: true, navMesh: null, spatialRoom: null };
+  }
+
+  return { stale: false, navMesh, spatialRoom };
+}
+
+export function configureStageNavAndSpatialIndex(
+  descriptor: StageSceneDescriptor,
+  resolvedNavMesh: NavMesh | string | null | undefined,
+  resolvedSpatialRoom: SpatialRoom | null | undefined,
+  lockedDoorIds: Set<string>,
+  spatialIndex: FloorPartitionedSpatialIndex,
+  configNavPortals?: readonly StageNavPortal[],
+  onAssetError?: (detail: string) => void,
+): RoomNavController {
+  const portals = collectSceneNavPortals(descriptor, configNavPortals);
+  for (const dw of descriptor.doorways) {
+    if (dw.locked) {
+      lockedDoorIds.add(dw.id);
+    }
+  }
+  for (const portal of portals) {
+    if (portal.locked) {
+      lockedDoorIds.add(portal.doorId);
+    }
+  }
+
+  const baked = resolvedNavMesh ?? descriptor.navMesh;
+  let navController: RoomNavController;
+  if (baked) {
+    try {
+      navController = RoomNavController.fromBakedNavMesh(baked, portals, lockedDoorIds);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      onAssetError?.(`Failed to parse baked navMesh for "${descriptor.id}": ${message}`);
+      navController = RoomNavController.fromDescriptor(
+        descriptor.walkBounds,
+        descriptor.obstacles,
+        portals,
+        lockedDoorIds,
+      );
+    }
+  } else {
+    navController = RoomNavController.fromDescriptor(
+      descriptor.walkBounds,
+      descriptor.obstacles,
+      portals,
+      lockedDoorIds,
+    );
+  }
+
+  spatialIndex.clear();
+  const floorOpt =
+    descriptor.floorIndex !== undefined ? { floor: descriptor.floorIndex } : {};
+  const spatialRoom = resolvedSpatialRoom ?? descriptor.spatialRoom;
+  if (spatialRoom) {
+    try {
+      spatialIndex.populateFromSpatialRoom(spatialRoom, {
+        ...floorOpt,
+        lockedDoorIds,
+      });
+      if (descriptor.cameraZones && descriptor.cameraZones.length > 0) {
+        spatialIndex.populateFromDescriptor(
+          { ...descriptor, doorways: [], npcs: [] },
+          { ...floorOpt, lockedDoorIds },
+        );
+      }
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      onAssetError?.(`Failed to populate spatialRoom for "${descriptor.id}": ${message}`);
+      spatialIndex.clear();
+      spatialIndex.populateFromDescriptor(descriptor, {
+        ...floorOpt,
+        lockedDoorIds,
+      });
+    }
+  } else {
+    spatialIndex.populateFromDescriptor(descriptor, {
+      ...floorOpt,
+      lockedDoorIds,
+    });
+  }
+
+  return navController;
+}
+
+export function advanceActorWalkOnNavMesh(
+  actor: ActorState,
+  navController: RoomNavController | null,
+  getFloorY: (x: number, z: number) => number,
+  simDt: number,
+  onFootstep?: () => void,
+): { readonly isWalking: boolean; readonly rejectedWalks: readonly string[] } {
+  if (actor.walkQueue.length === 0) {
+    return { isWalking: false, rejectedWalks: [] };
+  }
+
+  const rejectMidWalk = (): {
+    readonly isWalking: false;
+    readonly rejectedWalks: readonly string[];
+  } => {
+    const reqId = cancelActorWalk(actor);
+    actor.poseKind = 'idle';
+    resetCharacterToIdle(actor.rig);
+    return {
+      isWalking: false,
+      rejectedWalks: reqId !== null ? [reqId] : [],
+    };
+  };
+
+  const tryAdvanceWaypoint = (poppedWp: NavWaypoint | undefined): boolean => {
+    if (poppedWp?.isOffMesh) {
+      if (poppedWp.doorId !== null && navController?.isDoorLocked(poppedWp.doorId)) {
+        return false;
+      }
+      actor.navOffMeshCrossing = { doorId: poppedWp.doorId };
+      return true;
+    }
+    actor.navOffMeshCrossing = null;
+    return true;
+  };
+
+  let rem = Math.min(0.25, simDt);
+  let isWalking = false;
+
+  while (rem > 1e-5 && actor.walkQueue.length > 0) {
+    const subDt = Math.min(0.05, rem);
+    rem -= subDt;
+    const nextPt = actor.walkQueue[0];
+    if (!nextPt) break;
+
+    const dx = nextPt.x - actor.position.x;
+    const dz = nextPt.z - actor.position.z;
+    const dist = Math.hypot(dx, dz);
+    const stepDist = 2.65 * subDt;
+    const reachedTarget = dist <= stepDist + 0.03;
+
+    const desiredPos: StageVec3 = reachedTarget
+      ? nextPt
+      : {
+          x: actor.position.x + (dx / Math.max(1e-6, dist)) * stepDist,
+          y: actor.position.y,
+          z: actor.position.z + (dz / Math.max(1e-6, dist)) * stepDist,
+        };
+
+    if (navController && actor.navOffMeshCrossing === null) {
+      const move = navController.moveAlongSurface(actor.navNodeRef, actor.position, desiredPos);
+      if (move.success) {
+        const movedDist = Math.hypot(
+          move.position.x - actor.position.x,
+          move.position.z - actor.position.z,
+        );
+        actor.navNodeRef = move.nodeRef;
+        actor.position = {
+          x: move.position.x,
+          y: getFloorY(move.position.x, move.position.z),
+          z: move.position.z,
+        };
+        const remainingToNext = Math.hypot(nextPt.x - actor.position.x, nextPt.z - actor.position.z);
+        if (reachedTarget || remainingToNext <= 0.03) {
+          actor.walkQueue.shift();
+          const poppedWp = actor.navWaypoints.shift();
+          if (!tryAdvanceWaypoint(poppedWp)) {
+            return rejectMidWalk();
+          }
+        } else if (move.clipped && movedDist < 1e-4) {
+          actor.walkQueue.shift();
+          const poppedWp = actor.navWaypoints.shift();
+          if (!tryAdvanceWaypoint(poppedWp)) {
+            return rejectMidWalk();
+          }
+        }
+      } else {
+        actor.walkQueue.shift();
+        const poppedWp = actor.navWaypoints.shift();
+        if (!tryAdvanceWaypoint(poppedWp)) {
+          return rejectMidWalk();
+        }
+      }
+    } else {
+      actor.position = {
+        x: desiredPos.x,
+        y: getFloorY(desiredPos.x, desiredPos.z),
+        z: desiredPos.z,
+      };
+      if (reachedTarget) {
+        actor.walkQueue.shift();
+        const poppedWp = actor.navWaypoints.shift();
+        if (!tryAdvanceWaypoint(poppedWp)) {
+          return rejectMidWalk();
+        }
+        if (navController && actor.navOffMeshCrossing === null) {
+          actor.navNodeRef = navController.findNearestWalkable(actor.position, 0.5)?.nodeRef ?? null;
+        }
+      }
+    }
+
+    if (dist > 1e-4) {
+      const desiredYaw = Math.atan2(dx, dz);
+      actor.yaw += shortestAngleDiff(actor.yaw, desiredYaw) * Math.min(1, subDt * 14);
+    }
+
+    isWalking = true;
+    actor.footstepTimer += subDt;
+    if (actor.footstepTimer >= 0.34) {
+      actor.footstepTimer -= 0.34;
+      onFootstep?.();
+    }
+  }
+
+  return { isWalking, rejectedWalks: [] };
+}
+
+export function evaluateStageSpatialTriggers(
+  descriptor: StageSceneDescriptor | null,
+  actors: ReadonlyMap<string, ActorState>,
+  spatialIndex: FloorPartitionedSpatialIndex,
+  cameraController: TownCameraController,
+  reducedMotion: boolean,
+  onSpatialTrigger?: (event: StageSpatialTriggerEvent) => void,
+): boolean {
+  if (!descriptor) return false;
+  const descriptorFloor = descriptor.floorIndex;
+  for (const actor of actors.values()) {
+    if (actor.kind === 'npc') {
+      const floor = descriptorFloor ?? resolveFloorIndex(actor.position.y);
+      spatialIndex.updateNpcPosition(actor.id, actor.position, undefined, floor);
+    }
+  }
+
+  const player = Array.from(actors.values()).find((a) => a.kind === 'player');
+  if (!player) return false;
+  const playerFloor = descriptorFloor ?? resolveFloorIndex(player.position.y);
+  const { active, events } = spatialIndex.evaluateActorTriggers(
+    player.id,
+    player.position,
+    playerFloor,
+  );
+  for (const event of events) {
+    onSpatialTrigger?.(event);
+  }
+
+  for (const entry of active) {
+    if (entry.kind === 'cameraZone' && entry.cornerHint) {
+      if (!cameraController.getState().cornerPinnedByUser) {
+        cameraController.setCorner(entry.cornerHint, false, reducedMotion);
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+export function syncStageLockedDoorIds(
+  ids: Iterable<string>,
+  lockedDoorIds: Set<string>,
+  navController: RoomNavController | null,
+  spatialIndex: FloorPartitionedSpatialIndex,
+): void {
+  lockedDoorIds.clear();
+  for (const id of ids) {
+    lockedDoorIds.add(id);
+  }
+  navController?.setLockedDoorIds(lockedDoorIds);
+  spatialIndex.setLockedDoorIds(lockedDoorIds);
+}
+
+export function auditStageSceneLayout(descriptor: StageSceneDescriptor): StageLayoutAuditResult {
+  const walkTargets: { readonly id: string; readonly walkTo: StageVec3 }[] = [];
+  for (const dw of descriptor.doorways) {
+    walkTargets.push({ id: dw.id, walkTo: dw.walkTo });
+  }
+  for (const prop of descriptor.props) {
+    if (prop.walkTo) {
+      walkTargets.push({ id: prop.id, walkTo: prop.walkTo });
+    }
+  }
+  return auditRoomLayout(
+    descriptor.id,
+    descriptor.spawn,
+    descriptor.walkBounds,
+    descriptor.obstacles,
+    walkTargets,
+  );
+}
+
+export function applyStageLighting(
+  scene: THREE.Scene,
+  descriptor: StageSceneDescriptor,
+  timeBlock: TownStageSnapshot['timeBlock'],
+  hemiLight: THREE.HemisphereLight | null,
+  keyLight: THREE.DirectionalLight | null,
+  fillLight: THREE.DirectionalLight | null,
+  prevBackdropRegistry: DisposableRegistry | null,
+): DisposableRegistry {
+  const lighting = resolveAtmosphereLighting(descriptor.shell.atmosphere, timeBlock);
+  if (hemiLight) {
+    hemiLight.color.copy(lighting.hemiSky);
+    hemiLight.groundColor.copy(lighting.hemiGround);
+    hemiLight.intensity = lighting.hemiIntensity;
+  }
+  if (keyLight) {
+    keyLight.color.copy(lighting.keyColor);
+    keyLight.intensity = lighting.keyIntensity;
+  }
+  if (fillLight) {
+    fillLight.color.copy(lighting.fillColor);
+    fillLight.intensity = lighting.fillIntensity;
+  }
+  prevBackdropRegistry?.disposeAll();
+  const bgReg = new DisposableRegistry();
+  const tex = createBackdropTexture(lighting.backdropTop, lighting.backdropBottom, bgReg);
+  scene.background = tex ?? lighting.backdropTop.clone();
+  scene.fog = lighting.isExterior ? new THREE.Fog(lighting.fogColor, 20, 52) : null;
+  return bgReg;
+}
+
+export function releaseStageLostContextGpuResources(params: {
+  readonly scene: THREE.Scene | null;
+  readonly backdropRegistry: DisposableRegistry | null;
+  readonly roomRegistry: DisposableRegistry | null;
+  readonly actors: ReadonlyMap<string, ActorState>;
+  readonly dynamicItems: ReadonlyMap<string, DynamicItemEntry>;
+  readonly glbLoader: GlbAssetLoader;
+}): void {
+  const visited = new Set<object>();
+  const { scene, backdropRegistry, roomRegistry, actors, dynamicItems, glbLoader } = params;
+  if (scene && scene.background instanceof THREE.Texture) {
+    visited.add(scene.background);
+    scene.background.dispose();
+    scene.background = null;
+  }
+  backdropRegistry?.disposeAll();
+  if (
+    scene &&
+    scene.environment instanceof THREE.Texture &&
+    !visited.has(scene.environment)
+  ) {
+    visited.add(scene.environment);
+    scene.environment.dispose();
+  }
+  if (scene) {
+    releaseObjectTreeGpuResources(scene, visited);
+  }
+  roomRegistry?.releaseGpuResources(visited);
+  for (const actor of actors.values()) {
+    actor.registry.releaseGpuResources(visited);
+  }
+  for (const item of dynamicItems.values()) {
+    item.registry.releaseGpuResources(visited);
+  }
+  glbLoader.releaseGpuResources(visited);
+}
+
+export function rejectAllActorWalks(
+  actors: ReadonlyMap<string, ActorState>,
+  reason: 'unreachable' | 'disposed',
+  onReject: (requestId: string, reason: 'unreachable' | 'disposed') => void,
+): void {
+  for (const actor of actors.values()) {
+    const id = cancelActorWalk(actor);
+    if (id !== null) {
+      onReject(id, reason);
+    }
+  }
+}
+
+export function executeActorWalkCommand(params: {
+  readonly requestId: string;
+  readonly actor: ActorState;
+  readonly to: TownPoint;
+  readonly descriptor: StageSceneDescriptor;
+  readonly builtScene: BuiltScene;
+  readonly navController: RoomNavController;
+  readonly reducedMotion: boolean;
+  readonly onReject: (requestId: string, reason: 'unreachable') => void;
+}): { readonly outcome: 'queued' | 'completed_reduced' | 'rejected'; readonly goalWorld?: StageVec3 } {
+  const { requestId, actor, to, descriptor, builtScene, navController, reducedMotion, onReject } =
+    params;
+  const goalXZ = layoutPointToWorld(descriptor.floorSpace, to, 0);
+  const goalWorld: StageVec3 = {
+    x: goalXZ.x,
+    y: builtScene.getFloorY(goalXZ.x, goalXZ.z),
+    z: goalXZ.z,
+  };
+
+  let start: StageVec3 = { ...actor.position };
+  if (!navController.isPointWalkable(start, NAV_POINT_TOLERANCE)) {
+    const nudged = navController.findNearestWalkable(start, 0.35);
+    if (!nudged) {
+      onReject(requestId, 'unreachable');
+      return { outcome: 'rejected' };
+    }
+    start = {
+      x: nudged.position.x,
+      y: builtScene.getFloorY(nudged.position.x, nudged.position.z),
+      z: nudged.position.z,
+    };
+    actor.navNodeRef = nudged.nodeRef;
+  }
+
+  const path = navController.findPath(start, goalWorld);
+  if (!path.reachable || path.points.length === 0) {
+    onReject(requestId, 'unreachable');
+    return { outcome: 'rejected' };
+  }
+
+  const prevId = cancelActorWalk(actor);
+  if (prevId !== null) {
+    onReject(prevId, 'unreachable');
+  }
+
+  if (reducedMotion) {
+    const dx = goalWorld.x - actor.position.x;
+    const dz = goalWorld.z - actor.position.z;
+    if (Math.hypot(dx, dz) > 0.02) {
+      actor.yaw = Math.atan2(dx, dz);
+    }
+    actor.position = goalWorld;
+    actor.navNodeRef = null;
+    actor.navWaypoints = [];
+    actor.navOffMeshCrossing = null;
+    actor.rig.root.position.set(goalWorld.x, goalWorld.y, goalWorld.z);
+    actor.rig.root.rotation.y = actor.yaw;
+    resetCharacterToIdle(actor.rig);
+    return { outcome: 'completed_reduced', goalWorld };
+  }
+
+  actor.walkQueue = [...path.points];
+  actor.navWaypoints = [...path.waypoints];
+  actor.navOffMeshCrossing = null;
+  actor.navNodeRef = navController.findNearestWalkable(start, 0.35)?.nodeRef ?? null;
+  actor.activeWalkRequestId = requestId;
+  actor.footstepTimer = 0.2;
+  return { outcome: 'queued', goalWorld };
+}
+
+export function disposeStageVisualObjects(params: {
+  readonly scene: THREE.Scene | null;
+  readonly backdropRegistry: DisposableRegistry | null;
+  readonly beacon: GuideBeacon | null;
+  readonly pulseRing: TapPulseRing | null;
+  readonly renderer: ThreeTownStageRendererAdapter | null;
+}): void {
+  const { scene, backdropRegistry, beacon, pulseRing, renderer } = params;
+  backdropRegistry?.disposeAll();
+  if (scene && beacon) {
+    scene.remove(beacon.group);
+  }
+  beacon?.dispose();
+  if (scene && pulseRing) {
+    scene.remove(pulseRing.mesh);
+  }
+  pulseRing?.dispose();
+  if (scene) {
+    scene.fog = null;
+    scene.background = null;
+  }
+  if (renderer) {
+    renderer.forceContextLoss?.();
+    renderer.dispose();
+    renderer.domElement.remove();
   }
 }

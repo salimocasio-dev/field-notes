@@ -9,6 +9,7 @@ import {
   isAnimatedAnimalGltf,
   resolveAnimalKind,
 } from './animal-motion.ts';
+import { prepareMeshForBvh } from './bvh-raycast.ts';
 import { createMaterialForPreset, type DisposableRegistry } from './materials.ts';
 import type { CutawayWallSide } from './occlusion.ts';
 import { resolveBeaconColors } from './palette.ts';
@@ -103,6 +104,7 @@ function createHitProxy(
   proxy.layers.set(HITBOX_LAYER);
   proxy.castShadow = false;
   proxy.receiveShadow = false;
+  prepareMeshForBvh(proxy, { registry });
 
   const ud = getUserData(proxy);
   ud['stageTarget'] = target;
@@ -143,6 +145,30 @@ function disableShadowsAndHit(obj: THREE.Object3D): void {
     if (isMesh(child)) {
       child.castShadow = false;
       child.receiveShadow = false;
+    }
+  });
+}
+
+function configureInteractiveVisualGroup(
+  obj: THREE.Object3D,
+  target: { readonly kind: 'item' | 'doorway'; readonly id: string },
+  priority: number,
+  interactive: boolean,
+  registry: DisposableRegistry,
+): void {
+  obj.traverse((child) => {
+    if (!isMesh(child)) return;
+    child.castShadow = false;
+    child.receiveShadow = false;
+    prepareMeshForBvh(child, { registry });
+    if (interactive && !isSkinnedMesh(child)) {
+      child.layers.enable(HITBOX_LAYER);
+      const ud = getUserData(child);
+      ud['stageTarget'] = target;
+      ud['hitPriority'] = priority;
+      ud['hitDisabled'] = false;
+    } else {
+      getUserData(child)['hitDisabled'] = true;
     }
   });
 }
@@ -361,7 +387,13 @@ function buildDoorway(
     panelPivot.add(plateMesh);
     visualGroup.add(panelPivot);
 
-    disableShadowsAndHit(visualGroup);
+    configureInteractiveVisualGroup(
+      visualGroup,
+      { kind: 'doorway', id: spec.id },
+      2,
+      true,
+      registry,
+    );
   } else {
     const lintelGeo = new THREE.BoxGeometry(boxW, 0.14, frameDepth);
     lintelGeo.translate(0, boxH - 0.07, 0);
@@ -387,7 +419,13 @@ function buildDoorway(
     panelPivot.add(panelMesh);
     visualGroup.add(panelPivot);
 
-    disableShadowsAndHit(visualGroup);
+    configureInteractiveVisualGroup(
+      visualGroup,
+      { kind: 'doorway', id: spec.id },
+      2,
+      true,
+      registry,
+    );
     visualGroup.traverse((obj) => {
       if (isMesh(obj)) {
         getUserData(obj)['occludable'] = true;
@@ -694,7 +732,13 @@ function buildPropEntry(
     visualGroup.add(clone);
     visualGroup.position.set(spec.position.x, spec.bounds3d.minY, spec.position.z);
     visualGroup.rotation.y = spec.rotationY;
-    disableShadowsAndHit(visualGroup);
+    configureInteractiveVisualGroup(
+      visualGroup,
+      { kind: 'item', id: targetId },
+      3,
+      spec.interactive,
+      registry,
+    );
     group.add(visualGroup);
     if (wallSide !== null) {
       isOccludable = false;
@@ -723,7 +767,13 @@ function buildPropEntry(
       paletteOverrides,
       shell,
     );
-    disableShadowsAndHit(visualGroup);
+    configureInteractiveVisualGroup(
+      visualGroup,
+      { kind: 'item', id: targetId },
+      3,
+      spec.interactive,
+      registry,
+    );
     group.add(visualGroup);
     if (wallSide !== null) {
       isOccludable = false;

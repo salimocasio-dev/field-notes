@@ -1,5 +1,6 @@
 import type { TownPoint, TownStageTarget } from '@coqui/contracts';
 import * as THREE from 'three';
+import { installMeshBvhExtensions } from './bvh-raycast.ts';
 import {
   getUserData,
   HITBOX_LAYER,
@@ -74,6 +75,8 @@ export function pickTargetAtScreenPos(
   floorSpace: StageFloorSpaceMapping,
   raycaster = new THREE.Raycaster(),
 ): RaycastPickResult | null {
+  installMeshBvhExtensions();
+
   const safeW = Math.max(1, width);
   const safeH = Math.max(1, height);
   const ndcX = (x / safeW) * 2 - 1;
@@ -83,6 +86,7 @@ export function pickTargetAtScreenPos(
   sceneRoot.updateMatrixWorld(true);
   raycaster.near = 0.05;
   raycaster.far = 200;
+  raycaster.firstHitOnly = true;
   raycaster.layers.set(HITBOX_LAYER);
   raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
 
@@ -93,6 +97,7 @@ export function pickTargetAtScreenPos(
       readonly target: TownStageTarget;
       readonly distance: number;
       readonly priority: number;
+      readonly isProxy: boolean;
       readonly point: THREE.Vector3;
     }
   >();
@@ -102,8 +107,13 @@ export function pickTargetAtScreenPos(
     let disabled = false;
     let resolvedTarget: TownStageTarget | null = null;
     let priorityOverride: number | null = null;
+    const isProxy = getUserData(hit.object)['isHitProxy'] === true;
 
     while (ptr) {
+      if (!ptr.visible) {
+        disabled = true;
+        break;
+      }
       const ud = getUserData(ptr);
       if (ud['hitDisabled'] === true) {
         disabled = true;
@@ -126,11 +136,17 @@ export function pickTargetAtScreenPos(
     const key = targetKey(resolvedTarget);
     const priority = priorityOverride ?? TARGET_PRIORITY[resolvedTarget.kind];
     const existing = hitByKey.get(key);
-    if (!existing || hit.distance < existing.distance) {
+    const shouldReplace =
+      !existing ||
+      (existing.isProxy && !isProxy) ||
+      (existing.isProxy === isProxy && hit.distance < existing.distance);
+
+    if (shouldReplace) {
       hitByKey.set(key, {
         target: resolvedTarget,
         distance: hit.distance,
         priority,
+        isProxy,
         point: hit.point.clone(),
       });
     }

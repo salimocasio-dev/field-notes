@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { disposeGeometryBoundsTree } from './bvh-raycast.ts';
 import { resolveContactShadowColor, resolveMaterialColor } from './palette.ts';
 import {
   getUserData,
@@ -226,6 +227,7 @@ export class DisposableRegistry {
     this.textures.clear();
 
     for (const geo of this.geometries) {
+      disposeGeometryBoundsTree(geo);
       geo.dispose();
     }
     this.geometries.clear();
