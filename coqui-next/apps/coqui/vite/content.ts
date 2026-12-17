@@ -144,16 +144,18 @@ export function contentPlugin({ repoRoot, starterPack }: ContentOptions): Plugin
       next();
       return;
     }
-    if (
-      isContentPath(path) ||
-      (starterPack === null && (isCheckAudioPath(path) || isCourseAudioPath(path)))
-    ) {
+    if (starterPack === null && (isCheckAudioPath(path) || isCourseAudioPath(path))) {
+      sendFile(response, join(repoRoot, path));
+      return;
+    }
+    // A text file the repository has is served from it; else the starter pack's, if it holds one.
+    if (isContentPath(path) && isFile(join(repoRoot, path))) {
       sendFile(response, join(repoRoot, path));
       return;
     }
     const staged = starterPack === null ? null : join(starterPack, path);
     if (staged !== null && isFile(staged)) sendFile(response, staged);
-    else if (underContent(path) || path.startsWith('models/')) sendFile(response, null);
+    else if (isContentPath(path) || underContent(path) || path.startsWith('models/')) sendFile(response, null);
     else next();
   };
   return {

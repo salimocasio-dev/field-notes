@@ -86,52 +86,54 @@ export function Shell({ run, host, router, modules }: ShellProps) {
 
   return (
     <CoquiProvider services={run.services}>
-      <WelcomeGate services={run.services}>
-        <div className="coqui-shell" dir="ltr">
-          {module !== null ? (
-            <main
-              className="coqui-screen"
-              data-bar={bar ? 'true' : 'false'}
-              data-above={module.layout?.aboveBar === true ? 'true' : undefined}
-              data-bleed={module.layout?.bleed === true ? 'true' : undefined}
-              data-margins={module.layout?.sideMargins === true ? 'true' : undefined}
-            >
-              <ModuleHost key={module.id} module={module} context={context} route={route} onHome={goHome} />
-            </main>
-          ) : tab === null ? null : (
-            <NocheScreen as="main" className="coqui-screen" data-bar={bar ? 'true' : 'false'}>
-              <MissingPart
-                title={language.tabNames[tab]}
-                lang={language.code}
-                dir={language.direction}
-                script={language.script}
-                onHome={goHome}
+      <div className="coqui-interface" dir="ltr">
+        <WelcomeGate services={run.services}>
+          <div className="coqui-shell">
+            {module !== null ? (
+              <main
+                className="coqui-screen"
+                data-bar={bar ? 'true' : 'false'}
+                data-above={module.layout?.aboveBar === true ? 'true' : undefined}
+                data-bleed={module.layout?.bleed === true ? 'true' : undefined}
+                data-margins={module.layout?.sideMargins === true ? 'true' : undefined}
+              >
+                <ModuleHost key={module.id} module={module} context={context} route={route} onHome={goHome} />
+              </main>
+            ) : tab === null ? null : (
+              <NocheScreen as="main" className="coqui-screen" data-bar={bar ? 'true' : 'false'}>
+                <MissingPart
+                  title={language.tabNames[tab]}
+                  lang={language.code}
+                  dir={language.direction}
+                  script={language.script}
+                  onHome={goHome}
+                />
+              </NocheScreen>
+            )}
+            {/* One quiet line at most: the language that did not change says why, and so more. */}
+            {bar && languageKept ? (
+              <p className={`${typeClass('bodySmall')} town-unsaved`} role="status">
+                {WORDS.languageKept}
+              </p>
+            ) : unsaved && module?.id === 'town' ? (
+              <p className={`${typeClass('bodySmall')} town-unsaved`} role="status">
+                {WORDS.saveFailed}
+              </p>
+            ) : null}
+            {bar ? (
+              <TabBar
+                selected={tab}
+                language={language}
+                homeName={homeName}
+                onSelect={(next) => {
+                  run.services.haptics.tick();
+                  router.navigator.go(next === MAP_TAB ? HOME_ROUTE : tabRoute(next));
+                }}
               />
-            </NocheScreen>
-          )}
-          {/* One quiet line at most: the language that did not change says why, and so more. */}
-          {bar && languageKept ? (
-            <p className={`${typeClass('bodySmall')} town-unsaved`} role="status">
-              {WORDS.languageKept}
-            </p>
-          ) : unsaved && module?.id === 'town' ? (
-            <p className={`${typeClass('bodySmall')} town-unsaved`} role="status">
-              {WORDS.saveFailed}
-            </p>
-          ) : null}
-          {bar ? (
-            <TabBar
-              selected={tab}
-              language={language}
-              homeName={homeName}
-              onSelect={(next) => {
-                run.services.haptics.tick();
-                router.navigator.go(next === MAP_TAB ? HOME_ROUTE : tabRoute(next));
-              }}
-            />
-          ) : null}
-        </div>
-      </WelcomeGate>
+            ) : null}
+          </div>
+        </WelcomeGate>
+      </div>
     </CoquiProvider>
   );
 }

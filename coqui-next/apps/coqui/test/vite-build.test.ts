@@ -281,15 +281,15 @@ describe('the course recordings in a build', () => {
     rmSync(temp, { recursive: true, force: true });
   });
   type Generate = (this: { emitFile: (file: { fileName: string }) => void }) => void;
-  const emittedBy = (starterPack: string | null): string[] => {
+  const emittedBy = (starterPack: string | null, root: string = repoRoot): string[] => {
     const files: string[] = [];
-    const plugin = contentPlugin({ repoRoot, starterPack });
+    const plugin = contentPlugin({ repoRoot: root, starterPack });
     (plugin.generateBundle as unknown as Generate).call({ emitFile: (file) => files.push(file.fileName) });
     return files;
   };
   /** Runs the dev middleware on a request; what it sent, or that it passed the request on. */
-  const serve = async (starterPack: string | null, url: string) => {
-    const plugin = contentPlugin({ repoRoot, starterPack });
+  const serve = async (starterPack: string | null, url: string, root: string = repoRoot) => {
+    const plugin = contentPlugin({ repoRoot: root, starterPack });
     let middleware: ((request: unknown, response: unknown, next: () => void) => void) | undefined;
     (plugin.configureServer as unknown as (server: unknown) => void)({
       middlewares: { use: (fn: typeof middleware) => (middleware = fn) },
@@ -340,6 +340,43 @@ describe('the course recordings in a build', () => {
     expect(clips).toContain('historia/audio/es_la_sala.mp3');
     expect(emittedBy(temp).filter(isCourseAudioPath)).toEqual([]);
     expect(emittedBy(temp)).toEqual(contentFiles(repoRoot));
+  });
+
+  it('are emitted when empty, by their exact path, from a repository with no starter pack', () => {
+    const fake = mkdtempSync(join(tmpdir(), 'coqui-empty-clip-'));
+    try {
+      mkdirSync(join(fake, 'historia/audio'), { recursive: true });
+      writeFileSync(join(fake, 'historia/audio/empty_clip.mp3'), '');
+      writeFileSync(join(fake, 'historia/audio/full_clip.mp3'), 'x');
+      writeFileSync(join(fake, 'historia/audio/notes.txt'), 'x');
+      const clips = emittedBy(null, fake).filter(isCourseAudioPath);
+      expect(clips).toEqual(['historia/audio/empty_clip.mp3', 'historia/audio/full_clip.mp3']);
+      expect(emittedBy(temp, fake).filter(isCourseAudioPath)).toEqual([]);
+    } finally {
+      rmSync(fake, { recursive: true, force: true });
+    }
+  });
+
+  it('serve an audio index only the starter pack holds from the pack, and the repository first', async () => {
+    const repo = mkdtempSync(join(tmpdir(), 'coqui-index-repo-'));
+    const pack = mkdtempSync(join(tmpdir(), 'coqui-index-pack-'));
+    try {
+      for (const root of [repo, pack]) mkdirSync(join(root, 'historia/audio/es'), { recursive: true });
+      writeFileSync(join(pack, 'historia/audio/es/ready.json'), 'pack ready');
+      writeFileSync(join(pack, 'historia/audio/es/marcas.json'), 'pack marcas');
+      writeFileSync(join(pack, 'historia/audio/ready.json'), 'pack root');
+      writeFileSync(join(repo, 'historia/audio/ready.json'), 'repo root');
+      expect((await serve(pack, '/historia/audio/es/ready.json', repo)).body).toBe('pack ready');
+      expect((await serve(pack, '/historia/audio/es/marcas.json', repo)).body).toBe('pack marcas');
+      // Present in both: the repository wins.
+      expect((await serve(pack, '/historia/audio/ready.json', repo)).body).toBe('repo root');
+      // In neither: 404.
+      const none = await serve(pack, '/historia/audio/fr/ready.json', repo);
+      expect([none.passed, none.status]).toEqual([false, 404]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+      rmSync(pack, { recursive: true, force: true });
+    }
   });
 
   it('are served from the repository with no starter pack', async () => {

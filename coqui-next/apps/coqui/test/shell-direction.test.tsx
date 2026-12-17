@@ -87,7 +87,16 @@ describe('the page direction', { timeout: 30_000 }, () => {
     expect(arabic.services.language.direction).toBe('rtl');
     expect(document.documentElement.dir).toBe('rtl');
     expect(document.documentElement.lang).toBe('ar');
-    expect(document.querySelector('.coqui-shell')?.getAttribute('dir')).toBe('ltr');
+    expect(document.querySelector('.coqui-interface')?.getAttribute('dir')).toBe('ltr');
+    // The welcome is still asked: its sheet sits beside the shell, inside the same left-to-right boundary.
+    await vi.waitFor(() => {
+      expect(document.querySelector('dialog')).not.toBeNull();
+    });
+    const welcome = document.querySelector('dialog');
+    expect(welcome?.closest('[dir]')?.className).toBe('coqui-interface');
+    expect(welcome?.closest('[dir]')?.getAttribute('dir')).toBe('ltr');
+    expect(getComputedStyle(welcome as Element).direction).toBe('ltr');
+    expect(document.querySelector('.coqui-shell')?.closest('[dir]')?.getAttribute('dir')).toBe('ltr');
 
     act(() => {
       arabic.extras.progressStores.currentLanguageCode = 'es';
@@ -98,6 +107,6 @@ describe('the page direction', { timeout: 30_000 }, () => {
     });
     expect(document.documentElement.dir).toBe('ltr');
     expect(document.documentElement.lang).toBe('es');
-    expect(document.querySelector('.coqui-shell')?.getAttribute('dir')).toBe('ltr');
+    expect(document.querySelector('.coqui-interface')?.getAttribute('dir')).toBe('ltr');
   });
 });
