@@ -9,10 +9,12 @@ const LIFE_STAGE = 'lifeStage';
 const MOVED_OUT = 'movedOut';
 const A1_STAGE = 'a1Stage';
 const STAGE_KEYS: readonly string[] = [LIFE_STAGE, MOVED_OUT, A1_STAGE];
+/** Where the world engine keeps the Family House's place: its own, as the house is played by it. */
+const FAMILY_HOUSE_FLAG = 'quest.family_house';
 
 /** Whether the world engine owns the world flag `key`; every other flag is its feature's. */
 export function isEngineOwnedFlag(key: string): boolean {
-  return key.startsWith('world.') || STAGE_KEYS.includes(key);
+  return key.startsWith('world.') || key === FAMILY_HOUSE_FLAG || STAGE_KEYS.includes(key);
 }
 
 export interface ExternalChange {
