@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { artifactBytes, archiveFormat, checkBudget, compress, maxStarterBytes, stagedEntries } from "./archive.ts";
-import { dayOneAudio, dictionary, houseRooms, uiFonts, verbatimNotices } from "./content.ts";
+import { archiveFormat, checkBudget, compress, maxStarterBytes, stagedEntries } from "./archive.ts";
+import { dayOneAudio, dictionary, houseRooms, sceneBudgets, uiFonts, verbatimNotices } from "./content.ts";
 import type { Asset } from "./content.ts";
 import { digest, encode, encodeManifest, expect, fingerprint, integer, json, manifestRoot, noticeRoot, object, read, repo, string, write } from "./io.ts";
 import { identify, meshyNotice, noticeIndex, pinnedNotices, spdx } from "./licenses.ts";
@@ -14,8 +14,7 @@ const manifestPath = `${manifestRoot}licenses.spdx.json`;
 const spdxArchivePath = "manifests/licenses.spdx.json";
 
 function collect() {
-  const ledger = read(repo, modelLedgerPath);
-  const models = parseLedger(ledger);
+  const { starter: models, starterLedger } = parseLedger(read(repo, modelLedgerPath));
   const rooms = houseRooms(models);
   const audio = dayOneAudio();
   const verbatim = [...verbatimNotices(), meshyNotice()];
@@ -31,7 +30,7 @@ function collect() {
   ].sort((a, b) => a.path < b.path ? -1 : Number(a.path > b.path));
   const license = encodeManifest(spdx(inventory), ["files", "relationships"], 2);
   const sourceDigest = digest(encode({
-    modelLedger: digest(ledger),
+    modelLedger: digest(starterLedger),
     stagedFiles: [...inventory, { path: spdxArchivePath, ...fingerprint(license) }],
   }));
   const generatedFiles = new Map([
@@ -140,8 +139,10 @@ export function stage(modelsDir: string, destination: string) {
   return assets.length;
 }
 
-export async function check(options: { modelsDir?: string; stageDir?: string; artifactPath?: string }) {
+export async function check(options: { modelsDir?: string; stageDir?: string }) {
   const data = collect();
+  const { starter, extended } = parseLedger(read(repo, modelLedgerPath));
+  const budgets = sceneBudgets(starter, extended);
   const current = verifyGenerated(data);
   let verified: Measurement | undefined;
   if (options.modelsDir !== undefined) {
@@ -160,6 +161,5 @@ export async function check(options: { modelsDir?: string; stageDir?: string; ar
     verified = await compress(staged);
     if (staged.length === assets.length) verifyMeasurement(current.starter.measured, verified);
   }
-  const artifact = options.artifactPath === undefined ? undefined : artifactBytes(options.artifactPath);
-  return { current, verified, artifact };
+  return { current, verified, budgets };
 }

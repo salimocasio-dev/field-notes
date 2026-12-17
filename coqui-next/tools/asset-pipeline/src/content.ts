@@ -1,6 +1,6 @@
 import { expect, isMissing, json, list, object, read, repo, string } from "./io.ts";
 import type { ModelRow } from "./models.ts";
-import { handheld, mobile, plannedAudioKeys, rooms, spikeAudioKeys } from "./profile.ts";
+import { handheld, mobile, plannedAudioKeys, rooms, sceneRooms, spikeAudioKeys } from "./profile.ts";
 
 const townRoot = "content/town/es/";
 const dictionaryRoot = "coqui/app/assets/dictionary/";
@@ -113,9 +113,80 @@ export function dayOneAudio() {
   return { recorded, planned, assets: [manifest, rules, turns, ...assets.values()] };
 }
 
+export function releaseAudio() {
+  const base = dayOneAudio();
+  const houseIds = new Set(rooms.map(({ id }) => id));
+  const houseItems = new Set(rooms.flatMap(({ file }) =>
+    list(object(json(town(file).bytes), file)["touchAreas"], "house touch areas")
+      .map((area) => object(area, "touch area")["itemId"])));
+  const npcs = object(json(town("npcs.json").bytes), "NPCs");
+  const family = new Set(list(npcs["npcs"], "NPCs").map((entry) => object(entry, "NPC"))
+    .filter((npc) => npc["homeBuildingId"] === "family_house").map((npc) => npc["id"]));
+  const selected = new Set(Object.keys(base.recorded));
+  const rules = object(json(town("dialogue_rules.json").bytes), "dialogue rules");
+  for (const entry of list(rules["rules"], "dialogue rules")) {
+    const rule = object(entry, "rule");
+    const { building, room, targetRoom, speaker, itemId, level } = object(rule["criteria"], "rule criteria");
+    if (typeof rule["clipId"] !== "string" || (level !== undefined && level !== "a1")) continue;
+    if (building !== undefined && building !== "family_house") continue;
+    if (room !== undefined && (typeof room !== "string" || !houseIds.has(room))) continue;
+    if (targetRoom !== undefined && (typeof targetRoom !== "string" || !houseIds.has(targetRoom))) continue;
+    if (building !== "family_house" && room === undefined && targetRoom === undefined &&
+        (speaker !== undefined ? !family.has(speaker) : itemId !== undefined && !houseItems.has(itemId))) continue;
+    selected.add(rule["clipId"]);
+  }
+  const items = object(json(town("items.json").bytes), "items");
+  for (const entry of list(items["items"], "items")) {
+    const item = object(entry, "item");
+    if (!houseItems.has(item["id"]) || item["forms"] === undefined) continue;
+    const clipId = object(item["forms"], "item forms")["clipId"];
+    if (typeof clipId === "string") selected.add(clipId);
+  }
+  const catalog = object(json(town("audio_manifest.json").bytes), "Town audio manifest");
+  const clips = object(catalog["clips"], "Town audio clips");
+  const starter = new Map<string, Asset>();
+  const optional = new Map<string, Asset>();
+  for (const [id, entry] of Object.entries(clips).sort(([a], [b]) => a < b ? -1 : Number(a > b))) {
+    const clip = object(entry, id);
+    const path = string(clip["path"], id);
+    expect(/^audio\/es-PR\/[\w-]+\.mp3$/.test(path), `Invalid Town MP3 path: ${path}`);
+    if (!clip["recordedVoice"]) continue;
+    const asset = source(townRoot + path, townRoot + path, "day-one-audio");
+    checkMp3(asset.bytes, id);
+    expect(!starter.has(asset.path) && !optional.has(asset.path), `Duplicate recorded Town MP3: ${path}`);
+    (selected.has(id) ? starter : optional).set(asset.path, asset);
+  }
+  for (const path of Object.values(base.recorded)) {
+    expect(starter.has("content/" + path), `M16 recording missing from the release: ${path}`);
+  }
+  return { starter: [...starter.values()], optional: [...optional.values()] };
+}
+
 export function validateRoomBudget(id: string, modelTriangles: number): void {
   expect(Number.isSafeInteger(modelTriangles) && modelTriangles > 0 && modelTriangles <= mobile.maxVisibleTriangles,
     `${id} has ${String(modelTriangles)} model triangles, limit ${String(mobile.maxVisibleTriangles)}`);
+}
+
+export function sceneBudgets(starter: ModelRow[], extended: ModelRow[]) {
+  const starterById = new Map(starter.map((row) => [row.id, row]));
+  const all = new Map([...starter, ...extended].map((row) => [row.id, row]));
+  const playerTriangles = ["body_", "hair_"].reduce((total, prefix) => total +
+    Math.max(...starter.filter(({ id }) => id.startsWith(prefix)).map(({ triangles }) => triangles)), 0);
+  const heldPropTriangles = Math.max(...handheld.map((id) => {
+    const row = starterById.get(id);
+    expect(row, `Held prop missing from the starter pack: ${id}`);
+    return row.triangles;
+  }));
+  return Object.entries(sceneRooms).map(([id, placements]) => {
+    const house = rooms.some((room) => room.id === id);
+    const modelTriangles = Object.entries(placements).reduce((sum, [model, count]) => {
+      const row = (house ? starterById : all).get(model);
+      expect(row, `${id} references unavailable model ${model}`);
+      return sum + row.triangles * count;
+    }, playerTriangles + heldPropTriangles);
+    validateRoomBudget(id, modelTriangles);
+    return { id, modelTriangles, playerTriangles, heldPropTriangles };
+  });
 }
 
 export function houseRooms(rows: ModelRow[]) {

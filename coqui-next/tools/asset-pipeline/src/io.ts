@@ -73,12 +73,12 @@ export function fingerprint(bytes: Buffer): Fingerprint {
   return { bytes: bytes.length, sha256: digest(bytes), sha1: digest(bytes, "sha1") };
 }
 
-export function parseFingerprint(value: unknown, label: string): Fingerprint {
+export function parseFingerprint(value: unknown, label: string, minBytes = 1): Fingerprint {
   const data = object(value, label);
   const sha256 = string(data["sha256"], label);
   const sha1 = string(data["sha1"], label);
   expect(/^[a-f0-9]{64}$/.test(sha256) && /^[a-f0-9]{40}$/.test(sha1), `Invalid checksums: ${label}`);
-  return { bytes: integer(data["bytes"], label, 1), sha256, sha1 };
+  return { bytes: integer(data["bytes"], label, minBytes), sha256, sha1 };
 }
 
 export function safePath(path: string): string {

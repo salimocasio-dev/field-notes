@@ -3,7 +3,11 @@ import { parseArgs } from "node:util";
 import { verifyPack } from "./archive.ts";
 import { encodeManifest, expect, outsideRepo, repo, write } from "./io.ts";
 import { modelLedgerPath, optimize, parseLedger } from "./models.ts";
+import { verifyAndroid, verifyIos } from "./native.ts";
+import { checkSceneParity, verifyOfflineLoop } from "./offline.ts";
+import { checkPackInventory, generatePacks, installMediaPack, mediaId, trustedPacks } from "./packs.ts";
 import { check, generate, stage } from "./pipeline.ts";
+import { assemble, verifyRelease } from "./release.ts";
 
 const [command, ...args] = process.argv.slice(2);
 const options = {
@@ -16,6 +20,10 @@ const options = {
   artifact: { type: "string" },
   file: { type: "string" },
   sha256: { type: "string" },
+  dest: { type: "string" },
+  id: { type: "string" },
+  bundletool: { type: "string" },
+  dependencies: { type: "string" },
 } as const;
 type Option = keyof typeof options;
 
@@ -35,7 +43,7 @@ async function run() {
       const { gltfpack, originals, spike, models } = argumentsFor("gltfpack", "originals", "spike", "models");
       const out = pathArg(models, "models");
       const result = optimize(pathArg(gltfpack, "gltfpack"), pathArg(originals, "originals"), pathArg(spike, "spike"));
-      const ledger = encodeManifest(result.ledger, ["models"]);
+      const ledger = encodeManifest(result.ledger, ["models", "extendedModels"]);
       parseLedger(ledger);
       mkdirSync(out);
       for (const [id, bytes] of result.binaries) write(out, `${id}.glb`, bytes);
@@ -56,15 +64,54 @@ async function run() {
       break;
     }
     case "check": {
-      const values = argumentsFor("models", "stage", "artifact");
-      const input: { modelsDir?: string; stageDir?: string; artifactPath?: string } = {};
+      const values = argumentsFor("models", "stage");
+      const input: { modelsDir?: string; stageDir?: string } = {};
       if (values["models"] !== undefined) input.modelsDir = outsideRepo(values["models"]);
       if (values["stage"] !== undefined) input.stageDir = outsideRepo(values["stage"]);
-      if (values["artifact"] !== undefined) input.artifactPath = values["artifact"];
-      const { current, verified, artifact } = await check(input);
+      const { current, verified, budgets } = await check(input);
+      await checkSceneParity();
+      checkPackInventory();
       console.log(`Coquí starter: ${String(current.modelCount)} pinned models, ${String(current.rooms.length)} rooms, ${String(Object.keys(current.dayOneAudio.recorded).length)} recorded clips, ${String(current.starter.measured.compressedBytes)} compressed bytes in the pinned measurement`);
       if (verified) console.log(`Verified private bytes and measured ${String(verified.compressedBytes)} compressed bytes (SHA-256 ${verified.sha256})`);
-      if (artifact !== undefined) console.log(`Compressed release artifact: ${String(artifact)} bytes`);
+      console.log(`Measured geometry for ${String(budgets.length)} active Town rooms, largest ${String(Math.max(...budgets.map(({ modelTriangles }) => modelTriangles)))} triangles including player and held prop`);
+      break;
+    }
+    case "assemble": {
+      const { models, dest } = argumentsFor("models", "dest");
+      console.log(await assemble(pathArg(models, "models"), pathArg(dest, "dest")));
+      break;
+    }
+    case "check-release": {
+      const { stage } = argumentsFor("stage");
+      const root = pathArg(stage, "stage");
+      console.log({ ...verifyRelease(root), journeys: await verifyOfflineLoop(root) });
+      break;
+    }
+    case "generate-packs": {
+      const { models, dest } = argumentsFor("models", "dest");
+      console.log(await generatePacks(pathArg(models, "models"), pathArg(dest, "dest")));
+      break;
+    }
+    case "install-pack": {
+      const { id, file, dest } = argumentsFor("id", "file", "dest");
+      const media = mediaId(id);
+      const pin = trustedPacks().entries.find((entry) => entry.id === media);
+      expect(pin, `Missing trusted media pin: ${media}`);
+      await installMediaPack(media, pathArg(file, "file"), pathArg(dest, "dest"), pin);
+      console.log(`Installed verified optional media archive ${media}`);
+      break;
+    }
+    case "verify-android": {
+      const { stage, artifact, bundletool, dependencies } = argumentsFor("stage", "artifact", "bundletool", "dependencies");
+      console.log(verifyAndroid(pathArg(stage, "stage"), pathArg(artifact, "artifact"), pathArg(bundletool, "bundletool"),
+        pathArg(dependencies, "dependencies")));
+      break;
+    }
+    case "verify-ios":
+    case "verify-ios-simulator": {
+      const { stage, artifact, dependencies } = argumentsFor("stage", "artifact", "dependencies");
+      console.log(verifyIos(pathArg(stage, "stage"), pathArg(artifact, "artifact"), pathArg(dependencies, "dependencies"),
+        command === "verify-ios-simulator"));
       break;
     }
     case "verify-pack": {
@@ -75,7 +122,7 @@ async function run() {
       break;
     }
     default:
-      throw new Error("Usage: cli.ts optimize | generate | stage | check | verify-pack");
+      throw new Error("Usage: cli.ts optimize | generate | stage | check | assemble | check-release | generate-packs | install-pack | verify-pack | verify-android | verify-ios | verify-ios-simulator");
   }
 }
 

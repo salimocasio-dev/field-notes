@@ -1,0 +1,16 @@
+gradle.projectsEvaluated {
+    def app = rootProject.findProject(':app')
+    app.tasks.register('coquiRuntimeComponents') {
+        doLast {
+            def variant = app.providers.gradleProperty('coquiRuntimeConfiguration')
+                .getOrElse('debugRuntimeClasspath')
+            def view = app.configurations.getByName(variant).incoming.artifactView {
+                componentFilter { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+            }
+            view.artifacts.artifacts
+                .collect { it.id.componentIdentifier }
+                .collect { "${it.group}:${it.module}:${it.version}" }.unique().sort()
+                .each { println(it) }
+        }
+    }
+}

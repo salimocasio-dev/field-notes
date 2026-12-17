@@ -11,17 +11,22 @@ export const mobile = {
 
 const house = ["bathroom", "bedroom", "front", "kitchen", "living", "patio"].map((room) => `family_house_${room}`);
 const raw = object(json(read(packageRoot, "profile.json")), "asset profile");
-const modelEntries = Object.entries(object(raw["models"], "model profile")).sort(([a], [b]) => a < b ? -1 : Number(a > b));
-expect(modelEntries.length > 0, "No models in profile");
+function modelProfile(key: string, count: number) {
+  const entries = Object.entries(object(raw[key], key)).sort(([a], [b]) => a < b ? -1 : Number(a > b));
+  expect(entries.length === count, `Expected ${String(count)} models in ${key}`);
+  return entries.map(([id, value]) => {
+    expect(/^[a-z0-9_]+$/.test(id), `Invalid model key: ${id}`);
+    const row = object(value, id);
+    const original = safePath(string(row["original"], id));
+    const input = row["input"];
+    expect(original.endsWith(`/${id}.glb`) && (input === "original" || (key === "models" && input === "spike")), `Invalid model source: ${id}`);
+    return { id, original, input };
+  });
+}
 
-export const models = modelEntries.map(([id, value]) => {
-  expect(/^[a-z0-9_]+$/.test(id), `Invalid model key: ${id}`);
-  const row = object(value, id);
-  const original = safePath(string(row["original"], id));
-  const input = row["input"];
-  expect(original.endsWith(`/${id}.glb`) && (input === "original" || input === "spike"), `Invalid model source: ${id}`);
-  return { id, original, input };
-});
+export const models = modelProfile("models", 75);
+export const extendedModels = modelProfile("extendedModels", 29);
+expect(extendedModels.every(({ id }) => models.every((model) => model.id !== id)), "Starter and extended model pools overlap");
 
 const rawRooms = object(raw["spikeRooms"], "spike rooms");
 expect(Object.keys(rawRooms).sort().join(",") === house.join(","), "Expected all six family-house rooms");
@@ -30,6 +35,13 @@ export const rooms = house.map((id) => ({
   file: `rooms/${id}.json`,
   placements: Object.entries(object(rawRooms[id], id)).map(([id, count]) => [id, integer(count, id, 1)] as const),
 }));
+
+const sceneEntries = Object.entries(object(raw["sceneRooms"], "Town scene placements"));
+expect(sceneEntries.length === 23 && house.every((id) => sceneEntries.some(([room]) => room === id)),
+  "Expected 23 active Town rooms, including all six family-house rooms");
+export const sceneRooms = Object.fromEntries(sceneEntries.map(([room, placements]) => [
+  room, Object.fromEntries(Object.entries(object(placements, room)).map(([id, count]) => [id, integer(count, id, 1)])),
+]));
 
 function stringSet(value: unknown, label: string): Set<string> {
   const values = list(value, label).map((item) => string(item, label));
