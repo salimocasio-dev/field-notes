@@ -166,7 +166,11 @@ void test('200: maxDurationSeconds is min(420, (minutes + 2) * 60)', async () =>
   const r = rig();
   const short = await callToken(r, { body: GOOD_BODY });
   assert.equal(((await short.json()) as { maxDurationSeconds: number }).maxDurationSeconds, 420);
-  const long = await callToken(r, { bearer: 'idtoken-bob', body: { ...GOOD_BODY, callId: 'casa_long' } });
+  const r2 = rig();
+  const sub = await callToken(r2, { bearer: 'idtoken-alice', body: { ...GOOD_BODY, callId: 'casa_short' } });
+  assert.equal(((await sub.json()) as { maxDurationSeconds: number }).maxDurationSeconds, 300);
+  const r3 = rig();
+  const long = await callToken(r3, { bearer: 'idtoken-bob', body: { ...GOOD_BODY, callId: 'casa_long' } });
   assert.equal(((await long.json()) as { maxDurationSeconds: number }).maxDurationSeconds, 420);
 });
 

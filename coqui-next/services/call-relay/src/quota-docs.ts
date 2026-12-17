@@ -55,16 +55,21 @@ export interface SlotsView {
   readonly expired: SlotEntry[];
 }
 
-export async function readSlots(tx: Tx, now: number): Promise<SlotsView> {
+export async function readSlots(tx: Tx): Promise<SlotEntry[]> {
   const doc = await tx.get(SLOTS_PATH);
   const raw = isRecord(doc) && Array.isArray(doc['entries']) ? (doc['entries'] as unknown[]) : [];
   const entries: SlotEntry[] = [];
-  const expired: SlotEntry[] = [];
   for (const item of raw) {
     const entry = toEntry(item);
-    if (entry === null) continue;
-    (entry.expiresAtMs <= now ? expired : entries).push(entry);
+    if (entry !== null) entries.push(entry);
   }
+  return entries;
+}
+
+export function splitSlots(all: readonly SlotEntry[], now: number): SlotsView {
+  const entries: SlotEntry[] = [];
+  const expired: SlotEntry[] = [];
+  for (const entry of all) (entry.expiresAtMs <= now ? expired : entries).push(entry);
   return { entries, expired };
 }
 

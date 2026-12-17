@@ -1,33 +1,21 @@
 import { checkAppCheck } from './app-check.ts';
+import { closeCodeFor, mapPipelineReason, parseAuthMessage, type AuthMessage } from './auth-message.ts';
 import { maxDurationSeconds } from './catalog.ts';
+import type { StartedCall } from './call-types.ts';
 import type { RelayContext } from './context.ts';
 import { identifyCaller } from './credentials.ts';
 import type { CallSocket, PipelineHandle, TimerHandle } from './ports.ts';
-import type { StartedCall } from './call-types.ts';
 import { hashTicket, redactPath, ticketFromUrl } from './tickets.ts';
 
-interface AuthMessage {
-  readonly credential: string;
-  readonly appCheck: string;
-}
+type Phase = 'awaiting_auth' | 'starting' | 'live' | 'ended';
 
-const LEASE_REASONS: readonly string[] = ['lease_lost', 'lease_unconfirmed'];
-
-function parseAuthMessage(text: string): AuthMessage | null {
-  let parsed: unknown;
+function attempt(fn: () => void): boolean {
   try {
-    parsed = JSON.parse(text);
+    fn();
+    return true;
   } catch {
-    return null;
+    return false;
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-  const record = parsed as Record<string, unknown>;
-  const keys = Object.keys(record).sort().join(',');
-  if (keys !== 'appCheck,credential,type' || record['type'] !== 'auth') return null;
-  const { credential, appCheck } = record;
-  if (typeof credential !== 'string' || typeof appCheck !== 'string') return null;
-  if (credential === '' || appCheck === '') return null;
-  return { credential, appCheck };
 }
 
 export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: RelayContext): void {
@@ -36,151 +24,185 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
   const limits = config.limits;
   logger.event({ event: 'call_ws_open', path: redactPath(requestUrl) });
 
-  let closed = false;
-  const isClosed = (): boolean => closed;
-  let authBegun = false;
-  let started = false;
+  let phaseValue: Phase = 'awaiting_auth';
+  const phase = (): Phase => phaseValue;
   let callerId: string | undefined;
   let leaseId: string | undefined;
   let handle: PipelineHandle | undefined;
+  let pendingEnd: string | undefined;
   let turns = 0;
   let confirmedExpiryMs = 0;
-  const timers: {
-    auth: TimerHandle | undefined;
-    renew: TimerHandle | undefined;
-    hardStop: TimerHandle | undefined;
-    goodbye: TimerHandle | undefined;
-    end: TimerHandle | undefined;
-  } = { auth: undefined, renew: undefined, hardStop: undefined, goodbye: undefined, end: undefined };
+  const timers = new Map<string, TimerHandle>();
+
+  function arm(name: string, ms: number, fn: () => void): void {
+    const previous = timers.get(name);
+    if (previous !== undefined) attempt(() => { scheduler.clearTimer(previous); });
+    timers.set(
+      name,
+      scheduler.setTimer(ms, () => {
+        timers.delete(name);
+        attempt(fn);
+      }),
+    );
+  }
+
+  function disarm(name: string): void {
+    const timer = timers.get(name);
+    if (timer !== undefined) attempt(() => { scheduler.clearTimer(timer); });
+    timers.delete(name);
+  }
 
   function clearTimers(): void {
-    for (const key of ['auth', 'renew', 'hardStop', 'goodbye', 'end'] as const) {
-      const timer = timers[key];
-      if (timer !== undefined) scheduler.clearTimer(timer);
-      timers[key] = undefined;
+    for (const name of [...timers.keys()]) disarm(name);
+  }
+
+  function teardown(reason: string, code: number, closeSocket: boolean): void {
+    if (phase() === 'ended') return;
+    const live = phase() === 'live';
+    phaseValue = 'ended';
+    clearTimers();
+    const current = handle;
+    const stopped = current === undefined ? true : attempt(() => { current.stop(reason); });
+    if (closeSocket) attempt(() => { socket.close(code, reason); });
+    const started = live || current !== undefined;
+    attempt(() => {
+      logger.event({
+        event: started ? 'call_ended' : 'call_refused',
+        closeReason: reason,
+        ...(started && callerId !== undefined ? { callerId } : {}),
+      });
+    });
+    const id = leaseId;
+    const caller = callerId;
+    if (id !== undefined && caller !== undefined && stopped) {
+      leaseId = undefined;
+      const done = live ? quota.releaseLease(id, caller) : quota.abortStart(id, caller);
+      done.catch(() => undefined);
     }
   }
 
-  function release(): void {
-    if (leaseId === undefined || callerId === undefined) return;
-    const id = leaseId;
-    const caller = callerId;
-    leaseId = undefined;
-    quota.releaseLease(id, caller, clock.now()).catch(() => undefined);
-  }
-
-  function refuse(code: number, reason: string): void {
-    if (isClosed()) return;
-    closed = true;
-    clearTimers();
-    socket.close(code, reason);
-    logger.event({ event: 'call_refused', closeReason: reason });
-  }
-
-  function end(reason: string, closeSocket: boolean): void {
-    if (isClosed()) return;
-    closed = true;
-    clearTimers();
-    handle?.stop(reason);
-    if (closeSocket) socket.close(LEASE_REASONS.includes(reason) ? 1011 : 1000, reason);
-    release();
-    logger.event({
-      event: 'call_ended',
-      closeReason: reason,
-      ...(callerId === undefined ? {} : { callerId }),
-    });
-  }
-
   function armHardStop(): void {
-    if (timers.hardStop !== undefined) scheduler.clearTimer(timers.hardStop);
     const delay = Math.max(0, confirmedExpiryMs - limits.leaseSafetyMs - clock.now());
-    timers.hardStop = scheduler.setTimer(delay, () => {
-      end('lease_unconfirmed', true);
+    arm('hardStop', delay, () => {
+      teardown('lease_unconfirmed', 1011, true);
     });
   }
 
   function armRenew(): void {
-    timers.renew = scheduler.setTimer(limits.leaseRenewMs, () => {
+    arm('renew', limits.leaseRenewMs, () => {
       void renew();
     });
   }
 
   async function renew(): Promise<void> {
-    if (isClosed() || leaseId === undefined || callerId === undefined) return;
+    const id = leaseId;
+    const caller = callerId;
+    if (phase() !== 'live' || id === undefined || caller === undefined) return;
     try {
-      const result = await quota.renewLease(leaseId, callerId, clock.now());
-      if (isClosed()) return;
+      const result = await quota.renewLease(id, caller);
+      if (phase() !== 'live') return;
       if (result.kind === 'lost') {
-        end('lease_lost', true);
+        teardown('lease_lost', 1011, true);
         return;
       }
       confirmedExpiryMs = result.expiresAtMs;
       armHardStop();
     } catch {
-      if (isClosed()) return;
+      if (phase() !== 'live') return;
     }
     armRenew();
   }
 
-  function startedCall(call: StartedCall): void {
-    const control = {
-      recordTurn: (): void => {
-        if (isClosed()) return;
-        turns += 1;
-        if (turns > limits.maxTurns) end('turn_limit', true);
-      },
-      end: (reason: string): void => {
-        end(reason, true);
-      },
-    };
-    handle = deps.pipeline.start(call, control);
-    started = true;
+  function endFromPipeline(reason: string): void {
+    const mapped = mapPipelineReason(reason);
+    if (phase() === 'starting') {
+      pendingEnd ??= mapped;
+      return;
+    }
+    teardown(mapped, closeCodeFor(mapped), true);
+  }
+
+  function goLive(call: StartedCall): void {
+    phaseValue = 'live';
+    disarm('auth');
     socket.send(JSON.stringify({ type: 'ready', maxDurationSeconds: call.maxDurationSeconds }));
     logger.event({ event: 'call_started', callerId: call.callerId });
     const callMs = call.maxDurationSeconds * 1000;
-    timers.goodbye = scheduler.setTimer(callMs, () => {
-      if (!isClosed()) socket.send(JSON.stringify({ type: 'goodbye' }));
+    arm('goodbye', callMs, () => {
+      socket.send(JSON.stringify({ type: 'goodbye' }));
     });
-    timers.end = scheduler.setTimer(callMs + limits.goodbyeSeconds * 1000, () => {
-      end('time_limit', true);
+    arm('end', callMs + limits.goodbyeSeconds * 1000, () => {
+      teardown('time_limit', 1000, true);
     });
     armHardStop();
     armRenew();
   }
 
+  function startPipeline(call: StartedCall): void {
+    const control = {
+      recordTurn: (): void => {
+        if (phase() === 'ended') return;
+        turns += 1;
+        if (turns > limits.maxTurns) endFromPipelineLimit();
+      },
+      end: endFromPipeline,
+    };
+    let started: PipelineHandle;
+    try {
+      started = deps.pipeline.start(call, control);
+    } catch {
+      teardown('pipeline_error', 1011, true);
+      return;
+    }
+    handle = started;
+    if (pendingEnd !== undefined) {
+      teardown(pendingEnd, closeCodeFor(pendingEnd), true);
+      return;
+    }
+    if (!attempt(() => { goLive(call); })) teardown('unavailable', 1011, true);
+  }
+
+  function endFromPipelineLimit(): void {
+    if (phase() === 'starting') pendingEnd ??= 'turn_limit';
+    else teardown('turn_limit', 1000, true);
+  }
+
   async function authenticate(ticket: string, message: AuthMessage): Promise<void> {
     const caller = await identifyCaller(message.credential, deps, config, clock.now());
-    if (isClosed()) return;
+    if (phase() === 'ended') return;
     if (caller.kind === 'invalid') {
-      refuse(4401, 'auth_failed');
+      teardown('auth_failed', 4401, true);
       return;
     }
     const appCheck = await checkAppCheck(message.appCheck, null, deps, config);
-    if (isClosed()) return;
+    if (phase() === 'ended') return;
     if (appCheck.kind !== 'ok') {
-      refuse(4401, 'auth_failed');
-      return;
-    }
-    const result = await quota.startCall(await hashTicket(ticket), caller.callerId, appCheck.appId, clock.now());
-    if (result.kind !== 'ok') {
-      if (!isClosed()) refuse(4403, 'ticket_refused');
+      teardown('auth_failed', 4401, true);
       return;
     }
     callerId = caller.callerId;
-    leaseId = result.leaseId;
-    if (isClosed()) {
-      release();
+    const result = await quota.startCall(await hashTicket(ticket), caller.callerId, appCheck.appId);
+    if (phase() === 'ended') {
+      if (result.kind === 'ok') quota.abortStart(result.leaseId, caller.callerId).catch(() => undefined);
       return;
     }
-    const spec = catalog.find(result.reservation.language, result.reservation.placeId, result.reservation.callId);
+    if (result.kind !== 'ok') {
+      teardown('ticket_refused', 4403, true);
+      return;
+    }
+    leaseId = result.leaseId;
+    if (clock.now() >= result.leaseExpiresAtMs - limits.leaseSafetyMs) {
+      teardown('ticket_refused', 4403, true);
+      return;
+    }
+    const { reservation } = result;
+    const spec = catalog.find(reservation.language, reservation.placeId, reservation.callId);
     if (spec === null) {
-      end('unavailable', true);
+      teardown('unavailable', 1011, true);
       return;
     }
     confirmedExpiryMs = result.leaseExpiresAtMs;
-    if (timers.auth !== undefined) scheduler.clearTimer(timers.auth);
-    timers.auth = undefined;
-    startedCall({
+    startPipeline({
       callerId: caller.callerId,
       appId: appCheck.appId,
       language: spec.language,
@@ -188,47 +210,38 @@ export function openCallSocket(requestUrl: string, socket: CallSocket, ctx: Rela
       callId: spec.callId,
       job: spec.job,
       opening: spec.opening,
-      wordsOpen: result.reservation.wordsOpen,
-      wordsHeard: result.reservation.wordsHeard,
+      wordsOpen: reservation.wordsOpen,
+      wordsHeard: reservation.wordsHeard,
       maxDurationSeconds: maxDurationSeconds(spec, limits),
     });
   }
 
   const ticket = ticketFromUrl(requestUrl);
   if (ticket === null) {
-    refuse(4400, 'bad_ticket');
+    teardown('bad_ticket', 4400, true);
     return;
   }
-  timers.auth = scheduler.setTimer(limits.authTimeoutMs, () => {
-    refuse(4401, 'auth_timeout');
+  arm('auth', limits.authTimeoutMs, () => {
+    teardown('auth_timeout', 4401, true);
   });
   socket.onClose(() => {
-    if (started) end('client_closed', false);
-    else if (!isClosed()) {
-      closed = true;
-      clearTimers();
-      release();
-    }
+    teardown('client_closed', 1000, false);
   });
   socket.onMessage((text) => {
-    if (isClosed() || started) return;
-    if (authBegun) {
-      refuse(4401, 'auth_failed');
+    if (phase() === 'starting') {
+      teardown('auth_failed', 4401, true);
       return;
     }
-    authBegun = true;
-    const message = parseAuthMessage(text);
+    if (phase() !== 'awaiting_auth') return;
+    phaseValue = 'starting';
+    const message = parseAuthMessage(text, limits.maxAuthMessageChars);
     if (message === null) {
-      refuse(4401, 'auth_failed');
+      teardown('auth_failed', 4401, true);
       return;
     }
     authenticate(ticket, message).catch(() => {
-      if (isClosed()) return;
-      if (started) {
-        end('unavailable', true);
-        return;
-      }
-      refuse(1011, 'unavailable');
+      if (phase() === 'ended') return;
+      teardown('unavailable', 1011, true);
     });
   });
 }

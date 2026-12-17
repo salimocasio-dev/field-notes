@@ -5,7 +5,7 @@ import { UpstreamError } from './errors.ts';
 import { checkOrigin } from './origin.ts';
 import { maxDurationSeconds } from './catalog.ts';
 import type { ReserveResult } from './quota.ts';
-import { parseCallTokenBody } from './request-body.ts';
+import { INVALID_BODY, parseCallTokenBody, readBodyText } from './request-body.ts';
 import { hashTicket, mintTicket, signedUrl } from './tickets.ts';
 import {
   HEADER_APP_CHECK,
@@ -62,6 +62,15 @@ async function processToken(request: Request, ctx: RelayContext, origin: string 
   if (bearer === null) return fail(401, 'auth_required', 'Sign-in is required.');
   const caller = await identifyCaller(bearer, deps, config, deps.clock.now());
   if (caller.kind === 'invalid') return fail(401, 'auth_invalid', 'Sign-in was not accepted.');
+  const counted = await quota.countTokenRequest(caller.callerId);
+  if (counted.kind === 'invalid_caller') return fail(401, 'auth_invalid', 'Sign-in was not accepted.');
+  const base = { callerId: caller.callerId };
+  if (counted.kind === 'too_many_requests') {
+    const now = deps.clock.now();
+    const { retryAfter, resetsAt } = untilMidnight(now);
+    const out = fail(429, 'too_many_requests', 'Too many requests today.', { resetsAt }, { 'Retry-After': retryAfter });
+    return { ...out, ...base };
+  }
   const appCheck = await checkAppCheck(
     request.headers.get(HEADER_APP_CHECK),
     originCheck.app,
@@ -69,23 +78,13 @@ async function processToken(request: Request, ctx: RelayContext, origin: string 
     config,
   );
   if (appCheck.kind === 'missing' || appCheck.kind === 'failed') {
-    return fail(401, 'app_check_failed', 'App check was not accepted.');
+    return { ...fail(401, 'app_check_failed', 'App check was not accepted.'), ...base };
   }
   if (appCheck.kind === 'origin_mismatch') {
-    return fail(403, 'origin_not_allowed', 'This origin is not allowed.');
+    return { ...fail(403, 'origin_not_allowed', 'This origin is not allowed.'), ...base };
   }
-  const now = deps.clock.now();
-  const counted = await quota.countTokenRequest(caller.callerId, now);
-  if (counted.kind === 'invalid_caller') return fail(401, 'auth_invalid', 'Sign-in was not accepted.');
-  const base = { callerId: caller.callerId };
-  if (counted.kind === 'too_many_requests') {
-    const { retryAfter, resetsAt } = untilMidnight(now);
-    const out = fail(429, 'too_many_requests', 'Too many requests today.', { resetsAt }, { 'Retry-After': retryAfter });
-    return { ...out, ...base };
-  }
-  const declared = Number(request.headers.get('Content-Length') ?? '0');
-  const text = declared > limits.maxBodyBytes ? '' : await request.text();
-  const body = parseCallTokenBody(text, catalog, limits);
+  const text = await readBodyText(request, limits.maxBodyBytes);
+  const body = text === null ? INVALID_BODY : parseCallTokenBody(text, catalog, limits);
   if (body.kind === 'invalid') return { ...fail(400, 'invalid_request', body.message), ...base };
   const ticket = mintTicket(deps.random);
   const reserved = await quota.reserve(
@@ -99,8 +98,8 @@ async function processToken(request: Request, ctx: RelayContext, origin: string 
       wordsHeard: body.wordsHeard,
     },
     await hashTicket(ticket),
-    now,
   );
+  const now = deps.clock.now();
   const out = reservationOutcome(reserved, now, limits.perCallerDaily);
   if (out !== null) return { ...out, ...base };
   if (reserved.kind !== 'ok') return { ...fail(401, 'auth_invalid', 'Sign-in was not accepted.'), ...base };

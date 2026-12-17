@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   APP_IDS,
   FakeSocket,
+  GOOD_BODY,
   authMessage,
   callToken,
   makeRig,
@@ -192,8 +193,8 @@ void test('success: ready, one counted call, a lease, server-side job and words'
 
 void test('time limit: goodbye at the limit, close 15 s later, pipeline stopped first', async () => {
   const r = rig();
-  const socket = await startCall(r);
-  await r.scheduler.advance(419_000);
+  const socket = await startCall(r, 'alice', { ...GOOD_BODY, callId: 'casa_short' });
+  await r.scheduler.advance(299_000);
   assert.equal(socket.sent.length, 1);
   await r.scheduler.advance(1_000);
   assert.deepEqual(JSON.parse(must(socket.sent[1])), { type: 'goodbye' });

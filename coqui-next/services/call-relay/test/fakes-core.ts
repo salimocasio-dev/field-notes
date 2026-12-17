@@ -104,7 +104,7 @@ export class FakeScheduler implements Scheduler {
     let quiet = 0;
     while (quiet < 3 && Date.now() < deadline) {
       await tick(1);
-      const busy = this.stores.some((s) => s.core.inFlight > 0);
+      const busy = this.stores.some((s) => s.core.inFlight > 0 && s.core.gate === undefined);
       const due = this.timers.some((t) => t.at <= this.clock.t);
       quiet = busy || due ? 0 : quiet + 1;
     }
@@ -115,6 +115,8 @@ interface StoreCore {
   data: Map<string, unknown>;
   chain: Promise<unknown>;
   inFlight: number;
+  gate: Promise<void> | undefined;
+  onRead: (() => void) | undefined;
 }
 
 export class MemoryStore implements Store {
@@ -122,7 +124,7 @@ export class MemoryStore implements Store {
   transactions = 0;
   readonly core: StoreCore;
   constructor(core?: StoreCore) {
-    this.core = core ?? { data: new Map(), chain: Promise.resolve(), inFlight: 0 };
+    this.core = core ?? { data: new Map(), chain: Promise.resolve(), inFlight: 0, gate: undefined, onRead: undefined };
   }
   isOffline(): boolean {
     return this.offline;
@@ -136,11 +138,13 @@ export class MemoryStore implements Store {
   }
   runTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     const run = async (): Promise<T> => {
+      if (this.core.gate !== undefined) await this.core.gate;
       if (this.offline) throw new Error('store offline');
       this.transactions += 1;
       const writes = new Map<string, { readonly value?: unknown }>();
       const tx: Tx = {
         get: (path) => {
+          this.core.onRead?.();
           const value = this.core.data.get(path);
           return Promise.resolve(value === undefined ? undefined : structuredClone(value));
         },
@@ -223,7 +227,8 @@ export class MarkedRandom implements RandomSource {
   fill(bytes: Uint8Array): void {
     this.counter += 1;
     for (let i = 0; i < bytes.length; i += 1) {
-      bytes[i] = this.prefix[i] ?? (this.seed * 101 + this.counter * 31 + i * 7 + (i * i) / 3) % 256;
+      const pseudo = i === 0 ? this.seed : i === 1 ? this.counter : (this.counter * 31 + i * 7) % 256;
+      bytes[i] = this.prefix[i] ?? pseudo;
     }
   }
 }
@@ -238,6 +243,7 @@ export class CapturingLogger implements Logger {
 export class FakeSocket implements CallSocket {
   sent: string[] = [];
   closeInfo: { code: number; reason: string } | null = null;
+  throwOnClose = false;
   messageHandler: ((text: string) => void) | null = null;
   closeHandler: (() => void) | null = null;
   readonly events: string[];
@@ -250,6 +256,7 @@ export class FakeSocket implements CallSocket {
   close(code: number, reason: string): void {
     this.events.push('socket-close');
     this.closeInfo = { code, reason };
+    if (this.throwOnClose) throw new Error('close failed');
   }
   onMessage(fn: (text: string) => void): void {
     this.messageHandler = fn;
@@ -270,16 +277,22 @@ export class FakeSocket implements CallSocket {
 
 export class FakePipeline implements CallPipeline {
   started: StartedCall[] = [];
+  throwOnStart = false;
+  throwOnStop = false;
+  endDuringStart: string | null = null;
   stops: string[] = [];
   controls: CallControl[] = [];
   events: string[] = [];
   start(call: StartedCall, control: CallControl): PipelineHandle {
     this.started.push(call);
     this.controls.push(control);
+    if (this.throwOnStart) throw new Error('pipeline failed to start');
+    if (this.endDuringStart !== null) control.end(this.endDuringStart);
     return {
       stop: (reason) => {
         this.events.push('pipeline-stop');
         this.stops.push(reason);
+        if (this.throwOnStop) throw new Error('stop failed');
       },
     };
   }

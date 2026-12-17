@@ -23,7 +23,7 @@ export function createCallRelay(options: {
     config,
     catalog,
     deps,
-    quota: createQuota(deps.store, config.limits, deps.random),
+    quota: createQuota(deps.store, config.limits, deps.random, deps.clock),
   };
   return {
     async handleHttp(request) {

@@ -24,7 +24,9 @@ void test('markers never reach logs, error bodies or close reasons', async () =>
   seedUsers(rig, 'alice');
   rig.idTokens.tokens.set('MARKERIDTOKEN', 'zed');
   rig.appCheck.tokens.set('MARKERAPPCHECK', APP_IDS.web);
-  rig.appCheck.tokens.set('MARKERAPPCHECK2', APP_IDS.web);
+  for (const token of ['MARKERAPPCHECK2', 'MARKERAPPCHECK3', 'MARKERAPPCHECK4']) {
+    rig.appCheck.tokens.set(token, APP_IDS.web);
+  }
   await addTester(rig, TESTER, { id: 'ABCDEFGH', active: true, expiresAtMs: START_MS + 1_000_000 });
   const seen: string[] = [];
   const watch = async (response: Response): Promise<Response> => {
@@ -57,12 +59,14 @@ void test('markers never reach logs, error bodies or close reasons', async () =>
     return socket;
   };
   await open('wss://calls.example.test/v1/call/ws?ticket=MARKERTICKETshort', null);
-  await open(socketUrl(`MARKERTICKET${'u'.repeat(31)}`), marked('MARKERIDTOKEN', 'MARKERAPPCHECK'));
+  const unknown = await open(socketUrl(`MARKERTICKET${'u'.repeat(31)}`), marked('MARKERIDTOKEN', 'MARKERAPPCHECK3'));
+  assert.equal(unknown.closeInfo?.code, 4403);
   const good = await open(socketUrl(ticket), marked('MARKERIDTOKEN', 'MARKERAPPCHECK2'));
   await waitFor(() => good.sent.some((m) => m.includes('"type":"ready"')), 'ready');
   good.clientClose();
   await waitFor(() => rig.logger.lines.some((l) => l.includes('call_ended')), 'call ended');
-  await open(socketUrl(ticket), marked('MARKERIDTOKEN', 'MARKERAPPCHECK'));
+  const replayed = await open(socketUrl(ticket), marked('MARKERIDTOKEN', 'MARKERAPPCHECK4'));
+  assert.equal(replayed.closeInfo?.code, 4403);
   const timeout = new FakeSocket();
   rig.relay.openCallSocket(socketUrl(ticket), timeout);
   await rig.scheduler.advance(5_000);

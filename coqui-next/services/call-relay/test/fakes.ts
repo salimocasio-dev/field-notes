@@ -41,6 +41,15 @@ export const CATALOG_JSON = {
     {
       language: 'es',
       placeId: 'casa',
+      callId: 'casa_short',
+      minutes: 3,
+      job: 'Short call',
+      opening: 'Hola',
+      words: ['uno', 'dos'],
+    },
+    {
+      language: 'es',
+      placeId: 'casa',
       callId: 'casa_long',
       minutes: 30,
       job: 'Long call',

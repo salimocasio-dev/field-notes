@@ -38,6 +38,7 @@ export interface Limits {
   readonly maxWordsPerList: number;
   readonly maxWordBytesPerList: number;
   readonly maxBodyBytes: number;
+  readonly maxAuthMessageChars: number;
 }
 
 export const DEFAULT_LIMITS: Limits = Object.freeze({
@@ -57,6 +58,7 @@ export const DEFAULT_LIMITS: Limits = Object.freeze({
   maxWordsPerList: 80,
   maxWordBytesPerList: 1200,
   maxBodyBytes: 16_384,
+  maxAuthMessageChars: 8192,
 });
 
 export const REFUSED_FIELDS: readonly string[] = Object.freeze([

@@ -95,14 +95,55 @@ void test('two instances: a late renew and release from the old call never touch
   const after = (storeB.peek('slots') as Slots).entries;
   assert.equal(after.length, 1);
   assert.deepEqual(must(after[0]), leaseB);
-  const quota = createQuota(storeA, DEFAULT_LIMITS, new MarkedRandom());
-  assert.deepEqual(await quota.renewLease(leaseA.id, 'user:alice', rig2Now(b)), { kind: 'lost' });
-  assert.deepEqual(await quota.renewLease(leaseB.id, 'user:bob', rig2Now(b)), { kind: 'lost' });
-  await quota.releaseLease(leaseA.id, 'user:alice', rig2Now(b));
-  await quota.releaseLease(leaseB.id, 'user:bob', rig2Now(b));
+  const quota = createQuota(storeA, DEFAULT_LIMITS, new MarkedRandom(), clockRig.clock);
+  assert.deepEqual(await quota.renewLease(leaseA.id, 'user:alice'), { kind: 'lost' });
+  assert.deepEqual(await quota.renewLease(leaseB.id, 'user:bob'), { kind: 'lost' });
+  await quota.releaseLease(leaseA.id, 'user:alice');
+  await quota.releaseLease(leaseB.id, 'user:bob');
   assert.deepEqual(must((storeB.peek('slots') as Slots).entries[0]), leaseB);
 });
 
-function rig2Now(rig: { clock: { now(): number } }): number {
-  return rig.clock.now();
-}
+void test('shared time: A stops before B can start, and A late renew and release change nothing', async () => {
+  const clockRig = makeRig();
+  const clock = clockRig.clock;
+  const scheduler = new FakeScheduler(clock);
+  const idTokens = new FakeIdTokens();
+  const appCheck = new FakeAppCheck();
+  const storeA = new MemoryStore();
+  const storeB = storeA.fork();
+  const a = makeRig({ clock, scheduler, store: storeA, idTokens, appCheck, random: new MarkedRandom('', 1) });
+  const b = makeRig({ clock, scheduler, store: storeB, idTokens, appCheck, random: new MarkedRandom('', 2) });
+  seedUsers(a, 'alice');
+  const start = clock.t;
+  const socketA = await startCall(a);
+  const leaseA = must((storeA.peek('slots') as Slots).entries[0]);
+  assert.equal(leaseA.expiresAtMs, start + 60_000);
+  storeA.offline = true;
+  let stoppedAt = -1;
+  while (socketA.closeReason() === null && clock.t < start + 70_000) {
+    await scheduler.advance(1_000);
+    if (socketA.closeReason() !== null) stoppedAt = clock.t;
+  }
+  assert.equal(stoppedAt, start + 55_000);
+  assert.deepEqual(a.pipeline.stops, ['lease_unconfirmed']);
+  assert.deepEqual(a.pipeline.events, ['pipeline-stop', 'socket-close']);
+  while (clock.t < start + 60_000) {
+    const refused = await callToken(b, { bearer: 'idtoken-alice' });
+    assert.equal(refused.status, 429);
+    assert.equal(((await refused.json()) as { error: { code: string } }).error.code, 'concurrent_call_active');
+    await scheduler.advance(1_000);
+  }
+  const socketB = await startCall(b);
+  const startedAt = clock.t;
+  assert.equal(socketB.closeInfo, null);
+  assert.ok(stoppedAt < startedAt);
+  const leaseB = must((storeB.peek('slots') as Slots).entries[0]);
+  assert.notEqual(leaseB.id, leaseA.id);
+  storeA.offline = false;
+  const quota = createQuota(storeA, DEFAULT_LIMITS, new MarkedRandom('', 3), clock);
+  assert.deepEqual(await quota.renewLease(leaseA.id, 'user:alice'), { kind: 'lost' });
+  await quota.releaseLease(leaseA.id, 'user:alice');
+  const after = (storeB.peek('slots') as Slots).entries;
+  assert.equal(after.length, 1);
+  assert.deepEqual(must(after[0]), leaseB);
+});

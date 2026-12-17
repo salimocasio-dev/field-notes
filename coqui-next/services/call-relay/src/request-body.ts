@@ -12,6 +12,7 @@ export type BodyResult =
 
 const MAX_ENTRY_UNITS = 64;
 const INVALID: BodyResult = { kind: 'invalid', message: 'The request could not be accepted.' };
+export const INVALID_BODY: BodyResult = INVALID;
 
 function norm(value: string): string {
   return value.normalize('NFC').trim().toLocaleLowerCase('es');
@@ -85,4 +86,31 @@ export function parseCallTokenBody(text: string, catalog: CallCatalog, limits: L
   if (wordsOpen.length === 0) wordsOpen = capList(spec.words, limits);
   const wordsHeard = heard === undefined ? [] : sanitiseList(heard as unknown[], spec, limits);
   return { kind: 'ok', spec, wordsOpen, wordsHeard };
+}
+
+// Reads the body as a stream and gives up as soon as it passes maxBytes.
+export async function readBodyText(request: Request, maxBytes: number): Promise<string | null> {
+  const declared = Number(request.headers.get('Content-Length') ?? '0');
+  if (declared > maxBytes) return null;
+  if (request.body === null) return '';
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const joined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    joined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(joined);
 }
