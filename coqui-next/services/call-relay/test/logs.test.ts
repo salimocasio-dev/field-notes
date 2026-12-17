@@ -24,6 +24,7 @@ void test('markers never reach logs, error bodies or close reasons', async () =>
   seedUsers(rig, 'alice');
   rig.idTokens.tokens.set('MARKERIDTOKEN', 'zed');
   rig.appCheck.tokens.set('MARKERAPPCHECK', APP_IDS.web);
+  rig.appCheck.tokens.set('MARKERAPPCHECK2', APP_IDS.web);
   await addTester(rig, TESTER, { id: 'ABCDEFGH', active: true, expiresAtMs: START_MS + 1_000_000 });
   const seen: string[] = [];
   const watch = async (response: Response): Promise<Response> => {
@@ -57,8 +58,10 @@ void test('markers never reach logs, error bodies or close reasons', async () =>
   };
   await open('wss://calls.example.test/v1/call/ws?ticket=MARKERTICKETshort', null);
   await open(socketUrl(`MARKERTICKET${'u'.repeat(31)}`), marked('MARKERIDTOKEN', 'MARKERAPPCHECK'));
-  const good = await open(socketUrl(ticket), marked('MARKERIDTOKEN', 'MARKERAPPCHECK'));
+  const good = await open(socketUrl(ticket), marked('MARKERIDTOKEN', 'MARKERAPPCHECK2'));
+  await waitFor(() => good.sent.some((m) => m.includes('"type":"ready"')), 'ready');
   good.clientClose();
+  await waitFor(() => rig.logger.lines.some((l) => l.includes('call_ended')), 'call ended');
   await open(socketUrl(ticket), marked('MARKERIDTOKEN', 'MARKERAPPCHECK'));
   const timeout = new FakeSocket();
   rig.relay.openCallSocket(socketUrl(ticket), timeout);
@@ -73,6 +76,8 @@ void test('markers never reach logs, error bodies or close reasons', async () =>
 
   seen.push(...rig.logger.lines);
   assert.ok(rig.logger.lines.length > 5);
+  assert.ok(rig.logger.lines.some((l) => l.includes('call_started')));
+  assert.ok(rig.logger.lines.some((l) => l.includes('call_ended')));
   for (const text of seen) {
     for (const marker of MARKERS) assert.ok(!text.includes(marker), `${marker} leaked in ${text}`);
     assert.ok(!text.includes(ticket));
