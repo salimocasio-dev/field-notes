@@ -43,6 +43,11 @@ if (typeof window !== 'undefined' && typeof window.matchMedia !== 'function') {
     }) as unknown as MediaQueryList;
 }
 
+// jsdom has no canvas: say so quietly, so the avatar preview shows its placeholder.
+if (typeof HTMLCanvasElement !== 'undefined') {
+  HTMLCanvasElement.prototype.getContext = () => null;
+}
+
 afterEach(() => {
   cleanup();
 });

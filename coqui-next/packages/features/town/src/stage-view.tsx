@@ -16,6 +16,7 @@ import { useTownStage, type TownStageHandle } from '@coqui/wiring';
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { resolveItemLabel, resolveRoomLabel } from './labels.ts';
 import { PLAYER_ACTOR_ID } from './stage-snapshot.ts';
+import { usePageVisible } from './use-page-visible.ts';
 import { TOWN_WORDING } from './wording.ts';
 
 export interface StageFallbackTarget {
@@ -215,6 +216,8 @@ export function StageView({
   const [contextLost, setContextLost] = useState(false);
   const [fatalError, setFatalError] = useState(false);
   const viewport = useContainerViewport(mount);
+  const pageVisible = usePageVisible();
+  const running = active && pageVisible;
 
   const playerAtRef = useRef<{ roomId: string | null; point: TownPoint | null }>({
     roomId: snapshot.roomId,
@@ -299,7 +302,7 @@ export function StageView({
           viewport={viewport}
           snapshot={snapshot}
           assets={assets}
-          active={active}
+          active={running}
           playerAtRef={playerAtRef}
           onTargetTap={onTargetTap}
           onDoorwayArrive={onDoorwayArrive}

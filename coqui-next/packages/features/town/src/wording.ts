@@ -328,6 +328,17 @@ export const TOWN_WORDING = {
     return `${label}, done`;
   },
 
+  needsAllMet: 'All needs met',
+
+  needsRingSemantic(areas: readonly NeedArea[]): string {
+    if (areas.length === 0) return TOWN_WORDING.needsAllMet;
+    return areas.map((area) => TOWN_WORDING.needVisualSemantic(area)).join(', ');
+  },
+
+  questStepBadge(step: number, total: number): string {
+    return `${String(step)}/${String(total)}`;
+  },
+
   goalRingSemantic(sentence: string): string {
     return `Goal: ${sentence}`;
   },

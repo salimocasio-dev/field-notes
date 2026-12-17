@@ -262,58 +262,63 @@ export function CaptionAndTurnDock({
       ) : null}
 
       {captionWords.length > 0 ? (
-        <div className="town-caption-card" data-testid="town-caption-card">
-          <div className="town-caption-card__header">
-            {speakerName !== null ? (
-              <CourseText course={course} type="labelStrong" className="town-caption-speaker">
-                {speakerName}
-              </CourseText>
-            ) : (
-              <span />
-            )}
-            <div className="town-caption-card__actions">
-              {canReplay ? (
+        <div
+          className="town-caption-card"
+          data-speaker={speakerName !== null ? 'true' : 'false'}
+          data-testid="town-caption-card"
+        >
+          {speakerName !== null ? (
+            <CourseText course={course} type="labelStrong" className="town-caption-speaker">
+              {speakerName}
+            </CourseText>
+          ) : null}
+
+          <div className="town-caption-card__words">
+            <NocheCaption
+              course={course}
+              words={captionWords}
+              size="prompt"
+              replayLabel={TOWN_WORDING.wordBubbleReplaySemantic}
+              onReplayWord={
+                canReplayCaptionWords
+                  ? (index, word) => {
+                      const clipId = resolveWordClipId(
+                        pack,
+                        word.text,
+                        captionText ?? undefined,
+                        index,
+                      );
+                      if (clipId !== null) {
+                        onPlayClip(clipId);
+                      } else if (phoneVoiceReady) {
+                        const clean = normalizedDisplayWord(word.text);
+                        if (clean !== '') {
+                          void phoneVoice.speak(clean, pack.language.recognitionLocale).catch(() => {});
+                        }
+                      }
+                    }
+                  : undefined
+              }
+            />
+          </div>
+
+          <div className="town-caption-card__actions">
+            {activePrompt !== null ? (
+              <NocheOutlineButton
+                label={TOWN_WORDING.walkAwayButton}
+                onPress={onWalkAway}
+              />
+            ) : null}
+            {canReplay ? (
+              <span className="town-caption-replay">
                 <NocheIconButton
                   icon="sentenceAgain"
                   label={TOWN_WORDING.replayLineSemantic}
                   onPress={onReplayLine}
                 />
-              ) : null}
-              {activePrompt !== null ? (
-                <NocheOutlineButton
-                  label={TOWN_WORDING.walkAwayButton}
-                  onPress={onWalkAway}
-                />
-              ) : null}
-            </div>
+              </span>
+            ) : null}
           </div>
-
-          <NocheCaption
-            course={course}
-            words={captionWords}
-            size="line"
-            replayLabel={TOWN_WORDING.wordBubbleReplaySemantic}
-            onReplayWord={
-              canReplayCaptionWords
-                ? (index, word) => {
-                    const clipId = resolveWordClipId(
-                      pack,
-                      word.text,
-                      captionText ?? undefined,
-                      index,
-                    );
-                    if (clipId !== null) {
-                      onPlayClip(clipId);
-                    } else if (phoneVoiceReady) {
-                      const clean = normalizedDisplayWord(word.text);
-                      if (clean !== '') {
-                        void phoneVoice.speak(clean, pack.language.recognitionLocale).catch(() => {});
-                      }
-                    }
-                  }
-                : undefined
-            }
-          />
         </div>
       ) : null}
 
