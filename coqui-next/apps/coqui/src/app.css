@@ -14,6 +14,10 @@ html {
 }
 
 .coqui-app,
+.coqui-interface {
+  display: contents;
+}
+
 .coqui-shell {
   position: relative;
   inline-size: 100%;

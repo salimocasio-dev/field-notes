@@ -43,3 +43,18 @@ export function fetchingReadExactText(
     return text;
   };
 }
+
+const AUDIO_INDEX = /^historia\/audio\/(?:[^/]+\/)?(?:ready|marcas)\.json$/u;
+
+/**
+ * Wraps a reader so that an audio index the build does not hold (`historia/audio/…/ready.json` or
+ * `marcas.json` missing from `held`) is refused at once, with no request. Every other path goes
+ * through unchanged.
+ */
+export function holdingReadText(read: ReadText, held: readonly string[]): ReadText {
+  const known = new Set(held);
+  return (path) =>
+    AUDIO_INDEX.test(path) && !known.has(path)
+      ? Promise.reject(new Error(`${path}: not in this build`))
+      : read(path);
+}
