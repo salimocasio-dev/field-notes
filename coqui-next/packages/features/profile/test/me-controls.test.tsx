@@ -148,6 +148,6 @@ describe("Me scroll viewport", () => {
     fireEvent.click(screen.getByRole("button", { name: "How Coquí works" }));
     const dialog = document.querySelector("dialog");
     expect(dialog).not.toBeNull();
-    expect(scroller).not.toContainElement(dialog as HTMLElement);
+    expect(scroller).not.toContainElement(dialog);
   });
 });
