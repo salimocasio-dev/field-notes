@@ -16,6 +16,7 @@ import {
   hasPipelineNotices,
   starterPackFolder,
 } from './vite/content.ts';
+import { featureEntrySideEffects } from './vite/features.ts';
 import { callServerPolicy, callTokenUrlSetting, devContentSecurityPolicy } from './vite/csp.ts';
 import { CALL_WORKLET_SOURCE, workletPlugin } from './vite/worklet.ts';
 
@@ -39,6 +40,8 @@ export default defineConfig(() => {
     base: './',
     plugins: [
       react(),
+      // A feature's entry may import its stylesheet (Me does); see the plugin.
+      featureEntrySideEffects(),
       devContentSecurityPolicy(callTokenUrl),
       ...(callTokenUrl === null ? [] : [callServerPolicy(callTokenUrl)]),
       workletPlugin({

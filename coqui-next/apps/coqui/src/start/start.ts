@@ -131,10 +131,14 @@ const NO_MEDIA_STORE: MediaBlobStore = {
 /** The optional media packs: the build's pins, and what is installed that still matches them. */
 async function openMedia(host: Host): Promise<MediaManager> {
   let pins = parsePins('');
-  try {
-    pins = parsePins(await host.readText(PINS_PATH));
-  } catch {
-    // A build without the starter pack has no pins: it has no optional media.
+  // Only a build with the starter pack holds the pins file: any other has no optional media, and
+  // does not ask for it.
+  if (host.build.starterPack) {
+    try {
+      pins = parsePins(await host.readText(PINS_PATH));
+    } catch {
+      // No pins file: no optional media.
+    }
   }
   const media = createMediaManager({
     pins,

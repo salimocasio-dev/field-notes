@@ -6,11 +6,11 @@ An owner-approved change to `coqui-next/apps/coqui/index.html`'s Content-Securit
 
 ## Why
 
-M37 #1608 registers the video feature. In a browser its cards show YouTube thumbnails (`img-src 'self' data: blob:` refuses them) and its player is a frame (`frame-src 'none'`), so thumbnails and playback stay blocked on the web. On a phone the native player bridge does not need the page policy.
+M37 #1608 registers the video feature. In a browser its cards show YouTube thumbnails (`img-src 'self' data: blob:` refuses them) and its player is a frame (`frame-src 'none'`), so thumbnails and playback stay blocked on the web. The page policy also applies in the phone's WebView, so thumbnails are blocked on a phone too; only the player is not affected there, because the native player bridge does not need the page policy.
 
 ## What I am using meanwhile
 
-Nothing: `index.html` is owner-locked and the policy is left as it is. Cards show without thumbnails in a browser and the player does not open there; a phone is not affected.
+Nothing: `index.html` is owner-locked and the policy is left as it is. Cards show without thumbnails in a browser and on a phone, and the player does not open in a browser; the phone's player is not affected.
 
 ## Order and branch
 

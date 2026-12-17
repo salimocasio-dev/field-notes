@@ -84,11 +84,17 @@ export function Shell({ run, host, router, modules }: ShellProps) {
       <WelcomeGate services={run.services}>
         <div className="coqui-shell">
           {module !== null ? (
-            <main className="coqui-screen" data-bar={bar ? 'true' : 'false'}>
+            <main
+              className="coqui-screen"
+              data-bar={bar ? 'true' : 'false'}
+              data-above={module.layout?.aboveBar === true ? 'true' : undefined}
+              data-bleed={module.layout?.bleed === true ? 'true' : undefined}
+              data-margins={module.layout?.sideMargins === true ? 'true' : undefined}
+            >
               <ModuleHost key={module.id} module={module} context={context} route={route} onHome={goHome} />
             </main>
           ) : tab === null ? null : (
-            <NocheScreen as="main" className="coqui-screen">
+            <NocheScreen as="main" className="coqui-screen" data-bar={bar ? 'true' : 'false'}>
               <MissingPart
                 title={language.tabNames[tab]}
                 lang={language.code}

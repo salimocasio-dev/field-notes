@@ -7,6 +7,7 @@ import { isAppRoute, type AppModule } from '../types.ts';
 export const townModule: AppModule = {
   id: 'town',
   chrome: 'tabBar',
+  layout: { bleed: true },
   owns(route) {
     switch (route.type) {
       case 'placeRoute':

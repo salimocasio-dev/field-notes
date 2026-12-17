@@ -31,13 +31,34 @@ describe('the check content', () => {
     expect(content.stageExam).not.toBeNull();
   });
 
-  it('counts every clip of the level check as missing when the build holds no recordings', async () => {
+  it('gives no level check when the build holds no recordings: every clip of it counts as missing', async () => {
     const content = await loadCheckContent(readRepo, 'es', { recordings: false });
-    // The papers that need no recording can still be sat; no clip of the check is offered.
-    expect(content.levelCheck).not.toBeNull();
+    // Its listening and speaking papers need recordings, so there is no level check to sit.
+    expect(content.levelCheck).toBeNull();
     expect(content.levelSoundTestClipId).toBeNull();
     const levelClips = [...content.clips.values()].filter((clip) => clip.url.startsWith('content/check/es/audio/'));
     expect(levelClips).toEqual([]);
+    // The exam is read on its own.
+    expect(content.stageExam).not.toBeNull();
+  });
+
+  it('gives no level check when one clip of it is not recorded, or its sound test is not', async () => {
+    const whole = await loadCheckContent(readRepo, 'es', { recordings: true });
+    const sound = whole.levelSoundTestClipId;
+    const other = [...whole.clips.values()].find(
+      (clip) => clip.id !== sound && clip.url.startsWith('content/check/es/audio/'),
+    )?.id;
+    if (sound === null || other === undefined) throw new Error('no clips to take out');
+    const missing =
+      (clipId: string): ReadText =>
+      async (path) => {
+        const text = await readRepo(path);
+        if (!path.endsWith('audio_manifest.json')) return text;
+        const manifest = JSON.parse(text) as { clips: { clipId: string }[] };
+        return JSON.stringify({ ...manifest, clips: manifest.clips.filter((row) => row.clipId !== clipId) });
+      };
+    expect((await loadCheckContent(missing(other), 'es', { recordings: true })).levelCheck).toBeNull();
+    expect((await loadCheckContent(missing(sound), 'es', { recordings: true })).levelCheck).toBeNull();
   });
 
   it('leaves out only what it cannot read', async () => {
@@ -49,6 +70,7 @@ describe('the check content', () => {
     expect(noExam.stageSoundTestClipId).toBeNull();
     expect(noExam.levelCheck).not.toBeNull();
     const noManifest = await loadCheckContent(without('audio_manifest.json'), 'es', { recordings: true });
+    expect(noManifest.levelCheck).toBeNull();
     expect(noManifest.levelSoundTestClipId).toBeNull();
     expect([...noManifest.clips.values()].some((clip) => clip.url.includes('/audio/'))).toBe(false);
     expect(noManifest.stageExam).not.toBeNull();

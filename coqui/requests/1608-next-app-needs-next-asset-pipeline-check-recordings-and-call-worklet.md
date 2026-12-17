@@ -9,12 +9,12 @@ Two files that the app can now ship, and that `assemble` (`release.ts`) refuses 
 
 ## Why
 
-M37 #1608 registers the check feature and the calls. Without the recordings every paper of the level check that needs one cannot be sat; without the worklet a call has no microphone path.
+M37 #1608 registers the check feature and the calls. Without the recordings the app gives no level check at all (it is given only when every one of its papers can be sat, the sound test included); without the worklet a call has no microphone path.
 
 ## What I am using meanwhile
 
-The app's build copies the 14 recordings itself when there is no starter pack, and with a starter pack leaves them to the pack (it emits none, so `assemble` passes). A build without `COQUI_CALL_TOKEN_URL` emits no worklet, so `assemble` passes too. A real release build with calls would fail `assemble` until this is done, which is the safe way round.
+The app's build copies the 14 recordings itself when there is no starter pack, and with a starter pack leaves them to the pack (it emits none, so `assemble` passes, and a starter build whose pack lacks them has no level check). A build without `COQUI_CALL_TOKEN_URL` emits no worklet, so `assemble` passes too. A real release build with calls would fail `assemble` until this is done, which is the safe way round.
 
 ## Order and branch
 
-M37 #1608, `lane/next-app/1608`. Needed before the first release build that has calls or the level check's listening and speaking papers (M38).
+M37 #1608, `lane/next-app/1608`. Needed before the first release build that has calls or the level check (M38).

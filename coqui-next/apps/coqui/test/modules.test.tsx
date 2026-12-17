@@ -129,6 +129,20 @@ describe('the parts of the app', () => {
     }
   });
 
+  it('ask the shell for room only where the part needs it: Biblioteca and the Town', () => {
+    const layouts = Object.fromEntries(APP_MODULES.map((module) => [module.id, module.layout]));
+    expect(layouts).toEqual({
+      library: { aboveBar: true, sideMargins: true },
+      words: undefined,
+      speak: undefined,
+      me: undefined,
+      check: undefined,
+      review: undefined,
+      town: { bleed: true },
+      video: undefined,
+    });
+  });
+
   it('give the stage exam to the check part alone', () => {
     expect(idsOwning({ type: 'stageExamRoute', stage: 'c2' })).toEqual(['check']);
     expect(moduleFor({ type: 'stageExamRoute', stage: 'a1' }, APP_MODULES)?.id).toBe('check');

@@ -4,6 +4,9 @@ import { parseCheckTest, type CheckPaper, type CheckTest } from '@coqui/feature-
 
 // check_content.dart: the level check's and the stage exam's content, read at the start and handed
 // to the check part. Spanish only. A test that cannot be read is left out and never fails the app.
+// The level check is given only when every one of its papers can be sat: every clip it names is
+// recorded, and so is the sound test. Otherwise there is none, and the check part shows its "not
+// ready" page: a paper whose clips never play must not run its clock.
 
 /** The languages with a level check and stage exams under `content/check/`. */
 const CHECK_LANGUAGES: ReadonlySet<string> = new Set(['es']);
@@ -13,7 +16,7 @@ const checkPath = (language: string, file: string): string => `content/check/${l
 
 /** What the app gives the check part. */
 export interface CheckContent {
-  /** The level check, whole; null when it cannot be sat at all. */
+  /** The level check, whole; null unless every paper of it can be sat. */
   readonly levelCheck: CheckTest | null;
   readonly levelSoundTestClipId: string | null;
   /** The A1 exam as its loader read it: a sitting needs every clip it names recorded. */
@@ -56,7 +59,7 @@ function clipIdsOf(paper: CheckPaper): string[] {
 /**
  * `test` with only the papers a learner can sit now, in their order. A paper stays when none of the
  * clips it names is in `missingClipIds` and, if it needs the sound test, the sound test exists and
- * is not missing.
+ * is not missing. The level check is given only when this leaves every paper.
  */
 export function playablePapersOnly(
   test: CheckTest,
@@ -164,10 +167,15 @@ async function readLevelCheck(
       for (const id of clipIdsOf(paper)) if (!clips.has(id)) missing.add(id);
     }
     if (sound !== null && !clips.has(sound)) missing.add(sound);
-    const soundOk = sound !== null && !missing.has(sound);
-    // A level check none of whose papers can be sat is left out.
-    if (playablePapersOnly(test, missing, sound).papers.length === 0) return null;
-    return { test, soundTestClipId: soundOk ? sound : null, clips };
+    // The check feature needs all four papers, and a paper that cannot be sat must not be offered:
+    // one paper that cannot leaves the whole level check out.
+    if (
+      (sound !== null && missing.has(sound)) ||
+      playablePapersOnly(test, missing, sound).papers.length !== test.papers.length
+    ) {
+      return null;
+    }
+    return { test, soundTestClipId: sound, clips };
   } catch {
     return null;
   }

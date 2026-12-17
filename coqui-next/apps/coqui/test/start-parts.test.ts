@@ -13,6 +13,7 @@ import { FakeClock, FakeKeyValueStore } from '@coqui/testing';
 import { SPANISH } from '@coqui/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PINS_PATH } from '../src/media/pins.ts';
 import { callSetupOf, createCallSessionFor } from '../src/start/call-session.ts';
 import { createDictionaryExport } from '../src/start/dictionary-export.ts';
 import { readPipelineNotices } from '../src/start/licence-notices.ts';
@@ -25,6 +26,7 @@ import { createWelcomeOnce, WELCOME_SETTING_KEY, welcomeFinished } from '../src/
 import { releaseNativePlayers } from '../src/start/youtube-bridge.ts';
 import { fakeBrowser, fakeHost, fakeNavigator } from './fake-host.ts';
 import { encodeSave, makeSave, readRepo, repoRoot } from './helpers.ts';
+import { bytesOf, makeArchive, pinsText } from './media-archive.ts';
 
 const intents = { take: () => () => undefined, close: () => undefined };
 const runs: CoquiRun[] = [];
@@ -180,6 +182,39 @@ describe('the optional media never changes the plan', () => {
     // Nothing is installed: the pack rows say it, and the plan does not.
     expect(offered.run.extras.media.packs.every((pack) => pack.status !== 'installed')).toBe(true);
     expect(plan(offered.run)).toEqual(before);
+  });
+});
+
+describe('the pins of the optional media', () => {
+  const asked = async (seed: Parameters<typeof fakeHost>[0]) => {
+    const made = fakeHost(seed);
+    const read = vi.spyOn(made.host, 'readText');
+    const run = await startCoqui(made.host, { navigator: fakeNavigator, intents, restart: () => undefined });
+    runs.push(run);
+    return { run, paths: read.mock.calls.map(([path]) => path) };
+  };
+
+  it('are not asked for by a build without the starter pack: it has none to ask', async () => {
+    const { paths, run } = await asked({ optionalMedia: true });
+    expect(paths).not.toContain(PINS_PATH);
+    expect(run.extras.media.packs).toEqual([]);
+  });
+
+  it('are read from a starter build, which offers the packs they pin', async () => {
+    const { pin } = makeArchive('town_extended', [{ path: 'models/a.glb', bytes: bytesOf('a') }]);
+    const { paths, run } = await asked({
+      build: { starterPack: true },
+      optionalMedia: true,
+      files: new Map([[PINS_PATH, pinsText([pin])]]),
+    });
+    expect(paths).toContain(PINS_PATH);
+    expect(run.extras.media.packs.map((pack) => pack.id)).toContain('town_extended');
+  });
+
+  it('give no optional pack to a starter build whose pins file is missing', async () => {
+    const { paths, run } = await asked({ build: { starterPack: true }, optionalMedia: true, files: new Map() });
+    expect(paths).toContain(PINS_PATH);
+    expect(run.extras.media.packs.every((pack) => pack.id !== 'town_extended')).toBe(true);
   });
 });
 

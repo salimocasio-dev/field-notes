@@ -6,11 +6,11 @@ An `active: boolean` prop on `TownScreen` (and on the module's `Screen`), so tha
 
 ## Why
 
-The old shell kept the Town mounted behind the other screens and paused it when another tab or the page went to the background. The Town screen now comes from `createTownModule`, which has no way to pause it, so the Town keeps running behind another screen and when the app is in the background.
+The old shell kept the Town mounted behind the other screens and paused it when another tab or the page went to the background. The Town screen now comes from `createTownModule`, which has no way to pause it. Nothing pauses it when the app goes to the background, and coming back to the Town tab builds the scene again.
 
 ## What I am using meanwhile
 
-Nothing pauses it. The shell unmounts the Town part when another part's address shows (the module host is keyed by the part), which stops it, and a new visit mounts it again. The test that checked pausing on a backgrounded page was removed with the placeholder Town, and comes back with this.
+Nothing pauses it when the app goes to the background. The shell unmounts the Town part when another part's address shows (the module host is keyed by the part), which stops it, and a new visit mounts it and builds the scene again. The test that checked pausing on a backgrounded page was removed with the placeholder Town, and comes back with this.
 
 ## Order and branch
 

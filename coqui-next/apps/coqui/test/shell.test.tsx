@@ -178,6 +178,22 @@ describe('shell', () => {
     expect(screen.getByText('the town part')).toBeTruthy();
   });
 
+  it('passes the layout of a part to its screen, and nothing when it asks for none', async () => {
+    const asking: AppModule = { ...townStandIn, layout: { aboveBar: true, bleed: true, sideMargins: true } };
+    await open([asking]);
+    const screen = document.querySelector('main.coqui-screen');
+    expect(screen?.getAttribute('data-above')).toBe('true');
+    expect(screen?.getAttribute('data-bleed')).toBe('true');
+    expect(screen?.getAttribute('data-margins')).toBe('true');
+    cleanup();
+    await open();
+    const plain = document.querySelector('main.coqui-screen');
+    expect(plain?.getAttribute('data-bar')).toBe('true');
+    expect(plain?.hasAttribute('data-above')).toBe(false);
+    expect(plain?.hasAttribute('data-bleed')).toBe(false);
+    expect(plain?.hasAttribute('data-margins')).toBe(false);
+  });
+
   it('says progress is not being saved over the Town, and over nothing else', async () => {
     const memory = new MemoryStorage();
     memory.setItem(

@@ -30,6 +30,8 @@ function forLibrary(source: VideoShelfSource): LibraryVideoShelf {
 /** Biblioteca: the tab `library`, a book and the import. */
 export const libraryModule: AppModule = {
   id: 'library',
+  // Biblioteca leaves no room for the tab bar and no side margins of its own.
+  layout: { aboveBar: true, sideMargins: true },
   owns(route) {
     switch (route.type) {
       case 'tabRoute':
