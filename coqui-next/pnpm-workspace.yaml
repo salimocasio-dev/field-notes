@@ -38,6 +38,31 @@ catalog:
   vite: 8.4.2
   vitest: 5.1.2
 
+  # Quest Factory (#1759, epic #1758): build/test-time authoring and verification tools.
+  # Root devDependencies only: no app or library package depends on them, so none reach the mobile bundle.
+  # All MIT/Apache-2.0, no WASM physics/navmesh (no Rapier, no recast-navigation-js, no evalite).
+  # fast-check stays on 4.x and mermaid on 12.x until 5.x / 13.x pass minimumReleaseAge (both published Dec 16-17, 2026).
+  "@gltf-transform/core": 4.5.1
+  "@gltf-transform/functions": 4.5.1
+  "@types/rbush": 4.0.0
+  "@xstate/graph": 3.0.4
+  fast-check: 4.11.0
+  gltf-validator: 2.0.0-dev.3.10
+  graphology: 0.26.0
+  graphology-dag: 0.4.1
+  graphology-shortest-path: 2.1.0
+  graphology-types: 0.24.8
+  inkjs: 2.4.0
+  mermaid: 12.4.1
+  natural: 8.2.6
+  navcat: 0.4.1
+  pure-rand: 8.4.2
+  rbush: 4.0.1
+  three-mesh-bvh: 0.10.1
+  vitest-evals: 0.19.0
+  xstate: 5.33.5
+  zod: 4.6.7
+
 # Dependency lifecycle scripts never run unless a package is listed here (reviewed in this lane).
 onlyBuiltDependencies: []
 # Exact versions when adding dependencies.
