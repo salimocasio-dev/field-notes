@@ -1,0 +1,36 @@
+/* The real shell's layout for a full-chrome part (apps/coqui/src/app.css, kept in step by hand: the
+   package may not import another package's files). */
+html,
+body,
+#root {
+  margin: 0;
+  block-size: 100%;
+  overflow: hidden;
+  background: var(--noche-ground);
+  overscroll-behavior: none;
+}
+
+html {
+  color-scheme: dark;
+}
+
+.coqui-app,
+.coqui-shell {
+  position: relative;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: hidden;
+}
+
+.coqui-screen {
+  position: absolute;
+  inset: 0;
+  overflow: hidden auto;
+  max-inline-size: 480px;
+  margin-inline: auto;
+}
+
+/* ?shell=bare: no 480px column, like the Flutter dev app (a Scaffold with a SafeArea). */
+[data-shell='bare'] .coqui-screen {
+  max-inline-size: none;
+}

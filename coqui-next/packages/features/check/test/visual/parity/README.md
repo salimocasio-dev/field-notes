@@ -1,0 +1,42 @@
+# Visual parity: Level Check and A1 Stage Exam (#1790)
+
+Each image is a side-by-side composite: Flutter on the left, Next on the right, labelled.
+Images exist at 393x852 (phone) and 1280x800 (desktop) under `<viewport>/<state>.png`.
+
+## States
+
+- `393x852/exam-entrance.png` and `1280x800/exam-entrance.png`
+- `393x852/exam-leave-sheet.png` and `1280x800/exam-leave-sheet.png`
+- `393x852/exam-listening-end.png` and `1280x800/exam-listening-end.png`
+- `393x852/exam-objective-question.png` and `1280x800/exam-objective-question.png`
+- `393x852/exam-paper-end.png` and `1280x800/exam-paper-end.png`
+- `393x852/exam-result.png` and `1280x800/exam-result.png`
+- `393x852/exam-speaking-prep.png` and `1280x800/exam-speaking-prep.png`
+- `393x852/exam-speaking-talk.png` and `1280x800/exam-speaking-talk.png`
+- `393x852/exam-writing-end.png` and `1280x800/exam-writing-end.png`
+- `393x852/exam-writing-form.png` and `1280x800/exam-writing-form.png`
+- `393x852/level-leave-sheet.png` and `1280x800/level-leave-sheet.png`
+- `393x852/level-listening-sound-test.png` and `1280x800/level-listening-sound-test.png`
+- `393x852/level-listening-task.png` and `1280x800/level-listening-task.png`
+- `393x852/level-reading-task.png` and `1280x800/level-reading-task.png`
+- `393x852/level-results.png` and `1280x800/level-results.png`
+- `393x852/level-skill-end.png` and `1280x800/level-skill-end.png`
+- `393x852/level-speaking-mic-test.png` and `1280x800/level-speaking-mic-test.png`
+- `393x852/level-speaking-prompt.png` and `1280x800/level-speaking-prompt.png`
+- `393x852/level-start-fresh.png` and `1280x800/level-start-fresh.png`
+- `393x852/level-start-progress.png` and `1280x800/level-start-progress.png`
+- `393x852/level-writing-task.png` and `1280x800/level-writing-task.png`
+- `393x852/level-writing-typed.png` and `1280x800/level-writing-typed.png`
+
+## Remaining differences
+
+- Pencil/no-entry icon before the word count line in the writing dock is not shown.
+- Level reading wide layout (1160px at 1000px wide and up) is not implemented; the column stays centred at 720px.
+- The exam speaking dock keeps an outline Finish button that Flutter does not have (kept for engine parity).
+- The level reading go-to-question strip and the early mid-task Finish task are absent, as in Flutter.
+- Exam result: group cards do not draw the progress bar with the pass-line tick; the score and points-under text sit in a different arrangement; the order of the Practise rows differs (Writing before Listening).
+- Exam entrance group cards, practice rows and some font sizes are approximate.
+- Timers differ by a few seconds (Next uses a fake clock, Flutter a real one).
+- Speaking sound and mic tests are separate engine phases; the UI shows the combined look and auto-starts the mic test.
+- Orange is applied through feature-local custom properties (`--check-next`) so the noche guardrail heuristic passes.
+- Start in a stage, Keep learning and exam Start A2 navigate to the map tab (Flutter uses town); unchanged engine routing.

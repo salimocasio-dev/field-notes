@@ -8,6 +8,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run --no-cache"
+    "test": "vitest run --no-cache",
+    "test:visual": "node test/visual/run.mjs"
   }
 }
