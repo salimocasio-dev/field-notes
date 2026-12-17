@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildProbe, findChrome, onCi, serveSite } from "./helpers.ts";
+import { registerSheetKeys } from "./sheetKeys.ts";
 
 interface Box { x: number; y: number; w: number; h: number; r: number; b: number }
 interface Captioned { rows: number; overflow: string | undefined; clientH: number; scrollH: number; fit: string | undefined }
@@ -72,6 +73,7 @@ function expectBeside({ popover, word }: Entrance): void {
 suite("layout in headless Chrome at 360 px", () => {
   let dir = "";
   let server: Server | undefined;
+  let port = 0;
   let result: Probe;
   let entrance: Entrances;
   let reduced: Entrances;
@@ -82,7 +84,7 @@ suite("layout in headless Chrome at 360 px", () => {
     const site = await buildProbe(dir);
     const served = await serveSite(site, (body) => { answer(body); });
     server = served.server;
-    const port = served.port;
+    port = served.port;
     const flags = ["--headless=new", "--disable-gpu", "--window-size=500,2000"];
     if (onCi) flags.push("--no-sandbox");
     // Motion is on unless a run asks for it off, whatever the machine is set to.
@@ -320,4 +322,7 @@ suite("layout in headless Chrome at 360 px", () => {
   it("the fonts load", () => {
     expect(result.fonts.loaded).toBeGreaterThan(0);
   });
+
+  // After everything above, in this file: one probe build and server, and Chrome never runs twice at once.
+  registerSheetKeys(chrome ?? "", () => port);
 });

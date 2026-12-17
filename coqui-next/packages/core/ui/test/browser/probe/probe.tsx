@@ -452,6 +452,7 @@ function mountSheetKeys(fixed: boolean): void {
             <button type="button" id="opener">Opener</button>
             <NocheSheet open dismissible={dismissible} title="Keys" onClose={() => { seen.onClose += 1; }}>
               <p id="inside">Inside</p>
+              <button type="button" disabled={busy}>First</button>
               <NocheNextButton label="Done" onPress={busy ? undefined : nothing} />
             </NocheSheet>
           </NocheScreen>
