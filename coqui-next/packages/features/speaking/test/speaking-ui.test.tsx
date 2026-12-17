@@ -1,4 +1,4 @@
-import { makeLanguage } from '@coqui/contracts';
+import { makeLanguage, SPANISH } from '@coqui/contracts';
 import { NocheRoot } from '@coqui/ui';
 import { CoquiProvider } from '@coqui/wiring';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -103,7 +103,7 @@ describe('Speaking UI components & module', () => {
     );
 
     expect(screen.getByTestId('speak-coming-soon')).toHaveTextContent(
-      'Calls with Danny open later.',
+      `Calls with ${SPANISH.partnerName} open later.`,
     );
     expect(screen.queryByTestId('speak-call-disc')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'See plans' })).not.toBeInTheDocument();
@@ -111,7 +111,7 @@ describe('Speaking UI components & module', () => {
     expect(ctx.callSession.startCalls).toHaveLength(0);
   });
 
-  it('renders See plans, Go to Repaso, live Call Danny launch, voice test entry, and Arabic RTL', async () => {
+  it('renders See plans, Go to Repaso, live Call Juan launch, voice test entry, and Arabic RTL', async () => {
     // 1. Entitlement missing on web -> See plans
     const ctxPlans = createTestContext({ callsAllowed: true });
     ctxPlans.progressStore.seedUnlockedWords(20);
@@ -200,7 +200,7 @@ describe('Speaking UI components & module', () => {
     );
     expect(screen.getByTestId('call-screen')).toBeInTheDocument();
     expect(screen.getByTestId('speak-coming-soon')).toHaveTextContent(
-      'Calls with Danny open later.',
+      `Calls with ${SPANISH.partnerName} open later.`,
     );
     expect(mobileCtx.callSession.startCalls).toHaveLength(0);
     fireEvent.click(within(screen.getByTestId('call-error-back')).getByRole('button'));
@@ -267,7 +267,7 @@ describe('Speaking UI components & module', () => {
       fireEvent.click(within(screen.getByTestId('call-mic-stage')).getByRole('button'));
       await Promise.resolve();
     });
-    expect(screen.getByText('Danny is busy right now. Try again later.')).toBeInTheDocument();
+    expect(screen.getByText(`${SPANISH.partnerName} is busy right now. Try again later.`)).toBeInTheDocument();
     expect(screen.getByTestId('call-error-back')).toBeInTheDocument();
   });
 
