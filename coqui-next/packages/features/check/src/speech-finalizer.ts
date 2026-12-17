@@ -1,5 +1,5 @@
 import type { SpeechResult } from '@coqui/contracts';
-import type { MediaTurn } from './media.ts';
+import { fatalSpeechErrors, type MediaTurn } from './media.ts';
 import type { AssessmentRun } from './run.ts';
 import { confidencesKey } from './objective.ts';
 import { mapNumbers, string } from './models.ts';
@@ -26,7 +26,10 @@ export class SpeechFinalizer {
     const saved: Promise<SpeechResult | null> = turn.listen(services.language.recognitionLocale, limitMs).then((result) => {
       if (!turn.live() || result === null || services.clock.nowMs() > expiresAt) return null;
       const heard = result.alternatives[0]?.trim() ?? '';
-      if (heard === '' || result.error !== null) return result;
+      // Recognition can report words before a network error. Placement
+      // returns to the microphone gate only for a fatal capture failure.
+      if (this.run.mode === 'level' && result.error !== null && fatalSpeechErrors.has(result.error)) return result;
+      if (heard === '') return result;
       // This turn began before the deadline. Only its transcript can be written
       // after the paper clock expires. All normal UI changes still use live().
       const answers = this.run.state.answers;
@@ -42,6 +45,10 @@ export class SpeechFinalizer {
     });
     this.#pending = { saved, turn, expiresAt };
     return saved;
+  }
+
+  get pending(): boolean {
+    return this.#pending?.turn.live() === true;
   }
 
   async finish(): Promise<void> {

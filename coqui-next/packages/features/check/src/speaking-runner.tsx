@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CardChoices, Choice, CourseText, Outline, PassageView, Primary, TimerLabel } from './components.tsx';
 import { examShownPassage } from './exam-scoring.ts';
 import { fillTalkChoices, prepElapsed } from './exam-session.ts';
@@ -85,11 +85,37 @@ function SpeakingPrompt({ item, task, ctx, next }: {
   );
 }
 
+// The button and the response clock may finish the same answer. Stop
+// starting turns immediately, but let the current one deliver its words.
+function useAnswerEnd(ctx: PaperContext, stop: () => void, next: () => void) {
+  const phase = useRef<'open' | 'ending' | 'cancelled'>('open');
+  const [saving, setSaving] = useState(false);
+  const cancel = () => { phase.current = 'cancelled'; };
+  useLayoutEffect(() => {
+    phase.current = 'open';
+    return cancel;
+  }, []);
+  function finish() {
+    if (phase.current !== 'open' || !ctx.live()) return;
+    phase.current = 'ending';
+    const advance = () => {
+      if (phase.current !== 'ending' || !ctx.live()) return;
+      stop();
+      next();
+    };
+    if (!ctx.speech.pending) { advance(); return; }
+    setSaving(true);
+    void ctx.speech.finish().then(advance);
+  }
+  return { saving, finish, cancel, open: () => phase.current === 'open' };
+}
+
 function PlacementRecord({ item, task, selected, ctx, next }: {
   readonly item: CheckItem; readonly task: CheckTask; readonly selected: string | undefined;
   readonly ctx: PaperContext; readonly next: () => void;
 }) {
   const media = useMedia(ctx.media);
+  const end = useAnswerEnd(ctx, media.stop, next);
   const [status, setStatus] = useState<'listening' | 'heard' | 'silent'>('listening');
   const [started, setStarted] = useState(() => ctx.run.services.clock.nowMs());
   const saved = ctx.run.state;
@@ -99,14 +125,14 @@ function PlacementRecord({ item, task, selected, ctx, next }: {
     Math.max(0, started + (task.responseSeconds ?? 30) * 1000 - ctx.run.services.clock.nowMs()));
 
   function record() {
-    if (!ctx.live()) return;
+    if (!end.open() || !ctx.live()) return;
     const turn = media.begin(ctx.active);
     setStarted(ctx.run.services.clock.nowMs());
     setStatus('listening');
     const limit = Math.min((task.responseSeconds ?? 30) * 1000, remainingMs(ctx.run));
     void ctx.speech.listen(turn, item.id, limit).then((result) => {
       if (!turn.live() || !ctx.live() || result === null) return;
-      if (result.error !== null && fatalSpeechErrors.has(result.error)) { ctx.micFailed(); return; }
+      if (result.error !== null && fatalSpeechErrors.has(result.error)) { end.cancel(); ctx.micFailed(); return; }
       if ((result.alternatives[0]?.trim() ?? '') === '') { setStatus('silent'); return; }
       setStatus('heard');
     });
@@ -117,12 +143,7 @@ function PlacementRecord({ item, task, selected, ctx, next }: {
     return () => { active = false; media.stop(); };
   }, [item.id]);
   useEffect(() => {
-    if (left !== 0 || !ctx.live()) return;
-    let current = true;
-    void ctx.speech.finish().then(() => {
-      if (current && ctx.live()) { media.stop(); next(); }
-    });
-    return () => { current = false; };
+    if (left === 0) end.finish();
   }, [left]);
 
   return (
@@ -131,10 +152,10 @@ function PlacementRecord({ item, task, selected, ctx, next }: {
       {item.clipId === undefined ? <CourseText as="p" course={ctx.language}>{item.prompt}</CourseText> : null}
       {choice?.text === undefined ? null : <CourseText as="p" course={ctx.language}>{choice.text}</CourseText>}
       <TimerLabel label={copy.speakTime} ms={left} />
-      <p role="status">{left === 0 ? copy.savingSpeech : status === 'listening' ? copy.micListening : status === 'silent' ? copy.noSpeech : copy.heard}</p>
+      <p role="status">{left === 0 || end.saving ? copy.savingSpeech : status === 'listening' ? copy.micListening : status === 'silent' ? copy.noSpeech : copy.heard}</p>
       {transcript === '' ? null : <CourseText as="p" course={ctx.language}>{transcript}</CourseText>}
-      {status === 'silent' && left > 0 ? <Outline label={copy.retryMic} onPress={record} /> : null}
-      <Primary label={copy.doneSpeaking} onPress={left === 0 ? undefined : () => { media.stop(); next(); }} />
+      {status === 'silent' && left > 0 && !end.saving ? <Outline label={copy.retryMic} onPress={record} /> : null}
+      <Primary label={copy.doneSpeaking} onPress={left === 0 || end.saving ? undefined : end.finish} />
     </section>
   );
 }
@@ -247,6 +268,7 @@ function ExamAnswer({ item, task, index, ctx, next }: {
   readonly item: CheckItem; readonly task: CheckTask; readonly index: number; readonly ctx: PaperContext; readonly next: () => void;
 }) {
   const media = useMedia(ctx.media);
+  const end = useAnswerEnd(ctx, media.stop, next);
   const { run } = ctx;
   const saved = run.state;
   const items = scoredItems(task);
@@ -265,7 +287,7 @@ function ExamAnswer({ item, task, index, ctx, next }: {
   const elapsed = phase === 'listening' ? Math.min(limit, Math.max(base, captureStart.base + run.services.clock.nowMs() - captureStart.at)) : base;
 
   function capture() {
-    if (!ctx.live()) return;
+    if (!end.open() || !ctx.live()) return;
     const turn = media.begin(ctx.active);
     const begin = run.services.clock.nowMs();
     const original = run.state.spentMs?.[item.id] ?? 0;
@@ -275,13 +297,13 @@ function ExamAnswer({ item, task, index, ctx, next }: {
       let silentTurns = 0;
       let quiet = 0;
       let otherErrors = 0;
-      while (turn.live() && ctx.live()) {
+      while (end.open() && turn.live() && ctx.live()) {
         const started = run.services.clock.nowMs();
         const used = Math.max(run.state.spentMs?.[item.id] ?? 0, original + started - begin);
         const room = Math.min(limit - used, remainingMs(run));
         if (room <= 0) return;
         const result = await ctx.speech.listen(turn, item.id, Math.min(room, assessmentTiming.examTurn), room);
-        if (!turn.live() || !ctx.live() || result === null) return;
+        if (!end.open() || !turn.live() || !ctx.live() || result === null) return;
         const now = run.services.clock.nowMs();
         const latest = run.state;
         const heard = result.alternatives[0]?.trim() ?? '';
@@ -344,19 +366,14 @@ function ExamAnswer({ item, task, index, ctx, next }: {
   }, [item.id]);
 
   useEffect(() => {
-    if (phase !== 'listening' || !ctx.live()) return;
+    if (phase !== 'listening' || !end.open() || !ctx.live()) return;
     if (elapsed > (run.state.spentMs?.[item.id] ?? 0)) {
       ctx.change({ spentMs: { ...run.state.spentMs, [item.id]: elapsed } });
     }
-    if (elapsed < limit) return;
-    let current = true;
-    void ctx.speech.finish().then(() => {
-      if (current && ctx.live()) { media.stop(); next(); }
-    });
-    return () => { current = false; };
+    if (elapsed >= limit) end.finish();
   }, [elapsed, limit, phase]);
 
-  const expired = elapsed >= limit || remainingMs(run) === 0;
+  const expired = end.saving || elapsed >= limit || remainingMs(run) === 0;
   const points = asksForCard(task) ? (saved.options[task.id] ?? []).flatMap((point) => {
     const text = card?.points[point];
     return text === undefined ? [] : [text];
@@ -379,9 +396,9 @@ function ExamAnswer({ item, task, index, ctx, next }: {
         }} /> : null}
       {phase === 'failed' ? <Outline label={copy.record} onPress={capture} /> : null}
       <Primary label={copy.doneSpeaking} onPress={phase === 'playing' || expired ? undefined : () => {
-        media.stop();
-        ctx.change({ spentMs: { ...run.state.spentMs, [item.id]: elapsed } });
-        next();
+        const used = Math.min(limit, Math.max(elapsed, captureStart.base + run.services.clock.nowMs() - captureStart.at));
+        ctx.change({ spentMs: { ...run.state.spentMs, [item.id]: phase === 'listening' ? used : base } });
+        end.finish();
       }} />
     </section>
   );

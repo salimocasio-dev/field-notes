@@ -406,6 +406,35 @@ test('saves the final placement words and confidence before advancing after the 
   expect(hosted.speechListener.calls).toHaveLength(1);
 });
 
+test.each([null, 'network'] as const)('manual placement completion waits for words and confidence (error %s)', async (error) => {
+  vi.useFakeTimers();
+  const { hosted, item, turn } = await pendingPlacement();
+  press(copy.doneSpeaking);
+  await tick(hosted, 1100);
+  expect(screen.getByText(copy.savingSpeech)).toBeTruthy();
+  expect(hosted.progress.skillCheckInProgress('speaking')?.itemIndex).toBe(1);
+  const words = 'Voy a la escuela.';
+  turn.finish({ ...heard(words), error });
+  await flush();
+  const checkpoint = hosted.progress.skillCheckInProgress('speaking');
+  expect(checkpoint?.answers[item.id]).toBe(words);
+  expect(fields(checkpoint?.answers['_check_speaking_confidences'])[item.id]).toBe(0.9);
+  expect(checkpoint?.itemIndex).toBe(2);
+  expect(hosted.speechListener.calls).toHaveLength(1);
+});
+
+test('a fatal placement capture failure interrupts manual completion and reopens the mic gate', async () => {
+  vi.useFakeTimers();
+  const { hosted, item, turn } = await pendingPlacement();
+  press(copy.doneSpeaking);
+  turn.finish({ ...heard('No guardar.'), error: 'not-allowed' });
+  await flush();
+  const checkpoint = hosted.progress.skillCheckInProgress('speaking');
+  expect(checkpoint?.answers[item.id]).toBeUndefined();
+  expect(checkpoint?.itemIndex).toBe(1);
+  expect(screen.getByRole('button', { name: copy.testMic })).toBeTruthy();
+});
+
 test('bounds a stalled response and ignores speech after the grace period', async () => {
   vi.useFakeTimers();
   const { hosted, item, turn } = await pendingPlacement();
@@ -432,7 +461,8 @@ test('leaving during the final wait still cancels the turn and prevents advancin
   expect((await turn.result).error).toBe('aborted');
 });
 
-test.each(['answer', 'paper'] as const)('collects the last DELE turn once before the %s timeout advances', async (deadline) => {
+test.each(['answer', 'paper', 'manual', 'manual-network'] as const)('collects the last DELE turn once before advancing (%s)', async (deadline) => {
+  const manual = deadline === 'manual' || deadline === 'manual-network';
   vi.useFakeTimers();
   const hosted = host();
   const store = new CheckStore(hosted.progress, hosted.keyValueStore, 'es');
@@ -450,6 +480,7 @@ test.each(['answer', 'paper'] as const)('collects the last DELE turn once before
   }
   session = withExamPaper(session, 'speaking', {
     ...examPaper(session, 'speaking'), startedAtMs: start, elapsedMs: paperElapsed,
+    answers: manual ? { [item.id]: 'Hola.' } : {},
     spentMs: { [item.id]: task.responseSeconds * 1000 - duration },
   });
   store.saveExamSession(session);
@@ -460,13 +491,18 @@ test.each(['answer', 'paper'] as const)('collects the last DELE turn once before
   const turn = hosted.speechListener.calls.at(-1);
   if (turn === undefined) throw new Error('No DELE capture.');
   expect(turn.options.limitMs).toBe(duration);
-  // Let earlier interval callbacks run before the assessment clock reaches the deadline.
-  await tick(hosted, duration - 1);
-  await tick(hosted, 1);
+  if (manual) {
+    await tick(hosted, 500);
+    press(copy.doneSpeaking);
+  } else {
+    // Let earlier interval callbacks run before the assessment clock reaches the deadline.
+    await tick(hosted, duration - 1);
+    await tick(hosted, 1);
+  }
   await tick(hosted, 1800);
   expect(hosted.speechListener.calls).toHaveLength(1);
   expect(hosted.progress.stageExamResults).toHaveLength(0);
-  turn.finish(heard(words));
+  turn.finish({ ...heard(words), error: deadline === 'manual-network' ? 'network' : null });
   await flush();
   if (deadline === 'paper') {
     expect(hosted.progress.stageExamResults).toHaveLength(1);
@@ -475,7 +511,8 @@ test.each(['answer', 'paper'] as const)('collects the last DELE turn once before
   } else {
     const saved = store.examSession(examForm.id);
     if (saved === null) throw new Error('Expected the sitting to continue.');
-    expect(examPaper(saved, 'speaking').answers[item.id]).toBe(words);
+    expect(examPaper(saved, 'speaking').answers[item.id]).toBe(manual ? `Hola. ${words}` : words);
+    if (manual) expect(examPaper(saved, 'speaking').spentMs?.[item.id]).toBe(task.responseSeconds * 1000 - duration + 500);
     expect(examPaper(saved, 'speaking').taskIndex).toBe(1);
     expect(hosted.speechListener.calls).toHaveLength(2);
   }
