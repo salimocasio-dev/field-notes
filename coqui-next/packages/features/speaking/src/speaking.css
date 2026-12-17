@@ -7,7 +7,6 @@
   max-inline-size: 480px;
   margin-inline: auto;
   padding-inline: 16px;
-  padding-block-start: env(safe-area-inset-top, 0px);
   padding-block-end: calc(var(--noche-size-above-tab-bar, 104px) + 32px);
   min-block-size: 100dvh;
 }
