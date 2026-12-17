@@ -1,6 +1,8 @@
+import type { LoadedTownPack } from "@coqui/content";
 import type {
   AppInfo,
   AppNavigator,
+  BackupFileSaver,
   BookFileStore,
   ClipPlayer,
   Clock,
@@ -11,15 +13,24 @@ import type {
   KeyValueStore,
   Language,
   PhoneVoice,
+  ProgressBackup,
   ProgressStore,
+  ProgressStoreCollection,
   Rng,
   SpeechListener,
   TownEngine,
   TownStageFactory,
+  WebPageFetcher,
   WordDictionary,
 } from "@coqui/contracts";
-import { createContext, useContext } from "react";
+import type { AppIntent, CredentialStore, MicCapture, NativeHttpGet } from "@coqui/platform";
+import { createContext, useContext, useMemo } from "react";
 import type { PropsWithChildren } from "react";
+
+/** Delivers incoming app intents to the feature taking them. */
+export interface IntentInbox {
+  take(listener: (intent: AppIntent) => void): () => void;
+}
 
 export interface CoquiServices {
   readonly courseCatalog: CourseCatalog;
@@ -40,6 +51,16 @@ export interface CoquiServices {
   readonly externalUrlOpener: ExternalUrlOpener;
   readonly bookFileStore: BookFileStore;
   readonly townStageFactory: TownStageFactory<HTMLElement>;
+  readonly progressBackup?: ProgressBackup;
+  readonly backupFileSaver?: BackupFileSaver;
+  readonly webPageFetcher?: WebPageFetcher;
+  readonly progressStores?: ProgressStoreCollection;
+  readonly storageSpace?: (name: string) => KeyValueStore;
+  readonly nativeHttpGet?: NativeHttpGet;
+  readonly credentials?: CredentialStore;
+  readonly microphone?: MicCapture;
+  readonly townPack?: LoadedTownPack;
+  readonly intents?: IntentInbox;
 }
 
 export type CoquiProviderProps = PropsWithChildren<{ readonly services: CoquiServices }>;
@@ -57,6 +78,22 @@ function requiredContext<T>(name: string) {
   }
 
   return [Context, useRequired] as const;
+}
+
+function optionalContext<T>(name: string) {
+  // An omitted service is undefined. Null marks the absence of a provider.
+  const Context = createContext<T | undefined | null>(null);
+  Context.displayName = name;
+
+  function useOptional(): T | undefined {
+    const service = useContext(Context);
+    if (service === null) {
+      throw new Error(`use${name} requires a CoquiProvider with ${name}.`);
+    }
+    return service;
+  }
+
+  return [Context, useOptional] as const;
 }
 
 const [CourseContext, useCourseCatalog] = requiredContext<CourseCatalog>("CourseCatalog");
@@ -79,27 +116,79 @@ const [ExternalUrlContext, useExternalUrlOpener] =
 const [BookFileContext, useBookFileStore] = requiredContext<BookFileStore>("BookFileStore");
 const [StageFactoryContext, useTownStageFactory] =
   requiredContext<TownStageFactory<HTMLElement>>("TownStageFactory");
+const [ProgressBackupContext, useProgressBackup] = optionalContext<ProgressBackup>("ProgressBackup");
+const [BackupFileSaverContext, useBackupFileSaver] =
+  optionalContext<BackupFileSaver>("BackupFileSaver");
+const [WebPageFetcherContext, useWebPageFetcher] = optionalContext<WebPageFetcher>("WebPageFetcher");
+const [ProgressStoresContext, useProgressStores] =
+  optionalContext<ProgressStoreCollection>("ProgressStores");
+const [StorageSpaceContext, useStorageSpaceResolver] =
+  optionalContext<(name: string) => KeyValueStore>("StorageSpace");
+const [NativeHttpGetContext, useNativeHttpGet] = optionalContext<NativeHttpGet>("NativeHttpGet");
+const [CredentialsContext, useCredentials] = optionalContext<CredentialStore>("Credentials");
+const [MicrophoneContext, useMicrophone] = optionalContext<MicCapture>("Microphone");
+const [TownPackContext, useTownPack] = optionalContext<LoadedTownPack>("TownPack");
+const [IntentsContext, useIntents] = optionalContext<IntentInbox>("Intents");
 
 export {
   useAppInfo,
   useAppNavigator,
+  useBackupFileSaver,
   useBookFileStore,
   useClipPlayer,
   useClock,
   useCourseCatalog,
+  useCredentials,
   useEntitlements,
   useExternalUrlOpener,
   useHaptics,
+  useIntents,
   useKeyValueStore,
   useLanguage,
+  useMicrophone,
+  useNativeHttpGet,
   usePhoneVoice,
+  useProgressBackup,
   useProgressStore,
+  useProgressStores,
   useRng,
   useSpeechListener,
   useTownEngine,
+  useTownPack,
   useTownStageFactory,
+  useWebPageFetcher,
   useWordDictionary,
 };
+
+/** Resolves a named store using the shell's scoped storage function. */
+export function useStorageSpace(name: string): KeyValueStore | undefined {
+  const storageSpace = useStorageSpaceResolver();
+  return useMemo(() => storageSpace?.(name), [storageSpace, name]);
+}
+
+function OptionalServiceProviders({ services, children }: CoquiProviderProps) {
+  return (
+    <ProgressBackupContext value={services.progressBackup}>
+      <BackupFileSaverContext value={services.backupFileSaver}>
+        <WebPageFetcherContext value={services.webPageFetcher}>
+          <ProgressStoresContext value={services.progressStores}>
+            <StorageSpaceContext value={services.storageSpace}>
+              <NativeHttpGetContext value={services.nativeHttpGet}>
+                <CredentialsContext value={services.credentials}>
+                  <MicrophoneContext value={services.microphone}>
+                    <TownPackContext value={services.townPack}>
+                      <IntentsContext value={services.intents}>{children}</IntentsContext>
+                    </TownPackContext>
+                  </MicrophoneContext>
+                </CredentialsContext>
+              </NativeHttpGetContext>
+            </StorageSpaceContext>
+          </ProgressStoresContext>
+        </WebPageFetcherContext>
+      </BackupFileSaverContext>
+    </ProgressBackupContext>
+  );
+}
 
 function PlatformProviders({ services, children }: CoquiProviderProps) {
   return (
@@ -138,7 +227,11 @@ export function CoquiProvider({ services, children }: CoquiProviderProps) {
               <ProgressContext value={services.progressStore}>
                 <WorldContext value={services.townEngine}>
                   <StageFactoryContext value={services.townStageFactory}>
-                    <PlatformProviders services={services}>{children}</PlatformProviders>
+                    <PlatformProviders services={services}>
+                      <OptionalServiceProviders services={services}>
+                        {children}
+                      </OptionalServiceProviders>
+                    </PlatformProviders>
                   </StageFactoryContext>
                 </WorldContext>
               </ProgressContext>
