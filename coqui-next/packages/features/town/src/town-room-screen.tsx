@@ -75,6 +75,7 @@ import {
 } from './save-store.ts';
 import { buildTownStageSnapshot, resolveActiveRoomId } from './stage-snapshot.ts';
 import { StageView, type StageViewHandle } from './stage-view.tsx';
+import { usePageVisible } from './use-page-visible.ts';
 import { TOWN_WORDING } from './wording.ts';
 
 export interface TownRoomScreenProps {
@@ -122,6 +123,9 @@ export function TownRoomScreen({
     [scopedStorage, fallbackStore, packCode],
   );
   const reducedMotion = useReducedMotion();
+  const pageVisible = usePageVisible();
+  // Nothing advances while another tab is shown or the page is in the background.
+  const running = active && pageVisible;
 
   const snapshot = useSyncExternalStore(
     useCallback((cb: () => void) => engine.changes.subscribe(cb), [engine]),
@@ -209,6 +213,28 @@ export function TownRoomScreen({
       }
     };
   }, []);
+
+  // Going inactive stops the sound and any open mic turn; coming back replays the current line.
+  useEffect(() => {
+    if (running) return;
+    void clipPlayer.stop().catch(() => {});
+    void phoneVoice.stop().catch(() => {});
+    if (micTimerRef.current !== null) {
+      clearTimeout(micTimerRef.current);
+      micTimerRef.current = null;
+    }
+    setMicFeedbackState(null);
+    const pendingTurn = activeSpeechTurnRef.current;
+    activeSpeechTurnRef.current = null;
+    if (pendingTurn !== null) {
+      setIsListeningSpeech(false);
+      try {
+        pendingTurn.cancel();
+      } catch {
+        // Ignore cancellation failures while pausing.
+      }
+    }
+  }, [running, clipPlayer, phoneVoice]);
 
   const saved: TownSave = useMemo(
     () => readSaveAtRevision(engine, localHouseRevision),
@@ -330,6 +356,7 @@ export function TownRoomScreen({
   const playbackSpeakerId = familyHouse?.playback?.speakerId ?? null;
   useEffect(() => {
     if (
+      !running ||
       playbackCue === null ||
       playbackLineKey === null ||
       playbackClipId === null ||
@@ -379,6 +406,7 @@ export function TownRoomScreen({
     pack,
     snapshot.appearance.sex,
     clipPlayer,
+    running,
   ]);
 
   // Settle and task-help timeouts for Family House steps (e.g. q12SofiaPlays settle, q1TapDoor help).
@@ -390,6 +418,7 @@ export function TownRoomScreen({
   const fhNeedsSleep = familyHouse?.needsSleep === true;
   useEffect(() => {
     if (
+      !running ||
       playbackCue === null ||
       fhStep === null ||
       !fhWaitsForTimeout ||
@@ -420,16 +449,20 @@ export function TownRoomScreen({
     fhNeedsSleep,
     isListeningSpeech,
     reducedMotion,
+    running,
   ]);
 
   // Play prompt audio even in quiet mode (quiet mode mutes only the mic).
   const activePrompt = snapshot.activePrompt;
   useEffect(() => {
     setSpeechUnavailableMessage(null);
-    if (activePrompt === null) return undefined;
+    if (activePrompt === null) return;
     setCaptionOverride(null);
     setLockedNotice(null);
-    if (activePrompt.clipId === null) return undefined;
+  }, [activePrompt]);
+
+  useEffect(() => {
+    if (activePrompt?.clipId == null || !running) return undefined;
     let cancelled = false;
     void clipPlayer.play(activePrompt.clipId).catch(() => {
       if (!cancelled) {
@@ -439,7 +472,7 @@ export function TownRoomScreen({
     return () => {
       cancelled = true;
     };
-  }, [activePrompt, clipPlayer]);
+  }, [activePrompt, clipPlayer, running]);
 
   const handlePlayClip = useCallback(
     (clipId: string) => {

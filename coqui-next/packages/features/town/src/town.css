@@ -30,6 +30,11 @@
   color: var(--noche-text);
 }
 
+/* The creator's footer carries the tab bar's room itself. */
+.town-creator-screen {
+  padding-block-end: 0;
+}
+
 .town-creator-header {
   display: flex;
   align-items: center;
@@ -41,15 +46,52 @@
   color: var(--noche-text);
 }
 
+.town-creator-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 .town-creator-preview {
+  position: sticky;
+  inset-block-start: 8px;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  padding: 16px;
+  gap: 8px;
+  box-sizing: border-box;
+  block-size: min(42vh, 420px);
+  min-block-size: 260px;
+  padding: 8px;
   border: 1px solid var(--noche-line);
   border-radius: var(--noche-size-card-radius);
   background: var(--noche-panel);
+}
+
+@media (max-height: 700px) {
+  .town-creator-preview {
+    block-size: 34vh;
+    min-block-size: 220px;
+  }
+}
+
+@media (min-width: 900px) {
+  .town-creator-screen {
+    max-inline-size: 1040px;
+  }
+
+  .town-creator-body {
+    display: grid;
+    grid-template-columns: minmax(340px, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 24px;
+  }
+
+  .town-creator-preview {
+    block-size: min(68vh, 560px);
+    min-block-size: 380px;
+  }
 }
 
 .town-creator-preview__controls {
@@ -64,80 +106,53 @@
   gap: 8px;
 }
 
-.town-mannequin {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  inline-size: 140px;
-  block-size: 180px;
+/* The live 3D preview: a transparent canvas over a Noche backdrop. */
+.town-avatar-preview {
+  position: relative;
+  flex: 1 1 auto;
+  inline-size: 100%;
+  min-block-size: 0;
   border-radius: var(--noche-size-tile-radius);
-  background: var(--noche-ground);
-  --town-skin: var(--noche-sepia-rule);
-  --town-hair: var(--noche-sepia-text);
-  --town-primary: var(--noche-right);
-  --town-accent: var(--noche-chip);
+  background:
+    radial-gradient(
+      ellipse at 50% 100%,
+      var(--noche-chip) 0%,
+      var(--noche-panel) 55%,
+      var(--noche-ground) 100%
+    );
+  overflow: hidden;
 }
 
-.town-mannequin[data-skin="skin_light"] { --town-skin: var(--noche-sepia-page); }
-.town-mannequin[data-skin="skin_warm"] { --town-skin: var(--noche-sepia-lit); }
-.town-mannequin[data-skin="skin_tan"] { --town-skin: var(--noche-sepia-rule); }
-.town-mannequin[data-skin="skin_brown"] { --town-skin: var(--noche-sepia-label); }
-.town-mannequin[data-skin="skin_deep"] { --town-skin: var(--noche-sepia-text); }
-
-.town-mannequin[data-hair-color="hair_espresso"] { --town-hair: var(--noche-sepia-text); }
-.town-mannequin[data-hair-color="hair_black"] { --town-hair: var(--noche-on-accent); }
-.town-mannequin[data-hair-color="hair_chestnut"] { --town-hair: var(--noche-sepia-label); }
-.town-mannequin[data-hair-color="hair_auburn"] { --town-hair: var(--noche-other); }
-.town-mannequin[data-hair-color="hair_blonde"] { --town-hair: var(--noche-sepia-lit); }
-
-.town-mannequin[data-primary="shirt_teal"] { --town-primary: var(--noche-right); }
-.town-mannequin[data-primary="shirt_coral"] { --town-primary: var(--noche-other); }
-.town-mannequin[data-primary="shirt_gold"] { --town-primary: var(--noche-sepia-lit); }
-.town-mannequin[data-primary="shirt_indigo"] { --town-primary: var(--noche-listening); }
-.town-mannequin[data-primary="shirt_sage"] { --town-primary: color-mix(in srgb, var(--noche-right) 60%, var(--noche-text) 40%); }
-
-.town-mannequin[data-accent="accent_navy"] { --town-accent: var(--noche-chip); }
-.town-mannequin[data-accent="accent_charcoal"] { --town-accent: var(--noche-lesson-line); }
-.town-mannequin[data-accent="accent_khaki"] { --town-accent: var(--noche-sepia-rule); }
-.town-mannequin[data-accent="accent_plum"] { --town-accent: var(--noche-other-soft); }
-.town-mannequin[data-accent="accent_olive"] { --town-accent: color-mix(in srgb, var(--noche-right) 45%, var(--noche-panel) 55%); }
-
-.town-mannequin__svg {
-  inline-size: 120px;
-  block-size: 160px;
+.town-avatar-preview__canvas {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  touch-action: pan-y;
+  cursor: grab;
 }
 
-.town-mannequin[data-pose="walk"] .town-mannequin__svg {
-  animation: town-mannequin-walk 700ms ease-in-out infinite alternate;
+.town-avatar-preview__canvas:active {
+  cursor: grabbing;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .town-mannequin[data-pose="walk"] .town-mannequin__svg {
-    animation: none;
-  }
+.town-avatar-preview__placeholder {
+  position: absolute;
+  inset-block: 14% 10%;
+  inset-inline: 30%;
+  border-radius: var(--noche-size-card-radius);
+  border: 1px dashed var(--noche-line);
+  background: var(--noche-chip);
 }
 
-@keyframes town-mannequin-walk {
-  from {
-    transform: translateY(0);
-  }
-  to {
-    transform: translateY(-4px);
-  }
+.town-creator-turn {
+  display: inline-flex;
 }
 
-.town-mannequin__skin { fill: var(--town-skin); }
-.town-mannequin__hair { fill: var(--town-hair); }
-.town-mannequin__primary { fill: var(--town-primary); }
-.town-mannequin__accent { fill: var(--town-accent); }
-.town-mannequin__feature { fill: var(--noche-ground); }
-.town-mannequin__glasses {
-  fill: none;
-  stroke: var(--noche-text);
-  stroke-width: 2;
+/* The right arrow is the left one turned over, so the two point opposite ways. */
+.town-creator-turn--right {
+  transform: scaleX(-1);
 }
-.town-mannequin__gear-cap { fill: var(--noche-listening); }
-.town-mannequin__gear-pack { fill: var(--noche-bar); }
 
 .town-creator-options {
   display: flex;
@@ -224,8 +239,14 @@
   color: var(--noche-text);
 }
 
+/* Pinned to the bottom edge; its own end padding keeps the button above the floating tab bar. */
 .town-creator-footer {
-  padding-block-start: 8px;
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 3;
+  padding-block: 8px calc(var(--noche-size-above-tab-bar) + env(safe-area-inset-bottom, 0px));
+  background: var(--noche-ground);
+  box-shadow: 0 -10px 8px -2px var(--noche-ground);
 }
 
 .town-grow-up__subtitle {
@@ -261,7 +282,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: flex-start;
   inline-size: 100%;
   block-size: 100%;
   min-block-size: 480px;
@@ -358,14 +379,31 @@
 
 .town-hud-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
 }
 
-.town-hud-location,
-.town-hud-actions,
+.town-hud-start {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  min-inline-size: 0;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.town-hud-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  pointer-events: auto;
+}
+
 .town-hud-cues {
   display: flex;
   flex-wrap: wrap;
@@ -374,16 +412,27 @@
   pointer-events: auto;
 }
 
+.town-hud-quest-row {
+  display: flex;
+  justify-content: flex-start;
+  pointer-events: none;
+}
+
+.town-hud-quest-row > * {
+  pointer-events: auto;
+}
+
 .town-room-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-block-size: var(--noche-size-touch);
   padding-inline: 14px;
   border-radius: var(--noche-size-pill-radius);
   border: 1px solid var(--noche-line);
   background: var(--noche-panel);
   color: var(--noche-text);
+  box-shadow: 0 4px 16px var(--noche-scrim);
   cursor: pointer;
 }
 
@@ -391,9 +440,16 @@
   cursor: default;
 }
 
+.town-room-pill__dot {
+  flex: none;
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 50%;
+  background: var(--noche-sepia-lit);
+}
+
 .town-clock-pill,
-.town-coins-pill,
-.town-need-pill {
+.town-coins-pill {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--noche-size-chip-height);
@@ -402,12 +458,105 @@
   border: 1px solid var(--noche-line);
   background: var(--noche-panel);
   color: var(--noche-label);
+  box-shadow: 0 4px 16px var(--noche-scrim);
 }
 
-.town-need-pill {
-  border-color: var(--noche-listening);
-  background: var(--noche-listening-soft);
+/* A plain icon button floating over the scene needs its own round backing. */
+.town-hud-chip {
+  display: inline-flex;
+  border: 1px solid var(--noche-line);
+  border-radius: 50%;
+  background: var(--noche-panel);
+  box-shadow: 0 4px 16px var(--noche-scrim);
+}
+
+/* One ring for all needs: fills with the share that is met, the count in the middle is what is open. */
+.town-needs-ring {
+  --town-ring-fill: 100;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--noche-size-touch);
+  block-size: var(--noche-size-touch);
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: conic-gradient(
+    var(--noche-right) calc(var(--town-ring-fill) * 1%),
+    var(--noche-line) 0
+  );
+  box-shadow: 0 4px 16px var(--noche-scrim);
   color: var(--noche-text);
+}
+
+.town-needs-ring[data-open="0"] {
+  color: var(--noche-right);
+}
+
+.town-needs-ring__core {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 38px;
+  block-size: 38px;
+  border-radius: 50%;
+  background: var(--noche-panel);
+}
+
+/* The goal as a pill under the room pill: step badge, sentence, thin progress bar. */
+.town-quest-prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-inline-size: 100%;
+  min-block-size: var(--noche-size-touch);
+  padding-inline: 8px 16px;
+  border-radius: var(--noche-size-pill-radius);
+  border: 1px solid var(--noche-line);
+  background: var(--noche-panel);
+  color: var(--noche-text);
+  box-shadow: 0 4px 16px var(--noche-scrim);
+  cursor: pointer;
+}
+
+.town-quest-prompt__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-inline-size: 36px;
+  block-size: 28px;
+  padding-inline: 8px;
+  border-radius: var(--noche-size-chip-radius);
+  background: var(--noche-call-halo);
+  color: var(--noche-sepia-lit);
+}
+
+.town-quest-prompt[data-done="true"] .town-quest-prompt__badge {
+  color: var(--noche-right);
+}
+
+.town-quest-prompt__text {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.town-quest-prompt__track {
+  --town-quest-progress: 0;
+  flex: none;
+  inline-size: 48px;
+  block-size: 4px;
+  border-radius: 2px;
+  background: var(--noche-line);
+  overflow: hidden;
+}
+
+.town-quest-prompt__fill {
+  display: block;
+  inline-size: calc(var(--town-quest-progress) * 1%);
+  block-size: 100%;
+  border-radius: 2px;
+  background: var(--noche-right);
 }
 
 .town-goal-ring {
@@ -462,43 +611,58 @@
   color: var(--noche-right);
 }
 
-/* --- Accessible Room Target Strip --- */
+/* --- Room Targets Sheet --- */
 
-.town-room-targets {
-  position: relative;
-  z-index: 2;
+.town-targets-list {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-inline: 16px;
-  margin-block-start: auto;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
-.town-target-chip {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: var(--noche-size-chip-height);
-  padding: 4px 12px;
-  border-radius: var(--noche-size-chip-radius);
+.town-target-row {
+  display: flex;
+  justify-content: flex-start;
+  inline-size: 100%;
+  min-block-size: 48px;
+  padding: 10px 16px;
+  border-radius: var(--noche-size-tile-radius);
   border: 1px solid var(--noche-line);
-  background: color-mix(in srgb, var(--noche-panel) 90%, var(--noche-ground) 10%);
+  background: var(--noche-panel);
   color: var(--noche-text);
+  text-align: start;
   cursor: pointer;
 }
 
-.town-target-chip--door {
+.town-target-row--door {
   border-color: var(--noche-listening);
 }
 
 /* --- Bottom Caption & Turn Dock --- */
 
+.town-room-screen:has(> .town-dock) {
+  padding-block-end: 0;
+}
+
+/* The dock pads its own end for the floating tab bar; the room pads it when there is no dock. */
 .town-dock {
   position: relative;
   z-index: 2;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 16px calc(var(--noche-size-above-tab-bar) + 12px);
+  margin-block-start: auto;
+  padding: 12px 16px calc(var(--noche-size-above-tab-bar) + 12px + env(safe-area-inset-bottom, 0px));
+}
+
+.town-tip-banner ~ .town-dock {
+  margin-block-start: 0;
+}
+
+.town-room-screen:not(:has(> .town-dock)) {
+  padding-block-end: calc(var(--noche-size-above-tab-bar) + 12px + env(safe-area-inset-bottom, 0px));
 }
 
 .town-held-pill {
@@ -512,7 +676,6 @@
   background: var(--noche-panel);
 }
 
-.town-caption-card,
 .town-sleep-card,
 .town-turn-options {
   display: flex;
@@ -524,21 +687,75 @@
   background: color-mix(in srgb, var(--noche-panel) 94%, var(--noche-ground) 6%);
 }
 
-.town-caption-card__header {
+/* The line being said: speaker tag, tappable words, round replay button. On a narrow screen the tag
+   and the button share the first row and the words take the full width under them. */
+.town-caption-card {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 8px 12px;
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: 720px;
+  margin-inline: auto;
+  padding: 8px 8px 12px 12px;
+  border-radius: var(--noche-size-card-radius);
+  border: 1px solid var(--noche-line);
+  background: var(--noche-panel);
+  box-shadow: 0 8px 24px var(--noche-scrim);
 }
 
-.town-caption-speaker {
-  color: var(--noche-label);
+.town-caption-card__words {
+  order: 3;
+  flex: 1 1 100%;
+  min-inline-size: 0;
+}
+
+.town-caption-card[data-speaker="false"] .town-caption-card__words {
+  order: 1;
+  flex: 1 1 0;
 }
 
 .town-caption-card__actions {
+  order: 2;
   display: flex;
+  flex: none;
   align-items: center;
   gap: 8px;
+  margin-inline-start: auto;
+}
+
+.town-caption-speaker {
+  order: 1;
+  flex: none;
+  padding: 6px 12px;
+  border-radius: var(--noche-size-chip-radius);
+  background: var(--noche-call-halo);
+  color: var(--noche-sepia-lit);
+}
+
+@media (min-width: 640px) {
+  .town-caption-card {
+    flex-wrap: nowrap;
+    padding-block: 8px;
+    border-radius: var(--noche-size-pill-radius);
+  }
+
+  .town-caption-card[data-speaker="true"] .town-caption-card__words {
+    order: 2;
+    flex: 1 1 0;
+  }
+
+  .town-caption-card__actions {
+    order: 3;
+  }
+}
+
+.town-caption-replay {
+  display: inline-flex;
+  border: 1px solid var(--noche-line);
+  border-radius: 50%;
+  background: var(--noche-chip);
 }
 
 .town-turn-options__prompt {
@@ -605,8 +822,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-inline: 16px;
-  margin-block-start: 8px;
+  box-sizing: border-box;
+  inline-size: calc(100% - 32px);
+  max-inline-size: 720px;
+  margin-inline: auto;
+  margin-block-start: auto;
   padding: 8px 12px;
   border-radius: var(--noche-size-tile-radius);
   border: 1px solid var(--noche-listening);
@@ -772,6 +992,7 @@
 
 .town-map-header__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }

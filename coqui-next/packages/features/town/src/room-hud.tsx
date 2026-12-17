@@ -1,5 +1,4 @@
 import type {
-  NeedArea,
   TownPack,
   TownRoomLayout,
   TownSnapshot,
@@ -17,16 +16,16 @@ import {
   typeClass,
 } from '@coqui/ui';
 import type { A1StageExamHandoff, FamilyHouseView } from '@coqui/world';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { FamilyHouseRoomTarget } from './engine-bridge.ts';
 import {
   activeNeedsForRoom,
   resolveActiveQuestInfo,
   resolveItemLabel,
-  resolveNpcName,
   resolveRoomLabel,
 } from './labels.ts';
-import { GoalRingButton } from './quest-sheet.tsx';
+import { NeedsRing, QuestPrompt } from './hud-parts.tsx';
+import { RoomTargetsSheet } from './room-targets-sheet.tsx';
 import { TOWN_WORDING } from './wording.ts';
 
 export interface RoomHudProps {
@@ -110,7 +109,8 @@ export function RoomHud({
   );
 
   const roomName = resolveRoomLabel(pack, snapshot.currentRoomId, snapshot.currentBuildingId);
-  const activeNeeds = activeNeedsForRoom(snapshot).slice(0, 2);
+  const activeNeeds = activeNeedsForRoom(snapshot);
+  const [targetsOpen, setTargetsOpen] = useState(false);
   const questInfo = resolveActiveQuestInfo(pack, familyHouse, snapshot.appearance.sex);
 
   const buildingRooms = useMemo(
@@ -129,7 +129,7 @@ export function RoomHud({
     <>
       <header className="town-hud-top">
         <div className="town-hud-row">
-          <div className="town-hud-location">
+          <div className="town-hud-start">
             {showRoomSwitcher ? (
               <button
                 type="button"
@@ -137,6 +137,7 @@ export function RoomHud({
                 aria-label={TOWN_WORDING.housePlanToggleSemantic(roomName)}
                 onClick={onOpenRoomSwitcher}
               >
+                <span className="town-room-pill__dot" aria-hidden="true" />
                 <CourseText course={course} type="buttonStrong">
                   {roomName}
                 </CourseText>
@@ -144,6 +145,7 @@ export function RoomHud({
               </button>
             ) : (
               <span className="town-room-pill town-room-pill--static">
+                <span className="town-room-pill__dot" aria-hidden="true" />
                 <CourseText course={course} type="buttonStrong">
                   {roomName}
                 </CourseText>
@@ -160,15 +162,7 @@ export function RoomHud({
           </div>
 
           <div className="town-hud-actions">
-            {activeNeeds.map((area: NeedArea) => (
-              <span
-                key={area}
-                className={`${typeClass('labelStrong')} town-need-pill`}
-                aria-label={TOWN_WORDING.needVisualSemantic(area)}
-              >
-                {TOWN_WORDING.needVisualSemantic(area)}
-              </span>
-            ))}
+            <NeedsRing activeNeeds={activeNeeds} />
 
             {canOpenCloset ? (
               <NocheOutlineButton
@@ -186,24 +180,43 @@ export function RoomHud({
               />
             ) : null}
 
-            {questInfo !== null ? (
-              <GoalRingButton
-                progressFraction={questInfo.progressFraction}
-                sentence={questInfo.sentence}
-                done={familyHouse?.step === 'q15Done'}
-                onPress={onOpenQuests}
-              />
-            ) : (
+            <span className="town-hud-chip">
               <NocheIconButton
-                icon="chapters"
-                label={TOWN_WORDING.howItWorks}
-                onPress={onOpenQuests}
+                icon="search"
+                label={TOWN_WORDING.roomTargetsLabel}
+                onPress={() => {
+                  setTargetsOpen(true);
+                }}
               />
-            )}
+            </span>
+
+            {questInfo === null ? (
+              <span className="town-hud-chip">
+                <NocheIconButton
+                  icon="chapters"
+                  label={TOWN_WORDING.howItWorks}
+                  onPress={onOpenQuests}
+                />
+              </span>
+            ) : null}
 
             <NocheMapDisc label={TOWN_WORDING.townMapButton} onPress={onOpenMap} />
           </div>
         </div>
+
+        {questInfo !== null ? (
+          <div className="town-hud-quest-row">
+            <QuestPrompt
+              course={course}
+              sentence={questInfo.sentence}
+              stepNumber={questInfo.stepNumber}
+              stepCount={questInfo.stepCount}
+              progressFraction={questInfo.progressFraction}
+              done={familyHouse?.step === 'q15Done'}
+              onPress={onOpenQuests}
+            />
+          </div>
+        ) : null}
 
         {hasA1DueReview || hasA1ExtraIntro || showExamButton || showGrowUpButton ? (
           <div className="town-hud-cues">
@@ -240,92 +253,21 @@ export function RoomHud({
         ) : null}
       </header>
 
-      <nav className="town-room-targets" aria-label={TOWN_WORDING.roomTargetsLabel}>
-        {npcIdsInRoom.map((npcId) => {
-          const name = resolveNpcName(pack, npcId) ?? npcId;
-          return (
-            <button
-              key={`npc-${npcId}`}
-              type="button"
-              className="noche-pressable town-target-chip"
-              aria-label={TOWN_WORDING.tapNpcSemantic(name)}
-              onClick={() => {
-                onTapNpc(npcId);
-              }}
-            >
-              <CourseText course={course} type="button">
-                {name}
-              </CourseText>
-            </button>
-          );
-        })}
-
-        {(roomLayout?.touchAreas ?? []).map((area) => {
-          const label =
-            area.itemId !== null
-              ? resolveItemLabel(pack, area.itemId)
-              : TOWN_WORDING.itemFallbackLabel(area.id);
-          return (
-            <button
-              key={`area-${area.id}`}
-              type="button"
-              className="noche-pressable town-target-chip"
-              aria-label={TOWN_WORDING.tapObjectSemantic(label)}
-              onClick={() => {
-                onTapObject(area.id, area.itemId);
-              }}
-            >
-              <CourseText course={course} type="button">
-                {label}
-              </CourseText>
-            </button>
-          );
-        })}
-
-        {extraRoomTargets.map((target) => {
-          const label =
-            target.itemId !== null
-              ? resolveItemLabel(pack, target.itemId)
-              : TOWN_WORDING.itemFallbackLabel(target.id);
-          return (
-            <button
-              key={`extra-${target.id}`}
-              type="button"
-              className="noche-pressable town-target-chip"
-              aria-label={TOWN_WORDING.tapObjectSemantic(label)}
-              onClick={() => {
-                onTapObject(target.id, target.itemId);
-              }}
-            >
-              <CourseText course={course} type="button">
-                {label}
-              </CourseText>
-            </button>
-          );
-        })}
-
-        {(roomLayout?.doorways ?? []).map((door) => {
-          const destLabel =
-            door.targetKind === 'townMap'
-              ? TOWN_WORDING.townMapButton
-              : resolveRoomLabel(pack, door.targetRoomId, snapshot.currentBuildingId);
-          return (
-            <button
-              key={`door-${door.id}`}
-              type="button"
-              className="noche-pressable town-target-chip town-target-chip--door"
-              aria-label={TOWN_WORDING.returnDoorwaySemantic(destLabel)}
-              onClick={() => {
-                onTapDoorway(door.id);
-              }}
-            >
-              <span className={typeClass('button')}>
-                {TOWN_WORDING.returnDoorwaySemantic(destLabel)}
-              </span>
-            </button>
-          );
-        })}
-      </nav>
+      <RoomTargetsSheet
+        open={targetsOpen}
+        pack={pack}
+        course={course}
+        snapshot={snapshot}
+        roomLayout={roomLayout}
+        npcIdsInRoom={npcIdsInRoom}
+        extraRoomTargets={extraRoomTargets}
+        onClose={() => {
+          setTargetsOpen(false);
+        }}
+        onTapNpc={onTapNpc}
+        onTapObject={onTapObject}
+        onTapDoorway={onTapDoorway}
+      />
 
       <NocheSheet
         open={itemsDrawerOpen}

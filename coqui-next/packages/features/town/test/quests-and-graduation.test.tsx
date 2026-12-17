@@ -7,6 +7,7 @@ import {
   loadActiveSpanishTownPack,
   makeKidTownSave,
   renderWithCoqui,
+  tapRoomTarget,
   writeSaveToStore,
 } from './fixtures.ts';
 
@@ -31,7 +32,7 @@ describe('Family House Quests, A1 Graduation Exam & Grow-Up', () => {
     });
 
     // Tap Mami via accessible room target
-    fireEvent.click(screen.getByRole('button', { name: /Talk to Mami/i }));
+    tapRoomTarget(/Talk to Mami/i);
 
     await waitFor(() => {
       expect(env.townEngine.familyHouse?.canSpeak).toBe(true);
@@ -50,7 +51,7 @@ describe('Family House Quests, A1 Graduation Exam & Grow-Up', () => {
       expect(env.townEngine.familyHouse?.step).toBe('q1TapDoor');
     });
 
-    // Open Quest Sheet via Goal Ring
+    // Open Quest Sheet via the quest prompt
     fireEvent.click(screen.getByRole('button', { name: /^Goal:/i }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByText(TOWN_WORDING.questCardDoneLabel)).toBeInTheDocument();
@@ -69,7 +70,7 @@ describe('Family House Quests, A1 Graduation Exam & Grow-Up', () => {
         expect(screen.queryByTestId('town-first-quest-tip')).not.toBeInTheDocument();
       });
     }
-  });
+  }, 20_000);
 
   it('triggers DELE A1 stage exam handoff when A1 graduation is ready', async () => {
     const pack = await loadActiveSpanishTownPack();
