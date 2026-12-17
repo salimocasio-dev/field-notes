@@ -108,8 +108,10 @@ function LibraryRouteSwitch({ route }: { readonly route: AppRoute }): ReactEleme
     if (!loaded || loaded.bookId !== route.id) {
       return (
         <NocheScreen>
-          <div className="library-empty-card" data-testid={`book-loading:${route.id}`}>
-            <span className={typeClass("body")}>{ReaderTexts.textUnavailable}</span>
+          <div className="library-state library-root">
+            <div className="library-empty-card" data-testid={`book-loading:${route.id}`}>
+              <span className={typeClass("body")}>{ReaderTexts.textUnavailable}</span>
+            </div>
           </div>
         </NocheScreen>
       );
@@ -117,15 +119,17 @@ function LibraryRouteSwitch({ route }: { readonly route: AppRoute }): ReactEleme
     if (loaded.doc === null) {
       return (
         <NocheScreen>
-          <div className="library-empty-card">
-            <p className={typeClass("body")}>{ReaderTexts.textUnavailable}</p>
-            <div>
-              <NocheOutlineButton
-                label={ReaderTexts.close}
-                onPress={() => {
-                  appNavigator.go({ type: "tabRoute", tab: "library" });
-                }}
-              />
+          <div className="library-state library-root">
+            <div className="library-empty-card">
+              <p className={typeClass("body")}>{ReaderTexts.textUnavailable}</p>
+              <div>
+                <NocheOutlineButton
+                  label={ReaderTexts.close}
+                  onPress={() => {
+                    appNavigator.go({ type: "tabRoute", tab: "library" });
+                  }}
+                />
+              </div>
             </div>
           </div>
         </NocheScreen>

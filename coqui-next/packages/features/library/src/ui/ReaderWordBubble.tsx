@@ -1,0 +1,204 @@
+import {
+  type CSSProperties,
+  type ReactElement,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { CourseText, type CourseLanguage, NocheIcon, typeClass } from "@coqui/ui";
+import {
+  type BubblePlacement,
+  type PlacementRect,
+  type PlacementSize,
+  placeBubble,
+} from "../reader-bubble-placement.ts";
+import type { ReaderKeepState } from "../reader-word-keeper.ts";
+import { LibraryWording, ReaderTexts } from "../wording.ts";
+import "./reader.css";
+
+export interface ReaderWordBubbleProps {
+  readonly word: string;
+  readonly meaning: string | null;
+  readonly course: CourseLanguage;
+  readonly hasAudio: boolean;
+  readonly canKeep: boolean;
+  readonly needsMeaning: boolean;
+  readonly keepState: ReaderKeepState | null;
+  /** The tapped word, in the page container's own coordinates. */
+  readonly anchor: PlacementRect;
+  readonly container: PlacementSize;
+  readonly onPlayWord: () => void;
+  readonly onKeepWord: (meaning: string) => void;
+}
+
+/**
+ * `ReaderWordBubble`: a card pinned to the tapped word with a pointer. The header (speaker and
+ * word) replays the clip; with no clip the header shows the "no recording" line instead.
+ */
+export function ReaderWordBubble({
+  word,
+  meaning,
+  course,
+  hasAudio,
+  canKeep,
+  needsMeaning,
+  keepState,
+  anchor,
+  container,
+  onPlayWord,
+  onKeepWord,
+}: ReaderWordBubbleProps): ReactElement {
+  const ref = useRef<HTMLElement | null>(null);
+  const [placement, setPlacement] = useState<BubblePlacement | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [typed, setTyped] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    setAsking(false);
+    setTyped("");
+    setError(null);
+  }, [word]);
+
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (element === null) return;
+    const rect = element.getBoundingClientRect();
+    setPlacement(
+      placeBubble({
+        anchor,
+        bubble: { width: rect.width, height: rect.height },
+        container,
+      }),
+    );
+  }, [anchor, container, asking, keepState, meaning, word]);
+
+  const style: CSSProperties & Record<string, string | number> = {};
+  if (placement !== null) {
+    style["left"] = placement.left;
+    style["top"] = placement.top;
+    style["maxWidth"] = placement.maxWidth;
+    style["--library-bubble-pointer"] = `${String(placement.pointerOffset)}px`;
+  }
+
+  const header = (
+    <>
+      {hasAudio ? <NocheIcon icon="speaker" size={20} /> : null}
+      <CourseText course={course} type="primarySmall" as="span" className="library-bubble-word">
+        {word}
+      </CourseText>
+    </>
+  );
+
+  return (
+    <aside
+      ref={ref}
+      className="library-bubble"
+      data-testid="reader-word-bubble"
+      data-side={placement?.side ?? "above"}
+      data-placed={placement === null ? "false" : "true"}
+      data-silent={hasAudio ? "false" : "true"}
+      aria-label={word}
+      style={style}
+      onClick={(event) => {
+        event.stopPropagation();
+      }}
+    >
+      <span className="library-bubble-pointer" aria-hidden="true" />
+      {hasAudio ? (
+        <button
+          type="button"
+          className="library-bubble-header"
+          aria-label={ReaderTexts.playWordAudio(word)}
+          onClick={onPlayWord}
+        >
+          {header}
+        </button>
+      ) : (
+        <div className="library-bubble-header" data-static="true">
+          {header}
+          <span className={`library-bubble-silent ${typeClass("bodySmall")}`}>
+            {LibraryWording.wordNoRecording}
+          </span>
+        </div>
+      )}
+      {meaning ? (
+        <p className={`library-bubble-meaning ${typeClass("body")}`}>{meaning}</p>
+      ) : (
+        <p className={`library-bubble-meaning library-bubble-meaning--none ${typeClass("body")}`}>
+          {LibraryWording.wordNoMeaning}
+        </p>
+      )}
+      {keepState === "inRepasoToday" ? (
+        <span className={`library-bubble-status ${typeClass("label")}`}>
+          {LibraryWording.inRepasoToday}
+        </span>
+      ) : null}
+      {keepState === "inRepaso" ? (
+        <span className={`library-bubble-status ${typeClass("label")}`}>
+          {LibraryWording.inRepaso}
+        </span>
+      ) : null}
+      {canKeep && keepState === "notKept" && !asking ? (
+        <button
+          type="button"
+          className={`library-bubble-pill ${typeClass("buttonStrong")}`}
+          onClick={() => {
+            if (needsMeaning) setAsking(true);
+            else onKeepWord(meaning ?? "");
+          }}
+        >
+          {LibraryWording.learnThisWord}
+        </button>
+      ) : null}
+      {asking ? (
+        <div className="library-bubble-ask">
+          <label className="library-bubble-ask-label">
+            <span className={typeClass("labelStrong")}>{LibraryWording.meaningLabel}</span>
+            <input
+              type="text"
+              className={`library-bubble-input ${typeClass("body")}`}
+              value={typed}
+              placeholder={LibraryWording.meaningHint}
+              onChange={(event) => {
+                setTyped(event.target.value);
+                setError(null);
+              }}
+            />
+          </label>
+          {error !== null ? (
+            <p className={typeClass("label")} role="alert">
+              {error}
+            </p>
+          ) : null}
+          <div className="library-bubble-ask-row">
+            <button
+              type="button"
+              className={`library-bubble-link ${typeClass("buttonStrong")}`}
+              onClick={() => {
+                setAsking(false);
+              }}
+            >
+              {LibraryWording.cancel}
+            </button>
+            <button
+              type="button"
+              className={`library-bubble-pill ${typeClass("buttonStrong")}`}
+              onClick={() => {
+                const trimmed = typed.trim();
+                if (trimmed.length === 0) {
+                  setError(LibraryWording.needMeaning);
+                  return;
+                }
+                onKeepWord(trimmed);
+                setAsking(false);
+              }}
+            >
+              {LibraryWording.learnThisWord}
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </aside>
+  );
+}

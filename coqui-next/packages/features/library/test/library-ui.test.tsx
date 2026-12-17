@@ -41,6 +41,8 @@ import {
   createInProcessIsolatedDocumentParser,
 } from "../src/index.ts";
 import { createPrefixedKeyValueStore } from "../src/services.ts";
+import { STORY_PLOTS, readingWords, LibraryWording } from "../src/index.ts";
+import { nocheStableHash } from "../src/ui/LibraryCover.tsx";
 
 class MemoryFiles implements BookFileStore {
   private readonly map = new Map<string, string>();
@@ -804,5 +806,239 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
     expect(h3.heardCalls).toEqual(["hola"]);
     expect(h3.addLearningMinutes).toHaveBeenCalledTimes(1);
     unmount3();
+  });
+
+  it("shelves every readable course book enabled and unlocked, hides unreadable ones, and keeps one plus on the pill", async () => {
+    const mk = (id: string, title: string, readable: boolean): Book =>
+      ({ id, title, readable, pages: [{ clips: ["c1"] }] }) as unknown as Book;
+    const h = makeHarness({
+      books: [mk("course-a", "Cuento A", true), mk("course-hidden", "Oculto Libro", false), mk("course-b", "Cuento B", true)],
+    });
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    await store.add({ now: 100, title: "Mi Libro Propio", body: "Hola casa.", generated: false });
+
+    const { container } = render(
+      <CoquiProvider services={h.services}>
+        <ReadingHome store={store} onOpenBook={vi.fn()} onOpenImport={vi.fn()} />
+      </CoquiProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByText("Cuento B")).toBeInTheDocument();
+    });
+
+    const bookButtons = [
+      ...container.querySelectorAll<HTMLButtonElement>('[data-testid="library-books-shelf"] button[data-testid^="library-book:"]'),
+    ];
+    expect(bookButtons.length).toBe(3);
+    expect(bookButtons.filter((button) => button.disabled)).toHaveLength(0);
+    expect(container.querySelector('[data-locked="true"] [data-testid^="library-book:"]')).toBeNull();
+    expect(container.querySelector('[data-testid="library-books-shelf"] [data-locked]')).toBeNull();
+    expect(screen.queryByText("Oculto Libro")).toBeNull();
+    // The learner's own book first, then the course books in place order.
+    expect(bookButtons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Mi Libro Propio",
+      "Cuento A",
+      "Cuento B",
+    ]);
+
+    const pill = screen.getByRole("button", { name: LibraryWording.addYourOwnPill });
+    expect(pill.textContent.split("+").length - 1).toBe(1);
+
+    // Covers pick blue or plum from the stable hash.
+    for (const id of ["course-a", "course-b"]) {
+      const cover = screen.getByTestId(`library-cover:${id}`);
+      expect(cover.getAttribute("data-tone")).toBe(nocheStableHash(id) % 2 === 0 ? "blue" : "plum");
+    }
+  });
+
+  it("opens the remove sheet from a long press, the context menu and Delete, with no visible Remove button", async () => {
+    const h = makeHarness();
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    const saved = await store.add({ now: 100, title: "Para Quitar", body: "Hola casa.", generated: false });
+    render(
+      <CoquiProvider services={h.services}>
+        <ReadingHome store={store} onOpenBook={vi.fn()} onOpenImport={vi.fn()} />
+      </CoquiProvider>,
+    );
+    const cover = await screen.findByTestId(`library-book:${saved.id}`);
+    expect(screen.queryByRole("button", { name: LibraryWording.removeButton })).toBeNull();
+    expect(cover.getAttribute("aria-describedby")).not.toBeNull();
+
+    fireEvent.contextMenu(cover);
+    expect(await screen.findByText(LibraryWording.removeBookTitle)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: LibraryWording.cancel }).at(-1) as HTMLElement);
+    await waitFor(() => {
+      expect(screen.queryByText(LibraryWording.removeBookTitle)).toBeNull();
+    });
+
+    fireEvent.keyDown(cover, { key: "Delete" });
+    expect(await screen.findByText(LibraryWording.removeBookTitle)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: LibraryWording.cancel }).at(-1) as HTMLElement);
+    await waitFor(() => {
+      expect(screen.queryByText(LibraryWording.removeBookTitle)).toBeNull();
+    });
+
+    fireEvent.pointerDown(cover, { clientX: 10, clientY: 10, button: 0 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+    expect(await screen.findByText(LibraryWording.removeBookTitle)).toBeInTheDocument();
+    fireEvent.pointerUp(cover);
+    fireEvent.click(screen.getByRole("button", { name: LibraryWording.removeButton }));
+    await waitFor(() => {
+      expect(screen.queryByTestId(`library-book:${saved.id}`)).toBeNull();
+    });
+  });
+
+  it("keeps the learner on home after writing a story, with the new story first on its shelf", async () => {
+    const plot = STORY_PLOTS[0];
+    expect(plot).toBeDefined();
+    if (!plot) return;
+    const body = plot.beats.map((beat) => beat[0] ?? "").join("\n");
+    const known = readingWords(body, SPANISH).map((w) => ({
+      w,
+      oida: 1,
+      primera: 0,
+      ear: { etapa: 4, bien: 4, mal: 0, espera: 0, rev: 0, racha: 0 },
+      mouth: { etapa: 0, bien: 0, mal: 0, espera: 0, rev: 0, racha: 0 },
+      read: { etapa: 0, bien: 0, mal: 0, espera: 0, rev: 0, racha: 0 },
+    })) as unknown as WordRecord[];
+    const h = makeHarness({ words: known, cefr: "A2" });
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    const onOpenBook = vi.fn();
+    render(
+      <CoquiProvider services={h.services}>
+        <ReadingHome store={store} onOpenBook={onOpenBook} onOpenImport={vi.fn()} />
+      </CoquiProvider>,
+    );
+    const slot = await screen.findByRole("button", { name: LibraryWording.newStoryOpen });
+    fireEvent.click(slot);
+    fireEvent.click(await screen.findByRole("button", { name: LibraryWording.writeStoryAction }));
+    await waitFor(() => {
+      const shelf = screen.getByTestId("library-stories-shelf");
+      expect(shelf.querySelectorAll('button[data-testid^="library-book:"]').length).toBe(1);
+    });
+    expect(onOpenBook).not.toHaveBeenCalled();
+    expect(screen.getByTestId("library-home")).toBeInTheDocument();
+    const first = screen
+      .getByTestId("library-stories-shelf")
+      .querySelector('button[data-testid^="library-book:"]');
+    expect(first?.getAttribute("aria-label")).toContain(plot.title);
+  });
+
+  it("turns pages with the discs, the arrow keys, the edge taps and a swipe, and cycles the speed disc", async () => {
+    const courseBook: Book = {
+      id: "turn-book",
+      title: "Libro Para Pasar",
+      readable: true,
+      pages: [{ clips: ["c1"] }],
+    } as unknown as Book;
+    const h = makeHarness({
+      books: [courseBook],
+      clips: [{ id: "c1", who: "n", text: "hola", habla: null, startMs: 0, endMs: 1_000, url: "" }],
+      pairs: [{ word: "hola", say: "c1", hear: "c1" }],
+    });
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    const body = Array.from(
+      { length: 40 },
+      (_, idx) => `Párrafo ${String(idx + 1)}: hola casa grande con jardín bonito para leer despacio.`,
+    ).join("\n\n");
+    const saved = await store.add({ now: 100, title: "Libro Largo Dos", body, generated: false });
+    const doc = ReaderDocument.fromPersonal(saved);
+    const audioDoc = ReaderDocument.fromCourseBook(
+      courseBook,
+      { clips: { c1: { text: "hola" } } },
+      h.services.courseCatalog,
+    );
+
+    const { unmount } = render(
+      <CoquiProvider services={h.services}>
+        <TextReader document={doc} store={store} onClose={vi.fn()} />
+      </CoquiProvider>,
+    );
+    const counter = (): string => screen.getByTestId("reader-page-counter").textContent;
+    expect(counter()).toMatch(/^1 \//);
+    expect(screen.getByRole("button", { name: "Previous page" })).toHaveAttribute("aria-disabled", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(counter()).toMatch(/^2 \//);
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(counter()).toMatch(/^3 \//);
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    expect(counter()).toMatch(/^2 \//);
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(counter()).toMatch(/^1 \//);
+
+    // The outer fifth of either edge turns the page.
+    const stage = document.querySelector<HTMLElement>(".library-reader-stage");
+    expect(stage).not.toBeNull();
+    if (!stage) return;
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue({
+      left: 0, top: 0, right: 400, bottom: 600, width: 400, height: 600, x: 0, y: 0, toJSON: () => ({}),
+    });
+    fireEvent.click(stage, { clientX: 390, clientY: 300 });
+    expect(counter()).toMatch(/^2 \//);
+    fireEvent.click(stage, { clientX: 10, clientY: 300 });
+    expect(counter()).toMatch(/^1 \//);
+    fireEvent.click(stage, { clientX: 200, clientY: 300 });
+    expect(counter()).toMatch(/^1 \//);
+
+    // A horizontal swipe to the left reads forward.
+    fireEvent.pointerDown(stage, { clientX: 300, clientY: 300 });
+    fireEvent.pointerUp(stage, { clientX: 100, clientY: 305 });
+    expect(counter()).toMatch(/^2 \//);
+    unmount();
+
+    // The speed disc steps 0.9 -> 1 -> 0.75 -> 0.9 on a book with a recording.
+    const store2 = new ReadingStore(h.kv, h.bookFiles);
+    render(
+      <CoquiProvider services={h.services}>
+        <TextReader document={audioDoc} store={store2} onClose={vi.fn()} />
+      </CoquiProvider>,
+    );
+    const speed = screen.getByTestId("reader-speed");
+    expect(speed.textContent).toBe("0.9×");
+    fireEvent.click(speed);
+    expect(screen.getByTestId("reader-speed").textContent).toBe("1×");
+    fireEvent.click(screen.getByTestId("reader-speed"));
+    expect(screen.getByTestId("reader-speed").textContent).toBe("0.75×");
+    fireEvent.click(screen.getByTestId("reader-speed"));
+    expect(screen.getByTestId("reader-speed").textContent).toBe("0.9×");
+    // Speed is no longer a row of the settings sheet.
+    fireEvent.click(screen.getByRole("button", { name: "Text and page" }));
+    expect(screen.queryByText("Speed")).toBeNull();
+  });
+
+  it("anchors a word bubble to the tapped word, plays its clip from the speaker, and shows no-audio text otherwise", async () => {
+    const h = makeHarness();
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    const saved = await store.add({ now: 100, title: "Burbuja", body: "Hola casa tranquila.", generated: false });
+    render(
+      <CoquiProvider services={h.services}>
+        <TextReader document={ReaderDocument.fromPersonal(saved)} store={store} onClose={vi.fn()} />
+      </CoquiProvider>,
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Hola" })[0] as HTMLElement);
+    const bubble = await screen.findByTestId("reader-word-bubble");
+    expect(bubble).toHaveTextContent("hello");
+    expect(bubble.getAttribute("data-side")).not.toBeNull();
+    expect(bubble.style.left).not.toBe("");
+    const before = h.clipPlayer.calls.filter((c) => c.kind === "playAtRate").length;
+    fireEvent.click(screen.getByRole("button", { name: "Hear Hola" }));
+    await waitFor(() => {
+      expect(h.clipPlayer.calls.filter((c) => c.kind === "playAtRate").length).toBe(before + 1);
+    });
+
+    // A tap that is not on a word clears the selection first.
+    const stage = document.querySelector<HTMLElement>(".library-reader-stage");
+    if (stage) fireEvent.click(stage, { clientX: 200, clientY: 300 });
+    await waitFor(() => {
+      expect(screen.queryByTestId("reader-word-bubble")).toBeNull();
+    });
+
+    // A word with no recording says so.
+    fireEvent.click(screen.getAllByRole("button", { name: "casa" })[0] as HTMLElement);
+    const quiet = await screen.findByTestId("reader-word-bubble");
+    expect(quiet).toHaveTextContent(LibraryWording.wordNoRecording);
   });
 });

@@ -6,7 +6,6 @@ import {
   typeClass,
 } from "@coqui/ui";
 import {
-  READER_SPEED_VALUES,
   type ReaderFont,
   type ReaderLineSpacing,
   type ReaderPageTheme,
@@ -177,24 +176,6 @@ export function ReaderSettingsSheet({
             ) : null}
           </div>
         </div>
-
-        {canListen ? (
-          <div className="library-stack-gap">
-            <span className={typeClass("labelStrong")}>{ReaderTexts.playbackSpeedLabel}</span>
-            <div className="library-row-gap">
-              {READER_SPEED_VALUES.map((speed) => (
-                <NochePill
-                  key={speed}
-                  label={`${String(speed)}×`}
-                  selected={Math.abs(settings.speed - speed) < 0.01}
-                  onPress={() => {
-                    onChange(settings.copyWith({ speed }));
-                  }}
-                />
-              ))}
-            </div>
-          </div>
-        ) : null}
       </div>
     </NocheSheet>
   );

@@ -1,47 +1,41 @@
 import {
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactElement,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 import {
-  type Language,
-  type WordToken,
   addLearningMinutes,
   addedWordsOf,
   courseLanguage,
-  languageTokens,
   playAtRate,
   stageMax,
 } from "@coqui/contracts";
 import {
   CourseText,
   type CourseLanguage,
-  NocheIcon,
-  NocheIconButton,
   NocheNextButton,
   NocheOutlineButton,
-  NochePill,
   NocheScreen,
   NocheSheet,
   typeClass,
 } from "@coqui/ui";
 import {
-  READER_LINE_SPACING_MULTIPLIER,
   type ReaderDocument,
   ReaderEarIndex,
   type ReaderFont,
   type ReaderSettings,
   ReaderWordMeanings,
-  type WordMarkKind,
   loadReaderSettings,
   saveReaderSettings,
 } from "../reader-model.ts";
 import {
-  type PageParagraphSlice,
   type ReaderPage,
   pageForAnchor,
   paginateDocument,
@@ -64,13 +58,24 @@ import {
 } from "../reading-audio.ts";
 import { useLibraryServices } from "../services.ts";
 import { LibraryWording, ReaderTexts } from "../wording.ts";
+import { ReaderFooter, ReaderTopBar } from "./ReaderChrome.tsx";
+import { type TappedWordSite, ReaderPageView } from "./ReaderPage.tsx";
 import { ReaderSettingsSheet } from "./ReaderSettingsSheet.tsx";
-import { WordMeaningBubble } from "./WordMeaningBubble.tsx";
+import { ReaderWordBubble } from "./ReaderWordBubble.tsx";
 import "./library.css";
+import "./reader.css";
 
 export const SILENT_PAGE_IDLE_CAP_MS = 120_000;
-const READER_LAYOUT_WIDTH = 560;
-const READER_LAYOUT_HEIGHT = 620;
+/** Used until the page area is measured (and where nothing can be measured). */
+const READER_FALLBACK_WIDTH = 560;
+const READER_FALLBACK_HEIGHT = 620;
+/** `text_reader.dart`: 28 px at each side of the page. */
+const READER_SIDE_PADDING = 28;
+/** A tap on the outer fifth of the page turns it. */
+const TAP_ZONE_FRACTION = 0.2;
+/** Flutter's minimum swipe velocity, in px per second. */
+const SWIPE_MIN_VELOCITY = 150;
+const SWIPE_MIN_DISTANCE = 24;
 
 export interface TextReaderProps {
   readonly document: ReaderDocument;
@@ -88,76 +93,6 @@ function fontTypeClass(font: ReaderFont): string {
     case "literata":
       return typeClass("bookBody");
   }
-}
-
-interface TextSegment {
-  readonly text: string;
-  readonly isWord: boolean;
-  readonly startOffset: number;
-  readonly tokenIndex: number;
-}
-
-function segmentSliceWords(
-  sliceText: string,
-  language: Language,
-): { readonly segments: readonly TextSegment[]; readonly wordTokens: readonly WordToken[] } {
-  const spans = languageTokens(language, sliceText);
-  if (spans.length === 0) {
-    return {
-      segments: [{ text: sliceText, isWord: false, startOffset: 0, tokenIndex: -1 }],
-      wordTokens: [],
-    };
-  }
-  const segments: TextSegment[] = [];
-  const wordTokens: WordToken[] = [];
-  let cursor = 0;
-  for (let i = 0; i < spans.length; i += 1) {
-    const span = spans[i];
-    if (span === undefined) continue;
-    if (span.start > cursor) {
-      segments.push({
-        text: sliceText.slice(cursor, span.start),
-        isWord: false,
-        startOffset: cursor,
-        tokenIndex: -1,
-      });
-    }
-    const wordIdx = wordTokens.length;
-    wordTokens.push(span);
-    segments.push({
-      text: span.text,
-      isWord: true,
-      startOffset: span.start,
-      tokenIndex: wordIdx,
-    });
-    cursor = span.end;
-  }
-  if (cursor < sliceText.length) {
-    segments.push({
-      text: sliceText.slice(cursor),
-      isWord: false,
-      startOffset: cursor,
-      tokenIndex: -1,
-    });
-  }
-  return { segments, wordTokens };
-}
-
-function wordButtonClass(
-  mark: WordMarkKind,
-  underlineWords: boolean,
-  isSelected: boolean,
-): string {
-  const classes = ["library-word-button"];
-  if (underlineWords && mark === "learning") {
-    classes.push("library-word-button--seen");
-  } else if (underlineWords && mark === "neverHeard") {
-    classes.push("library-word-button--new");
-  }
-  if (isSelected) {
-    classes.push("library-word-button--tapped");
-  }
-  return classes.join(" ");
 }
 
 function ReaderFinView({
@@ -190,92 +125,6 @@ function ReaderFinView({
   );
 }
 
-function ReaderSliceParagraph({
-  slice,
-  paragraph,
-  chapterHeading,
-  fontClass,
-  course,
-  language,
-  earIndex,
-  underlineWords,
-  selectedKey,
-  litSentence,
-  onTapWord,
-}: {
-  readonly slice: PageParagraphSlice;
-  readonly paragraph: ReaderParagraph;
-  readonly chapterHeading: string | null;
-  readonly fontClass: string;
-  readonly course: CourseLanguage;
-  readonly language: Language;
-  readonly earIndex: ReaderEarIndex;
-  readonly underlineWords: boolean;
-  readonly selectedKey: string | null;
-  readonly litSentence: string | null;
-  readonly onTapWord: (
-    word: string,
-    paragraph: ReaderParagraph,
-    charOffset: number,
-  ) => void;
-}): ReactElement {
-  const sliceText = paragraph.text.slice(slice.charStart, slice.charEnd);
-  const { segments, wordTokens } = useMemo(
-    () => segmentSliceWords(sliceText, language),
-    [language, sliceText],
-  );
-  const marks = useMemo(
-    () => wordTokens.map((_, idx) => earIndex.markForTokenAt(wordTokens, idx)),
-    [earIndex, wordTokens],
-  );
-
-  const sentenceLit =
-    litSentence !== null && litSentence.length > 0 && sliceText.includes(litSentence);
-
-  return (
-    <div className="library-stack-gap">
-      {chapterHeading ? (
-        <CourseText
-          course={course}
-          type="bookTitle"
-          as="h2"
-          className="library-reader-chapter-head"
-        >
-          {chapterHeading}
-        </CourseText>
-      ) : null}
-      <p
-        className={`library-reader-paragraph ${fontClass} ${
-          sentenceLit ? "library-reader-sentence--lit" : ""
-        }`}
-        translate="no"
-      >
-        {segments.map((seg, index) => {
-          if (!seg.isWord) {
-            return <span key={index}>{seg.text}</span>;
-          }
-          const mark = marks[seg.tokenIndex] ?? "none";
-          const absoluteOffset = slice.charStart + seg.startOffset;
-          const tapKey = `${String(slice.chapterIndex)}:${String(slice.paragraphIndex)}:${String(absoluteOffset)}`;
-          const isSelected = selectedKey === tapKey;
-          return (
-            <button
-              key={tapKey}
-              type="button"
-              className={wordButtonClass(mark, underlineWords, isSelected)}
-              onClick={() => {
-                onTapWord(seg.text, paragraph, absoluteOffset);
-              }}
-            >
-              {seg.text}
-            </button>
-          );
-        })}
-      </p>
-    </div>
-  );
-}
-
 export function TextReader({
   document: doc,
   store,
@@ -303,16 +152,45 @@ export function TextReader({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chaptersOpen, setChaptersOpen] = useState(false);
 
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [stageSize, setStageSize] = useState<{ readonly width: number; readonly height: number }>({
+    width: 0,
+    height: 0,
+  });
+  useLayoutEffect(() => {
+    const element = stageRef.current;
+    if (element === null) return;
+    const measure = (): void => {
+      const width = Math.round(element.clientWidth);
+      const height = Math.round(element.clientHeight);
+      setStageSize((prev) =>
+        prev.width === width && prev.height === height ? prev : { width, height },
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+  const measured = stageSize.width > 0 && stageSize.height > 0;
+  const contentWidth = measured
+    ? Math.max(40, stageSize.width - 2 * READER_SIDE_PADDING)
+    : READER_FALLBACK_WIDTH;
+  const contentHeight = measured ? stageSize.height : READER_FALLBACK_HEIGHT;
+
   const pages = useMemo<readonly ReaderPage[]>(
     () =>
       paginateDocument({
         doc,
-        contentWidth: READER_LAYOUT_WIDTH,
-        contentHeight: READER_LAYOUT_HEIGHT,
+        contentWidth,
+        contentHeight,
         settings,
         language: langObj,
       }),
-    [doc, langObj, settings],
+    [contentHeight, contentWidth, doc, langObj, settings],
   );
 
   const initialPlace = useMemo(() => store.place(doc.id), [doc.id, store]);
@@ -353,6 +231,8 @@ export function TextReader({
     readonly key: string;
     readonly sentence: string;
     readonly opensSentence: boolean;
+    readonly site: TappedWordSite;
+    readonly anchor: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
   } | null>(null);
   const [tappedMeaning, setTappedMeaning] = useState<string | null>(null);
   const [keepTick, setKeepTick] = useState(0);
@@ -668,16 +548,24 @@ export function TextReader({
   );
 
   const handleTapWord = useCallback(
-    (word: string, paragraph: ReaderParagraph, charOffset: number) => {
+    (word: string, paragraph: ReaderParagraph, site: TappedWordSite, element: HTMLElement) => {
       const key = readingKey(word, langObj);
       if (!key) return;
-      const extracted = extractReaderSentence(paragraph, charOffset);
-      const tapKey = `${String(pageIndex)}:${String(charOffset)}:${key}`;
+      const extracted = extractReaderSentence(paragraph, site.offset);
+      const stage = stageRef.current?.getBoundingClientRect();
+      const box = element.getBoundingClientRect();
       setTappedWord({
         word,
-        key: tapKey,
+        key,
         sentence: extracted.sentence,
         opensSentence: extracted.opensSentence,
+        site,
+        anchor: {
+          left: box.left - (stage?.left ?? 0),
+          top: box.top - (stage?.top ?? 0),
+          width: box.width,
+          height: box.height,
+        },
       });
       const wordMatch = readingAudio.word(word);
       if (wordMatch) {
@@ -733,6 +621,25 @@ export function TextReader({
     ],
   );
 
+  const isRtl = langObj.direction === "rtl";
+
+  const turnForward = useCallback((): void => {
+    if (showFinRef.current) return;
+    goToPage(pageIndex + 1);
+  }, [goToPage, pageIndex]);
+
+  const turnBackward = useCallback((): void => {
+    if (showFinRef.current) {
+      showFinRef.current = false;
+      setShowFin(false);
+      setTappedWord(null);
+      persistPlace(pageIndex);
+      beginSilentReadingTime();
+    } else if (pageIndex > 0) {
+      goToPage(pageIndex - 1);
+    }
+  }, [beginSilentReadingTime, goToPage, pageIndex, persistPlace]);
+
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
       const target = event.target;
@@ -742,25 +649,13 @@ export function TextReader({
       ) {
         return;
       }
-      if (event.key === "ArrowRight") {
-        event.preventDefault();
-        if (!showFinRef.current) {
-          goToPage(pageIndex + 1);
-        }
-      } else if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        if (showFinRef.current) {
-          showFinRef.current = false;
-          setShowFin(false);
-          setTappedWord(null);
-          persistPlace(pageIndex);
-          beginSilentReadingTime();
-        } else if (pageIndex > 0) {
-          goToPage(pageIndex - 1);
-        }
-      }
+      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      event.preventDefault();
+      const forward = (event.key === "ArrowRight") !== isRtl;
+      if (forward) turnForward();
+      else turnBackward();
     },
-    [beginSilentReadingTime, goToPage, pageIndex, persistPlace],
+    [isRtl, turnBackward, turnForward],
   );
 
   useEffect(() => {
@@ -769,6 +664,56 @@ export function TextReader({
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [handleKeyDown]);
+
+  // Swipe and edge taps on the page (Flutter `_handleBodyTapUp`, velocity at least 150).
+  const swipeRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const swipedRef = useRef(false);
+  const handleStagePointerDown = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    swipeRef.current = { x: event.clientX, y: event.clientY, t: event.timeStamp };
+    swipedRef.current = false;
+  };
+  const handleStagePointerUp = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    const start = swipeRef.current;
+    swipeRef.current = null;
+    if (start === null) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    const seconds = Math.max(0.001, (event.timeStamp - start.t) / 1000);
+    if (
+      Math.abs(dx) >= SWIPE_MIN_DISTANCE &&
+      Math.abs(dx) > Math.abs(dy) &&
+      Math.abs(dx) / seconds >= SWIPE_MIN_VELOCITY
+    ) {
+      swipedRef.current = true;
+      // A swipe to the left reads forward in a left-to-right book.
+      const forward = (dx < 0) !== isRtl;
+      if (forward) turnForward();
+      else turnBackward();
+    }
+  };
+  const handleStageClick = (event: ReactMouseEvent<HTMLDivElement>): void => {
+    if (swipedRef.current) {
+      swipedRef.current = false;
+      return;
+    }
+    const target = event.target;
+    if (target instanceof Element && target.closest("button, input, a") !== null) return;
+    if (tappedWord !== null) {
+      setTappedWord(null);
+      return;
+    }
+    if (showFinRef.current) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const fraction = (event.clientX - rect.left) / rect.width;
+    if (fraction < TAP_ZONE_FRACTION) {
+      if (isRtl) turnForward();
+      else turnBackward();
+    } else if (fraction > 1 - TAP_ZONE_FRACTION) {
+      if (isRtl) turnBackward();
+      else turnForward();
+    }
+  };
 
   const startListening = useCallback(async (): Promise<void> => {
     if (recordedSentences.length === 0 || showFinRef.current || closingRef.current) return;
@@ -874,213 +819,151 @@ export function TextReader({
     return wordKeeper.stateOf(tappedWord.word);
   }, [keepTick, tappedWord, wordKeeper]);
 
-  const lineHeightRatio = READER_LINE_SPACING_MULTIPLIER[settings.spacing];
   const readerStyle: CSSProperties & {
     "--library-reader-font-size": string;
     "--library-reader-line-height": string;
   } = {
     "--library-reader-font-size": `${String(settings.bodyFontSize)}px`,
-    "--library-reader-line-height": String(lineHeightRatio),
+    "--library-reader-line-height": `${String(settings.bodyLineHeight)}px`,
   };
 
-  const progressRatio = showFin
-    ? 1
-    : pages.length > 0
-      ? (pageIndex + 1) / pages.length
-      : 1;
   const fontClass = fontTypeClass(settings.font);
   const themeClass = `library-reader--${settings.page}`;
   const canListen = doc.hasAudio && allLines.length > 0;
+  const bubbleContainer = useMemo(
+    () => ({ width: stageSize.width, height: stageSize.height }),
+    [stageSize.height, stageSize.width],
+  );
+  const selectedSite = tappedWord?.site ?? null;
+
+  const repeatSentence = (): void => {
+    if (recordedSentences.length === 0 || showFinRef.current) return;
+    if (listeningRef.current) stopListening();
+    void startListening();
+  };
 
   return (
     <NocheScreen>
       <div
-        className={`library-reader ${themeClass}`}
+        className={`library-reader library-root ${themeClass}`}
         data-testid={`book:${doc.id}`}
+        dir={isRtl ? "rtl" : "ltr"}
         style={readerStyle}
       >
-        <header className="library-reader-topbar">
-          <button
-            type="button"
-            className="noche-pressable noche-icon-button"
-            data-testid="reader-close-button"
-            aria-label={ReaderTexts.close}
-            onClick={handleClose}
-          >
-            <NocheIcon icon="close" size={24} />
-          </button>
+        <ReaderTopBar
+          title={doc.title}
+          settingsOpen={settingsOpen}
+          onClose={handleClose}
+          onOpenSettings={() => {
+            setSettingsOpen(true);
+          }}
+          onOpenChapters={() => {
+            setChaptersOpen(true);
+          }}
+        />
 
-          <div className="library-reader-track" aria-hidden="true">
-            <div
-              className="library-reader-track-fill"
-              style={{ width: `${String(Math.round(progressRatio * 100))}%` }}
-            />
-          </div>
-
-          <span
-            className={`library-reader-counter ${typeClass("label")}`}
-            data-testid="reader-page-counter"
-          >
-            {showFin
-              ? LibraryWording.readerFin
-              : ReaderTexts.pageCounter(pageIndex + 1, Math.max(1, pages.length))}
-          </span>
-
-          {doc.chapters.length > 1 ? (
-            <NocheIconButton
-              icon="chapters"
-              label={ReaderTexts.chaptersTitle}
-              onPress={() => {
-                setChaptersOpen(true);
-              }}
-            />
-          ) : null}
-
-          {canListen ? (
-            <NochePill
-              label={listening ? ReaderTexts.pauseAction : ReaderTexts.listenAction}
-              leading={<NocheIcon icon={listening ? "pause" : "play"} size={16} />}
-              selected={listening}
-              onPress={() => {
-                if (listening) {
+        <div
+          ref={stageRef}
+          className="library-reader-stage"
+          onPointerDown={handleStagePointerDown}
+          onPointerUp={handleStagePointerUp}
+          onClick={handleStageClick}
+        >
+          <main className="library-reader-page">
+            {showFin ? (
+              <ReaderFinView
+                course={uiCourse}
+                title={doc.title}
+                onReadAgain={() => {
                   stopListening();
-                } else {
-                  void startListening();
+                  showFinRef.current = false;
+                  setShowFin(false);
+                  setTappedWord(null);
+                  pageCreditedMsRef.current = 0;
+                  const firstSlice = pages[0]?.slices[0];
+                  currentAnchorRef.current = {
+                    chapterIndex: firstSlice?.chapterIndex ?? 0,
+                    paragraphIndex: firstSlice?.paragraphIndex ?? 0,
+                    charOffset: firstSlice?.charStart ?? 0,
+                  };
+                  pageIndexRef.current = 0;
+                  setPageIndex(0);
+                  persistPlace(0);
+                  beginSilentReadingTime();
+                }}
+                onBackToLibrary={handleClose}
+              />
+            ) : currentPage !== undefined ? (
+              <ReaderPageView
+                document={doc}
+                page={currentPage}
+                settings={settings}
+                language={langObj}
+                course={uiCourse}
+                earIndex={earIndex}
+                fontClass={fontClass}
+                litSentence={activeSentence}
+                selected={selectedSite}
+                onTapWord={handleTapWord}
+              />
+            ) : null}
+          </main>
+
+          {tappedWord ? (
+            <ReaderWordBubble
+              word={tappedWord.word}
+              meaning={tappedMeaning}
+              course={uiCourse}
+              hasAudio={tappedWordAudio !== null}
+              canKeep={wordKeeper.canKeep}
+              needsMeaning={wordKeeper.needsMeaning(tappedWord.word, tappedMeaning)}
+              keepState={tappedKeepState}
+              anchor={tappedWord.anchor}
+              container={bubbleContainer}
+              onPlayWord={() => {
+                if (tappedWordAudio) {
+                  playWordClipWithCredit(tappedWordAudio);
                 }
               }}
+              onKeepWord={(meaningText) => {
+                wordKeeper.keep({
+                  word: tappedWord.word,
+                  meaning: tappedMeaning,
+                  typedMeaning: meaningText,
+                  sourceTitle: doc.title,
+                  sentence: tappedWord.sentence,
+                  opensSentence: tappedWord.opensSentence,
+                });
+                setKeepTick((v) => v + 1);
+              }}
             />
           ) : null}
+        </div>
 
-          <NochePill
-            label={ReaderTexts.settingsButton}
-            ariaLabel={ReaderTexts.textSize}
-            onPress={() => {
-              setSettingsOpen(true);
-            }}
-          />
-        </header>
-
-        <main className="library-reader-page">
-          {showFin ? (
-            <ReaderFinView
-              course={uiCourse}
-              title={doc.title}
-              onReadAgain={() => {
-                stopListening();
-                showFinRef.current = false;
-                setShowFin(false);
-                setTappedWord(null);
-                pageCreditedMsRef.current = 0;
-                const firstSlice = pages[0]?.slices[0];
-                currentAnchorRef.current = {
-                  chapterIndex: firstSlice?.chapterIndex ?? 0,
-                  paragraphIndex: firstSlice?.paragraphIndex ?? 0,
-                  charOffset: firstSlice?.charStart ?? 0,
-                };
-                pageIndexRef.current = 0;
-                setPageIndex(0);
-                persistPlace(0);
-                beginSilentReadingTime();
-              }}
-              onBackToLibrary={handleClose}
-            />
-          ) : (
-            <>
-              {pageIndex === 0 ? (
-                <CourseText course={uiCourse} type="bookTitle" as="h1">
-                  {doc.title}
-                </CourseText>
-              ) : null}
-              {currentPage?.slices.map((slice, idx) => {
-                const chapter = doc.chapters[slice.chapterIndex];
-                const paragraph = chapter?.paragraphs[slice.paragraphIndex];
-                if (!chapter || !paragraph) return null;
-                const showChapterHeading =
-                  idx === 0 &&
-                  currentPage.isChapterStart &&
-                  slice.charStart === 0 &&
-                  chapter.title.trim().length > 0 &&
-                  doc.chapters.length > 1;
-                return (
-                  <ReaderSliceParagraph
-                    key={`${String(slice.chapterIndex)}:${String(slice.paragraphIndex)}:${String(slice.charStart)}:${String(idx)}`}
-                    slice={slice}
-                    paragraph={paragraph}
-                    chapterHeading={showChapterHeading ? chapter.title : null}
-                    fontClass={fontClass}
-                    course={uiCourse}
-                    language={langObj}
-                    earIndex={earIndex}
-                    underlineWords={settings.underlineWords}
-                    selectedKey={tappedWord?.key ?? null}
-                    litSentence={activeSentence}
-                    onTapWord={handleTapWord}
-                  />
-                );
-              })}
-            </>
-          )}
-        </main>
-
-        {tappedWord ? (
-          <WordMeaningBubble
-            word={tappedWord.word}
-            meaning={tappedMeaning}
-            course={uiCourse}
-            hasAudio={tappedWordAudio !== null}
-            canKeep={wordKeeper.canKeep}
-            needsMeaning={wordKeeper.needsMeaning(tappedWord.word, tappedMeaning)}
-            keepState={tappedKeepState}
-            onPlayWord={() => {
-              if (tappedWordAudio) {
-                playWordClipWithCredit(tappedWordAudio);
-              }
-            }}
-            onKeepWord={(meaningText) => {
-              wordKeeper.keep({
-                word: tappedWord.word,
-                meaning: tappedMeaning,
-                typedMeaning: meaningText,
-                sourceTitle: doc.title,
-                sentence: tappedWord.sentence,
-                opensSentence: tappedWord.opensSentence,
-              });
-              setKeepTick((v) => v + 1);
-            }}
-            onDismiss={() => {
-              setTappedWord(null);
-            }}
-          />
-        ) : null}
-
-        {!showFin ? (
-          <footer className="library-reader-footer">
-            <NocheOutlineButton
-              label={ReaderTexts.previousPage}
-              onPress={
-                pageIndex > 0
-                  ? () => {
-                      goToPage(pageIndex - 1);
-                    }
-                  : undefined
-              }
-            />
-            <span className={`library-reader-counter ${typeClass("label")}`}>
-              {doc.chapters[currentPage?.chapterIndex ?? 0]?.title ??
-                ReaderTexts.pageCounter(pageIndex + 1, Math.max(1, pages.length))}
-            </span>
-            <NocheOutlineButton
-              label={
-                pageIndex + 1 >= pages.length
-                  ? ReaderTexts.finishBook
-                  : ReaderTexts.nextPage
-              }
-              onPress={() => {
-                goToPage(pageIndex + 1);
-              }}
-            />
-          </footer>
-        ) : null}
+        <ReaderFooter
+          hasAudio={canListen}
+          pageCount={pages.length}
+          pageIndex={pageIndex}
+          minutesLeft={currentPage?.minutesLeftInChapter ?? 0}
+          showingFin={showFin}
+          playing={listening}
+          speedLabel={settings.speedLabel}
+          onTurnBackward={turnBackward}
+          onTurnForward={turnForward}
+          onRepeatSentence={repeatSentence}
+          onToggleListen={() => {
+            if (listening) {
+              stopListening();
+            } else {
+              void startListening();
+            }
+          }}
+          onCycleSpeed={() => {
+            const next = settings.cycleSpeed();
+            setSettings(next);
+            void saveReaderSettings(leerStorage, next).catch(() => undefined);
+          }}
+        />
 
         <ReaderSettingsSheet
           open={settingsOpen}

@@ -1,4 +1,4 @@
-import { type ReactElement, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   addAddedWord,
   courseLanguage,
@@ -7,20 +7,10 @@ import {
   type Book,
   type Language,
 } from "@coqui/contracts";
-import {
-  CourseText,
-  type CourseLanguage,
-  NocheIcon,
-  NocheNextButton,
-  NochePill,
-  NocheScreen,
-  NocheTextButton,
-  typeClass,
-} from "@coqui/ui";
+import { type CourseLanguage, NochePill, NocheScreen, typeClass } from "@coqui/ui";
 import {
   ReadingVocabulary,
   keepReadingBook,
-  keepReadingEyebrow,
   type ReadingPlace,
   type ReadingStore,
   type ReadingText,
@@ -30,17 +20,11 @@ import {
 } from "../reading.ts";
 import { useLibraryServices } from "../services.ts";
 import { StoryGenerator } from "../story-generator.ts";
-import {
-  type LibraryVideoCard,
-  LibraryVideoShelfData,
-} from "../video-shelf.ts";
+import { LibraryVideoShelfData } from "../video-shelf.ts";
 import { LibraryWording } from "../wording.ts";
-import {
-  BookCoverCard,
-  LibraryRemoveSheetBody,
-  ShelfPlank,
-  WriteStorySheet,
-} from "./LibraryShelfWidgets.tsx";
+import { LibraryRemoveSheetBody, WriteStorySheet } from "./LibraryShelfWidgets.tsx";
+import { BooksShelf, ContinueReading, type ShelfBook, StoriesShelf } from "./LibraryShelves.tsx";
+import { LibraryVideosShelf } from "./LibraryVideosShelf.tsx";
 import "./library.css";
 
 export interface ReadingHomeProps {
@@ -49,317 +33,32 @@ export interface ReadingHomeProps {
   readonly onOpenImport: () => void;
 }
 
-function estimateCourseBookPages(book: Book): number {
-  return Math.max(1, book.pages.length);
-}
-
-function estimatePersonalPages(text: ReadingText): number {
-  if (text.estimatedPages !== undefined && text.estimatedPages !== null && text.estimatedPages > 0) {
-    return text.estimatedPages;
+/**
+ * The text of a course book the way `ReaderDocument.fromCourseBook` reads it: one paragraph per
+ * page, made of that page's story clip texts. A clip id is never body text.
+ */
+function courseBookBody(book: Book, story: Readonly<Record<string, unknown>>): string {
+  const clips = story["clips"];
+  if (clips === null || typeof clips !== "object" || Array.isArray(clips)) return "";
+  const byId = clips as Record<string, unknown>;
+  const paragraphs: string[] = [];
+  for (const page of book.pages) {
+    const sentences: string[] = [];
+    for (const clipId of page.clips) {
+      const entry = byId[clipId];
+      if (entry !== null && typeof entry === "object" && !Array.isArray(entry)) {
+        const text = (entry as Record<string, unknown>)["text"];
+        if (typeof text === "string" && text.trim().length > 0) sentences.push(text.trim());
+      }
+    }
+    if (sentences.length > 0) paragraphs.push(sentences.join(" "));
   }
-  const words = text.body.trim().split(/\s+/u).filter((w) => w.length > 0).length;
-  return Math.max(1, Math.ceil(words / 180));
+  return paragraphs.join("\n");
 }
 
-function ContinueReadingCard({
-  course,
-  title,
-  eyebrow,
-  pageInfo,
-  onOpen,
-}: {
-  readonly course: CourseLanguage;
-  readonly title: string;
-  readonly eyebrow: string;
-  readonly pageInfo: { readonly page: number; readonly totalPages: number; readonly minutesLeft: number };
-  readonly onOpen: () => void;
-}): ReactElement {
-  const ratio =
-    pageInfo.totalPages > 0
-      ? Math.max(0.05, Math.min(1, pageInfo.page / pageInfo.totalPages))
-      : 0.05;
-  return (
-    <section className="library-continue-card" aria-label={LibraryWording.continueReading}>
-      <div className="library-continue-header">
-        <div className="library-stack-gap">
-          <span className={`library-eyebrow ${typeClass("labelStrong")}`}>{eyebrow}</span>
-          <CourseText course={course} type="cardTitle" as="h2">
-            {title}
-          </CourseText>
-        </div>
-        <NocheNextButton
-          label={LibraryWording.continueReading}
-          small
-          onPress={onOpen}
-        />
-      </div>
-      <div className="library-progress-track" aria-hidden="true">
-        <div
-          className="library-progress-fill"
-          style={{ width: `${String(Math.round(ratio * 100))}%` }}
-        />
-      </div>
-      <span className={`library-muted-note ${typeClass("label")}`}>
-        {LibraryWording.keepReadingPageProgress(pageInfo)}
-      </span>
-    </section>
-  );
-}
-
-function EmptyLibraryCard({ onAdd }: { readonly onAdd: () => void }): ReactElement {
-  return (
-    <section className="library-empty-card">
-      <h2 className={typeClass("cardTitle")}>{LibraryWording.emptyLibraryTitle}</h2>
-      <p className={`library-muted-note ${typeClass("bodySmall")}`}>
-        {LibraryWording.emptyLibraryBody}
-      </p>
-      <div>
-        <NocheNextButton label={LibraryWording.addYourOwnPill} small onPress={onAdd} />
-      </div>
-    </section>
-  );
-}
-
-function BooksShelfSection({
-  title,
-  course,
-  personalBooks,
-  courseBooks,
-  placesById,
-  readCourseIds,
-  unlockedCourseIds,
-  onOpenBook,
-  onRequestRemove,
-}: {
-  readonly title: string;
-  readonly course: CourseLanguage;
-  readonly personalBooks: readonly ReadingText[];
-  readonly courseBooks: readonly Book[];
-  readonly placesById: ReadonlyMap<string, ReadingPlace>;
-  readonly readCourseIds: ReadonlySet<string>;
-  readonly unlockedCourseIds: ReadonlySet<string>;
-  readonly onOpenBook: (id: string) => void;
-  readonly onRequestRemove: (book: ReadingText) => void;
-}): ReactElement {
-  return (
-    <section className="library-shelf" aria-label={title}>
-      <div className="library-shelf-header">
-        <h2 className={typeClass("cardTitle")}>{title}</h2>
-      </div>
-      {personalBooks.length === 0 && courseBooks.length === 0 ? (
-        <p className={`library-muted-note ${typeClass("bodySmall")}`}>
-          {LibraryWording.emptyShelfBooks}
-        </p>
-      ) : (
-        <div className="library-shelf-row">
-          {personalBooks.map((text) => {
-            const place = placesById.get(text.id);
-            const isRead = place?.finished === true;
-            const pages = estimatePersonalPages(text);
-            return (
-              <BookCoverCard
-                key={text.id}
-                id={text.id}
-                title={text.title}
-                course={course}
-                subtitle={LibraryWording.pageCountLabel(pages)}
-                read={isRead}
-                isNew={text.isNew === true}
-                onOpen={() => {
-                  onOpenBook(text.id);
-                }}
-                onRequestRemove={() => {
-                  onRequestRemove(text);
-                }}
-              />
-            );
-          })}
-
-          {courseBooks.map((book) => {
-            const place = placesById.get(book.id);
-            const isRead = readCourseIds.has(book.id) || place?.finished === true;
-            const locked = !unlockedCourseIds.has(book.id);
-            const pages = estimateCourseBookPages(book);
-            return (
-              <BookCoverCard
-                key={book.id}
-                id={book.id}
-                title={book.title}
-                course={course}
-                subtitle={LibraryWording.pageCountLabel(pages)}
-                read={isRead}
-                locked={locked}
-                onOpen={() => {
-                  if (!locked) onOpenBook(book.id);
-                }}
-              />
-            );
-          })}
-        </div>
-      )}
-      <ShelfPlank />
-    </section>
-  );
-}
-
-function StoriesShelfSection({
-  canWrite,
-  stories,
-  course,
-  placesById,
-  onOpenWrite,
-  onOpenBook,
-  onRequestRemove,
-}: {
-  readonly canWrite: boolean;
-  readonly stories: readonly ReadingText[];
-  readonly course: CourseLanguage;
-  readonly placesById: ReadonlyMap<string, ReadingPlace>;
-  readonly onOpenWrite: () => void;
-  readonly onOpenBook: (id: string) => void;
-  readonly onRequestRemove: (story: ReadingText) => void;
-}): ReactElement {
-  return (
-    <section className="library-shelf" aria-label={LibraryWording.storiesSection}>
-      <div className="library-shelf-header">
-        <h2 className={typeClass("cardTitle")}>{LibraryWording.storiesSection}</h2>
-      </div>
-      <div className="library-shelf-row">
-        <div className="library-book-slot">
-          <button
-            type="button"
-            className={`library-book-cover library-book-cover--write ${
-              canWrite ? "" : "library-book-cover--locked"
-            }`}
-            data-testid="library-write-story"
-            disabled={!canWrite}
-            onClick={onOpenWrite}
-          >
-            <span className="library-book-badges">
-              <NocheIcon icon={canWrite ? "plus" : "lock"} size={18} />
-            </span>
-            <span className="library-book-meta">
-              <span className={typeClass("cardTitle")}>{LibraryWording.writeMyStory}</span>
-              <span className={`library-muted-note ${typeClass("label")}`}>
-                {canWrite ? LibraryWording.newStoryOpen : LibraryWording.newStoryLocked}
-              </span>
-            </span>
-          </button>
-        </div>
-
-        {stories.map((story) => {
-          const place = placesById.get(story.id);
-          const pages = estimatePersonalPages(story);
-          return (
-            <BookCoverCard
-              key={story.id}
-              id={story.id}
-              title={story.title}
-              course={course}
-              subtitle={LibraryWording.pageCountLabel(pages)}
-              read={place?.finished === true}
-              isNew={story.isNew === true}
-              onOpen={() => {
-                onOpenBook(story.id);
-              }}
-              onRequestRemove={() => {
-                onRequestRemove(story);
-              }}
-            />
-          );
-        })}
-      </div>
-      <ShelfPlank />
-    </section>
-  );
-}
-
-function VideosShelfSection({
-  videos,
-  onOpenVideos,
-  onOpenVideo,
-}: {
-  readonly videos: LibraryVideoShelfData | null;
-  readonly onOpenVideos: () => void;
-  readonly onOpenVideo: (card: LibraryVideoCard) => void;
-}): ReactElement {
-  const cards = videos?.visibleCards ?? [];
-  return (
-    <section className="library-shelf" aria-label={LibraryWording.videosSection}>
-      <div className="library-shelf-header">
-        <h2 className={typeClass("cardTitle")}>{LibraryWording.videosSection}</h2>
-        <NocheTextButton
-          label={LibraryWording.allVideos}
-          onPress={onOpenVideos}
-        />
-      </div>
-
-      {cards.length > 0 ? (
-        <div className="library-shelf-row">
-          {cards.map((card) => {
-            const thumb = card.thumbnailUrl;
-            const meta =
-              card.kind === "playlist"
-                ? card.suggested
-                  ? LibraryWording.suggestedPlaylistMeta({
-                      cefrLevel: card.cefrLevel,
-                      accent: card.accent,
-                    })
-                  : LibraryWording.savedPlaylistMeta({
-                      watchedCount: card.watchedCount,
-                      videoCount: card.videoCount,
-                    })
-                : LibraryWording.videoMeta({
-                    watchedMinutes: card.effectiveWatchedMinutes,
-                    totalMinutes: card.effectiveTotalMinutes,
-                  });
-            return (
-              <button
-                key={card.id}
-                type="button"
-                className="library-video-card"
-                onClick={() => {
-                  onOpenVideo(card);
-                }}
-              >
-                {thumb ? (
-                  <img
-                    className="library-video-thumb"
-                    src={thumb}
-                    alt={card.hasTitle ? card.title : LibraryWording.videoThumbnailSemantic}
-                    loading="lazy"
-                  />
-                ) : null}
-                <span className={typeClass("rowTitle")}>
-                  {card.hasTitle
-                    ? card.title
-                    : card.kind === "playlist"
-                      ? LibraryWording.savedPlaylistFallbackTitle
-                      : LibraryWording.savedVideoFallbackTitle}
-                </span>
-                <span className={`library-muted-note ${typeClass("label")}`}>{meta}</span>
-              </button>
-            );
-          })}
-        </div>
-      ) : (
-        <button
-          type="button"
-          className="library-empty-card"
-          data-testid="library-videos-entry"
-          onClick={onOpenVideos}
-        >
-          <span className="library-row-gap">
-            <NocheIcon icon="videoPlay" size={18} />
-            <span className={typeClass("rowTitle")}>{LibraryWording.videosSection}</span>
-          </span>
-          <span className={`library-muted-note ${typeClass("bodySmall")}`}>
-            {LibraryWording.videosEmptyPrompt}
-          </span>
-        </button>
-      )}
-    </section>
-  );
+interface CourseShelfBook {
+  readonly book: Book;
+  readonly body: string;
 }
 
 export function ReadingHome({
@@ -385,10 +84,13 @@ export function ReadingHome({
 
   const [storeVersion, setStoreVersion] = useState(0);
   const [savedTexts, setSavedTexts] = useState<readonly ReadingText[]>([]);
-  const [courseBooks, setCourseBooks] = useState<readonly Book[]>([]);
+  const [courseBooks, setCourseBooks] = useState<readonly CourseShelfBook[]>([]);
+  const [booksLoading, setBooksLoading] = useState(true);
   const [writeOpen, setWriteOpen] = useState(false);
   const [writingStory, setWritingStory] = useState(false);
   const [writeError, setWriteError] = useState<string | null>(null);
+  const [freshStoryId, setFreshStoryId] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
 
   const [removeTarget, setRemoveTarget] = useState<ReadingText | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -427,6 +129,7 @@ export function ReadingHome({
     };
   }, [store, storeVersion]);
 
+  // The course books that can be read, in place order. A book that cannot be read is not shown.
   useEffect(() => {
     let active = true;
     const seen = new Set<string>();
@@ -439,9 +142,17 @@ export function ReadingHome({
         }
       }
     }
-    void Promise.all(storyIds.map((id) => courseCatalog.book(id))).then((loaded) => {
+    void Promise.all(
+      storyIds.map(async (id): Promise<CourseShelfBook | null> => {
+        const book = await courseCatalog.book(id);
+        if (book === null || !book.readable) return null;
+        const story = await courseCatalog.story(id).catch(() => ({}));
+        return { book, body: courseBookBody(book, story) };
+      }),
+    ).then((loaded) => {
       if (!active) return;
-      setCourseBooks(loaded.filter((b): b is Book => b !== null));
+      setCourseBooks(loaded.filter((entry): entry is CourseShelfBook => entry !== null));
+      setBooksLoading(false);
     });
     return () => {
       active = false;
@@ -461,20 +172,21 @@ export function ReadingHome({
     for (const item of savedTexts) {
       map.set(item.id, placeOf(item.id));
     }
-    for (const book of courseBooks) {
+    for (const { book } of courseBooks) {
       map.set(book.id, placeOf(book.id));
     }
     return map;
   }, [courseBooks, placeOf, savedTexts]);
 
-  const stories = useMemo(
-    () =>
-      sortShelfByRecent(
-        savedTexts.filter((item) => item.generated),
-        (id) => placesById.get(id) ?? makeReadingPlace(),
-      ),
-    [placesById, savedTexts],
-  );
+  const stories = useMemo(() => {
+    const sorted = sortShelfByRecent(
+      savedTexts.filter((item) => item.generated),
+      (id) => placesById.get(id) ?? makeReadingPlace(),
+    );
+    if (freshStoryId === null) return sorted;
+    const fresh = sorted.find((item) => item.id === freshStoryId);
+    return fresh ? [fresh, ...sorted.filter((item) => item !== fresh)] : sorted;
+  }, [freshStoryId, placesById, savedTexts]);
 
   const personalBooks = useMemo(
     () =>
@@ -488,44 +200,47 @@ export function ReadingHome({
   const readCourseIds = useMemo(() => {
     const read = new Set<string>();
     if (storeVersion < 0) return read;
-    for (const book of courseBooks) {
+    for (const { book } of courseBooks) {
       if (progressStore.hasRead(book.id)) read.add(book.id);
     }
     return read;
   }, [courseBooks, progressStore, storeVersion]);
 
-  const unlockedCourseIds = useMemo(() => {
-    const unlocked = new Set<string>();
-    if (storeVersion < 0) return unlocked;
-    for (const book of courseBooks) {
-      if (book.readable || progressStore.played(book.id)) unlocked.add(book.id);
-    }
-    return unlocked;
-  }, [courseBooks, progressStore, storeVersion]);
+  const shelfBooks = useMemo<readonly ShelfBook[]>(
+    () => [
+      ...personalBooks.map((text) => ({
+        id: text.id,
+        title: text.title,
+        removable: text,
+        isRead: placesById.get(text.id)?.finished === true,
+      })),
+      ...courseBooks.map(({ book }) => ({
+        id: book.id,
+        title: book.title,
+        removable: null,
+        isRead: readCourseIds.has(book.id) || placesById.get(book.id)?.finished === true,
+      })),
+    ],
+    [courseBooks, personalBooks, placesById, readCourseIds],
+  );
 
+  // A course book is a candidate once opened, like any other; its body is its own clip texts.
   const continueText = useMemo((): ReadingText | null => {
-    const unlockedCourseAsReading: ReadingText[] = courseBooks
-      .filter((b: Book) => unlockedCourseIds.has(b.id))
-      .map((b: Book) => ({
-        id: b.id,
-        title: b.title,
-        body: b.pages.map((p) => p.clips.join(" ")).join("\n"),
-        generated: false,
-      }));
-    const candidates: readonly ReadingText[] = [...savedTexts, ...unlockedCourseAsReading];
+    const courseAsReading: ReadingText[] = courseBooks.map(({ book, body }) => ({
+      id: book.id,
+      title: book.title,
+      body,
+      generated: false,
+    }));
     return keepReadingBook(
-      candidates,
+      [...savedTexts, ...courseAsReading],
       (id) => placesById.get(id) ?? makeReadingPlace(),
       (id) => readCourseIds.has(id),
     );
-  }, [courseBooks, placesById, readCourseIds, savedTexts, unlockedCourseIds]);
+  }, [courseBooks, placesById, readCourseIds, savedTexts]);
 
-  const continuePlace = useMemo(
-    () => (continueText ? (placesById.get(continueText.id) ?? makeReadingPlace()) : null),
-    [continueText, placesById],
-  );
-
-  const continueProgressInfo = useMemo(() => {
+  const continuePlace = continueText ? (placesById.get(continueText.id) ?? makeReadingPlace()) : null;
+  const continueProgress = useMemo(() => {
     if (!continueText || !continuePlace) return null;
     const lang: Language = langObj;
     return readingProgress(continueText, continuePlace, lang);
@@ -554,6 +269,15 @@ export function ReadingHome({
       }),
     [clock, previousStoryBodies, progressStore, storyGenerator, vocabulary],
   );
+
+  // A story just written is first on its shelf, and the shelf is back at its start.
+  useEffect(() => {
+    if (freshStoryId === null) return;
+    const shelf = rootRef.current?.querySelector<HTMLElement>(
+      '[data-testid="library-stories-shelf"] .library-shelf-scroll',
+    );
+    if (shelf) shelf.scrollLeft = 0;
+  }, [freshStoryId]);
 
   const handleCreateStory = useCallback(
     async (rawWords: string): Promise<void> => {
@@ -604,8 +328,10 @@ export function ReadingHome({
             );
           }
         }
+        // Stay on the shelf: the new story is its first.
+        setStoreVersion((v) => v + 1);
+        setFreshStoryId(saved.id);
         setWriteOpen(false);
-        onOpenBook(saved.id);
       } catch {
         setWriteError(LibraryWording.storyWriteFailed);
       } finally {
@@ -614,7 +340,6 @@ export function ReadingHome({
     },
     [
       clock,
-      onOpenBook,
       previousStoryBodies,
       progressStore,
       rng,
@@ -631,6 +356,8 @@ export function ReadingHome({
     setRemoveError(null);
     try {
       await store.remove(removeTarget.id);
+      // The store only announces reading places, so the shelves are asked to read again.
+      setStoreVersion((v) => v + 1);
       setRemoveTarget(null);
     } catch {
       setRemoveError(LibraryWording.removeFailed);
@@ -639,37 +366,60 @@ export function ReadingHome({
     }
   }, [removeTarget, store]);
 
+  const chapters = continueText?.chapters ?? null;
+  const chapterCount = chapters !== null && chapters.length > 0 ? chapters.length : 1;
+  const chapterNumber =
+    chapterCount > 1
+      ? Math.max(0, Math.min(continuePlace?.chapterIndex ?? 0, chapterCount - 1)) + 1
+      : 1;
+  const continueFraction =
+    continueProgress === null || continuePlace === null
+      ? 0
+      : continueProgress.totalPages <= 1
+        ? continuePlace.finished
+          ? 1
+          : continuePlace.openedAt > 0
+            ? 0.5
+            : 0
+        : (continueProgress.page - 1) / continueProgress.totalPages;
+
   return (
     <NocheScreen>
-      <div className="library-home" data-testid="library-home">
+      <div ref={rootRef} className="library-home library-root" data-testid="library-home">
         <header className="library-header">
-          <h1 className={typeClass("pageTitle")}>{LibraryWording.libraryTitle}</h1>
-          <NochePill
-            label={LibraryWording.addYourOwnPill}
-            leading={<NocheIcon icon="plus" size={16} />}
-            onPress={onOpenImport}
-          />
+          <div className="library-header-text">
+            <span className={`library-header-eyebrow ${typeClass("label")}`}>
+              {langObj.englishName}
+            </span>
+            <h1 className={`library-header-title ${typeClass("pageTitle")}`}>
+              {LibraryWording.libraryTitle}
+            </h1>
+          </div>
+          <NochePill label={LibraryWording.addYourOwnPill} onPress={onOpenImport} />
         </header>
 
-        {continueText && continueProgressInfo ? (
-          <ContinueReadingCard
-            course={uiCourse}
+        {continueText && continueProgress ? (
+          <ContinueReading
+            bookId={continueText.id}
             title={continueText.title}
-            eyebrow={keepReadingEyebrow()}
-            pageInfo={continueProgressInfo}
+            course={uiCourse}
+            chapter={chapterNumber}
+            chapterCount={chapterCount}
+            progress={continueProgress}
+            fraction={continueFraction}
             onOpen={() => {
               onOpenBook(continueText.id);
             }}
           />
-        ) : personalBooks.length === 0 && stories.length === 0 && courseBooks.length === 0 ? (
-          <EmptyLibraryCard onAdd={onOpenImport} />
         ) : null}
 
-        <StoriesShelfSection
+        <StoriesShelf
+          hasKeepBook={continueText !== null}
           canWrite={canWriteStory}
           stories={stories}
           course={uiCourse}
           placesById={placesById}
+          freshStoryId={freshStoryId}
           onOpenWrite={() => {
             setWriteError(null);
             setWriteOpen(true);
@@ -681,14 +431,10 @@ export function ReadingHome({
           }}
         />
 
-        <BooksShelfSection
-          title={LibraryWording.booksSection}
+        <BooksShelf
+          books={shelfBooks}
+          loading={booksLoading}
           course={uiCourse}
-          personalBooks={personalBooks}
-          courseBooks={courseBooks}
-          placesById={placesById}
-          readCourseIds={readCourseIds}
-          unlockedCourseIds={unlockedCourseIds}
           onOpenBook={onOpenBook}
           onRequestRemove={(book) => {
             setRemoveError(null);
@@ -696,8 +442,9 @@ export function ReadingHome({
           }}
         />
 
-        <VideosShelfSection
+        <LibraryVideosShelf
           videos={videosData}
+          course={uiCourse}
           onOpenVideos={() => {
             appNavigator.go({ type: "videosRoute" });
           }}
