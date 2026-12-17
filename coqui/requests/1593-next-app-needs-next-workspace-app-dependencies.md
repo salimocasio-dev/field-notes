@@ -23,3 +23,7 @@ else. The link step can go when the dependency is listed.
 ## Order and branch
 
 Order #1593, branch `lane/next-app/1593`.
+
+## Status (#1684)
+
+`pnpm-lock.yaml` now has an empty `apps/coqui: {}` importer, so `pnpm install --frozen-lockfile` no longer rewrites the lockfile. The `dependencies` block in `apps/coqui/package.json` (and its importer entries) is still open for the `next-app` lane.
