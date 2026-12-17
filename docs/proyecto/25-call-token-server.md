@@ -29,7 +29,7 @@ From ElevenLabs' own documentation. Nothing here was tested with a live call or 
 | The allowlist compares the connecting request's origin with up to 10 hostnames, exact match only. | same page |
 | A signed URL is valid for 15 minutes; a call already open keeps going after that. ElevenLabs says signed URLs only prove the request came from an authorised source, so per-user limits are the app's job. | same page |
 | API keys can be restricted three ways: which endpoints they may use (scope), a credit quota, and IP allowlisting. Keys start restricted. | [API keys](https://elevenlabs.io/docs/overview/administration/workspaces/api-keys), [API authentication](https://elevenlabs.io/docs/api-reference/authentication) |
-| Short-lived single-use tokens exist for some endpoints, for client-side use. The page does not list which endpoints. | [API authentication](https://elevenlabs.io/docs/api-reference/authentication) |
+| Short-lived single-use tokens exist for some endpoints, for client-side use, including realtime speech-to-text. | [API authentication](https://elevenlabs.io/docs/api-reference/authentication), [client-side realtime transcription](https://elevenlabs.io/docs/eleven-api/guides/how-to/speech-to-text/realtime/client-side-streaming) |
 
 What the docs do **not** say, so this design does not depend on it:
 
@@ -85,7 +85,7 @@ The turn-by-turn rules (what Danny may say, how pauses work) belong to the pipel
 - **IP allowlisting:** only if Salim's plan offers it and the server gets a fixed outgoing address; not required.
 - Kept in Google Secret Manager. Never in Git, an app build, Drive, a log or the board.
 - Salim creates the key himself. No AI creates or holds it.
-- If ElevenLabs' single-use tokens later cover streaming speech-to-text, the phone could send audio to ElevenLabs directly. That is a later change and needs this page revised first.
+- ElevenLabs' single-use tokens would let a phone send its audio to realtime speech-to-text directly. Version 1 does not do that: keeping the audio on our server is what lets the server enforce call length and turns. Changing it needs this page revised first.
 
 ---
 
@@ -98,7 +98,7 @@ Every `POST /v1/call-token` must pass **all three** checks. Each one is verified
 | | Before accounts ship | After accounts ship |
 | :--- | :--- | :--- |
 | **Credential** (`Authorization: Bearer …`) | A revocable tester code Salim gives each adult tester (18+): `coqui_t_<8-char id>_<24-char random>` | A Firebase Auth ID token |
-| **Server check** | Looks up `SHA-256(TESTER_CODES_SALT ‖ code)` in Firestore: `{ callerId, active, dailyLimitOverride?, expiresAt }`. Plain codes are never stored. | Firebase Admin `verifyIdToken(token, checkRevoked = true)`: Google's signature, project, issuer, expiry, and not revoked. |
+| **Server check** | Looks up `SHA-256(TESTER_CODES_SALT ‖ code)` in Firestore: `{ callerId, active, expiresAt }`. Plain codes are never stored. There is no per-code limit override: every live credential, Salim's included, gets 3 calls a day. | Firebase Admin `verifyIdToken(token, checkRevoked = true)`: Google's signature, project, issuer, expiry, and not revoked. |
 | **Caller id** | `tester:<id>` | `user:<uid>` |
 | **Turning it off** | `active: false` stops one tester at once | Revoke the user's tokens or disable the account |
 
@@ -119,6 +119,8 @@ A browser's `Origin` header proves nothing from a phone: any script can write an
 - The token's subject is the Firebase app id. The server keeps an allowlist of exactly three app ids: the iPhone app, the Android app and the web app.
 - Firebase marks this replay protection as beta. If it changes, the token is still verified, and section 6's limits still hold.
 - Debug tokens exist only in a separate development Firebase project, never in production.
+- **Required verdicts** (set in Firebase's App Check settings): on Android, Play Integrity must report the app as recognised by Play **and** the device as meeting device integrity (Firebase does not require the device verdict by default); on iPhone, App Attest (which does not run on simulators, so simulators use the development project); on the web, a reCAPTCHA Enterprise score threshold.
+- **What App Check does not promise:** the web check is a risk score, not proof, and no provider makes a determined attacker impossible. App Check raises the cost of abuse; the hard wall is section 6's limits and the key's credit quota.
 
 ### 5.3 Where from: the request's origin
 
@@ -135,8 +137,9 @@ Anything else, or a mismatch, gets `403 origin_not_allowed`. No wildcards. A req
 ### 5.4 The call socket
 
 - `WSS /v1/call/ws?ticket=<ticket>`. A browser socket cannot send headers, so the ticket is in the address.
-- Cloud Run's own request log keeps full addresses, so the ticket's safety cannot depend on hiding it. It depends on: **single use** (consumed in the same Firestore transaction that checks it), **60 seconds**, bound to the caller id and app id it was made for, and stored only as a SHA-256 hash. Our own logs never write it.
-- An expired, used, unknown or malformed ticket closes the socket at once, and that attempt never starts a call.
+- **The ticket alone does not open a call.** Within 5 seconds of the socket opening, the app's first message must be `{ "type": "auth", "credential": "<same credential as section 5.1>", "appCheck": "<a new limited-use App Check token>" }`. The server checks both exactly as in sections 5.1 and 5.2, and the caller id and app id must equal the ones the ticket was made for. Only then is the ticket consumed and the call started. So someone who copies a ticket from a log cannot use it without also holding that person's credential and a fresh App Check token from our app.
+- **The ticket is kept out of logs anyway.** Cloud Run writes every request's full address to its request log, so the deploy adds a Cloud Logging exclusion that drops request-log entries for `/v1/call/ws` from every log sink, and our own code and any proxy in front of it write the path without its query. The deploy check (section 10) opens a socket with a marked test ticket, including a failed upgrade, and confirms the marker appears in no log.
+- **Single use, 60 seconds, stored only as a SHA-256 hash.** It is consumed in the same Firestore transaction that checks it. An expired, used, unknown or malformed ticket, or a missing or wrong first message, closes the socket at once, and that attempt never starts a call.
 
 ---
 
@@ -145,7 +148,7 @@ Anything else, or a mismatch, gets `403 origin_not_allowed`. No wildcards. A req
 | Limit | Value | Compared with Danny's agent |
 | :--- | :--- | :--- |
 | Calls at once, per person (active or being set up) | **1** | tighter |
-| Calls a day, per person | **3** (a tester code may be set higher for Salim's own testing) | tighter |
+| Calls a day, per person | **3**, for every credential with no exceptions (higher numbers only in tests with fakes) | tighter |
 | Calls a day, everyone together | **12** | below the agent's 15 |
 | Calls at once, everyone together **(AI choice)** | **2** | same as the agent's 2 |
 | Call length | `min(420, (minutos + 2) × 60)` seconds, plus 15 seconds for Danny's goodbye, then the server closes the call | same as before |
@@ -155,9 +158,11 @@ Anything else, or a mismatch, gets `403 origin_not_allowed`. No wildcards. A req
 - **Reset:** 00:00 UTC. Refusals return `resetsAt`.
 - **Atomic, in two steps** (Firestore transactions):
   1. **Ticket:** one transaction checks the person's and everyone's counts (including slots being set up) and reserves a slot with a 60-second expiry. Two requests at the same moment can never both pass.
-  2. **Socket opens:** the same kind of transaction turns the reservation into a counted call and an active-call lease. The server renews the lease every 30 seconds; if the server dies, the lease runs out 60 seconds after its last renewal and the slot is freed.
+  2. **Socket opens** (after the first-message check in section 5.4): the same kind of transaction turns the reservation into a counted call and an active-call lease with its own random lease id. The lease lasts 60 seconds and the server renews it every 20 seconds. If the server dies, the lease runs out and the slot is freed.
   - A ticket that is never used, expires, or fails before the call connects releases its slot, so a failed start never costs the learner a call.
-- **Fails closed:** if Firestore cannot be reached, no call starts.
+- **A call never outlives its lease.** The server keeps, for each call, the expiry of its last renewal that Firestore confirmed. If renewals fail (for example Firestore is unreachable but the learner and ElevenLabs are still connected), the server stops all ElevenLabs work for that call and closes the socket 5 seconds **before** that confirmed expiry. So when the slot is freed, the old call is already over, and a new call can never run alongside it.
+- **Only the matching lease is changed.** Renewing and releasing both check the lease id in the same transaction. A late renewal or release from an old call can never extend or free a newer call's lease. M33 tests this with a fake clock and two server instances, one of which loses Firestore mid-call.
+- **Fails closed:** if Firestore cannot be reached, no call starts, and calls already running end by their lease as above.
 - **Last line of defence:** the ElevenLabs key's own credit quota (section 4).
 
 ---
@@ -202,7 +207,7 @@ Headers: `Content-Type: application/json`, `Authorization: Bearer <credential>`,
 }
 ```
 
-`signedUrl` always points at **our** server, never at `api.elevenlabs.io`.
+`signedUrl` always points at **our** server, never at `api.elevenlabs.io`. `expiresAt` is an ISO-8601 UTC string on the wire; the app's token client turns it into `CallToken.expiresAtMs` and refuses the token if it cannot be read.
 
 **Errors** (`Cache-Control: no-store`), body `{ "error": { "code", "message", … } }`:
 
@@ -234,8 +239,9 @@ As already ported in `@coqui/feature-speaking` (M31): a per-person limit says Da
 | A tester code leaks | Revoke that one code. Until then it is held to 1 call at once and 3 a day, and still needs App Check. |
 | A signed-in user's token is stolen | Firebase tokens expire within an hour and can be revoked; App Check and the limits still apply. |
 | An App Check token is copied | It is consumed on first use (section 5.2). |
-| A ticket is copied from a log | Used once, 60 seconds, bound to its caller and app (section 5.4). |
-| A modified or emulated app | Play Integrity and App Attest refuse it. |
+| A ticket is copied from a log | It is kept out of logs, and it opens nothing without the caller's credential and a fresh App Check token in the first message; used once, 60 seconds (section 5.4). |
+| A modified or emulated app | Play Integrity (with the device verdict required) and App Attest make it fail; on the web a low risk score fails. None of these is a guarantee, so the limits still hold (section 5.2). |
+| Firestore drops out mid-call | The call ends before its last confirmed lease expires, so no second call can overlap it (section 6). |
 | Our limits have a bug | The ElevenLabs key's credit quota stops spend. |
 | Two requests race for the last slot | One Firestore transaction decides both. |
 | The server dies mid-call | The lease runs out and the slot frees (section 6). |
@@ -252,7 +258,9 @@ Nothing here runs without Salim's yes.
 3. Salim sets up, himself: Firebase App Check for the iPhone, Android and web apps (and Play Integrity's app signing certificate), and the restricted ElevenLabs key with its credit quota in Secret Manager.
 4. Deploy only with Salim's yes.
 5. The first paid test call only with his yes and the amount, as the pipeline draft sets out.
-6. Checks after deploy: a request with no App Check token gets `401`, an unlisted origin `403`, a 4th call `429`, a reused ticket closes at once, and Danny's agent settings are unchanged.
+6. Checks after deploy: a request with no App Check token gets `401`, an unlisted origin `403`, a 4th call `429`, a reused ticket closes at once, a ticket with a wrong or missing first message closes at once, a marked test ticket (including a failed upgrade) appears in no log, and Danny's agent settings are unchanged.
+
+**No direct agent path in the new app.** Today the TypeScript web call session can still start a session straight from the call's `agentId` when it has no token source (the old Flutter behaviour, ported as-is). M34 must remove that: when `COQUI_CALL_TOKEN_URL` is not set, the app explicitly uses the unavailable call session, with a test that no ElevenLabs agent session starts.
 
 **Turning it off (under 2 minutes):** ship or serve a build without `COQUI_CALL_TOKEN_URL` (Hablar shows the safe "calls are not available" state from M31), and revoke the ElevenLabs key. Danny's agent needs no change either way.
 
@@ -272,6 +280,6 @@ Nothing here runs without Salim's yes.
 
 ## 12. Decision for Salim
 
-**Approve this security design for M33:** phones never use Danny's ElevenLabs agent, and its settings stay exactly as they are; each call needs a sign-in (tester code now, Firebase Auth later) plus Firebase App Check plus a matching origin; limits are 1 at once and 3 a day per person, 12 a day and 2 at once for everyone; and ElevenLabs is reached only by the server, with a restricted key that has its own credit quota.
+**Approve this security design for M33:** phones never use Danny's ElevenLabs agent, and its settings stay exactly as they are; each call needs a sign-in (tester code now, Firebase Auth later) plus Firebase App Check plus a matching origin, checked again when the call socket opens; limits are 1 at once and 3 a day per person with no exceptions, 12 a day and 2 at once for everyone, and a call ends before its lease can lapse; and ElevenLabs is reached only by the server, with a restricted key that has its own credit quota.
 
 Open, for later and not blocking M33 (which uses fakes): the key's credit quota number, and the Firebase App Check setup on the Google Cloud account.
