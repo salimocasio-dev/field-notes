@@ -47,8 +47,11 @@ function schemaDiagnostics(document, error, rule, prefix = []) {
 function audioState(clip) {
   const { recorded, wave } = clip.metadata ?? {};
   if (recorded !== false && (recorded === true || clip.recordedVoice?.trim())) return "recorded";
-  // The Spanish Town source also leaves wave absent on legacy unrecorded A2 entries.
-  return wave === 2 || wave === undefined ? "a2" : "unrecorded";
+  // Legacy Spanish Town A2 entries omit wave, but still identify the pending
+  // recording. A missing or empty clip must never stand in for one.
+  if (clip.metadata && (wave === 2 || wave === undefined)
+    && clip.text?.trim() && clip.speakerId?.trim()) return "a2";
+  return "unrecorded";
 }
 
 function lintAudio(lines, audioClips, entries, questDoc, worldDoc, audioDoc, diagnostics, skipped) {
@@ -74,16 +77,14 @@ function lintAudio(lines, audioClips, entries, questDoc, worldDoc, audioDoc, dia
       continue;
     }
     const state = audioState(clip);
-    if (state === "a2") {
-      skip(questDoc, clipPath, clipId);
-      continue;
-    }
     if (state === "unrecorded") {
       report("audioClipId", "quest.audio.unrecorded", "Town audio entry " + id + " must be recorded.");
       continue;
     }
 
-    if (used.has(clipId)) {
+    if (state === "a2") {
+      skip(questDoc, clipPath, clipId);
+    } else if (used.has(clipId)) {
       report("audioClipId", "quest.audio.reused",
         "Town clip " + id + " is already used at " + used.get(clipId) + ".");
     } else {

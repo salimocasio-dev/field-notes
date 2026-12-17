@@ -163,13 +163,45 @@ test("pending wave 2 and legacy implicit A2 entries are reported and skipped", a
   world.audioClips.push("legacy");
   const audio = audioFixture();
   audio.clips.takeCup.metadata = { wave: 2, recorded: false };
-  audio.clips.legacy = {};
+  audio.clips.legacy = {
+    text: "¡Buenos días! ¿Todo bien en el apartamento?",
+    speakerId: "duena",
+    metadata: { dur: 3.56, tok: 26, cat: "greet" },
+  };
   const result = await lintQuest(fixtures(undefined, world, audio));
   assert.equal(result.exitCode, 0);
   assert.deepEqual(result.diagnostics, []);
   assert.deepEqual(result.skipped.map(location), [
     { file: "fetch-cup.json", line: 35, path: [...npcLine, "audioClipId"], rule: "quest.audio.a2-skip" },
     { file: "audio_manifest.json", line: 20, path: ["clips", "legacy"], rule: "quest.audio.a2-skip" },
+  ]);
+});
+
+test("a referenced empty Town entry fails at the clip ID with no A2 skip", async () => {
+  const audio = audioFixture();
+  audio.clips.takeCup = {};
+  const result = await lintQuest(fixtures(undefined, undefined, audio));
+  assert.equal(result.exitCode, 1);
+  assert.deepEqual(result.diagnostics.map(location), [
+    { file: "fetch-cup.json", line: 35, path: [...npcLine, "audioClipId"], rule: "quest.audio.unrecorded" },
+  ]);
+  assert.deepEqual(result.skipped, []);
+});
+
+test("a pending A2 clip still has to match the NPC line's text and speaker", async () => {
+  const quest = questFixture();
+  const world = manifestFixture();
+  const audio = audioFixture();
+  quest.steps[0].lines[0].audioClipId = world.audioClips[0] = "pending";
+  audio.clips.pending = { ...audio.clips.findKey, metadata: { wave: 2 } };
+  const result = await lintQuest(fixtures(quest, world, audio));
+  assert.equal(result.exitCode, 1);
+  assert.deepEqual(result.diagnostics.map(location), [
+    { file: "fetch-cup.json", line: 34, path: [...npcLine, "text"], rule: "quest.audio.text" },
+    { file: "fetch-cup.json", line: 33, path: [...npcLine, "speakerId"], rule: "quest.audio.speaker" },
+  ]);
+  assert.deepEqual(result.skipped.map(location), [
+    { file: "fetch-cup.json", line: 35, path: [...npcLine, "audioClipId"], rule: "quest.audio.a2-skip" },
   ]);
 });
 
