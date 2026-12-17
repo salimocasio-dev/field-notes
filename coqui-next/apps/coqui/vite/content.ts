@@ -29,6 +29,43 @@ const CONTENT: readonly { readonly folder: string; readonly file: RegExp }[] = [
 const CHECK_AUDIO = /^content\/check\/es\/audio\/[\w-]+\.mp3$/u;
 const CHECK_AUDIO_FOLDER = 'content/check/es/audio';
 
+/** The course's clip recordings: the top-level files of `historia/audio/`, no subfolders. */
+const COURSE_AUDIO = /^historia\/audio\/[\w-]+\.mp3$/u;
+const COURSE_AUDIO_FOLDER = 'historia/audio';
+
+export function isCourseAudioPath(path: string): boolean {
+  return COURSE_AUDIO.test(path);
+}
+
+/** The audio indexes the course reads: the root ones and the optional per-dialect ones. */
+const AUDIO_INDEX = /^historia\/audio\/(?:[^/]+\/)?(?:ready|marcas)\.json$/u;
+
+function indexesIn(root: string): string[] {
+  const found: string[] = [];
+  const folder = join(root, COURSE_AUDIO_FOLDER);
+  if (!existsSync(folder)) return found;
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    const path = `${COURSE_AUDIO_FOLDER}/${entry.name}`;
+    if (entry.isFile()) found.push(path);
+    else if (entry.isDirectory() && !entry.name.startsWith('.')) {
+      for (const inner of readdirSync(join(folder, entry.name), { withFileTypes: true })) {
+        if (inner.isFile()) found.push(`${path}/${inner.name}`);
+      }
+    }
+  }
+  return found.filter((path) => AUDIO_INDEX.test(path));
+}
+
+/**
+ * Every `historia/audio/(<dialect>/)?(ready|marcas).json` the build holds, as repository paths,
+ * sorted: the repository's own and, when there is one, the starter pack's. The app asks for no
+ * other audio index.
+ */
+export function audioIndexPaths(repoRoot: string, starterPack: string | null): readonly string[] {
+  const all = new Set([...indexesIn(repoRoot), ...(starterPack === null ? [] : indexesIn(starterPack))]);
+  return [...all].sort();
+}
+
 export function isCheckAudioPath(path: string): boolean {
   return CHECK_AUDIO.test(path);
 }
@@ -107,7 +144,10 @@ export function contentPlugin({ repoRoot, starterPack }: ContentOptions): Plugin
       next();
       return;
     }
-    if (isContentPath(path) || (starterPack === null && isCheckAudioPath(path))) {
+    if (
+      isContentPath(path) ||
+      (starterPack === null && (isCheckAudioPath(path) || isCourseAudioPath(path)))
+    ) {
       sendFile(response, join(repoRoot, path));
       return;
     }
@@ -133,6 +173,12 @@ export function contentPlugin({ repoRoot, starterPack }: ContentOptions): Plugin
       if (starterPack === null) {
         for (const name of mp3sIn(join(repoRoot, CHECK_AUDIO_FOLDER))) {
           const path = `${CHECK_AUDIO_FOLDER}/${name}`;
+          this.emitFile({ type: 'asset', fileName: path, source: readFileSync(join(repoRoot, path)) });
+        }
+        // The course's clips follow the same rule, the empty ones included.
+        for (const name of mp3sIn(join(repoRoot, COURSE_AUDIO_FOLDER))) {
+          const path = `${COURSE_AUDIO_FOLDER}/${name}`;
+          if (!isCourseAudioPath(path)) continue;
           this.emitFile({ type: 'asset', fileName: path, source: readFileSync(join(repoRoot, path)) });
         }
       }

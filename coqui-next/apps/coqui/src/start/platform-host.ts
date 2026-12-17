@@ -24,7 +24,7 @@ import { createIndexedDbMediaStore } from '../media/store.ts';
 import { createInputBackupFilePicker, createInputFilePicker } from './file-pickers.ts';
 import type { CallSupport, Host, OptionalMediaHost } from './host.ts';
 import type { WindowChannel } from './presence.ts';
-import { fetchingReadExactText, fetchingReadText } from './read-text.ts';
+import { fetchingReadExactText, fetchingReadText, holdingReadText } from './read-text.ts';
 import { createPackStageFactory } from './town-stage.ts';
 
 function appInfoOf(native: boolean, callsAllowed: boolean): AppInfo {
@@ -113,7 +113,7 @@ export function createPlatformHost(): Host {
       if (web) window.open(url, '_blank', 'noopener,noreferrer');
       return Promise.resolve(web);
     },
-    readText: fetchingReadText(base),
+    readText: holdingReadText(fetchingReadText(base), __COQUI_AUDIO_INDEXES__),
     readExactText: fetchingReadExactText(base),
     // Without the starter pack there is no model to ask for: the stage draws plain shapes.
     createStageFactory: (pack, installedModels) =>

@@ -2,6 +2,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { Writable } from 'node:stream';
 
 import { PCM_CAPTURE_WORKLET_ASSET, PCM_CAPTURE_WORKLET_GIT_BLOB } from '@coqui/platform';
 import type { Plugin, UserConfig } from 'vite';
@@ -9,11 +10,13 @@ import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
 import config from '../vite.config.ts';
 import {
+  audioIndexPaths,
   contentFiles,
   contentPlugin,
   checkRecordingPaths,
   hasPipelineNotices,
   isCheckAudioPath,
+  isCourseAudioPath,
   isContentPath,
 } from '../vite/content.ts';
 import {
@@ -269,5 +272,102 @@ describe('the image policy', () => {
   it('has no wildcard host in either', () => {
     expect(pagePolicy).not.toContain('*');
     expect(DEV_CSP).not.toContain('*');
+  });
+});
+
+describe('the course recordings in a build', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'coqui-course-audio-'));
+  afterAll(() => {
+    rmSync(temp, { recursive: true, force: true });
+  });
+  type Generate = (this: { emitFile: (file: { fileName: string }) => void }) => void;
+  const emittedBy = (starterPack: string | null): string[] => {
+    const files: string[] = [];
+    const plugin = contentPlugin({ repoRoot, starterPack });
+    (plugin.generateBundle as unknown as Generate).call({ emitFile: (file) => files.push(file.fileName) });
+    return files;
+  };
+  /** Runs the dev middleware on a request; what it sent, or that it passed the request on. */
+  const serve = async (starterPack: string | null, url: string) => {
+    const plugin = contentPlugin({ repoRoot, starterPack });
+    let middleware: ((request: unknown, response: unknown, next: () => void) => void) | undefined;
+    (plugin.configureServer as unknown as (server: unknown) => void)({
+      middlewares: { use: (fn: typeof middleware) => (middleware = fn) },
+    });
+    const chunks: Buffer[] = [];
+    const response = Object.assign(
+      new Writable({
+        write(chunk: Buffer, _encoding, done) {
+          chunks.push(chunk);
+          done();
+        },
+      }),
+      { statusCode: 0, setHeader: () => undefined },
+    );
+    return new Promise<{ passed: boolean; status: number; type: string; body: string }>((done) => {
+      let type = '';
+      response.setHeader = ((name: string, value: string) => {
+        if (name === 'Content-Type') type = value;
+      }) as never;
+      const finish = (passed: boolean) =>
+        done({ passed, status: response.statusCode, type, body: Buffer.concat(chunks).toString() });
+      response.on('finish', () => finish(false));
+      middleware?.({ url }, response, () => finish(true));
+    });
+  };
+
+  it('are the top-level mp3s of historia/audio only', () => {
+    expect(isCourseAudioPath('historia/audio/es_la_sala.mp3')).toBe(true);
+    for (const bad of [
+      'historia/audio/../x.mp3',
+      'historia/audio/sub/x.mp3',
+      'historia/audio/es/ready.json',
+      'historia/audio/a.wav',
+      'content/check/es/audio/a.mp3',
+    ]) {
+      expect(isCourseAudioPath(bad), bad).toBe(false);
+    }
+  });
+
+  it('are emitted, the empty ones included, with no starter pack, and not with one', () => {
+    const clips = emittedBy(null).filter(isCourseAudioPath);
+    expect(clips.length).toBeGreaterThan(1000);
+    expect(clips).toContain('historia/audio/es_la_sala.mp3');
+    expect(emittedBy(temp).filter(isCourseAudioPath)).toEqual([]);
+    expect(emittedBy(temp)).toEqual(contentFiles(repoRoot));
+  });
+
+  it('are served from the repository with no starter pack', async () => {
+    const sent = await serve(null, '/historia/audio/es_la_sala.mp3?v=1');
+    expect(sent.passed).toBe(false);
+    expect(sent.status).toBe(200);
+    expect(sent.type).toBe('audio/mpeg');
+  });
+
+  it('are served from the pack when there is one, else 404, and never outside the folder', async () => {
+    mkdirSync(join(temp, 'historia/audio'), { recursive: true });
+    writeFileSync(join(temp, 'historia/audio/only_in_pack.mp3'), 'x');
+    const packed = await serve(temp, '/historia/audio/only_in_pack.mp3');
+    expect([packed.status, packed.body]).toEqual([200, 'x']);
+    // Not in the pack: a 404, not the repository's file.
+    const missing = await serve(temp, '/historia/audio/es_la_sala.mp3');
+    expect([missing.passed, missing.status]).toEqual([false, 404]);
+    // A dot part is never read at all: the request passes on.
+    expect((await serve(null, '/historia/audio/../x.mp3')).passed).toBe(true);
+    // A subfolder is not a course clip: 404, and no file is sent.
+    const sub = await serve(null, '/historia/audio/sub/x.mp3');
+    expect([sub.passed, sub.status]).toEqual([false, 404]);
+  });
+
+  it('list the audio indexes the build holds, the starter pack’s too', () => {
+    expect(audioIndexPaths(repoRoot, null)).toEqual(['historia/audio/marcas.json', 'historia/audio/ready.json']);
+    mkdirSync(join(temp, 'historia/audio/es'), { recursive: true });
+    writeFileSync(join(temp, 'historia/audio/es/ready.json'), '{}');
+    writeFileSync(join(temp, 'historia/audio/es/other.json'), '{}');
+    expect(audioIndexPaths(repoRoot, temp)).toEqual([
+      'historia/audio/es/ready.json',
+      'historia/audio/marcas.json',
+      'historia/audio/ready.json',
+    ]);
   });
 });
