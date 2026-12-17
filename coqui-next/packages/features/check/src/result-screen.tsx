@@ -75,7 +75,7 @@ function SkillRow({ skill, result, outcome, retakeSession }: {
           <p className={tx('primarySmall')}>{name}</p>
           <p className={tx('bodySmall', 'check-label-text')}>{copy.pointsOfMax(result.points)}</p>
         </div>
-        {improved && outcome.previous !== null ? (
+        {improved ?  (
           <span className={tx('labelStrong', 'check-up-from')}>{copy.upFrom(levelName(outcome.previous.level))}</span>
         ) : null}
       </div>

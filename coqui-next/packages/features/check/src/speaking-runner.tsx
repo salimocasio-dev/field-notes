@@ -284,7 +284,7 @@ export function ExamPreparation({ ctx }: { readonly ctx: PaperContext }) {
             {asksForCard(task) && card === undefined ? (
               <div className="check-pills">
                 {task.passages.map((entry, i) => (
-                  <button key={entry.id} type="button" className={tx('button', 'check-chip-btn')} aria-label={`${entry.title ?? copy.promptChoiceLabel(i + 1)}`}
+                  <button key={entry.id} type="button" className={tx('button', 'check-chip-btn')} aria-label={entry.title ?? copy.promptChoiceLabel(i + 1)}
                     onClick={() => { ctx.change({ choices: { ...state.choices, [task.id]: entry.id }, options: { ...state.options, [task.id]: [] } }); }}>
                     <CourseText as="span" course={language} type="button">{entry.title ?? copy.promptChoiceLabel(i + 1)}</CourseText>
                   </button>

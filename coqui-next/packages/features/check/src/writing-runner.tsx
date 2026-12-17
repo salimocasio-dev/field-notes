@@ -193,7 +193,7 @@ export function WritingRunner({ task, ctx }: { readonly task: CheckTask; readonl
               ) : undefined} />
             )}
             {exam ? null : <p className={tx('bodySmall', 'check-label-text')}>{copy.yourAnswerIn(language.englishName)}</p>}
-            {exam ? null : items.map((item) => <Editor key={item.id} item={item} task={task} ctx={ctx} fields={fields} short={exam && isExamFormField(item)} />)}
+            {exam ? null : items.map((item) => <Editor key={item.id} item={item} task={task} ctx={ctx} fields={fields} short={false} />)}
           </>
         )}
       </ScrollFooterLayout>
