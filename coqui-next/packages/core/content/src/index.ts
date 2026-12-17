@@ -8,3 +8,8 @@ export {
 } from './split-story';
 export { StageExamLoader, type LoadedStageExam, type StageExamClip } from './stage-exam';
 export { TownPackLoader, type LoadedTownPack, type TownAudioEntry, type TownAudioReport } from './town-pack';
+export {
+  compileAndCheckInk, createInkStory, generateInkWorldExternals,
+  type InkCheckInput, type InkCheckResult, type InkChoiceStep, type InkCoverage, type InkDiagnostic,
+  type InkExplorationLimits, type InkLocation, type InkWorldHost, type ValidatedInkJson,
+} from './ink';
