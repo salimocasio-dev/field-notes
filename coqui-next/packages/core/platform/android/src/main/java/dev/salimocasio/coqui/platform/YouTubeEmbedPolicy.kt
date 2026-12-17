@@ -84,9 +84,10 @@ internal object YouTubeEmbedPolicy {
      * The page native writes: a black full-size iframe on the embed, and a script that talks to the
      * YouTube iframe API. It has no way to call native code; native polls `snapshot()`.
      */
+    // The generation goes in first: the URL is inserted last, so text in it is never rewritten.
     fun hostPage(embedUrl: String, generation: Int): String = HOST_PAGE
-        .replace("__EMBED_URL__", escapeAttribute(embedUrl))
         .replace("__GEN__", generation.toString())
+        .replace("__EMBED_URL__", escapeAttribute(embedUrl))
 
     /**
      * The embed URL native loads, built from settings it trusts: never the query JavaScript sent.

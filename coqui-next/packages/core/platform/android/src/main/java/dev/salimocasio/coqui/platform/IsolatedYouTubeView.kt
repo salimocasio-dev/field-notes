@@ -144,11 +144,17 @@ internal class IsolatedYouTubeView(
             return
         }
         val pending = PendingTime(done)
+        val requestGen = generation
         pendingTimes.add(pending)
         main.postDelayed(pending.timeout, YouTubeEmbedPolicy.TIME_TIMEOUT_MS)
         webView.evaluateJavascript(
             "window.coquiYT&&window.coquiYT.gen===$generation?window.coquiYT.time():null",
         ) { raw ->
+            // A read of an older load, or of a view that is gone, never touches the cached time.
+            if (pending.isSettled || destroyed || requestGen != generation) {
+                pending.settle(lastTime)
+                return@evaluateJavascript
+            }
             val seconds = raw?.toDoubleOrNull()
             if (seconds != null && seconds.isFinite() && seconds >= 0) lastTime = seconds
             pending.settle(lastTime)
@@ -173,6 +179,7 @@ internal class IsolatedYouTubeView(
 
     private inner class PendingTime(private val done: (Double) -> Unit) {
         private var settled = false
+        val isSettled get() = settled
         val timeout = Runnable { settle(lastTime) }
 
         fun settle(seconds: Double) {
@@ -188,6 +195,8 @@ internal class IsolatedYouTubeView(
         generation += 1
         scriptReady = false
         lastTime = 0.0
+        // A read made on the old page is answered with the new video's time.
+        pendingTimes.toList().forEach { it.settle(0.0) }
         val embedUrl = YouTubeEmbedPolicy.buildEmbedUrl(embedHost, videoId, captionLanguage, appOrigin, autoPlayNow)
         webView.loadDataWithBaseURL(
             "$appOrigin/", YouTubeEmbedPolicy.hostPage(embedUrl, generation), "text/html", "utf-8", null,

@@ -84,9 +84,10 @@ enum YouTubeEmbedPolicy {
     /// The page native writes: a black full-size iframe on the embed, and a script that talks to the
     /// YouTube iframe API. It has no way to call native code; native polls `snapshot()`.
     static func hostPage(embedUrl: String, generation: Int) -> String {
+        // The generation goes in first: the URL is inserted last, so text in it is never rewritten.
         hostPageTemplate
-            .replacingOccurrences(of: "__EMBED_URL__", with: escapeAttribute(embedUrl))
             .replacingOccurrences(of: "__GEN__", with: String(generation))
+            .replacingOccurrences(of: "__EMBED_URL__", with: escapeAttribute(embedUrl))
     }
 
     /// The embed URL native loads, built from settings it trusts: never the query JavaScript sent.

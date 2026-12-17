@@ -138,15 +138,26 @@ final class IsolatedYouTubeView: NSObject, WKNavigationDelegate, WKUIDelegate {
             return
         }
         let pending = PendingTime(done: done)
+        let requestGen = generation
         pendingTimes.append(pending)
-        let timeout = DispatchWorkItem { [self] in settle(pending, lastTime) }
+        // Weak, so nothing holds the player or the call once it has settled.
+        let timeout = DispatchWorkItem { [weak self, weak pending] in
+            guard let self = self, let pending = pending else { return }
+            self.settle(pending, self.lastTime)
+        }
         pending.timeout = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + YouTubeEmbedPolicy.timeTimeout, execute: timeout)
         webView.evaluateJavaScript(
-            "window.coquiYT && window.coquiYT.gen === \(generation) ? window.coquiYT.time() : null"
-        ) { [self] result, _ in
-            if let seconds = number(result), seconds >= 0 { lastTime = seconds }
-            settle(pending, lastTime)
+            "window.coquiYT && window.coquiYT.gen === \(requestGen) ? window.coquiYT.time() : null"
+        ) { [weak self, weak pending] result, _ in
+            guard let self = self, let pending = pending else { return }
+            // A read of an older load, or of a view that is gone, never touches the cached time.
+            if pending.settled || self.destroyed || requestGen != self.generation {
+                self.settle(pending, self.lastTime)
+                return
+            }
+            if let seconds = self.number(result), seconds >= 0 { self.lastTime = seconds }
+            self.settle(pending, self.lastTime)
         }
     }
 
@@ -154,6 +165,7 @@ final class IsolatedYouTubeView: NSObject, WKNavigationDelegate, WKUIDelegate {
         if pending.settled { return }
         pending.settled = true
         pending.timeout?.cancel()
+        pending.timeout = nil
         pendingTimes.removeAll { $0 === pending }
         pending.done(seconds)
     }
@@ -165,7 +177,7 @@ final class IsolatedYouTubeView: NSObject, WKNavigationDelegate, WKUIDelegate {
         destroyed = true
         timer?.invalidate()
         timer = nil
-        pendingTimes.forEach { settle($0, lastTime) }
+        Array(pendingTimes).forEach { settle($0, lastTime) }
         webView.navigationDelegate = nil
         webView.uiDelegate = nil
         webView.stopLoading()
@@ -178,6 +190,8 @@ final class IsolatedYouTubeView: NSObject, WKNavigationDelegate, WKUIDelegate {
         generation += 1
         scriptReady = false
         lastTime = 0
+        // A read made on the old page is answered with the new video's time.
+        Array(pendingTimes).forEach { settle($0, 0) }
         expectOwnLoad = true
         let embedUrl = YouTubeEmbedPolicy.buildEmbedUrl(
             host: embedHost, videoId: videoId, captionLanguage: captionLanguage, appOrigin: appOrigin,
