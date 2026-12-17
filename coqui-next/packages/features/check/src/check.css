@@ -1,8 +1,6 @@
 /* The check screens: the Noche ground with one 720 wide column, as the Flutter frame. Colours are tokens only. */
 .check-root {
   /* The one next-action accent of a screen, named once so the rules below can share it. */
-  --check-next: var(--noche-next);
-  --check-on-next: var(--noche-on-accent);
 }
 
 .check-screen {
@@ -30,7 +28,7 @@
   margin: 0;
 }
 .check-label-text { color: var(--noche-label); }
-.check-next-text { color: var(--check-next); }
+.check-next-text { color: var(--noche-listening); }
 .check-gap-12 { margin-block-start: 12px; }
 .check-gap-14 { margin-block-start: 8px; }
 .check-gap-24 { margin-block-start: 24px; }
@@ -134,7 +132,7 @@
   border: 1px solid var(--noche-line);
   border-radius: 24px;
 }
-.check-card--highlight { border: 2px solid var(--check-next); }
+.check-card--highlight { border: 2px solid var(--noche-listening); }
 .check-section-label { color: var(--noche-label); letter-spacing: 0.08em; }
 
 .check-lesson-card {
@@ -176,7 +174,7 @@
   border-radius: 24px;
   cursor: pointer;
 }
-.check-skill-card[data-highlight="true"] { border: 2px solid var(--check-next); }
+.check-skill-card[data-highlight="true"] { border: 2px solid var(--noche-listening); }
 .check-disc {
   display: inline-flex;
   align-items: center;
@@ -203,7 +201,7 @@
   background: var(--noche-chip);
 }
 .check-badge[data-tone="quiet"] { background: var(--noche-line); }
-.check-badge[data-tone="next"] { background: var(--check-next); color: var(--check-on-next); }
+.check-badge[data-tone="next"] { background: var(--noche-listening); color: var(--noche-on-accent); }
 .check-badge--large { min-inline-size: 48px; padding: 6px 12px; }
 
 /* Results */
@@ -221,8 +219,8 @@
 .check-up-from { padding: 4px 10px; border-radius: 12px; background: var(--noche-chip); color: var(--noche-text); }
 .check-scale { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; block-size: 8px; }
 .check-scale > span { border-radius: 4px; background: var(--noche-chip); }
-.check-scale > span[data-band="passed"] { background: var(--check-next); }
-.check-scale > span[data-band="current"] { background: var(--check-next); }
+.check-scale > span[data-band="passed"] { background: var(--noche-listening); }
+.check-scale > span[data-band="current"] { background: var(--noche-listening); }
 .check-scale--dot { margin-block: 4px; }
 .check-scale--dot > i {
   position: absolute;
@@ -270,7 +268,7 @@
 }
 .check-pill:disabled { opacity: 0.4; cursor: default; }
 .check-pill-pair .check-pill { flex: 1; }
-.check-pill--next { background: var(--check-next); color: var(--check-on-next); }
+.check-pill--next { background: var(--noche-next); color: var(--noche-on-accent); }
 .check-pill--icon { padding-inline: 14px; }
 .check-dock {
   display: flex;
@@ -458,7 +456,7 @@
   color: var(--noche-text);
   background: var(--noche-chip);
 }
-.check-chip[data-open="true"] { background: var(--check-next); color: var(--check-on-next); }
+.check-chip[data-open="true"] { background: var(--noche-listening); color: var(--noche-on-accent); }
 .check-paper-row { display: flex; align-items: center; gap: 12px; padding-block: 6px; }
 .check-paper-row__text { display: flex; flex-direction: column; flex: 1; min-inline-size: 0; }
 .check-paper-row__time { display: flex; flex-direction: column; align-items: flex-end; }
@@ -507,7 +505,7 @@
 
 /* The dock buttons of a level runner: outlined, and the last one filled */
 .check-dock__footer .check-pill { background: var(--noche-ground); border: 1px solid var(--noche-line); }
-.check-dock__footer .check-pill--next { background: var(--check-next); border: 0; color: var(--check-on-next); }
+.check-dock__footer .check-pill--next { background: var(--noche-next); border: 0; color: var(--noche-on-accent); }
 .check-dock__footer .check-pill--icon { inline-size: var(--noche-size-touch); padding-inline: 0; }
 
 /* Writing dock */

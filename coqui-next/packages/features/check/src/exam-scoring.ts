@@ -5,6 +5,9 @@ import { asksForCard, clamp01, copiedPrompt, countCheckWords, normalizedWords, o
 import { objectivePoints } from './objective.ts';
 import { examPaper, type ExamPaperSession, type ExamSession } from './exam-session.ts';
 
+/** Points a group of two papers needs to pass the stage exam. */
+export const examPassLine = 30;
+
 export function examPassed(result: StageExamResult): boolean {
   return result.reading.points + result.writing.points >= result.groupPassThreshold &&
     result.listening.points + result.speaking.points >= result.groupPassThreshold;
@@ -106,7 +109,7 @@ export function buildStageExamResult(test: StageExamTest, session: ExamSession, 
     return { skill, points, maxPoints: paper.maxPoints };
   };
   return {
-    stage: test.stage, testId: test.id, completedAtMs, groupPassThreshold: 30,
+    stage: test.stage, testId: test.id, completedAtMs, groupPassThreshold: examPassLine,
     reading: result('reading'), listening: result('listening'),
     writing: result('writing'), speaking: result('speaking'),
   };

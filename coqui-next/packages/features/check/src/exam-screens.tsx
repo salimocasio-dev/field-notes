@@ -3,12 +3,14 @@ import type { CheckSkill, StageExamResult } from '@coqui/progress';
 import { useState } from 'react';
 import { CheckHeader, CheckPage, PinnedFooter, PinnedLinkFooter, PinnedPrimaryFooter, QuietLink, ScrollFooterLayout } from './chrome.tsx';
 import { Card, Chevron, Icon, Outline, Primary, SectionLabel, tx } from './components.tsx';
-import { examPassed } from './exam-scoring.ts';
+import { examPassLine, examPassed } from './exam-scoring.ts';
 import { examPaper, type ExamSession } from './exam-session.ts';
 import { skillIcon } from './icons.ts';
 import { skills, type CheckPaper, type StageExamTest } from './models.ts';
 import { paperQuestionCount } from './objective.ts';
 import { copy, examCopy, nextStageCode, skillNames } from './wording.ts';
+
+const paperOrder: readonly CheckSkill[] = ['reading', 'listening', 'writing', 'speaking'];
 
 function code(stage: string): string {
   return stage.toUpperCase();
@@ -66,7 +68,7 @@ export function ExamEntrance({ test, session, latest, days, resumed, next, stora
   const nextLife = examCopy.lifeLine(stage, true);
   const groups: readonly (readonly [CheckSkill, CheckSkill])[] = [['reading', 'writing'], ['listening', 'speaking']];
   const papers = skills.map((skill) => test.papers.find((paper) => paper.skill === skill)).flatMap((paper) => paper ?? []);
-  const line = latest?.groupPassThreshold ?? 30;
+  const line = latest?.groupPassThreshold ?? examPassLine;
   const groupMax = (pair: readonly CheckSkill[]) => pair.reduce((sum, skill) => sum + (papers.find((paper) => paper.skill === skill)?.maxPoints ?? 0), 0);
   const primaryLabel = days > 0 || passed ? examCopy.notOpenYet
     : next === undefined ? examCopy.notOpenYet
@@ -178,12 +180,12 @@ export function ExamResultScreen({ result, navigator, onBackToExam, retakeAtMs, 
   const stage = code(result.stage);
   const after = nextStageCode(result.stage);
   const groups: readonly (readonly [CheckSkill, CheckSkill])[] = [['reading', 'writing'], ['listening', 'speaking']];
-  const startNext = () => { navigator.go({ type: 'tabRoute', tab: 'map' }); };
+  const startNext = () => { navigator.go({ type: 'tabRoute', tab: 'town' }); };
 
   if (!passed) {
     const short = groups.flatMap((pair, index) => sumPoints(result, [pair[0], pair[1]]).points < result.groupPassThreshold ? [{ pair, index }] : []);
     const practise = short.flatMap(({ pair }) => pair.map((skill) => result[skill]))
-      .filter((paper) => paper.points < result.groupPassThreshold / 2).sort((x, y) => x.points - y.points);
+      .filter((paper) => paper.points < result.groupPassThreshold / 2).sort((x, y) => x.points - y.points || paperOrder.indexOf(x.skill) - paperOrder.indexOf(y.skill));
     const route = (skill: CheckSkill) => skill === 'reading' || skill === 'listening' ? { type: 'tabRoute', tab: 'library' } as const
       : skill === 'speaking' ? { type: 'tabRoute', tab: 'speak' } as const : { type: 'reviewRoute', practice: false } as const;
     const passedGroup = groups.map((pair, index) => ({ pair, index })).find(({ pair }) => !short.some((entry) => entry.index === groups.indexOf(pair)));

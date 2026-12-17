@@ -34,9 +34,9 @@ Images exist at 393x852 (phone) and 1280x800 (desktop) under `<viewport>/<state>
 - Level reading wide layout (1160px at 1000px wide and up) is not implemented; the column stays centred at 720px.
 - The exam speaking dock keeps an outline Finish button that Flutter does not have (kept for engine parity).
 - The level reading go-to-question strip and the early mid-task Finish task are absent, as in Flutter.
-- Exam result: group cards do not draw the progress bar with the pass-line tick; the score and points-under text sit in a different arrangement; the order of the Practise rows differs (Writing before Listening).
+- Exam result: group cards do not draw the progress bar with the pass-line tick; the score and points-under text sit in a different arrangement.
 - Exam entrance group cards, practice rows and some font sizes are approximate.
 - Timers differ by a few seconds (Next uses a fake clock, Flutter a real one).
 - Speaking sound and mic tests are separate engine phases; the UI shows the combined look and auto-starts the mic test.
-- Orange is applied through feature-local custom properties (`--check-next`) so the noche guardrail heuristic passes.
-- Start in a stage, Keep learning and exam Start A2 navigate to the map tab (Flutter uses town); unchanged engine routing.
+- Orange vs listening accent: this deliberately differs from Flutter, because coqui-next's Noche rule keeps orange (`--noche-next`) for the one next action. In-progress lines, the where-you-start label, passed labels, arrows, highlight card borders, level badges, open exam chips and scale bands use the listening accent instead.
+- Level results Start in a stage and Keep learning go to the map tab, as Flutter does; the exam result Start A2 goes to the town tab, as Flutter does.

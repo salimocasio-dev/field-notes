@@ -337,6 +337,21 @@ test('runs a DELE sitting in paper order, shows the picture example, and persist
   expect(screen.getByText(examCopy.retakeIn(7))).toBeTruthy();
   expect(hosted.progress.stageExamResults).toHaveLength(1);
   expect(hosted.progress.a1Done).toBe(false);
+  // Practise rows: fewest points first, ties in paper order, each opening its own place.
+  const rows = screen.getAllByRole('button', { name: /^(Reading|Listening|Writing|Speaking): [\d.]+ of \d+$/u });
+  const points = rows.map((row) => Number(/: ([\d.]+) of/u.exec(row.getAttribute('aria-label') ?? '')?.[1]));
+  expect(points).toEqual([...points].sort((a, b) => a - b));
+  const order = ['Reading', 'Listening', 'Writing', 'Speaking'];
+  const names = rows.map((row) => order.indexOf((row.getAttribute('aria-label') ?? '').split(':')[0] ?? ''));
+  names.forEach((rank, i) => { if (i > 0 && points[i] === points[i - 1]) expect(rank).toBeGreaterThan(names[i - 1] ?? -1); });
+  const routes: Record<string, unknown> = {
+    Reading: { type: 'tabRoute', tab: 'library' }, Listening: { type: 'tabRoute', tab: 'library' },
+    Writing: { type: 'reviewRoute', practice: false }, Speaking: { type: 'tabRoute', tab: 'speak' },
+  };
+  for (const row of rows) {
+    fireEvent.click(row);
+    expect(hosted.navigator.go).toHaveBeenCalledWith(routes[(row.getAttribute('aria-label') ?? '').split(':')[0] ?? '']);
+  }
 });
 
 test('resumes the last speaking answer in a real DELE sitting and opens A2 on a pass', async () => {
@@ -373,7 +388,7 @@ test('resumes the last speaking answer in a real DELE sitting and opens A2 on a 
   expect(hosted.progress.cefrLevel).toBe('A2');
   expect(hosted.progress.stageExamResults).toHaveLength(1);
   press(examCopy.startStage('A2'));
-  expect(hosted.navigator.go).toHaveBeenCalledWith({ type: 'tabRoute', tab: 'map' });
+  expect(hosted.navigator.go).toHaveBeenCalledWith({ type: 'tabRoute', tab: 'town' });
 });
 
 
