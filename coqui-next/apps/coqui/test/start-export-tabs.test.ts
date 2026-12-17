@@ -232,3 +232,62 @@ describe('a backup made in a tab whose saves were refused after another tab save
     expect(minutesOf(a, exported)).toBe(70);
   });
 });
+
+describe('a backup made in a tab whose saves were refused after another tab deleted the records', () => {
+  /**
+   * A saved the shared record and the Town save once, so it knows them; B has opened. Then A's
+   * writes of those two records are refused (only those: its word record stays clean, so nothing
+   * of A writes after the deletion), and A's storage event stays queued.
+   */
+  async function refusedThenDeleted() {
+    const browser = seeded();
+    const a = await openTab(browser);
+    words(a).addMinutes(10);
+    await a.flush();
+    const b = await openTab(browser);
+    await b.flush();
+    const before = await a.extras.progressBackup.makeFile();
+    const original = browser.memory.setItem.bind(browser.memory);
+    const refuse = vi.spyOn(browser.memory, 'setItem').mockImplementation((key, value) => {
+      if (key === SHARED_PROGRESS_KEY || key === saveKey) {
+        throw new DOMException('full', 'QuotaExceededError');
+      }
+      original(key, value);
+    });
+    words(a).addMinutes(43);
+    a.engine.dispatch({ type: 'setQuietMode', enabled: true });
+    await a.flush();
+    refuse.mockRestore();
+    return { browser, a, b, before };
+  }
+
+  const holdsNothingOfA = (a: CoquiRun, file: string) => {
+    const keys = keysOf(file);
+    expect(keys[SHARED_PROGRESS_KEY]).toBeUndefined();
+    expect(keys[saveKey]).toBeUndefined();
+    expect(minutesOf(a, file)).toBe(0);
+  };
+
+  // This one holds nothing of A before the fix too: A's export first flushes its words, finds that
+  // they were deleted, and that retires its run. It stays as the plain case of the same promise.
+  it('holds nothing of A after the other tab started over', async () => {
+    const { browser, a, b } = await refusedThenDeleted();
+    expect(browser.memory.getItem(SHARED_PROGRESS_KEY)).not.toBeNull();
+    await b.extras.progressBackup.eraseAll();
+    expect(browser.memory.getItem(SHARED_PROGRESS_KEY)).toBeNull();
+    const exported = await a.extras.progressBackup.makeFile();
+    holdsNothingOfA(a, exported);
+  });
+
+  it('holds nothing of A after the other tab restored a file without those records', async () => {
+    const { browser, a, b, before } = await refusedThenDeleted();
+    // A file of this same learner's words, with no shared record and no Town save.
+    const parsed = JSON.parse(before) as { keys: Record<string, string> };
+    delete parsed.keys[SHARED_PROGRESS_KEY];
+    delete parsed.keys[saveKey];
+    await b.extras.progressBackup.restore(JSON.stringify(parsed));
+    expect(browser.memory.getItem(SHARED_PROGRESS_KEY)).toBeNull();
+    const exported = await a.extras.progressBackup.makeFile();
+    holdsNothingOfA(a, exported);
+  });
+});

@@ -133,3 +133,31 @@ describe('the gate remembers what the storage has not confirmed', () => {
     expect(gate.unsaved().size).toBe(0);
   });
 });
+
+describe('a key another tab has deleted', () => {
+  it('is overtaken, so an old unsaved record of this run is not laid over it', async () => {
+    const values = new Map<string, string>([['a', 'old']]);
+    const store: SpaceOfStorage = {
+      prefix: 'coqui.',
+      read: (key) => values.get(key) ?? null,
+      keys: () => [...values.keys()],
+      write: () => Promise.reject(new Error('refused')),
+      delete: () => Promise.resolve(),
+    };
+    const gate = createWriteGate({ sharedWithOtherTabs: true, onStale: () => undefined });
+    const wrapped = gate.wrap(store);
+    expect(wrapped.read('a')).toBe('old');
+    await wrapped.write('a', 'new').catch(() => undefined);
+    await tick();
+    expect(gate.unsaved()).toEqual(new Map([['coqui.a', 'new']]));
+    // Another tab deletes the record: start over, or a restore of a file that does not hold it.
+    values.delete('a');
+    expect(gate.overtaken('coqui.a')).toBe(true);
+    expect(gate.unsaved().size).toBe(0);
+  });
+
+  it('is not overtaken when this run never read the key through the gate', () => {
+    const gate = createWriteGate({ sharedWithOtherTabs: true, onStale: () => undefined });
+    expect(gate.overtaken('coqui.never')).toBe(false);
+  });
+});

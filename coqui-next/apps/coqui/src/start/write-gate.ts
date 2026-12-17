@@ -79,10 +79,13 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
   const asked = new Map<string, string | null>();
   // Per storage key, how to read what is stored now.
   const readers = new Map<string, () => string | null>();
-  const overtaken = (key: string): boolean =>
-    sharedWithOtherTabs &&
-    known.has(key) &&
-    known.get(key) !== (readers.get(key)?.() ?? known.get(key));
+  // No reader: this run never touched the key. Otherwise the value as read counts, null included:
+  // another tab deleted the record (a start over, or a restore of a file without it).
+  const overtaken = (key: string): boolean => {
+    if (!sharedWithOtherTabs || !known.has(key)) return false;
+    const read = readers.get(key);
+    return read !== undefined && known.get(key) !== read();
+  };
 
   const release = (): void => {
     const writes = held;
