@@ -1,0 +1,14 @@
+{
+  "name": "@coqui/acceptance",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run test/backup.test.ts && node --test --test-concurrency=1 test/browser.test.ts test/native.test.ts",
+    "test:strict": "node test/browser.test.ts --strict",
+    "test:roundtrip": "node test/roundtrip.ts",
+    "test:native": "node test/native-build.ts",
+    "test:starter": "node test/browser.test.ts --starter"
+  }
+}
