@@ -2,6 +2,10 @@ import { createHash } from 'node:crypto';
 import { readdir, stat } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import {
+  RepasoData, repasoDataOf, supportsRepasoCatalog, supportsWordPictureCatalog,
+  WORD_PICTURE_INDEX_PATH, WordPictureIndex, wordPictureIndexOf,
+} from '@coqui/contracts';
+import {
   ContentCatalog, OfflineDictionary, recordedTownLine, SPANISH_DICTIONARY_NOTICE_PATH,
   SPANISH_DICTIONARY_PATH, SplitStoryLoader, StageExamLoader, TownPackLoader,
 } from '../src/index';
@@ -45,8 +49,23 @@ describe('canonical course files', () => {
     expect(catalog.pairs.length).toBeGreaterThan(120);
     expect(catalog.meta('la-lluvia')?.title).toBe('La lluvia');
     expect(catalog.callFor('casa')).toEqual(catalog.callsFor('casa')[0]);
-    expect(catalog.repaso?.['v']).toBe(1);
-    expect(catalog.wordPictureIndex?.['palabras']).toBeInstanceOf(Array);
+    const { repaso, wordPictureIndex } = catalog;
+    expect(supportsRepasoCatalog(catalog)).toBe(true);
+    expect(supportsWordPictureCatalog(catalog)).toBe(true);
+    expect(repaso).toBeInstanceOf(RepasoData);
+    expect(repaso?.sentences).toHaveLength(632);
+    expect(repaso?.words).toHaveLength(167);
+    expect(repaso?.word('casa')).toMatchObject({ meaning: 'house' });
+    expect(wordPictureIndex).toBeInstanceOf(WordPictureIndex);
+    expect(wordPictureIndex.length).toBe(167);
+    expect(wordPictureIndex.entryFor('casa')).toMatchObject({ image: 'word_assets/casa.png' });
+    expect(repasoDataOf(catalog)).toBe(repaso);
+    expect(wordPictureIndexOf(catalog)).toBe(wordPictureIndex);
+    await catalog.load();
+    expect(catalog.repaso).toBe(repaso);
+    expect(catalog.wordPictureIndex).toBe(wordPictureIndex);
+    expect(paths.filter((path) => path === 'historia/datos/repaso.json')).toHaveLength(1);
+    expect(paths.filter((path) => path === `historia/${WORD_PICTURE_INDEX_PATH}`)).toHaveLength(1);
     expect(catalog.clip(catalog.fixedClip('story_your_turn'))?.text).toBeTruthy();
     const [first, second, book, again] = await Promise.all([
       catalog.story('la-lluvia'), catalog.story('la-lluvia'), catalog.book('la-lluvia'), catalog.book('la-lluvia'),
@@ -59,6 +78,38 @@ describe('canonical course files', () => {
     const lines = await catalog.linesWith('lluvia', ['la-lluvia']);
     expect(lines.length).toBeGreaterThan(0);
     for (const line of lines) expect(catalog.clip(line.clipId)?.text).toBe(line.text);
+  });
+
+  it('exposes frozen legacy fields through direct reads and the Review enumeration path', async () => {
+    const catalog = new ContentCatalog(readRepo);
+    await catalog.load();
+    const { repaso, wordPictureIndex } = catalog;
+    if (repaso === null) throw new Error('Canonical Repaso data is missing');
+    for (const [parsed, path, keys] of [
+      [repaso, 'historia/datos/repaso.json', ['v', 'frases', 'palabras']],
+      [wordPictureIndex, `historia/${WORD_PICTURE_INDEX_PATH}`, ['v', 'palabras']],
+    ] as const) {
+      const legacy: Readonly<Record<string, unknown>> = Object.fromEntries(Object.entries(parsed));
+      const source = await repoJson<Readonly<Record<string, unknown>>>(path);
+      for (const key of keys) {
+        const value = legacy[key];
+        expect(value).toEqual(source[key]);
+        expect(Object.getOwnPropertyDescriptor(parsed, key)).toEqual({
+          value, enumerable: true, writable: false, configurable: false,
+        });
+        if (key === 'v') continue;
+        expect(value).toBeInstanceOf(Array);
+        expect(value).toHaveLength(key === 'frases' ? 632 : 167);
+        expect(Object.isFrozen(value)).toBe(true);
+        const first: unknown = Array.isArray(value) ? value[0] : undefined;
+        expect(first).toBeTypeOf('object');
+        expect(Object.isFrozen(first)).toBe(true);
+      }
+    }
+    const sentences = Object.getOwnPropertyDescriptor(repaso, 'frases')?.value as
+      readonly { tokens: readonly unknown[] }[] | undefined;
+    expect(sentences?.[0]?.tokens).toContain('casa');
+    expect(Object.isFrozen(sentences?.[0]?.tokens)).toBe(true);
   });
 
   it('uses the verbatim dictionary and attribution files and preserves exact-form precedence', async () => {

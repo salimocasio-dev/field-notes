@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { supportsRepasoCatalog, supportsWordPictureCatalog, WORD_PICTURE_INDEX_PATH, WordPictureIndex } from '@coqui/contracts';
 import { ContentCatalog, OfflineDictionary, resolveTestedWord, SplitStoryLoader, StageExamLoader } from '../src/index';
 import { memoryReader, repoJson } from './repo';
 
@@ -115,6 +116,61 @@ describe('split story safety and inheritance', () => {
     await Promise.all([catalog.load(), catalog.load()]);
     expect(requests).toBe(2);
     expect(catalog.loaded).toBe(true);
+  });
+});
+
+describe('optional catalog data', () => {
+  const repasoPath = 'historia/datos/repaso.json';
+  const picturesPath = `historia/${WORD_PICTURE_INDEX_PATH}`;
+  const required = {
+    'historia/datos/curso.json': { lugares: [], cuentos: {} },
+    'historia/datos/nivel.json': [],
+    'historia/datos/llamadas.json': {},
+    'historia/datos/fijos.json': { clips: {} },
+    'historia/audio/marcas.json': {},
+  };
+  const valid = {
+    [repasoPath]: { v: 1, frases: [], palabras: [{ w: 'casa', lugar: 'casa' }], extra: true },
+    [picturesPath]: {
+      v: 1, palabras: [{ w: 'casa', lugar: 'casa', picturable: true, img: 'word_assets/casa.png' }], extra: true,
+    },
+  };
+
+  it('provides typed defaults before loading or when both optional files are missing', async () => {
+    const paths: string[] = [];
+    const catalog = new ContentCatalog(memoryReader(required, paths));
+    expect(catalog.repaso).toBeNull();
+    expect(catalog.wordPictureIndex).toBe(WordPictureIndex.empty);
+    expect(paths).toEqual([]);
+    await catalog.load();
+    expect(catalog.loaded).toBe(true);
+    expect(supportsRepasoCatalog(catalog)).toBe(true);
+    expect(supportsWordPictureCatalog(catalog)).toBe(true);
+    expect(catalog.repaso).toBeNull();
+    expect(catalog.wordPictureIndex).toBe(WordPictureIndex.empty);
+    expect(Object.hasOwn(WordPictureIndex.empty, 'palabras')).toBe(false);
+  });
+
+  describe.each([repasoPath, picturesPath])('fallback for %s', (badPath) => {
+    it.each(['read rejection', 'invalid syntax', 'invalid schema'])('keeps the other file on %s', async (failure) => {
+      const read = memoryReader({ ...required, ...valid });
+      const catalog = new ContentCatalog((path) => {
+        if (path !== badPath) return read(path);
+        if (failure === 'read rejection') return Promise.reject(new Error('File unavailable'));
+        return Promise.resolve(failure === 'invalid syntax' ? '{' : '{"v":1,"frases":[],"palabras":{}}');
+      });
+      await catalog.load();
+      expect(catalog.loaded).toBe(true);
+      if (badPath === repasoPath) {
+        expect(catalog.repaso).toBeNull();
+        expect(catalog.wordPictureIndex.entryFor('casa')?.image).toBe('word_assets/casa.png');
+        expect(Object.hasOwn(catalog.wordPictureIndex, 'extra')).toBe(false);
+      } else {
+        expect(catalog.wordPictureIndex).toBe(WordPictureIndex.empty);
+        expect(catalog.repaso?.word('casa')?.word).toBe('casa');
+        expect(Object.keys(catalog.repaso ?? {})).not.toContain('extra');
+      }
+    });
   });
 });
 

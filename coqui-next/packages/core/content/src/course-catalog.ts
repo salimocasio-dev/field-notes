@@ -1,8 +1,10 @@
 import {
-  normalizeForLanguage, parseBook, parseCallBrief, parseLevelItem, parsePlace, parseReviewPair,
-  parseStoryMeta, SPANISH, type Book, type CallBrief, type CallsCatalog, type ClipInfo, type CourseCatalog,
+  normalizeForLanguage, parseBook, parseCallBrief, parseLevelItem, parsePlace, parseRepasoData,
+  parseReviewPair, parseStoryMeta, parseWordPictureIndex, SPANISH, WORD_PICTURE_INDEX_PATH,
+  WordPictureIndex, type Book, type CallBrief, type CallsCatalog, type ClipInfo, type CourseCatalog,
   type HeardLine, type Language, type LanguageCatalog, type LevelItem, type MinAppCatalog,
-  type Place, type ReviewPair, type StoryMeta, type WordTableCatalog,
+  type Place, type RepasoCatalog, type RepasoData, type ReviewPair, type StoryMeta,
+  type WordPictureCatalog, type WordTableCatalog,
 } from '@coqui/contracts';
 import {
   freezeJson, isObject, isSafeSegment, list, nonempty, object, own, parseLanguage, readJson,
@@ -45,8 +47,8 @@ interface CatalogState {
   readonly written: ReadonlyMap<string, Line>;
   readonly alone: ReadonlyMap<string, Line>;
   readonly audio: CourseAudio;
-  readonly repaso: Fields | null;
-  readonly wordPictureIndex: Fields | null;
+  readonly repaso: RepasoData | null;
+  readonly wordPictureIndex: WordPictureIndex;
 }
 
 function minApp(value: unknown, path: string): number | null {
@@ -134,7 +136,8 @@ function recordings(ready: unknown, marks: unknown, dialect?: string): Map<strin
   return clips;
 }
 
-export class ContentCatalog implements CourseCatalog, LanguageCatalog, MinAppCatalog, CallsCatalog, WordTableCatalog {
+export class ContentCatalog implements CourseCatalog, LanguageCatalog, MinAppCatalog, CallsCatalog,
+  WordTableCatalog, RepasoCatalog, WordPictureCatalog {
   readonly #read: ReadText;
   readonly #split: SplitStoryLoader;
   readonly #stories = new Map<string, Promise<Fields>>();
@@ -158,8 +161,8 @@ export class ContentCatalog implements CourseCatalog, LanguageCatalog, MinAppCat
   get goodbyeWords(): readonly string[] { return this.#state?.goodbye ?? []; }
   get wordTable(): Readonly<Record<string, string>> { return this.#state?.wordTable.words ?? {}; }
   get languageInheritanceChain(): readonly string[] { return this.#state?.wordTable.languageChain ?? []; }
-  get repaso(): Fields | null { return this.#state?.repaso ?? null; }
-  get wordPictureIndex(): Fields | null { return this.#state?.wordPictureIndex ?? null; }
+  get repaso(): RepasoData | null { return this.#state?.repaso ?? null; }
+  get wordPictureIndex(): WordPictureIndex { return this.#state?.wordPictureIndex ?? WordPictureIndex.empty; }
 
   load(): Promise<void> {
     this.#initialization ??= this.#load().catch((error: unknown) => {
@@ -187,8 +190,8 @@ export class ContentCatalog implements CourseCatalog, LanguageCatalog, MinAppCat
       this.#json('datos/llamadas.json'),
       this.#json('datos/fijos.json'),
       this.#audio(table.languageChain),
-      this.#optionalObject('datos/repaso.json'),
-      this.#optionalObject('libros/word_assets/index.json'),
+      this.#optionalParsed('datos/repaso.json', parseRepasoData, ['v', 'frases', 'palabras']),
+      this.#optionalParsed(WORD_PICTURE_INDEX_PATH, parseWordPictureIndex, ['v', 'palabras']),
       this.#readStory('palabras-solas', language, table).catch(() => null),
       ...sets.map((id) => this.#readStory(id, language, table)),
     ]);
@@ -208,7 +211,8 @@ export class ContentCatalog implements CourseCatalog, LanguageCatalog, MinAppCat
       levelItems: freezeJson(list(level, 'datos/nivel.json').map(parseLevelItem)),
       calls: parseCalls(calls, language), fixed: stringMap(fixed['clips'], 'fijos.clips'),
       goodbye: Object.freeze(strings(fixed['despedidas'] ?? [], 'fijos.despedidas')),
-      written: collectLines(fixed['lineas']), alone: alone?.lines ?? new Map(), audio, repaso, wordPictureIndex,
+      written: collectLines(fixed['lineas']), alone: alone?.lines ?? new Map(), audio, repaso,
+      wordPictureIndex: wordPictureIndex ?? WordPictureIndex.empty,
     };
     for (const [index, review] of reviews.entries()) {
       this.#rememberLines(review.lines);
@@ -382,5 +386,23 @@ export class ContentCatalog implements CourseCatalog, LanguageCatalog, MinAppCat
 
   async #optionalObject(path: string): Promise<Fields | null> {
     try { return freezeJson(object(await this.#json(path), path)); } catch { return null; }
+  }
+
+  async #optionalParsed<T extends object>(
+    path: string, parse: (raw: unknown) => T, legacyKeys: readonly string[],
+  ): Promise<T | null> {
+    const raw = await this.#optionalObject(path);
+    if (raw === null) return null;
+    try {
+      const parsed = parse(raw);
+      // Temporary bridge while features migrate to the shared parsers. Review copies
+      // the frozen JSON fields with Object.entries, so those fields must be enumerable.
+      Object.defineProperties(parsed, Object.fromEntries(legacyKeys.map((key) => [
+        key, { value: raw[key], enumerable: true, writable: false, configurable: false },
+      ])));
+      return parsed;
+    } catch {
+      return null;
+    }
   }
 }
