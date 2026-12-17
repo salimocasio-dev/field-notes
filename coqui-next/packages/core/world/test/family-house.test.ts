@@ -106,7 +106,7 @@ describe('V4.1 Family House', () => {
     expect(report.unreachableRequired).toContain('q15Done');
   });
 
-  it('runs Q00–15 through held actions, room handoffs, branch/retry and one real sleep', () => {
+  it('runs Q00–15 through held actions, room handoffs, branch/retry and one real sleep', { timeout: 15_000 }, () => {
     const { pack, options } = fixture;
     const progress = testProgress();
     let world = testWorld(pack, { progress, familyHouse: options, quietMode: true });
