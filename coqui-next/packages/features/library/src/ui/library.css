@@ -375,6 +375,7 @@
   -webkit-line-clamp: 2;
   overflow: hidden;
   margin-block-start: 20px;
+  line-height: 18px;
   color: var(--noche-text);
 }
 

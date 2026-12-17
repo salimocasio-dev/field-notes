@@ -235,7 +235,7 @@ export function StoriesShelf({
         <div className="library-shelf-plank-at-top" aria-hidden="true">
           <ShelfPlank />
         </div>
-        <ShelfScroller height={132} align="start">
+        <ShelfScroller height={132} align="start" grow testId="library-stories-scroll">
           <NewStorySlot canWrite={canWrite} onPress={onOpenWrite} />
           {stories.map((story) => (
             <StoryShelfItem

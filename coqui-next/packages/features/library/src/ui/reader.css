@@ -13,6 +13,7 @@
   --library-reader-bubble-text: var(--noche-lesson-ground);
   --library-reader-shadow: 0.45;
 
+  position: relative;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -127,11 +128,38 @@
   touch-action: pan-y;
 }
 
+/* The pager measures every page to fit. If a page still overflows (a font that arrived late), it
+   scrolls inside the page; text is never cut off. */
 .library-reader-page {
   box-sizing: border-box;
   height: 100%;
   padding-inline: 28px;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.library-reader-page::-webkit-scrollbar {
+  display: none;
+}
+
+/* The hidden element the pager measures text in. It matches the page's own width and styles. */
+.library-reader-measure {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.library-reader-measure > p {
+  margin: 0;
+}
+
+.library-reader-measure > span {
+  position: absolute;
+  font-size: var(--library-drop-size);
+  white-space: nowrap;
 }
 
 .library-reader-pageview {
@@ -174,6 +202,7 @@
   line-height: var(--library-reader-line-height);
   color: var(--library-reader-body);
   text-align: start;
+  overflow-wrap: anywhere;
 }
 
 .library-reader-paragraph[data-indent="true"] {

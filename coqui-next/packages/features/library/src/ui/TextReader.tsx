@@ -35,6 +35,7 @@ import {
   loadReaderSettings,
   saveReaderSettings,
 } from "../reader-model.ts";
+import type { PageMeasurer } from "../reader-measured-pack.ts";
 import {
   type ReaderPage,
   pageForAnchor,
@@ -58,6 +59,7 @@ import {
 } from "../reading-audio.ts";
 import { useLibraryServices } from "../services.ts";
 import { LibraryWording, ReaderTexts } from "../wording.ts";
+import { createDomMeasurer } from "./reader-dom-measurer.ts";
 import { ReaderFooter, ReaderTopBar } from "./ReaderChrome.tsx";
 import { type TappedWordSite, ReaderPageView } from "./ReaderPage.tsx";
 import { ReaderSettingsSheet } from "./ReaderSettingsSheet.tsx";
@@ -175,22 +177,54 @@ export function TextReader({
       observer.disconnect();
     };
   }, []);
+  // The page measures its own text in a hidden element (the browser's TextPainter) once it has a size
+  // and its fonts. Where nothing can be measured the pager estimates, as before.
+  const readerRef = useRef<HTMLDivElement | null>(null);
+  const [measurer, setMeasurer] = useState<PageMeasurer | null>(null);
+  const [fontsTick, setFontsTick] = useState(0);
+  useLayoutEffect(() => {
+    const host = readerRef.current;
+    if (host === null) return;
+    const made = createDomMeasurer(host, (font) => fontTypeClass(font));
+    setMeasurer(made === null ? null : made.measurer);
+    return () => {
+      made?.dispose();
+    };
+  }, []);
+  useEffect(() => {
+    if (typeof document === "undefined" || !("fonts" in document)) return;
+    let active = true;
+    const bump = (): void => {
+      if (active) setFontsTick((tick) => tick + 1);
+    };
+    void document.fonts.ready.then(bump);
+    document.fonts.addEventListener("loadingdone", bump);
+    return () => {
+      active = false;
+      document.fonts.removeEventListener("loadingdone", bump);
+    };
+  }, []);
   const measured = stageSize.width > 0 && stageSize.height > 0;
   const contentWidth = measured
     ? Math.max(40, stageSize.width - 2 * READER_SIDE_PADDING)
     : READER_FALLBACK_WIDTH;
   const contentHeight = measured ? stageSize.height : READER_FALLBACK_HEIGHT;
 
+  const layoutKey = fontsTick;
   const pages = useMemo<readonly ReaderPage[]>(
     () =>
-      paginateDocument({
+      layoutKey < 0
+        ? []
+        : paginateDocument({
         doc,
         contentWidth,
         contentHeight,
         settings,
         language: langObj,
+        measurer: measurer ?? undefined,
       }),
-    [contentHeight, contentWidth, doc, langObj, settings],
+    // `fontsTick` re-lays the pages out when the web fonts arrive.
+    [contentHeight, contentWidth, doc, layoutKey, langObj, measurer, settings],
   );
 
   const initialPlace = useMemo(() => store.place(doc.id), [doc.id, store]);
@@ -241,6 +275,8 @@ export function TextReader({
   const [activeSentence, setActiveSentence] = useState<string | null>(null);
   const listeningRef = useRef(false);
   const playbackSeqRef = useRef(0);
+  /** The sentence being read or read last, for "sentence again". Cleared when the learner turns the page. */
+  const lastSentenceIdRef = useRef<string | null>(null);
   const wordPlaySeqRef = useRef(0);
 
   const currentAnchorRef = useRef(
@@ -583,6 +619,7 @@ export function TextReader({
       }
       flushSilentReadingTime();
       setTappedWord(null);
+      lastSentenceIdRef.current = null;
       if (next >= pages.length) {
         showFinRef.current = true;
         finishedRef.current = true;
@@ -715,7 +752,7 @@ export function TextReader({
     }
   };
 
-  const startListening = useCallback(async (): Promise<void> => {
+  const startListening = useCallback(async (only?: { readonly sentenceId: string }): Promise<void> => {
     if (recordedSentences.length === 0 || showFinRef.current || closingRef.current) return;
     wordPlaySeqRef.current += 1;
     flushSilentReadingTime();
@@ -728,9 +765,10 @@ export function TextReader({
       !appHiddenRef.current &&
       playbackSeqRef.current === playbackId;
 
-    const firstIdx = recordedSentences.findIndex(
-      (entry) => entry.lastPage >= pageIndexRef.current,
-    );
+    const firstIdx =
+      only === undefined
+        ? recordedSentences.findIndex((entry) => entry.lastPage >= pageIndexRef.current)
+        : recordedSentences.findIndex((entry) => entry.sentence.id === only.sentenceId);
     const startIdx = firstIdx >= 0 ? firstIdx : 0;
 
     try {
@@ -739,7 +777,8 @@ export function TextReader({
       await clipPlayer.stop().catch(() => undefined);
       if (!isStillListening()) return;
 
-      for (let i = startIdx; i < recordedSentences.length; i += 1) {
+      const endIdx = only === undefined ? recordedSentences.length : startIdx + 1;
+      for (let i = startIdx; i < endIdx; i += 1) {
         if (!isStillListening()) break;
         const item = recordedSentences[i];
         if (!item) continue;
@@ -762,6 +801,7 @@ export function TextReader({
           persistPlace(nextPage);
         }
 
+        lastSentenceIdRef.current = item.sentence.id;
         setActiveSentence(settings.lightUpSentence ? item.sentence.text : null);
         const missing = await clipPlayer.preload([clipId]).catch(() => [] as readonly string[]);
         if (!isStillListening()) break;
@@ -838,13 +878,22 @@ export function TextReader({
 
   const repeatSentence = (): void => {
     if (recordedSentences.length === 0 || showFinRef.current) return;
+    // Only the current or last sentence, then stop. With none yet, the page's first recorded one.
+    const wanted = lastSentenceIdRef.current;
+    const known = wanted !== null && recordedSentences.some((entry) => entry.sentence.id === wanted);
+    const target = known
+      ? wanted
+      : (recordedSentences.find((entry) => entry.lastPage >= pageIndexRef.current)?.sentence.id ??
+        recordedSentences[0]?.sentence.id);
+    if (target === undefined) return;
     if (listeningRef.current) stopListening();
-    void startListening();
+    void startListening({ sentenceId: target });
   };
 
   return (
     <NocheScreen>
       <div
+        ref={readerRef}
         className={`library-reader library-root ${themeClass}`}
         data-testid={`book:${doc.id}`}
         dir={isRtl ? "rtl" : "ltr"}

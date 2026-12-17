@@ -1098,4 +1098,62 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
     expect(playlistFallback.querySelector(".library-video-play")).not.toBeNull();
     expect(document.querySelector('[data-testid="library-videos-shelf"] img')).toBeNull();
   });
+
+  it("keeps the story titles visible: the Stories shelf grows with its tiles", async () => {
+    const h = makeHarness();
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    await store.add({ now: 100, title: "Primer Cuento", body: "Hola casa.", generated: true });
+    await store.add({ now: 200, title: "Segundo Cuento", body: "Hola mundo.", generated: true });
+    render(
+      <CoquiProvider services={h.services}>
+        <ReadingHome store={store} onOpenBook={vi.fn()} onOpenImport={vi.fn()} />
+      </CoquiProvider>,
+    );
+    await screen.findByText("Segundo Cuento");
+    expect(screen.getByText("Primer Cuento")).toBeInTheDocument();
+    const scroller = screen.getByTestId("library-stories-scroll");
+    // Not clipped at the 132px of the tiles: the row is at least that tall and as tall as its titles.
+    expect(scroller.getAttribute("data-grow")).toBe("true");
+    expect(scroller.querySelectorAll(".library-story-title")).toHaveLength(2);
+    expect(screen.getByTestId("library-stories-shelf").querySelector(".library-shelf-plank-at-top")).not.toBeNull();
+  });
+
+  it("replays only the current sentence's clip with Sentence again, then stops", async () => {
+    const courseBook: Book = {
+      id: "again-book",
+      title: "Libro Otra Vez",
+      readable: true,
+      pages: [{ clips: ["c1", "c2", "c3"] }],
+    } as unknown as Book;
+    const clips = ["c1", "c2", "c3"].map((id, i) => ({
+      id, who: "n", text: ["Uno.", "Dos.", "Tres."][i] ?? "", habla: null, startMs: 0, endMs: 1_000, url: "",
+    }));
+    const h = makeHarness({ books: [courseBook], clips, pairs: [] });
+    const doc = ReaderDocument.fromCourseBook(
+      courseBook,
+      { clips: { c1: { text: "Uno." }, c2: { text: "Dos." }, c3: { text: "Tres." } } },
+      h.services.courseCatalog,
+    );
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    render(
+      <CoquiProvider services={h.services}>
+        <TextReader document={doc} store={store} onClose={vi.fn()} />
+      </CoquiProvider>,
+    );
+    const played = (): string[] =>
+      h.clipPlayer.calls.flatMap((c) => (c.kind === "playAtRate" ? [c.clipId] : []));
+    // Listen reads sentence one and two, and is in the middle of sentence three.
+    h.clipPlayer.outcomes.push(true, true, "pending");
+    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await waitFor(() => {
+      expect(played()).toEqual(["c1", "c2", "c3"]);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Repeat sentence" }));
+    await waitFor(() => {
+      expect(played()).toEqual(["c1", "c2", "c3", "c3"]);
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    // It played clip three alone and did not carry on from the first sentence.
+    expect(played()).toEqual(["c1", "c2", "c3", "c3"]);
+  });
 });
