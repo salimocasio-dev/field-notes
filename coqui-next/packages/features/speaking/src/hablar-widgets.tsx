@@ -269,11 +269,15 @@ export function AudioDiagnosticsPanel({
             <dt className={typeClass('bodySmall')}>{SPEAK_WORDING.diagnosticsClipLabel}</dt>
             <dd
               className={typeClass('buttonStrong')}
-              data-ok={!report.clipPlayerMuted ? 'true' : 'false'}
+              data-ok={
+                !report.clipPlayerMuted && report.clipCheckPassed !== false ? 'true' : 'false'
+              }
             >
               {report.clipPlayerMuted
                 ? SPEAK_WORDING.diagnosticsMuted
-                : SPEAK_WORDING.diagnosticsReady}
+                : report.clipCheckPassed === false
+                  ? SPEAK_WORDING.diagnosticsFailed
+                  : SPEAK_WORDING.diagnosticsReady}
             </dd>
           </div>
           <div className="coqui-diagnostics-item">

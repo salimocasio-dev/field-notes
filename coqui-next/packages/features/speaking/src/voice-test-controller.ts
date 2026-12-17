@@ -6,6 +6,7 @@ import {
   type Language,
   type SpeechListener,
   type SpeechResult,
+  type SpeechTurn,
 } from '@coqui/contracts';
 import { dartTrim } from './call-text.ts';
 import { SPEAK_WORDING } from './wording.ts';
@@ -111,6 +112,8 @@ export class VoiceTestController {
   #unavailable = '';
   #runTime = '';
   #disposed = false;
+  #activeTurn: SpeechTurn | null = null;
+  #attemptId = 0;
   readonly #listeners = new Set<() => void>();
   #snapshot: VoiceTestSnapshot;
 
@@ -261,7 +264,20 @@ export class VoiceTestController {
     }
   }
 
+  #cancelActiveTurn(): void {
+    const turn = this.#activeTurn;
+    this.#activeTurn = null;
+    if (turn === null) return;
+    try {
+      turn.cancel();
+    } catch {
+      // Safe no-op if turn already settled.
+    }
+  }
+
   async start(): Promise<void> {
+    this.#attemptId += 1;
+    this.#cancelActiveTurn();
     this.#newRun();
     this.#set('load');
     let ok: boolean;
@@ -292,21 +308,25 @@ export class VoiceTestController {
 
   async onMic(): Promise<void> {
     if (this.#state !== 'ready') return;
+    this.#cancelActiveTurn();
+    const attempt = ++this.#attemptId;
     this.#set('listen');
     const k = this.#index;
     let proc = false;
     let settled = false;
+    let turn: SpeechTurn | null = null;
     let speechResult: SpeechResult;
 
     try {
-      const turn = this.speech.listen({
+      turn = this.speech.listen({
         locale: this.language.recognitionLocale,
         limitMs: VOICE_TEST_LIMIT_MS,
         maxAlternatives: 5,
       });
+      this.#activeTurn = turn;
       void turn.speechEnd
         .then(() => {
-          if (settled || proc) return;
+          if (settled || proc || this.#disposed || attempt !== this.#attemptId) return;
           proc = true;
           if (this.#state === 'listen') this.#set('proc');
         })
@@ -321,8 +341,11 @@ export class VoiceTestController {
       };
     }
 
+    if (turn !== null && this.#activeTurn === turn) {
+      this.#activeTurn = null;
+    }
     settled = true;
-    if (this.#disposed || k !== this.#index) return;
+    if (this.#disposed || attempt !== this.#attemptId || k !== this.#index) return;
     const entry = this.#runLines[k];
     const targetLine = this.content.lines[k];
     if (entry === undefined || targetLine === undefined) return;
@@ -365,6 +388,8 @@ export class VoiceTestController {
 
   dispose(): void {
     this.#disposed = true;
+    this.#attemptId += 1;
+    this.#cancelActiveTurn();
     this.#listeners.clear();
   }
 }

@@ -62,6 +62,7 @@ export const SPEAK_WORDING = Object.freeze({
   diagnosticsReady: 'Ready',
   diagnosticsUnavailable: 'Unavailable',
   diagnosticsMuted: 'Muted',
+  diagnosticsFailed: 'Failed',
   diagnosticsDisabledBuild: 'Off on this build',
   diagnosticsPlanRequired: 'Course + Calls needed',
   diagnosticsTortureResult: (cycles: number, failures: number, maxRecoveryMs: number): string =>

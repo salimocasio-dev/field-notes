@@ -10,7 +10,7 @@ import {
   type NocheMicState,
 } from '@coqui/ui';
 import { useClock, useCourseCatalog, useSpeechListener } from '@coqui/wiring';
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { toCourseLanguage } from './hablar-widgets.tsx';
 import { useVoiceTestStorage } from './speaking-context.tsx';
 import {
@@ -126,6 +126,9 @@ export interface VoiceTestScreenProps {
   readonly content: VoiceTestContent;
 }
 
+const NOOP_SUBSCRIBE = (): (() => void) => () => {};
+const NULL_VOICE_SNAPSHOT = (): VoiceTestSnapshot | null => null;
+
 /** Twelve-line voice test screen (`voice_test_screen.dart`: `VoiceTestScreen`). */
 export function VoiceTestScreen({ content }: VoiceTestScreenProps) {
   const course = useCourseCatalog();
@@ -134,31 +137,44 @@ export function VoiceTestScreen({ content }: VoiceTestScreenProps) {
   const store = useVoiceTestStorage();
   const language = courseLanguage(course);
 
-  const controller = useMemo(
-    () =>
-      new VoiceTestController({
-        speech,
-        clock,
-        content,
-        store,
-        language,
-      }),
-    [speech, clock, content, store, language],
-  );
+  const [controller, setController] = useState<VoiceTestController | null>(null);
 
   useEffect(() => {
-    void controller.start();
+    const ctrl = new VoiceTestController({
+      speech,
+      clock,
+      content,
+      store,
+      language,
+    });
+    setController(ctrl);
+    void ctrl.start();
     return () => {
-      controller.dispose();
+      ctrl.dispose();
+      setController((current) => (current === ctrl ? null : current));
     };
-  }, [controller]);
+  }, [speech, clock, content, store, language]);
 
   const subscribe = useMemo(
-    () => (listener: () => void) => controller.subscribe(listener),
+    () =>
+      controller === null
+        ? NOOP_SUBSCRIBE
+        : (listener: () => void) => controller.subscribe(listener),
     [controller],
   );
-  const getSnapshot = useMemo(() => () => controller.getSnapshot(), [controller]);
+  const getSnapshot = useMemo<() => VoiceTestSnapshot | null>(
+    () => (controller === null ? NULL_VOICE_SNAPSHOT : () => controller.getSnapshot()),
+    [controller],
+  );
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+
+  if (controller === null || snapshot === null) {
+    return (
+      <NocheScreen className="coqui-voice-screen">
+        <div className="coqui-voice-shell" data-testid="voice-test-screen" />
+      </NocheScreen>
+    );
+  }
 
   if (snapshot.state === 'end') {
     return (

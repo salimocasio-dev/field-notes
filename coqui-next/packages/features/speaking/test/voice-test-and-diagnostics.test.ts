@@ -1,5 +1,5 @@
 import { makeLanguage } from '@coqui/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   AudioDiagnosticsController,
   resetSpeechNoteDay,
@@ -146,6 +146,41 @@ describe('VoiceTestController, speechNote & AudioDiagnostics', () => {
     expect(cUnavail.state).toBe('end');
     expect(cUnavail.unavailable).toBe('unavailable');
     cUnavail.dispose();
+  });
+
+  it('cancels active SpeechTurn on VoiceTestController.dispose() and ignores late results', async () => {
+    const ctx = createTestContext();
+    const controller = new VoiceTestController({
+      speech: ctx.host.speechListener,
+      clock: ctx.host.clock,
+      content: SAMPLE_VOICE_CONTENT,
+      store: ctx.host.keyValueStore,
+      language: ctx.courseCatalog.language,
+    });
+
+    await controller.start();
+    expect(controller.state).toBe('ready');
+
+    ctx.host.speechListener.outcomes.push('pending');
+    const micPromise = controller.onMic();
+    expect(controller.state).toBe('listen');
+    const turn = ctx.host.speechListener.calls[0];
+    expect(turn).toBeDefined();
+    if (turn === undefined) return;
+    const cancelSpy = vi.spyOn(turn, 'cancel');
+
+    controller.dispose();
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    await expect(turn.result).resolves.toMatchObject({ error: 'aborted' });
+
+    turn.finish({
+      alternatives: ['buenos días'],
+      error: null,
+      msToSound: 100,
+      confidence: 0.9,
+    });
+    await micPromise;
+    expect(controller.right).toBe(0);
   });
 
   it('shows speechNote at most once per UTC day', async () => {

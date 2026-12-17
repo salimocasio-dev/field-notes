@@ -2,13 +2,16 @@ import { makeLanguage } from '@coqui/contracts';
 import { NocheRoot } from '@coqui/ui';
 import { CoquiProvider } from '@coqui/wiring';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { describe, expect, it } from 'vitest';
 import {
+  AudioDiagnosticsPanel,
   CALL_TEXTS,
   CallScreen,
   CallStartError,
   createSpeakingModule,
   HablarTab,
+  requestCallLaunch,
   SpeakingProvider,
   VoiceTestScreen,
   type VoiceTestContent,
@@ -331,5 +334,119 @@ describe('Speaking UI components & module', () => {
       </NocheRoot>,
     );
     expect(screen.getByTestId('speak-next-call-card')).toBeInTheDocument();
+  });
+
+  it('survives React StrictMode in CallScreen (manual & requestCallLaunch) and VoiceTestScreen', async () => {
+    // 1. CallScreen manual start + Close X under StrictMode
+    const manualCtx = createTestContext({ callsAllowed: true });
+    manualCtx.progressStore.seedUnlockedWords(20);
+    const { unmount: unmountManual } = render(
+      <StrictMode>
+        <NocheRoot>
+          <CoquiProvider services={manualCtx.services}>
+            <SpeakingProvider options={manualCtx.speakingOptions}>
+              <CallScreen placeId="casa" />
+            </SpeakingProvider>
+          </CoquiProvider>
+        </NocheRoot>
+      </StrictMode>,
+    );
+
+    await waitFor(() => {
+      expect(within(screen.getByTestId('call-mic-stage')).getByRole('button')).toBeEnabled();
+    });
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('call-mic-stage')).getByRole('button'));
+      await Promise.resolve();
+    });
+    expect(manualCtx.callSession.startCalls).toHaveLength(1);
+    fireEvent.click(within(screen.getByTestId('call-close')).getByRole('button'));
+    expect(manualCtx.navigator.backs).toBe(1);
+    unmountManual();
+
+    // 2. CallScreen + requestCallLaunch auto-starts session.start exactly once under StrictMode
+    const autoCtx = createTestContext({ callsAllowed: true });
+    autoCtx.progressStore.seedUnlockedWords(20);
+    requestCallLaunch(
+      autoCtx.callSession,
+      autoCtx.navigator,
+      autoCtx.host.clock,
+      autoCtx.progressStore,
+      { type: 'callRoute', placeId: 'casa', callId: null },
+    );
+    const { unmount: unmountAuto } = render(
+      <StrictMode>
+        <NocheRoot>
+          <CoquiProvider services={autoCtx.services}>
+            <SpeakingProvider options={autoCtx.speakingOptions}>
+              <CallScreen placeId="casa" />
+            </SpeakingProvider>
+          </CoquiProvider>
+        </NocheRoot>
+      </StrictMode>,
+    );
+
+    await waitFor(() => {
+      expect(autoCtx.callSession.startCalls).toHaveLength(1);
+    });
+    expect(autoCtx.callSession.endCount).toBe(0);
+    unmountAuto();
+
+    // 3. VoiceTestScreen under StrictMode reaches ready and completes a voice turn
+    const voiceCtx = createTestContext();
+    voiceCtx.host.speechListener.outcomes.push({
+      alternatives: ['hola'],
+      error: null,
+      msToSound: 90,
+      confidence: 0.95,
+    });
+    render(
+      <StrictMode>
+        <NocheRoot>
+          <CoquiProvider services={voiceCtx.services}>
+            <SpeakingProvider options={voiceCtx.speakingOptions}>
+              <VoiceTestScreen content={VOICE_CONTENT} />
+            </SpeakingProvider>
+          </CoquiProvider>
+        </NocheRoot>
+      </StrictMode>,
+    );
+
+    await waitFor(() => {
+      expect(within(screen.getByTestId('voice-test-mic')).getByRole('button')).toBeEnabled();
+    });
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('voice-test-mic')).getByRole('button'));
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('voice-test-next')).toBeInTheDocument();
+  });
+
+  it('shows Failed instead of Ready in AudioDiagnosticsPanel when clipCheckPassed is false', async () => {
+    const ctx = createTestContext({ callsAllowed: false, isWeb: true });
+    ctx.host.clipPlayer.muted = false;
+    ctx.host.clipPlayer.play = () => Promise.resolve(false);
+
+    render(
+      <NocheRoot>
+        <AudioDiagnosticsPanel
+          diagnosticsOptions={{
+            clock: ctx.host.clock,
+            appInfo: ctx.appInfo,
+            language: ctx.courseCatalog.language,
+            entitlements: ctx.entitlements,
+            speechListener: ctx.host.speechListener,
+            phoneVoice: ctx.host.phoneVoice,
+            clipPlayer: ctx.host.clipPlayer,
+            callSession: ctx.callSession,
+          }}
+          host={{ testClipId: 'clip_fail' }}
+        />
+      </NocheRoot>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Failed')).toBeInTheDocument();
+    });
   });
 });

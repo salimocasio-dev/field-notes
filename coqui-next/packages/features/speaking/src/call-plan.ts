@@ -60,8 +60,23 @@ function isPlacedByLevelResult(progress: ProgressStore): boolean {
   return typeof cefr === 'string' && VALID_CHECK_STAGES.has(cefr.trim().toLowerCase());
 }
 
+export interface ReadCallPlanOptions {
+  /** Persists `speakingUnlocked` when true. Keep false during render. */
+  readonly remember?: boolean;
+}
+
+/** Persists the speaking unlock flag once earned so an ear lapse does not re-lock Hablar. */
+export function rememberSpeakingUnlocked(progress: ProgressStore, plan: CallPlan): void {
+  if (plan.open && progress.setting(SPEAKING_UNLOCKED_KEY) !== true) {
+    progress.setSetting(SPEAKING_UNLOCKED_KEY, true);
+  }
+}
+
 /** Reads speaking unlock state and due words from `progress` (`CallPlan.read`). */
-export function readCallPlan(progress: ProgressStore): CallPlan {
+export function readCallPlan(
+  progress: ProgressStore,
+  options: ReadCallPlanOptions = {},
+): CallPlan {
   const speaking = new Set<string>();
   let listeningCount = 0;
   for (const record of progress.words) {
@@ -83,13 +98,9 @@ export function readCallPlan(progress: ProgressStore): CallPlan {
     placed ||
     progress.setting(SPEAKING_UNLOCKED_KEY) === true;
 
-  if (open && progress.setting(SPEAKING_UNLOCKED_KEY) !== true) {
-    progress.setSetting(SPEAKING_UNLOCKED_KEY, true);
-  }
-
   const review = [...new Set([...mouth, ...ear])];
 
-  return Object.freeze({
+  const plan = Object.freeze({
     speaking,
     listeningCount,
     mouth,
@@ -97,6 +108,12 @@ export function readCallPlan(progress: ProgressStore): CallPlan {
     open,
     review,
   });
+
+  if (options.remember === true) {
+    rememberSpeakingUnlocked(progress, plan);
+  }
+
+  return plan;
 }
 
 interface PendingCallLaunch {

@@ -95,6 +95,7 @@ export interface CallControllerOptions {
   readonly minutes?: CallMinutesMeter;
   readonly clips?: ClipPlayer | null;
   readonly onClose?: () => void;
+  readonly onSessionStart?: () => void;
 }
 
 /**
@@ -112,6 +113,7 @@ export class CallController {
   readonly minutes: CallMinutesMeter;
   readonly clips: ClipPlayer | null;
   readonly onClose: (() => void) | undefined;
+  readonly onSessionStart: (() => void) | undefined;
   readonly place: Place | null;
   readonly brief: CallBrief | null;
 
@@ -139,6 +141,7 @@ export class CallController {
   #closed = false;
   #done = false;
   #live = false;
+  #sessionAttemptActive = false;
   #t0: number | null = null;
   #chargedUntil: number | null = null;
   #connectedMs = 0;
@@ -178,6 +181,7 @@ export class CallController {
     this.minutes = options.minutes ?? new CallMinutesMeter(this.entitlements, this.clock, null);
     this.clips = options.clips ?? null;
     this.onClose = options.onClose;
+    this.onSessionStart = options.onSessionStart;
     this.place = this.course.places.find((candidate) => candidate.id === this.placeId) ?? null;
     this.brief = resolveCallBrief(this.course, this.placeId, this.callId);
     this.#snapshot = this.#buildSnapshot();
@@ -366,7 +370,7 @@ export class CallController {
   /** Opens the screen on the call's picture and place name and starts preloading words + SDK. */
   open(): void {
     if (this.place === null || this.brief === null || !this.entitlements.has('calls')) return;
-    const plan = readCallPlan(this.progress);
+    const plan = readCallPlan(this.progress, { remember: true });
     if (!plan.open) {
       this.#fallo(SPEAK_WORDING.opensAt(CALL_PLAN_MINIMUM), true);
       return;
@@ -434,7 +438,7 @@ export class CallController {
       return;
     }
 
-    const plan = readCallPlan(this.progress);
+    const plan = readCallPlan(this.progress, { remember: true });
     if (!plan.open) {
       this.#fallo(SPEAK_WORDING.opensAt(CALL_PLAN_MINIMUM), true);
       return;
@@ -471,9 +475,12 @@ export class CallController {
       this.#onEvent(my, event);
     });
 
+    this.#sessionAttemptActive = true;
+    this.onSessionStart?.();
     try {
       await this.session.start(talk, vars);
     } catch (error: unknown) {
+      this.#sessionAttemptActive = false;
       if (my !== this.#run) return;
       const reason = callStartReason(error);
       this.#fallo(callStartLine(reason, language.partnerName), isServerRefusal(reason));
@@ -481,7 +488,7 @@ export class CallController {
     }
 
     if (my !== this.#run || this.#done) {
-      this.#endSession();
+      this.#endOwnedSession();
       return;
     }
     this.#live = true;
@@ -529,6 +536,7 @@ export class CallController {
 
   #desconecta(my: number, reason: string): void {
     if (my !== this.#run || this.#closed || this.#done) return;
+    this.#sessionAttemptActive = false;
     this.#disconnectReason = reason === '' ? null : reason;
     if (this.#t0 === null) {
       this.#fallo(callDroppedLine(this.#err));
@@ -734,7 +742,7 @@ export class CallController {
       this.#live = false;
       this.#unsubscribeSession?.();
       this.#unsubscribeSession = null;
-      this.#endSession();
+      this.#endOwnedSession();
       this.#fallo(CALL_TEXTS.handshakeTimedOut, true);
       return;
     }
@@ -889,7 +897,9 @@ export class CallController {
     return this.#connectedMs / 1000;
   }
 
-  #endSession(): void {
+  #endOwnedSession(): void {
+    if (!this.#sessionAttemptActive) return;
+    this.#sessionAttemptActive = false;
     try {
       void this.session.end().catch(() => undefined);
     } catch {
@@ -905,7 +915,7 @@ export class CallController {
     const secs = this.#elapsed();
     const wasLive = this.#live;
     this.#live = false;
-    if (wasLive || this.#t0 !== null) this.#endSession();
+    if (wasLive || this.#t0 !== null) this.#endOwnedSession();
     this.#cuenta(secs);
     this.#markCallDone(reason);
     this.#locked = false;
@@ -945,7 +955,7 @@ export class CallController {
       this.#done = true;
       this.#stopTimers();
       this.#locked = false;
-      this.#endSession();
+      this.#endOwnedSession();
     }
     this.close();
   }
@@ -961,20 +971,38 @@ export class CallController {
 
   /** Handles browser `pagehide` or screen exit (`CallController.pageHide`). */
   pageHide(): void {
-    if (this.#done || (!this.#live && this.#t0 === null)) return;
-    const secs = this.#elapsed();
-    this.#live = false;
-    this.#done = true;
-    this.#stopTimers();
-    this.#endSession();
-    this.#cuenta(secs);
-    this.#locked = false;
+    if (this.#done) return;
+    if (this.#t0 !== null) {
+      const secs = this.#elapsed();
+      this.#live = false;
+      this.#done = true;
+      this.#stopTimers();
+      this.#unsubscribeSession?.();
+      this.#unsubscribeSession = null;
+      this.#endOwnedSession();
+      this.#cuenta(secs);
+      this.#locked = false;
+      return;
+    }
+    if (this.#locked) {
+      this.#run += 1;
+      this.#stopTimers();
+      this.#unsubscribeSession?.();
+      this.#unsubscribeSession = null;
+      this.#locked = false;
+      this.#live = false;
+      this.#endOwnedSession();
+      this.#done = false;
+      this.#dannyLine = this.place?.name ?? '';
+      this.#lineMuted = true;
+      this.#est('idle');
+    }
   }
 
   /** Cleans up when the screen leaves (`CallController.leave`). */
   leave(): void {
     this.pageHide();
-    if (this.#locked && !this.#live && !this.#done) this.#endSession();
+    this.#endOwnedSession();
     this.#run += 1;
     this.#closed = true;
     this.#unsubscribeSession?.();

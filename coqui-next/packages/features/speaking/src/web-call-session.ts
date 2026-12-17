@@ -108,7 +108,7 @@ export interface WebCallSessionOptions {
   readonly tokenSource?: CallTokenSource | null;
   readonly libsampleratePath?: string;
   readonly enforceOriginLock?: boolean;
-  readonly origin?: string;
+  readonly origin?: string | null;
   readonly allowedOrigins?: readonly string[];
   readonly beforeStart?: () => void;
   readonly afterCall?: () => void;
@@ -126,7 +126,7 @@ export class WebCallSession implements CallSession {
   readonly #tokenSource: CallTokenSource | null;
   readonly #libsampleratePath: string | undefined;
   readonly #enforceOriginLock: boolean;
-  readonly #origin: string | undefined;
+  readonly #origin: string | null | undefined;
   readonly #allowedOrigins: readonly string[];
   readonly #beforeStart: (() => void) | undefined;
   readonly #afterCall: (() => void) | undefined;
@@ -143,7 +143,7 @@ export class WebCallSession implements CallSession {
 
   #suspended = false;
   #run = 0;
-  #cancelled = -1;
+  #cancelledRun = -1;
   #conv: Conv | null = null;
 
   constructor(options: WebCallSessionOptions) {
@@ -152,7 +152,9 @@ export class WebCallSession implements CallSession {
     this.#isWeb = options.isWeb ?? true;
     this.#tokenSource = options.tokenSource ?? null;
     this.#libsampleratePath = options.libsampleratePath;
-    this.#enforceOriginLock = options.enforceOriginLock ?? false;
+    // Client-side defense-in-depth guard mirroring Danny's ElevenLabs allowlist/origin-lock;
+    // never replaces provider-side enforcement. Fail closed by default on web.
+    this.#enforceOriginLock = options.enforceOriginLock ?? this.#isWeb;
     this.#origin = options.origin;
     this.#allowedOrigins = options.allowedOrigins ?? DANNY_DEFAULT_ALLOWED_ORIGINS;
     this.#beforeStart = options.beforeStart;
@@ -164,8 +166,21 @@ export class WebCallSession implements CallSession {
     return this.#isWeb || this.#tokenSource !== null;
   }
 
+  #originAllowed(): boolean {
+    if (!this.#enforceOriginLock) return true;
+    if (this.#origin !== undefined) {
+      return this.#origin !== null && isOriginAllowedForCall(this.#origin, this.#allowedOrigins);
+    }
+    if (!this.#isWeb) return true;
+    const loc: unknown = Reflect.get(globalThis, 'location');
+    const rawOrigin = isRecord(loc) && typeof loc['origin'] === 'string' ? loc['origin'] : '';
+    return isOriginAllowedForCall(rawOrigin, this.#allowedOrigins);
+  }
+
   get available(): boolean {
-    if (!this.#permittedOnPlatform || this.#library === null) return false;
+    if (!this.#permittedOnPlatform || this.#library === null || !this.#originAllowed()) {
+      return false;
+    }
     if (this.#library.loaded !== true) {
       void this.#library.load().catch(() => false);
     }
@@ -194,17 +209,24 @@ export class WebCallSession implements CallSession {
     if (!this.#permittedOnPlatform || library === null) {
       throw new CallStartError('unavailable', 'Calls are off on this build.');
     }
-    if (this.#enforceOriginLock) {
-      const loc: unknown = Reflect.get(globalThis, 'location');
-      const rawOrigin = isRecord(loc) && typeof loc['origin'] === 'string' ? loc['origin'] : '';
-      const origin = this.#origin ?? rawOrigin;
-      if (!isOriginAllowedForCall(origin, this.#allowedOrigins)) {
-        throw new CallStartError('authRequired', 'Origin is not allowed for live calls.');
+    if (!this.#originAllowed()) {
+      throw new CallStartError('authRequired', 'Origin is not allowed for live calls.');
+    }
+
+    if (this.#conv !== null) {
+      const previous = this.#conv;
+      this.#conv = null;
+      try {
+        previous.endSession();
+      } catch {
+        // Ignore cleanup errors when superseding an active session.
       }
+      this.#resume();
+    } else if (this.#suspended) {
+      this.#resume();
     }
 
     const my = ++this.#run;
-    this.#conv = null;
     try {
       this.#beforeStart?.();
     } catch {
@@ -222,7 +244,7 @@ export class WebCallSession implements CallSession {
       if (my === this.#run) this.#resume();
       throw new CallStartError('library', 'The voice library did not load.');
     }
-    if (my !== this.#run || this.#cancelled === my) return;
+    if (my !== this.#run || this.#cancelledRun === my) return;
 
     const clientTools: Readonly<Record<string, (parameters: unknown) => unknown>> = {
       show_picture: (parameters: unknown) => {
@@ -277,7 +299,7 @@ export class WebCallSession implements CallSession {
         if (error instanceof CallStartError) throw error;
         throw new CallStartError('failed', errorText(error) || String(error));
       }
-      if (my !== this.#run || this.#cancelled === my) return;
+      if (my !== this.#run || this.#cancelledRun === my) return;
       convOptions = {
         ...(token.signedUrl !== null ? { signedUrl: token.signedUrl } : {}),
         ...(token.conversationToken !== null ? { conversationToken: token.conversationToken } : {}),
@@ -291,13 +313,11 @@ export class WebCallSession implements CallSession {
         onModeChange,
       };
     } else {
-      const wordsOpen = splitWordList(variables['words_open']).join(', ');
-      const wordsHeard = splitWordList(variables['words_heard']).join(', ');
       const dynamicVariables: Record<string, string> = {
         place: variables['place'] ?? '',
         job: brief.job,
-        words_open: wordsOpen,
-        words_heard: wordsHeard,
+        words_open: variables['words_open'] ?? '',
+        words_heard: variables['words_heard'] ?? '',
         minutes: String(brief.minutes),
         opening: brief.opening,
       };
@@ -330,7 +350,7 @@ export class WebCallSession implements CallSession {
       throw mapConvStartError(parts.name, parts.message);
     }
 
-    if (my !== this.#run || this.#cancelled === my) {
+    if (my !== this.#run || this.#cancelledRun === my) {
       try {
         conv.endSession();
       } catch {
@@ -378,7 +398,7 @@ export class WebCallSession implements CallSession {
     const active = this.#conv;
     this.#conv = null;
     if (active === null) {
-      this.#cancelled = this.#run;
+      this.#cancelledRun = this.#run;
       return Promise.resolve();
     }
     try {

@@ -2,7 +2,7 @@
 
 ## What I need
 
-In `coqui-next/package.json` (`next-workspace` lane) and `coqui-next/pnpm-lock.yaml`, register `"@coqui/feature-speaking": "workspace:*"` (and wire `createSpeakingModule()` into `APP_MODULES` in `coqui-next/apps/coqui/src/modules/registry.ts` in M37).
+In `coqui-next/package.json` (`next-workspace` lane) and `coqui-next/pnpm-lock.yaml`, register `"@coqui/feature-speaking": "workspace:*"` and run `pnpm install` (without `--frozen-lockfile`) so `pnpm-lock.yaml` adds `packages/features/speaking: {}` (the same importer sync `#1684` performed for `apps/coqui`), and wire `createSpeakingModule()` into `APP_MODULES` in `coqui-next/apps/coqui/src/modules/registry.ts` in M37.
 
 ## Why
 

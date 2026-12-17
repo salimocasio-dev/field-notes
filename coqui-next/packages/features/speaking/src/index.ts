@@ -56,11 +56,12 @@ export type { CallStartReason } from './call-start-reason.ts';
 export {
   CALL_PLAN_MINIMUM,
   readCallPlan,
+  rememberSpeakingUnlocked,
   requestCallLaunch,
   SPEAKING_UNLOCKED_KEY,
   takeCallLaunch,
 } from './call-plan.ts';
-export type { CallPlan, CallRoute } from './call-plan.ts';
+export type { CallPlan, CallRoute, ReadCallPlanOptions } from './call-plan.ts';
 
 export {
   CallMinutesMeter,

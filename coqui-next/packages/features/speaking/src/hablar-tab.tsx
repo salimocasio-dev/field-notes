@@ -25,7 +25,12 @@ import {
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { AudioDiagnosticsHost } from './audio-diagnostics.ts';
 import { getCallMinutesMeter } from './call-minutes.ts';
-import { readCallPlan, requestCallLaunch, type CallRoute } from './call-plan.ts';
+import {
+  readCallPlan,
+  rememberSpeakingUnlocked,
+  requestCallLaunch,
+  type CallRoute,
+} from './call-plan.ts';
 import { callVocabulary } from './call-review.ts';
 import { loadPlaceCallWords, nextConversation } from './hablar-route.ts';
 import {
@@ -179,6 +184,10 @@ export function HablarTab(props: HablarTabProps) {
     if (progressVersion < 0) return readCallPlan(progress);
     return readCallPlan(progress);
   }, [progress, progressVersion]);
+
+  useEffect(() => {
+    rememberSpeakingUnlocked(progress, plan);
+  }, [progress, plan]);
 
   const meter = useMemo(
     () => getCallMinutesMeter(callSession, entitlements, clock, speakStorage),

@@ -1,4 +1,4 @@
-import { courseLanguage, type Language } from '@coqui/contracts';
+import { courseLanguage, type Language, type ProgressStore } from '@coqui/contracts';
 import {
   a11yLabel,
   CourseText,
@@ -18,7 +18,8 @@ import {
   useEntitlements,
   useProgressStore,
 } from '@coqui/wiring';
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { CallSession } from './call-contracts.ts';
 import {
   CALL_TICK_MS,
   CallController,
@@ -152,6 +153,16 @@ function CallDoneView({
   );
 }
 
+interface LaunchIntent {
+  readonly key: string;
+  readonly session: CallSession;
+  readonly progress: ProgressStore;
+  pending: boolean;
+}
+
+const NOOP_SUBSCRIBE = (): (() => void) => () => {};
+const NULL_SNAPSHOT = (): CallSnapshot | null => null;
+
 function CallLiveScreen({ placeId, callId = null }: CallScreenProps) {
   const options = useSpeakingOptions();
   const session = useSpeakingCallSession();
@@ -172,63 +183,107 @@ function CallLiveScreen({ placeId, callId = null }: CallScreenProps) {
     [session, entitlements, clock, speakStorage],
   );
 
-  const controller = useMemo(
-    () =>
-      new CallController({
-        session,
-        clock,
-        course,
-        progress,
-        placeId,
-        callId,
-        entitlements,
-        minutes: meter,
-        clips,
-        onClose: () => {
-          navigator.back();
-        },
-      }),
-    [session, clock, course, progress, placeId, callId, entitlements, meter, clips, navigator],
-  );
+  const [controller, setController] = useState<CallController | null>(null);
+  const launchIntentRef = useRef<LaunchIntent | null>(null);
 
   useEffect(() => {
-    controller.open();
+    const routeKey = `${placeId}:${callId ?? ''}`;
+    let intent = launchIntentRef.current;
     if (
-      takeCallLaunch(session, clock, progress, {
+      intent === null ||
+      intent.key !== routeKey ||
+      intent.session !== session ||
+      intent.progress !== progress
+    ) {
+      const taken = takeCallLaunch(session, clock, progress, {
         type: 'callRoute',
         placeId,
         callId,
-      })
-    ) {
-      void controller.start();
+      });
+      intent = {
+        key: routeKey,
+        session,
+        progress,
+        pending: taken,
+      };
+      launchIntentRef.current = intent;
     }
+
+    const ctrl = new CallController({
+      session,
+      clock,
+      course,
+      progress,
+      placeId,
+      callId,
+      entitlements,
+      minutes: meter,
+      clips,
+      onSessionStart: () => {
+        const current = launchIntentRef.current;
+        if (
+          current !== null &&
+          current.key === routeKey &&
+          current.session === session &&
+          current.progress === progress
+        ) {
+          current.pending = false;
+        }
+      },
+      onClose: () => {
+        navigator.back();
+      },
+    });
+    setController(ctrl);
+    ctrl.open();
+
+    if (intent.pending) {
+      void ctrl.start();
+    }
+
     const handlePageHide = () => {
-      controller.pageHide();
+      ctrl.pageHide();
     };
     window.addEventListener('pagehide', handlePageHide);
     return () => {
       window.removeEventListener('pagehide', handlePageHide);
-      controller.leave();
-      controller.dispose();
+      ctrl.leave();
+      ctrl.dispose();
+      setController((current) => (current === ctrl ? null : current));
     };
-  }, [controller, session, clock, progress, placeId, callId]);
+  }, [session, clock, course, progress, placeId, callId, entitlements, meter, clips, navigator]);
 
   const subscribe = useMemo(
-    () => (listener: () => void) => controller.subscribe(listener),
+    () =>
+      controller === null
+        ? NOOP_SUBSCRIBE
+        : (listener: () => void) => controller.subscribe(listener),
     [controller],
   );
-  const getSnapshot = useMemo(() => () => controller.getSnapshot(), [controller]);
+  const getSnapshot = useMemo<() => CallSnapshot | null>(
+    () => (controller === null ? NULL_SNAPSHOT : () => controller.getSnapshot()),
+    [controller],
+  );
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const ticking = snapshot?.ticking ?? false;
 
   useEffect(() => {
-    if (!snapshot.ticking) return undefined;
+    if (controller === null || !ticking) return undefined;
     const id = window.setInterval(() => {
       controller.tick();
     }, CALL_TICK_MS);
     return () => {
       window.clearInterval(id);
     };
-  }, [controller, snapshot.ticking]);
+  }, [controller, ticking]);
+
+  if (controller === null || snapshot === null) {
+    return (
+      <NocheScreen className="coqui-call-screen">
+        <div className="coqui-call-shell" data-testid="call-screen" />
+      </NocheScreen>
+    );
+  }
 
   if (snapshot.state === 'done') {
     return (

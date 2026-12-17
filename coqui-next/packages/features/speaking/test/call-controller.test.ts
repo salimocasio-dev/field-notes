@@ -10,15 +10,23 @@ import {
   CallMinutesMeter,
   CallReview,
   CallStartError,
+  makeSignedUrlCallToken,
   readCallPlan,
+  rememberSpeakingUnlocked,
   ReplyFit,
   requestCallLaunch,
   SPEAKING_UNLOCKED_KEY,
   takeCallLaunch,
+  WebCallSession,
   type CallRoute,
+  type CallTokenSource,
+  type Conv,
+  type ConvLibrary,
+  type ConvOptions,
 } from '../src/index.ts';
 import {
   FakeCallSession,
+  FakeConv,
   FakeCourseCatalog,
   FakeEntitlements,
   FakeNavigator,
@@ -40,8 +48,11 @@ describe('CallController, CallPlan, CallMinutesMeter, ReplyFit & CallReview', ()
     expect(readCallPlan(progress).open).toBe(false);
 
     progress.seedWord('palabra20', { openForSpeaking: true, earEtapa: 1 });
-    const opened = readCallPlan(progress);
-    expect(opened.open).toBe(true);
+    const pureOpened = readCallPlan(progress);
+    expect(pureOpened.open).toBe(true);
+    expect(progress.setting(SPEAKING_UNLOCKED_KEY)).toBeUndefined();
+
+    rememberSpeakingUnlocked(progress, pureOpened);
     expect(progress.setting(SPEAKING_UNLOCKED_KEY)).toBe(true);
 
     const bySkills = new FakeProgressStore();
@@ -394,5 +405,199 @@ describe('CallController, CallPlan, CallMinutesMeter, ReplyFit & CallReview', ()
     expect(progress.learningMinutesAdded.length).toBeGreaterThan(0);
     cHide.leave();
     cHide.dispose();
+  });
+
+  it('pageHide() cancels in-flight story word preload, token fetch, and pending startSession cleanly', async () => {
+    // 1. Pre-connect story word preload
+    const clock1 = new FakeClock(0);
+    const session1 = new FakeCallSession(true);
+    const progress1 = new FakeProgressStore();
+    progress1.seedUnlockedWords(20);
+    let resolveStory!: (value: Readonly<Record<string, unknown>>) => void;
+    const slowCourse = new FakeCourseCatalog();
+    slowCourse.story = () =>
+      new Promise<Readonly<Record<string, unknown>>>((resolve) => {
+        resolveStory = resolve;
+      });
+
+    const cPreload = new CallController({
+      session: session1,
+      clock: clock1,
+      course: slowCourse,
+      progress: progress1,
+      placeId: 'casa',
+      entitlements: ALLOW_ALL_ENTITLEMENTS,
+    });
+    cPreload.open();
+    const startPreload = cPreload.start();
+    cPreload.pageHide();
+    resolveStory({ id: 's1', place: 'La casa', focus_words: ['hola'] });
+    await startPreload;
+
+    expect(session1.startCalls).toHaveLength(0);
+    expect(session1.endCount).toBe(0);
+    expect(cPreload.state).toBe('idle');
+    expect(cPreload.dannyLine).toBe('La casa');
+    expect(cPreload.lineMuted).toBe(true);
+    expect(cPreload.label).toBe(CALL_TEXTS.startCall);
+    await cPreload.start();
+    expect(session1.startCalls).toHaveLength(1);
+    cPreload.dispose();
+
+    // 2. Token fetch in flight via WebCallSession
+    const startedOptions2: ConvOptions[] = [];
+    const lib2: ConvLibrary = {
+      loaded: true,
+      libsampleratePath: 'assets/elevenlabs/libsamplerate.worklet.js',
+      load: () => Promise.resolve(true),
+      startSession: (opts) => {
+        startedOptions2.push(opts);
+        return Promise.resolve(new FakeConv());
+      },
+    };
+    let resolveToken!: (token: ReturnType<typeof makeSignedUrlCallToken>) => void;
+    const tokenSource2: CallTokenSource = {
+      fetchToken: () =>
+        new Promise((resolve) => {
+          resolveToken = resolve;
+        }),
+    };
+    const webSession2 = new WebCallSession({
+      library: lib2,
+      callsAllowed: true,
+      isWeb: true,
+      origin: 'https://salimocasio-dev.github.io',
+      tokenSource: tokenSource2,
+    });
+    const progress2 = new FakeProgressStore();
+    progress2.seedUnlockedWords(20);
+    const cToken = new CallController({
+      session: webSession2,
+      clock: new FakeClock(0),
+      course: new FakeCourseCatalog(),
+      progress: progress2,
+      placeId: 'casa',
+      entitlements: ALLOW_ALL_ENTITLEMENTS,
+    });
+    cToken.open();
+    const startToken = cToken.start();
+    await flushMicrotasks();
+    cToken.pageHide();
+    resolveToken(makeSignedUrlCallToken('wss://relay.example.com/ws?t=1'));
+    await startToken;
+
+    expect(startedOptions2).toHaveLength(0);
+    expect(cToken.state).toBe('idle');
+    cToken.dispose();
+
+    // 3. library.startSession() pending
+    const convPending = new FakeConv();
+    let resolveConv!: (conv: Conv) => void;
+    const lib3: ConvLibrary = {
+      loaded: true,
+      libsampleratePath: 'assets/elevenlabs/libsamplerate.worklet.js',
+      load: () => Promise.resolve(true),
+      startSession: () =>
+        new Promise<Conv>((resolve) => {
+          resolveConv = resolve;
+        }),
+    };
+    const webSession3 = new WebCallSession({
+      library: lib3,
+      callsAllowed: true,
+      isWeb: true,
+      origin: 'https://salimocasio-dev.github.io',
+    });
+    const progress3 = new FakeProgressStore();
+    progress3.seedUnlockedWords(20);
+    const cPending = new CallController({
+      session: webSession3,
+      clock: new FakeClock(0),
+      course: new FakeCourseCatalog(),
+      progress: progress3,
+      placeId: 'casa',
+      entitlements: ALLOW_ALL_ENTITLEMENTS,
+    });
+    cPending.open();
+    const startPending = cPending.start();
+    await flushMicrotasks();
+    cPending.pageHide();
+    resolveConv(convPending);
+    await startPending;
+
+    expect(convPending.ended).toBe(1);
+    expect(cPending.state).toBe('idle');
+    cPending.dispose();
+  });
+
+  it('scopes cancellation to owning attempt so late controller A never kills live controller B', async () => {
+    const convA = new FakeConv();
+    const convB = new FakeConv();
+    let resolveA!: (conv: Conv) => void;
+    let callNum = 0;
+    const optsSeen: ConvOptions[] = [];
+
+    const sharedLib: ConvLibrary = {
+      loaded: true,
+      libsampleratePath: 'assets/elevenlabs/libsamplerate.worklet.js',
+      load: () => Promise.resolve(true),
+      startSession: (opts) => {
+        callNum += 1;
+        optsSeen.push(opts);
+        if (callNum === 1) {
+          return new Promise<Conv>((resolve) => {
+            resolveA = resolve;
+          });
+        }
+        return Promise.resolve(convB);
+      },
+    };
+    const sharedSession = new WebCallSession({
+      library: sharedLib,
+      callsAllowed: true,
+      isWeb: true,
+      origin: 'https://salimocasio-dev.github.io',
+    });
+
+    const progress = new FakeProgressStore();
+    progress.seedUnlockedWords(20);
+    const course = new FakeCourseCatalog();
+
+    const controllerA = new CallController({
+      session: sharedSession,
+      clock: new FakeClock(0),
+      course,
+      progress,
+      placeId: 'casa',
+      entitlements: ALLOW_ALL_ENTITLEMENTS,
+    });
+    controllerA.open();
+    const startA = controllerA.start();
+    await flushMicrotasks();
+    controllerA.closeX();
+    controllerA.dispose();
+
+    const controllerB = new CallController({
+      session: sharedSession,
+      clock: new FakeClock(1_000),
+      course,
+      progress,
+      placeId: 'casa',
+      entitlements: ALLOW_ALL_ENTITLEMENTS,
+    });
+    controllerB.open();
+    await controllerB.start();
+    optsSeen[1]?.onConnect(null);
+    expect(controllerB.state).toBe('danny');
+
+    // Now resolve A's pending SDK promise late: A's Conv ends once, B's Conv stays alive!
+    resolveA(convA);
+    await startA;
+    await flushMicrotasks();
+
+    expect(convA.ended).toBe(1);
+    expect(convB.ended).toBe(0);
+    expect(controllerB.state).toBe('danny');
+    controllerB.dispose();
   });
 });

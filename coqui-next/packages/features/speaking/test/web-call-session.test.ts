@@ -11,8 +11,9 @@ import {
   type CallEvent,
   type CallTokenSource,
   type Conv,
+  type ConvLibrary,
 } from '../src/index.ts';
-import { FakeConvLibrary } from './fakes.ts';
+import { FakeConv, FakeConvLibrary } from './fakes.ts';
 
 const BRIEF = makeCallBrief({
   id: 'casa_main',
@@ -147,12 +148,64 @@ describe('WebCallSession & call contracts', () => {
     expect(afterCalls).toBe(1);
   });
 
-  it('passes 6 clamped dynamicVariables in legacy web mode and maps mic errors', async () => {
+  it('fails closed by default on missing or unlisted web origins before preloading SDK or fetching tokens', async () => {
+    const library = new FakeConvLibrary();
+    let beforeCalls = 0;
+    let tokenFetches = 0;
+    const tokenSource: CallTokenSource = {
+      fetchToken() {
+        tokenFetches += 1;
+        return Promise.resolve(makeConversationCallToken('tok_unexpected'));
+      },
+    };
+
+    const missingOrigin = new WebCallSession({
+      library,
+      callsAllowed: true,
+      isWeb: true,
+      origin: null,
+      tokenSource,
+      beforeStart: () => {
+        beforeCalls += 1;
+      },
+    });
+    expect(missingOrigin.available).toBe(false);
+    expect(library.loadCalls).toBe(0);
+    await expect(missingOrigin.start(BRIEF, {})).rejects.toMatchObject({
+      kind: 'authRequired',
+      name: 'AuthRequiredError',
+    });
+
+    const unlistedOrigin = new WebCallSession({
+      library,
+      callsAllowed: true,
+      isWeb: true,
+      origin: 'https://untrusted.example.com',
+      tokenSource,
+      beforeStart: () => {
+        beforeCalls += 1;
+      },
+    });
+    expect(unlistedOrigin.available).toBe(false);
+    expect(library.loadCalls).toBe(0);
+    await expect(unlistedOrigin.start(BRIEF, {})).rejects.toMatchObject({
+      kind: 'authRequired',
+      name: 'AuthRequiredError',
+    });
+
+    expect(beforeCalls).toBe(0);
+    expect(tokenFetches).toBe(0);
+    expect(library.loadCalls).toBe(0);
+    expect(library.startedOptions).toHaveLength(0);
+  });
+
+  it('passes 6 dynamicVariables in legacy web mode and maps mic errors', async () => {
     const library = new FakeConvLibrary();
     const session = new WebCallSession({
       library,
       callsAllowed: true,
       isWeb: true,
+      origin: 'https://salimocasio-dev.github.io',
     });
 
     await session.start(BRIEF, {
@@ -185,6 +238,7 @@ describe('WebCallSession & call contracts', () => {
     const failingSession = new WebCallSession({
       library: failLibrary,
       callsAllowed: true,
+      origin: 'https://salimocasio-dev.github.io',
       afterCall: () => {
         afterCount += 1;
       },
@@ -204,6 +258,7 @@ describe('WebCallSession & call contracts', () => {
     const session = new WebCallSession({
       library,
       callsAllowed: true,
+      origin: 'https://salimocasio-dev.github.io',
       afterCall: () => {
         afterCalls += 1;
       },
@@ -217,6 +272,70 @@ describe('WebCallSession & call contracts', () => {
     resolveConv(library.conv);
     await starting;
     expect(library.conv.ended).toBe(1);
+  });
+
+  it('supersedes overlapping active or pending WebCallSession.start() calls without orphans', async () => {
+    const conv1 = new FakeConv();
+    const conv2 = new FakeConv();
+    let callNum = 0;
+    const activeLib: ConvLibrary = {
+      loaded: true,
+      libsampleratePath: LIBSAMPLERATE_WORKLET_ASSET,
+      load: () => Promise.resolve(true),
+      startSession: () => {
+        callNum += 1;
+        return Promise.resolve(callNum === 1 ? conv1 : conv2);
+      },
+    };
+    const activeSession = new WebCallSession({
+      library: activeLib,
+      callsAllowed: true,
+      origin: 'https://salimocasio-dev.github.io',
+    });
+
+    await activeSession.start(BRIEF, {});
+    expect(conv1.ended).toBe(0);
+    await activeSession.start(BRIEF, {});
+    expect(conv1.ended).toBe(1);
+    expect(conv2.ended).toBe(0);
+    await activeSession.end();
+    expect(conv1.ended).toBe(1);
+    expect(conv2.ended).toBe(1);
+
+    const pendingConv1 = new FakeConv();
+    const liveConv2 = new FakeConv();
+    let resolveFirst!: (conv: Conv) => void;
+    let pendingCallNum = 0;
+    const pendingLib: ConvLibrary = {
+      loaded: true,
+      libsampleratePath: LIBSAMPLERATE_WORKLET_ASSET,
+      load: () => Promise.resolve(true),
+      startSession: () => {
+        pendingCallNum += 1;
+        if (pendingCallNum === 1) {
+          return new Promise<Conv>((resolve) => {
+            resolveFirst = resolve;
+          });
+        }
+        return Promise.resolve(liveConv2);
+      },
+    };
+    const pendingSession = new WebCallSession({
+      library: pendingLib,
+      callsAllowed: true,
+      origin: 'https://salimocasio-dev.github.io',
+    });
+
+    const firstStart = pendingSession.start(BRIEF, {});
+    await Promise.resolve();
+    await pendingSession.start(BRIEF, {});
+    resolveFirst(pendingConv1);
+    await firstStart;
+
+    expect(pendingConv1.ended).toBe(1);
+    expect(liveConv2.ended).toBe(0);
+    await pendingSession.end();
+    expect(liveConv2.ended).toBe(1);
   });
 
   it('validates CallToken constructors strictly', () => {
