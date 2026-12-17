@@ -1,11 +1,5 @@
 import type { ExternalUrlOpener, KeyValueStore } from '@coqui/contracts';
-import {
-  NocheIcon,
-  NocheIconButton,
-  NocheNextButton,
-  NocheScreen,
-  typeClass,
-} from '@coqui/ui';
+import { NocheIcon, NocheScreen, typeClass, useNextAction } from '@coqui/ui';
 import type { CoquiServices } from '@coqui/wiring';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PlaylistPlaceStore } from '../playlist-place.ts';
@@ -24,6 +18,7 @@ import { resolveVideoStorage } from '../video-storage.ts';
 import { videoStoreChanges } from '../video-store-changes.ts';
 import { VIDEO_WORDING } from '../wording.ts';
 import { openExternalUrlWithFallback, youTubePlaylistUrl } from '../youtube-urls.ts';
+import { VideoBackButton } from './VideoBackButton.tsx';
 import { VideoLegalFooter } from './VideoQueueSection.tsx';
 import { YouTubeThumbnail } from './YouTubeThumbnail.tsx';
 import './video-styles.css';
@@ -149,15 +144,15 @@ export function PlaylistScreen({
 
   return (
     <NocheScreen>
-      <div data-testid="playlist-list" className="coqui-video-page coqui-video-stack">
+      <div data-testid="playlist-list" className="coqui-video-page">
         <header className="coqui-video-header">
-          <div data-testid="playlist-back-wrap">
-            <NocheIconButton
-              icon="back"
-              label={VIDEO_WORDING.backToVideos}
-              onPress={() => { services.appNavigator.back(); }}
-            />
-          </div>
+          <VideoBackButton
+            wrapTestId="playlist-back-wrap"
+            label={VIDEO_WORDING.backToVideos}
+            onPress={() => {
+              services.appNavigator.back();
+            }}
+          />
           <button
             type="button"
             data-testid="playlist-save"
@@ -170,7 +165,7 @@ export function PlaylistScreen({
             }}
           >
             <NocheIcon icon={saved ? 'check' : 'bookmark'} size={18} />
-            <span>{saveLabel}</span>
+            <span className="coqui-video-ellipsis">{saveLabel}</span>
           </button>
         </header>
 
@@ -179,22 +174,25 @@ export function PlaylistScreen({
             role="status"
             aria-live="polite"
             data-testid="playlist-save-status"
-            className={`coqui-video-section ${typeClass('bodySmall')} coqui-video-label`}
+            className={`coqui-video-status-line ${typeClass('bodySmall')} coqui-video-label`}
           >
             {status}
           </div>
         )}
 
-        <div className="coqui-video-section coqui-video-stack">
+        <div className="coqui-video-playlist-body">
           <div className={`${typeClass('label')} coqui-video-label`}>
             {VIDEO_WORDING.playlistLabel}
           </div>
-          <h1 data-testid="playlist-title" className={`${typeClass('pageTitle')} coqui-video-text`}>
+          <h1
+            data-testid="playlist-title"
+            className={`coqui-video-playlist-title ${typeClass('pageTitle')} coqui-video-text`}
+          >
             {playlist?.title ?? VIDEO_WORDING.savedPlaylist}
           </h1>
 
           {playlist !== null && (
-            <div className="coqui-video-stack-xs">
+            <div className="coqui-video-playlist-credit">
               <div data-testid="playlist-channel" className={`${typeClass('body')} coqui-video-label`}>
                 {playlist.creator}
               </div>
@@ -209,77 +207,80 @@ export function PlaylistScreen({
 
           {playlist !== null && items.length > 0 && ctaTarget !== undefined ? (
             <>
-              <div data-testid="playlist-count" className={`${typeClass('rowTitle')} coqui-video-text`}>
+              <div
+                data-testid="playlist-count"
+                className={`coqui-video-playlist-count ${typeClass('rowTitle')} coqui-video-text`}
+              >
                 {VIDEO_WORDING.playlistSummary(items.length, totalMinutes)}
               </div>
-              <div data-testid="playlist-go-wrap">
-                <NocheNextButton
-                  small
+              <div data-testid="playlist-go-wrap" className="coqui-video-playlist-go">
+                <StartButton
                   label={ctaLabel}
-                  ariaLabel={ctaLabel}
-                  onPress={() => { handleOpenItem(ctaTarget); }}
+                  onPress={() => {
+                    handleOpenItem(ctaTarget);
+                  }}
                 />
               </div>
 
-              <div className="coqui-video-stack-sm">
-                <h2 className={`${typeClass('label')} coqui-video-label`}>
-                  {VIDEO_WORDING.videosLabel}
-                </h2>
-                <div className="coqui-video-stack-xs">
-                  {items.map((item, idx) => {
-                    const isCurrent = idx === currentIndex;
-                    const hasSubs =
-                      transcripts.read(item.videoId) !== null ||
-                      bundledTranscriptAssetFor(playlist, item, personalUseTranscripts) !== null;
-                    const meta = VIDEO_WORDING.videoRowMeta({
-                      minutes: item.minutes,
-                      hasSubtitles: hasSubs,
-                      isCurrent,
-                    });
-                    return (
-                      <button
-                        key={item.videoId}
-                        type="button"
-                        data-testid={`playlist-item-${String(idx)}`}
-                        data-current={isCurrent ? 'true' : 'false'}
-                        aria-current={isCurrent ? 'true' : undefined}
-                        aria-label={`${String(idx + 1)}, ${item.title}, ${meta}`}
-                        className="noche-pressable coqui-video-playlist-row"
-                        onClick={() => { handleOpenItem(item); }}
-                      >
-                        <span
-                          data-current={isCurrent ? 'true' : 'false'}
-                          className={`coqui-video-index-num ${typeClass('bodySmall')}`}
-                        >
-                          {String(idx + 1)}
-                        </span>
-                        <YouTubeThumbnail
-                          videoId={item.videoId}
-                          width={80}
-                          height={45}
-                          borderRadius={8}
-                          testId={`playlist-thumb-${item.videoId}`}
-                        />
-                        <span className="coqui-video-suggestion-body">
-                          <span className={`${typeClass('body')} coqui-video-text`}>
-                            {item.title}
-                          </span>
-                          <span className={`${typeClass('bodySmall')} coqui-video-label`}>
-                            {meta}
-                          </span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <h2
+                className={`coqui-video-playlist-videos ${typeClass('label')} coqui-video-label`}
+              >
+                {VIDEO_WORDING.videosLabel}
+              </h2>
+              {items.map((item, idx) => {
+                const isCurrent = idx === currentIndex;
+                const hasSubs =
+                  transcripts.read(item.videoId) !== null ||
+                  bundledTranscriptAssetFor(playlist, item, personalUseTranscripts) !== null;
+                const meta = VIDEO_WORDING.videoRowMeta({
+                  minutes: item.minutes,
+                  hasSubtitles: hasSubs,
+                  isCurrent,
+                });
+                return (
+                  <button
+                    key={item.videoId}
+                    type="button"
+                    data-testid={`playlist-item-${String(idx)}`}
+                    data-current={isCurrent ? 'true' : 'false'}
+                    aria-current={isCurrent ? 'true' : undefined}
+                    aria-label={`${String(idx + 1)}, ${item.title}, ${meta}`}
+                    className="noche-pressable coqui-video-playlist-row"
+                    onClick={() => {
+                      handleOpenItem(item);
+                    }}
+                  >
+                    <span
+                      data-current={isCurrent ? 'true' : 'false'}
+                      className={`coqui-video-index-num ${typeClass('bodySmall')}`}
+                    >
+                      {String(idx + 1)}
+                    </span>
+                    <YouTubeThumbnail
+                      videoId={item.videoId}
+                      width={80}
+                      height={45}
+                      borderRadius={8}
+                      testId={`playlist-thumb-${item.videoId}`}
+                    />
+                    <span className="coqui-video-row-text">
+                      <span className={`coqui-video-row-title ${typeClass('body')} coqui-video-text`}>
+                        {item.title}
+                      </span>
+                      <span className={`${typeClass('bodySmall')} coqui-video-label`}>{meta}</span>
+                    </span>
+                  </button>
+                );
+              })}
 
-              <div className={`${typeClass('bodySmall')} coqui-video-label`}>
+              <div
+                className={`coqui-video-playlist-attribution ${typeClass('bodySmall')} coqui-video-label`}
+              >
                 {playlist.attribution}
               </div>
             </>
           ) : (
-            <div data-testid="playlist-empty-card" className="coqui-video-card">
+            <div data-testid="playlist-empty-card" className="coqui-video-empty-card">
               <div className={`${typeClass('bodyLarge')} coqui-video-text`}>
                 {VIDEO_WORDING.noQueueableVideos}
               </div>
@@ -287,12 +288,13 @@ export function PlaylistScreen({
                 type="button"
                 data-testid="playlist-open-youtube"
                 aria-label={VIDEO_WORDING.openInYouTube}
+                data-expand="true"
                 className={`noche-pressable coqui-video-outline-pill ${typeClass('button')}`}
                 onClick={() => {
                   void handleOpenInYouTube();
                 }}
               >
-                <span>{VIDEO_WORDING.openInYouTube}</span>
+                <span className="coqui-video-ellipsis">{VIDEO_WORDING.openInYouTube}</span>
                 <NocheIcon icon="externalLink" size={16} />
               </button>
             </div>
@@ -302,5 +304,27 @@ export function PlaylistScreen({
         <VideoLegalFooter testId="playlist-legal" />
       </div>
     </NocheScreen>
+  );
+}
+
+interface StartButtonProps {
+  readonly label: string;
+  readonly onPress: () => void;
+}
+
+/** Start or Continue: the screen's one orange action, with a play mark in front of its label. */
+function StartButton({ label, onPress }: StartButtonProps) {
+  const granted = useNextAction(true, 'PlaylistScreen Start');
+  return (
+    <button
+      type="button"
+      data-look={granted ? 'next' : 'quiet'}
+      aria-label={label}
+      className={`noche-pressable coqui-video-next-fill coqui-video-start-btn ${typeClass('primarySmall')}`}
+      onClick={onPress}
+    >
+      <NocheIcon icon="play" size={18} />
+      <span className="coqui-video-ellipsis">{label}</span>
+    </button>
   );
 }

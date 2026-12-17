@@ -1,11 +1,5 @@
 import { normalizeForLanguage, type KeyValueStore } from '@coqui/contracts';
-import {
-  NocheIconButton,
-  NocheNextButton,
-  NocheScreen,
-  a11yLabel,
-  typeClass,
-} from '@coqui/ui';
+import { NocheScreen, a11yLabel, typeClass, useNextAction } from '@coqui/ui';
 import type { CoquiServices } from '@coqui/wiring';
 import { useEffect, useMemo, useState } from 'react';
 import { knownWordsFrom, learnerCefrLevel, seenWordsFrom } from '../learner.ts';
@@ -28,6 +22,8 @@ import { resolveVideoStorage } from '../video-storage.ts';
 import { videoStoreChanges } from '../video-store-changes.ts';
 import { VIDEO_WORDING } from '../wording.ts';
 import { youTubePlaylistId, youTubeVideoId } from '../youtube-links.ts';
+import { VideoBackButton } from './VideoBackButton.tsx';
+import { VideoField } from './VideoField.tsx';
 import { VideoLegalFooter } from './VideoQueueSection.tsx';
 import { YouTubeThumbnail } from './YouTubeThumbnail.tsx';
 import './video-styles.css';
@@ -192,53 +188,39 @@ export function VideosScreen({
 
   return (
     <NocheScreen>
-      <div data-testid="videos-list" className="coqui-video-page coqui-video-stack">
+      <div data-testid="videos-list" className="coqui-video-page">
         <header className="coqui-video-header">
           <div className="coqui-video-header-start">
-            <div data-testid="videos-back-wrap">
-              <NocheIconButton
-                icon="back"
-                label={a11yLabel('back', { courseWords: services.language.a11yWords })}
-                onPress={() => { services.appNavigator.back(); }}
-              />
-            </div>
+            <VideoBackButton
+              wrapTestId="videos-back-wrap"
+              label={a11yLabel('back', { courseWords: services.language.a11yWords })}
+              onPress={() => {
+                services.appNavigator.back();
+              }}
+            />
             <h1 className={`${typeClass('pageTitle')} coqui-video-text`}>
               {VIDEO_WORDING.hubTitle}
             </h1>
           </div>
         </header>
 
-        <section className="coqui-video-section coqui-video-stack">
-          <label className="coqui-video-input-label">
-            <span className={`${typeClass('label')} coqui-video-label`}>
-              {VIDEO_WORDING.pasteLabel}
-            </span>
-            <input
-              type="url"
-              dir="ltr"
-              data-testid="videos-link"
-              className={`${typeClass('body')} coqui-video-input`}
-              placeholder={VIDEO_WORDING.pasteHint}
-              value={linkText}
-              onChange={(event) => {
-                setLinkText(event.target.value);
-                if (validationLine !== null) setValidationLine(null);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && linkHasText) {
-                  event.preventDefault();
-                  handleOpen();
-                }
-              }}
-            />
-          </label>
+        <section className="coqui-video-paste">
+          <VideoField
+            type="url"
+            dir="ltr"
+            testId="videos-link"
+            label={VIDEO_WORDING.pasteLabel}
+            placeholder={VIDEO_WORDING.pasteHint}
+            value={linkText}
+            onChange={(value) => {
+              setLinkText(value);
+              if (validationLine !== null) setValidationLine(null);
+            }}
+            onEnter={linkHasText ? handleOpen : undefined}
+          />
 
-          <div data-testid="videos-open-wrap">
-            <NocheNextButton
-              label={VIDEO_WORDING.open}
-              onPress={linkHasText ? handleOpen : undefined}
-              ariaLabel={VIDEO_WORDING.open}
-            />
+          <div data-testid="videos-open-wrap" className="coqui-video-open-wrap">
+            <OpenPill label={VIDEO_WORDING.open} onPress={linkHasText ? handleOpen : undefined} />
           </div>
 
           {validationLine !== null && (
@@ -246,22 +228,25 @@ export function VideosScreen({
               role="status"
               aria-live="polite"
               data-testid="videos-line"
-              className={`${typeClass('bodySmall')} coqui-video-label`}
+              className={`coqui-video-paste-line ${typeClass('bodySmall')} coqui-video-label`}
             >
               {validationLine}
             </div>
           )}
 
-          <p data-testid="videos-hint" className={`${typeClass('bodySmall')} coqui-video-label`}>
+          <p
+            data-testid="videos-hint"
+            className={`coqui-video-paste-hint ${typeClass('bodySmall')} coqui-video-label`}
+          >
             {VIDEO_WORDING.hubHint}
           </p>
         </section>
 
         {saved.length > 0 && (
-          <section className="coqui-video-stack-sm">
+          <section>
             <h2
               data-testid="videos-saved-section"
-              className={`coqui-video-section ${typeClass('row')} coqui-video-text`}
+              className={`coqui-video-section-title ${typeClass('row')} coqui-video-text`}
             >
               {VIDEO_WORDING.savedShelf}
             </h2>
@@ -307,7 +292,7 @@ export function VideosScreen({
                       borderRadius={8}
                       testId={`videos-saved-thumb-${item.id}`}
                     />
-                    <span className="coqui-video-suggestion-body">
+                    <span className="coqui-video-saved-text">
                       <span className={`${typeClass('body')} coqui-video-text coqui-video-ellipsis`}>
                         {label}
                       </span>
@@ -322,7 +307,7 @@ export function VideosScreen({
                     type="button"
                     data-testid={`videos-remove-${item.kind}-${item.id}`}
                     aria-label={VIDEO_WORDING.remove}
-                    className={`noche-pressable coqui-video-label ${typeClass('body')}`}
+                    className={`noche-pressable coqui-video-remove ${typeClass('body')} coqui-video-label`}
                     onClick={() => {
                       void handleRemoveSaved(item);
                     }}
@@ -335,31 +320,32 @@ export function VideosScreen({
           </section>
         )}
 
-        <section className="coqui-video-section coqui-video-stack-sm">
+        <section>
           <h2
             data-testid="videos-suggested-section"
-            className={`${typeClass('row')} coqui-video-text`}
+            className={`coqui-video-section-title ${typeClass('row')} coqui-video-text`}
           >
             {VIDEO_WORDING.suggested}
           </h2>
           {ranked.length === 0 ? (
-            <div className={`${typeClass('bodySmall')} coqui-video-label`}>
+            <div className={`coqui-video-plain ${typeClass('bodySmall')} coqui-video-label`}>
               {VIDEO_WORDING.noSuggestions}
             </div>
           ) : (
-            <div className="coqui-video-stack-sm">
-              {ranked.map((entry) => {
-                const playlist = entry.playlist;
-                const percent = entry.knownPercent ?? null;
-                const firstThumb = playlist.items[0]?.videoId ?? null;
-                return (
+            ranked.map((entry) => {
+              const playlist = entry.playlist;
+              const percent = entry.knownPercent ?? null;
+              const firstThumb = playlist.items[0]?.videoId ?? null;
+              return (
+                <div key={playlist.id} className="coqui-video-card-slot">
                   <button
-                    key={playlist.id}
                     type="button"
                     data-testid={`videos-card-${playlist.id}`}
                     aria-label={`${playlist.title}, ${playlist.creator}`}
                     className="noche-pressable coqui-video-suggestion-btn"
-                    onClick={() => { openPlaylist(playlist.youTubePlaylistId ?? playlist.id); }}
+                    onClick={() => {
+                      openPlaylist(playlist.youTubePlaylistId ?? playlist.id);
+                    }}
                   >
                     <YouTubeThumbnail
                       videoId={firstThumb}
@@ -377,13 +363,15 @@ export function VideosScreen({
                           <span
                             data-testid={`videos-badge-${playlist.id}`}
                             aria-label={VIDEO_WORDING.percentKnownLabel(percent)}
-                            className={`${typeClass('labelStrong')} coqui-video-accent-listening`}
+                            className={`coqui-video-badge ${typeClass('labelStrong')} coqui-video-accent-listening`}
                           >
                             {VIDEO_WORDING.percentKnown(percent)}
                           </span>
                         )}
                       </span>
-                      <span className={`${typeClass('bodySmall')} coqui-video-label`}>
+                      <span
+                        className={`coqui-video-suggestion-creator ${typeClass('bodySmall')} coqui-video-label`}
+                      >
                         {playlist.creator}
                       </span>
                       <span
@@ -397,14 +385,38 @@ export function VideosScreen({
                       </span>
                     </span>
                   </button>
-                );
-              })}
-            </div>
+                </div>
+              );
+            })
           )}
         </section>
 
         <VideoLegalFooter testId="videos-legal" />
       </div>
     </NocheScreen>
+  );
+}
+
+interface OpenPillProps {
+  readonly label: string;
+  readonly onPress: (() => void) | undefined;
+}
+
+/** The Open pill: orange while there is a link to open and this screen grants it, grey without one. */
+function OpenPill({ label, onPress }: OpenPillProps) {
+  const enabled = onPress !== undefined;
+  const granted = useNextAction(enabled, 'VideosScreen Open');
+  const look = !enabled ? 'disabled' : granted ? 'next' : 'quiet';
+  return (
+    <button
+      type="button"
+      data-look={look}
+      disabled={!enabled}
+      aria-label={label}
+      className={`noche-pressable coqui-video-next-fill coqui-video-open-pill ${typeClass('button')}`}
+      onClick={onPress}
+    >
+      {label}
+    </button>
   );
 }

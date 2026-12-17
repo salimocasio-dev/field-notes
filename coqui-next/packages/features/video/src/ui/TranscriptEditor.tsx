@@ -1,6 +1,8 @@
-import { NocheNextButton, typeClass } from '@coqui/ui';
+import { NocheIcon, typeClass, useNextAction } from '@coqui/ui';
 import { useRef } from 'react';
 import { VIDEO_WORDING } from '../wording.ts';
+import { OutlinePill, TRANSCRIPT_FILE_ICON, TRANSCRIPT_INFO_ICON } from './TranscriptChrome.tsx';
+import { VideoField } from './VideoField.tsx';
 import './video-styles.css';
 
 export interface TranscriptEditorProps {
@@ -25,6 +27,7 @@ export function TranscriptEditor({
   onSave,
 }: TranscriptEditorProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const saveGranted = useNextAction(true, 'TranscriptEditor Add subtitles');
 
   const handleLoadClick = (): void => {
     if (onLoadServiceFile !== undefined && canLoadFile) {
@@ -35,37 +38,30 @@ export function TranscriptEditor({
   };
 
   return (
-    <div className="coqui-video-stack">
-      <label className="coqui-video-input-label">
-        <span className={`${typeClass('label')} coqui-video-label`}>
-          {VIDEO_WORDING.subtitlesLabel}
-        </span>
-        <textarea
-          data-testid="transcript-text"
-          rows={5}
-          spellCheck={false}
-          autoCorrect="off"
-          className={`${typeClass('body')} coqui-video-textarea`}
-          placeholder={VIDEO_WORDING.subtitlesHint}
-          value={value}
-          onChange={(event) => {
-            onChange(event.target.value);
-          }}
-        />
-      </label>
+    <div className="coqui-video-editor">
+      <VideoField
+        multiline
+        tone="lesson"
+        testId="transcript-text"
+        label={VIDEO_WORDING.subtitlesLabel}
+        placeholder={VIDEO_WORDING.subtitlesHint}
+        value={value}
+        onChange={onChange}
+      />
 
       {note !== null && (
         <div
           role="status"
           aria-live="polite"
           data-testid="transcript-editor-note"
-          className={`${typeClass('bodySmall')} coqui-video-label`}
+          className="coqui-video-editor-note"
         >
-          {note}
+          <NocheIcon icon={TRANSCRIPT_INFO_ICON} size={20} className="coqui-video-label" />
+          <span className={`${typeClass('bodySmall')} coqui-video-label`}>{note}</span>
         </div>
       )}
 
-      <div className="coqui-video-row-actions">
+      <div className="coqui-video-editor-actions">
         {(canLoadFile || onSelectBrowserFile !== undefined) && (
           <>
             <input
@@ -80,33 +76,35 @@ export function TranscriptEditor({
                 event.target.value = '';
               }}
             />
-            <button
-              type="button"
-              data-testid="transcript-file"
-              className={`noche-pressable coqui-video-outline-pill ${typeClass('button')}`}
-              onClick={handleLoadClick}
-            >
-              {VIDEO_WORDING.loadFile}
-            </button>
+            <OutlinePill
+              testId="transcript-file"
+              tone="lesson"
+              label={VIDEO_WORDING.loadFile}
+              icon={TRANSCRIPT_FILE_ICON}
+              onPress={handleLoadClick}
+            />
           </>
         )}
 
         <button
           type="button"
           data-testid="transcript-cancel"
-          className={`noche-pressable coqui-video-link-btn ${typeClass('button')}`}
+          className={`noche-pressable coqui-video-cancel-link ${typeClass('button')}`}
           onClick={onCancel}
         >
           {VIDEO_WORDING.cancel}
         </button>
-      </div>
 
-      <div data-testid="transcript-save-wrap">
-        <NocheNextButton
-          label={VIDEO_WORDING.addSubtitles}
-          onPress={onSave}
-          ariaLabel={VIDEO_WORDING.addSubtitles}
-        />
+        <button
+          type="button"
+          data-testid="transcript-save"
+          data-look={saveGranted ? 'next' : 'quiet'}
+          aria-label={VIDEO_WORDING.addSubtitles}
+          className={`noche-pressable coqui-video-next-fill coqui-video-save-pill ${typeClass('buttonStrong')}`}
+          onClick={onSave}
+        >
+          {VIDEO_WORDING.addSubtitles}
+        </button>
       </div>
     </div>
   );
