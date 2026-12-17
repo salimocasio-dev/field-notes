@@ -29,6 +29,9 @@ not check what Flutter does at start with a word that has no `ear`.
    `@coqui/progress` should keep the raw text aside first, as the Town does.
 5. `AppProgressBackup.makeFile` reads keys and books outside the restore lock; it should take them
    from a snapshot given to it.
+6. `ProgressStorage.snapshot()` should itself refuse while a restore journal is there, inside its
+   lock. The app does it meanwhile through the `lock` option: a second `ProgressStorage` on the same
+   stores whose lock reads the journal inside the app's lock before it takes the snapshot.
 
 Flutter's `makeFile` in `coqui/app/lib/src/progress_backup.dart` has the same shape as point 3: it
 flushes, then reads the storage. I have read it; I have not run it.

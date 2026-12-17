@@ -29,6 +29,7 @@ import type { Host } from './host.ts';
 import type { IntentInbox } from './intents.ts';
 import { languageOnlyCatalog } from './language-catalog.ts';
 import { NO_SHELL_NAMES, parseShellNames, SHELL_NAMES_PATH, type ShellNames } from './shell-names.ts';
+import { appStorageLock, refusingWhileRestoring } from './storage-lock.ts';
 import { AppTownEngine, encode, TOWN_SAVE_KEY } from './town-engine.ts';
 import {
   mergeTownItemIdWords,
@@ -222,12 +223,25 @@ async function assemble(
   const backupSaver = host.createBackupSaver();
   const storage = await host.openStorage();
   const journal = host.createRestoreJournal();
+  // One lock for everything of this app that touches the stores. Passing one means "exclusive" to
+  // the package, so it is left out where the package's own rule (no restore in a browser without
+  // Web Locks) has to stay.
+  const lock = appStorageLock(!host.appInfo.isWeb);
   const progressStorage = new ProgressStorage({
     storage,
     books,
     journal,
     isNativeHost: () => !host.appInfo.isWeb,
+    ...(lock === undefined ? {} : { lock }),
     ...(backupSaver.staging === undefined ? {} : { backupStaging: backupSaver.staging }),
+  });
+  // Only its `snapshot()` is used: each capture first reads the journal, inside the lock.
+  const exportStorage = new ProgressStorage({
+    storage,
+    books,
+    journal,
+    isNativeHost: () => !host.appInfo.isWeb,
+    lock: refusingWhileRestoring(lock, journal),
   });
   // Before anything reads progress: an interrupted restore is undone first.
   await progressStorage.recover();
@@ -331,8 +345,7 @@ async function assemble(
     build: host.appInfo.build,
     clock: host.clock,
     flush,
-    snapshot: () => progressStorage.snapshot(),
-    journal,
+    snapshot: () => exportStorage.snapshot(),
     unsaved: {
       records: () => gate.newest(),
       overtaken: (key) => gate.overtaken(key),

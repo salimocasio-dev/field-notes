@@ -4,10 +4,12 @@
 // journal read and write, and storage event happens. Each file an export makes is checked
 // against what was true while it was made.
 //
-// Two things are known and accepted, so the truth model allows them:
-// - compare-then-write between tabs is not atomic: a record another tab saves just after this run
-//   compared can be written over, so a record is judged on its own, not together with the others;
-// - book bodies are not compared across tabs: books are not judged at all.
+// A file is right when it is one completed state of the storage from the time it was made: every
+// backup key of the file equals that state's. A completed state is the whole set of backup keys at
+// a moment when no restore, rollback, recovery or erase is under way. The one exception: a
+// language, shared or Town record may instead be what A itself held in memory at some moment of
+// that time while no other tab had changed the record (a save the device refused is in a file).
+// Book bodies are not judged at all: books are not compared across tabs.
 import {
   isBackupKey,
   languageProgressKey,
@@ -82,8 +84,6 @@ const FROM_RUN: Record<Record3, (run: CoquiRun) => string> = {
 
 const keysOf = (file: string): Record<string, string> =>
   (JSON.parse(file) as { keys: Record<string, string> }).keys;
-const backupKeys = (values: ReadonlyMap<string, string>): string =>
-  JSON.stringify([...values].filter(([key]) => isBackupKey(key)).sort());
 const tick = () => new Promise((done) => setImmediate(done));
 
 type FaultKind = 'reject' | 'drop' | 'quota';
@@ -147,22 +147,24 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     return new Promise<void>((go) => waiting.push({ label, go }));
   };
   const faults = new Map<string, FaultKind>();
-  // Once a write has failed, a file may hold unsaved text of A's, and its keys are no longer the
-  // storage's own: only a play without failures can tell a half-finished restore by its keys.
-  let failed = false;
-
-  // Truth: per record the values that were true, in order, each from a sampling moment.
-  const history = Object.fromEntries(NAMES.map((name) => [name, [] as string[]])) as Record<
+  // Truth, per record: what A's run held in memory, in order, while no other tab had changed the
+  // record. Values only a restore passes through are never in it.
+  const heldByA = Object.fromEntries(NAMES.map((name) => [name, [] as string[]])) as Record<
     Record3,
     string[]
   >;
+  // Truth, whole: every completed state of the backup keys, in order.
+  const completed: { sig: string; keys: Record<string, string>; step: number }[] = [];
+  let stepNow = -1;
   // What A's run last knew to be stored, as its write gate does: a record whose stored text is
   // another is one another tab has changed, and what is stored is then the truth.
   const knows = new Map<Record3, string | null>();
-  const calm = new Set<string>();
-  const mid = new Set<string>();
-  // A restore's record is in the journal: what is stored then is not a state to make a file from.
+  // A restore's record is in the journal (a restore or a rollback is changing the storage, or a
+  // recovery has still to), or an erase has begun to delete: what is stored then is not a state to
+  // make a file from. A restore or an erase still waiting for the lock changes nothing yet.
   let journaled = false;
+  let erasePending = 0;
+  let eraseDeleting = false;
   const tabs: RunController[] = [];
   let stored: () => Record<string, string> = () => ({});
   let setPhoneFault: (fault: Fault | null) => void = () => undefined;
@@ -187,12 +189,15 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
       }
       const foreign = knows.has(name) && knows.get(name) !== stored;
       const live = run !== null && !foreign;
-      const now = live ? FROM_RUN[name](run) : FROM_TEXT[name](text[RECORDS[name]]);
-      const list = history[name];
+      if (!live) continue;
+      const now = FROM_RUN[name](run);
+      const list = heldByA[name];
       if (list[list.length - 1] !== now) list.push(now);
     }
-    const values = new Map(Object.entries(text));
-    (journaled ? mid : calm).add(backupKeys(values));
+    if (journaled || eraseDeleting) return;
+    const keys = Object.fromEntries(Object.entries(text).filter(([key]) => isBackupKey(key)));
+    const sig = JSON.stringify(Object.entries(keys).sort());
+    if (completed[completed.length - 1]?.sig !== sig) completed.push({ sig, keys, step: stepNow });
   };
 
   const book = (fake: { books: { readBook: unknown } }, label: string) => {
@@ -262,21 +267,27 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
         (key, before, next) => {
           const name = ofKey(key);
           const now = memory.getItem(key);
+          // The first key an erase deletes: what is stored is no state to make a file from, until
+          // the erase is over.
+          if (next === null && erasePending > 0 && !journaled) eraseDeleting = true;
           // A writes only while it knows what is stored, or when what is stored is what it asks
           // for; it then knows what is there.
           const knowsIt = knows.get(name as Record3) === before || before === next;
           if (who === 'A' && name !== undefined && knowsIt) knows.set(name, now);
           sample();
         },
-        (key, value) =>
-          who === 'A' ? verdictOf(faults.get(key), value, memory.getItem(key)?.length ?? 0) : null,
+        (key, value) => verdictOf(faults.get(key), value, memory.getItem(key)?.length ?? 0),
       );
       if (who === 'A') lifecycleOfA = fake.lifecycle;
       return { ...fake.host, openStorage: () => Promise.resolve(openWebStorage(tagged)) };
     });
   }
   function makePhone() {
-    const fake = device('phone', SEED, () => pause('phone write'));
+    // The state before each write is sampled, so no state a snapshot can see is missed.
+    const fake = device('phone', SEED, () => {
+      sample();
+      return pause('phone write');
+    });
     void fake.books.writeBook('libro', 'a body');
     book(fake, 'book');
     wrapJournal(fake.journal);
@@ -315,25 +326,48 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
 
   const files = [known];
   let exporting = 0;
-  const check = async (file: string, from: Record<Record3, number>): Promise<void> => {
-    const to = Object.fromEntries(NAMES.map((name) => [name, history[name].length - 1])) as Record<
+  const startOf = () => ({
+    held: Object.fromEntries(NAMES.map((name) => [name, Math.max(0, heldByA[name].length - 1)])) as Record<
       Record3,
       number
-    >;
+    >,
+    state: Math.max(0, completed.length - 1),
+  });
+  const check = async (file: string, from: ReturnType<typeof startOf>): Promise<void> => {
+    const madeAt = stepNow;
     const keys = keysOf(file);
-    for (const name of NAMES) {
-      const seen = FROM_TEXT[name](keys[RECORDS[name]]);
-      const allowed = history[name].slice(from[name], to[name] + 1);
-      if (!allowed.includes(seen)) {
-        problems.push(
-          `${name} in the file is ${seen}, true while it was made: ${allowed.join(' | ')}; all: ${history[name].join(' > ')}`,
-        );
+    // The records A held in memory in the time the file was made.
+    const held = Object.fromEntries(
+      NAMES.map((name) => [name, new Set(heldByA[name].slice(from.held[name]))]),
+    ) as Record<Record3, Set<string>>;
+    const isRight = (state: Readonly<Record<string, string>>): boolean => {
+      for (const key of new Set([...Object.keys(keys), ...Object.keys(state)])) {
+        const name = ofKey(key);
+        // An empty record is a missing one in a file.
+        const stateText = name !== undefined && state[key] === '' ? null : (state[key] ?? null);
+        const fileText = keys[key] ?? null;
+        if (fileText === stateText) continue;
+        if (name !== undefined && held[name].has(FROM_TEXT[name](fileText))) continue;
+        return false;
       }
+      return true;
+    };
+    const window = completed.slice(from.state);
+    if (!window.some((state) => isRight(state.keys))) {
+      const differs = (state: Readonly<Record<string, string>>): string =>
+        [...new Set([...Object.keys(keys), ...Object.keys(state)])]
+          .filter((key) => (keys[key] ?? null) !== (state[key] ?? null))
+          .map((key) => {
+            const name = ofKey(key);
+            if (name === undefined) return `${key} (${keys[key] === undefined ? 'missing' : 'extra'})`;
+            const mine = FROM_TEXT[name](keys[key]);
+            return `${name} file ${mine} state ${FROM_TEXT[name](state[key])} held ${[...held[name]].join('|')}`;
+          })
+          .join('; ');
+      problems.push(
+        `the file (made at step ${String(madeAt)}) is no completed state of its time; per state, what differs:\n  ${window.map((state) => `step ${String(state.step)}: ${differs(state.keys)}`).join('\n  ')}`,
+      );
     }
-    // A half-finished restore is never what a file holds.
-    const sig = backupKeys(new Map(Object.entries(keys)));
-    if (!failed && mid.has(sig) && !calm.has(sig))
-      problems.push('the file holds the keys of a half-finished restore ' + sig.slice(0, 300));
     // (a) it opens, and a device with nothing starts cold from it.
     const run = runOf(0);
     const opener = run ?? (await startCoqui(device('phone', {}).host, startOptions));
@@ -367,7 +401,6 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     const name = pick(NAMES);
     const kindOfFault = pick<FaultKind | null>(['reject', 'drop', 'quota', null]);
     setFault(RECORDS[name], kindOfFault);
-    if (kindOfFault !== null) failed = true;
     return `${name} writes ${kindOfFault ?? 'work again'}`;
   };
   const actions: (() => string)[] = [
@@ -380,7 +413,6 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
       if (!web || run === null) return 'B cannot restore';
       sample();
       const file = pick(files);
-      calm.add(backupKeys(new Map(Object.entries(keysOf(file)))));
       void run.extras.progressBackup.restore(file).catch(() => undefined);
       return 'B restores a known file';
     },
@@ -388,17 +420,22 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
       const run = runOf(1);
       if (!web || run === null) return 'B cannot start over';
       sample();
-      calm.add(backupKeys(new Map()));
-      void run.extras.progressBackup.eraseAll().catch(() => undefined);
+      erasePending += 1;
+      run.extras.progressBackup
+        .eraseAll()
+        .catch(() => undefined)
+        .finally(() => {
+          erasePending -= 1;
+          eraseDeleting = false;
+          sample();
+        });
       return 'B starts over';
     },
     () => {
       const run = runOf(0);
       if (run === null || exporting >= 2) return 'A does not export';
       sample();
-      const from = Object.fromEntries(
-        NAMES.map((name) => [name, history[name].length - 1]),
-      ) as Record<Record3, number>;
+      const from = startOf();
       exporting += 1;
       run.extras.progressBackup
         .makeFile()
@@ -425,6 +462,12 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
       return 'a storage event is delivered';
     },
     () => {
+      // As a person taps "Try again" on a run that did not start.
+      const failedTabs = tabs.filter((tab) => tab.get().phase === 'failed');
+      for (const tab of failedTabs) tab.retry();
+      return failedTabs.length > 0 ? 'a failed run is tried again' : 'no run has failed';
+    },
+    () => {
       lifecycleOfA.move('background');
       lifecycleOfA.move('active');
       return 'A goes to the background and back';
@@ -432,6 +475,7 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
   ];
 
   for (let step = 0; step < STEPS; step += 1) {
+    stepNow = step;
     const action = pick(actions);
     const said = action();
     log.push(`${String(step)}: ${said}`);

@@ -12,7 +12,7 @@ import {
   SHARED_PROGRESS_KEY,
   supportsKeyListing,
 } from '@coqui/contracts';
-import type { RestoreJournal, StorageSnapshot } from '@coqui/platform';
+import type { StorageSnapshot } from '@coqui/platform';
 import { AppProgressBackup, type AppProgressBackupOptions, PalabrasStore } from '@coqui/progress';
 
 import { openableTownSave, TOWN_SAVE_KEY, TOWN_UNREADABLE_SAVE_KEY } from './town-engine.ts';
@@ -51,10 +51,11 @@ const NOTHING_UNSAVED: UnsavedProgress = {
 
 export interface GuardedProgressBackupOptions extends AppProgressBackupOptions {
   readonly unsaved?: UnsavedProgress;
-  /** Keys and books together, under the lock a restore holds: `ProgressStorage.snapshot`. */
+  /**
+   * Keys and books together, under the lock a restore holds, and refused while a restore's
+   * journal is there: checked inside that lock, by whoever makes this.
+   */
   readonly snapshot: () => Promise<StorageSnapshot>;
-  /** The journal `ProgressStorage` writes a restore to. */
-  readonly journal: Pick<RestoreJournal, 'read'>;
 }
 
 /** How often a file waits for the progress to stand still while its books are read. */
@@ -171,9 +172,6 @@ export class GuardedProgressBackup implements ProgressBackup {
         // No await from the comparison to here: this run's newer saves are not replaced by older.
         values = exportValues(snapshot.keys, unsaved);
         books = snapshot.books;
-        if ((await options.journal.read()) !== null) {
-          throw new Error('no file was made: another restore is, or was, under way');
-        }
       },
     });
     const text = await exporter.makeFile();
