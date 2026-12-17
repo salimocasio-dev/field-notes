@@ -117,7 +117,7 @@ export const SPANISH: Language = makeLanguage({
   recognitionLocale: 'es-US',
   direction: 'ltr',
   script: 'Latn',
-  partnerName: 'Danny',
+  partnerName: 'Juan',
   callAgentId: SPANISH_CALL_AGENT_ID,
   micWords: {
     ready: 'Toca y habla',
