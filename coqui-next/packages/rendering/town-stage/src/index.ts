@@ -1,3 +1,17 @@
+export {
+  type AnimalKind,
+  type AnimalPlayback,
+  type AnimalPlayOptions,
+  type AnimalPropController,
+  type AnimalPropControllerConfig,
+  type AnimalPropStateSnapshot,
+  type AnimalUpdateResult,
+  createAnimalPlayback,
+  createAnimalPropController,
+  hasSkinnedMesh,
+  isAnimatedAnimalGltf,
+  resolveAnimalKind,
+} from './animal-motion.ts';
 export { GuideBeacon, TapPulseRing } from './beacon.ts';
 export {
   shortestAngleDiff,

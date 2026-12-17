@@ -146,7 +146,7 @@ function makeMinimalGltfDataUrl(): string {
   return `data:model/gltf+json;charset=utf-8,${encodeURIComponent(JSON.stringify(gltfJson))}`;
 }
 
-function makeSkinnedGltf(): GLTF {
+function makeSkinnedGltf(withAnimalClips = false): GLTF {
   const root = new THREE.Group();
   const hips = new THREE.Bone();
   hips.name = 'Hips';
@@ -189,10 +189,31 @@ function makeSkinnedGltf(): GLTF {
   mesh.bind(skeleton);
   root.add(hips, mesh);
 
+  const animations: THREE.AnimationClip[] = [];
+  if (withAnimalClips) {
+    const q0 = new THREE.Quaternion();
+    const q1 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.25);
+    const makeClip = (name: string, duration: number): THREE.AnimationClip =>
+      new THREE.AnimationClip(name, duration, [
+        new THREE.QuaternionKeyframeTrack(
+          'Spine.quaternion',
+          [0, duration * 0.5, duration],
+          [q0.x, q0.y, q0.z, q0.w, q1.x, q1.y, q1.z, q1.w, q0.x, q0.y, q0.z, q0.w],
+        ),
+      ]);
+    animations.push(
+      makeClip('idle', 2.0),
+      makeClip('stand_up', 1.4),
+      makeClip('stand', 1.8),
+      makeClip('walk', 1.0),
+      makeClip('sit_down', 1.6),
+    );
+  }
+
   return {
     scene: root,
     scenes: [root],
-    animations: [],
+    animations,
     cameras: [],
     asset: { version: '2.0' },
     userData: {},
@@ -378,12 +399,27 @@ async function runScenario2(): Promise<Scenario2Result> {
               faceTarget: { x: -1.5, y: 0.4, z: 1.5 },
               interactive: true,
             },
+            {
+              id: 'decor_restore_cat',
+              touchAreaId: null,
+              itemId: 'item_cat',
+              modelId: 'ani_cat',
+              displayKind: 'glb',
+              position: { x: 0.45, y: 0, z: 0.72 },
+              rotationY: -0.5,
+              targetHeight: 0.36,
+              bounds3d: { minX: 0.18, minY: 0, minZ: 0.45, maxX: 0.72, maxY: 0.36, maxZ: 0.99 },
+              hitBox: { minX: 0.18, minY: 0, minZ: 0.45, maxX: 0.72, maxY: 0.36, maxZ: 0.99 },
+              walkTo: null,
+              faceTarget: { x: 0.45, y: 0.18, z: 0.72 },
+              interactive: false,
+            },
           ],
         };
       }
       return base;
     },
-    loadGltf: () => Promise.resolve(makeSkinnedGltf()),
+    loadGltf: (url) => Promise.resolve(makeSkinnedGltf(url.includes('ani_cat'))),
   });
 
   const stage = await factory.create(mount, {
