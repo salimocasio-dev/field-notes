@@ -37,6 +37,12 @@ export interface WriteGate {
   drained(): Promise<void>;
   /** The storage says another tab changed `key`; null when all of it was cleared. */
   readonly changedElsewhere: (key: string | null) => void;
+  /**
+   * Per storage key, the newest text (null for a delete) this run asked for that the storage is
+   * not known to hold: refused, dropped by a full storage, held or still under way. Empty once
+   * the gate is retired.
+   */
+  unsaved(): ReadonlyMap<string, string | null>;
 }
 
 export interface WriteGateOptions {
@@ -59,6 +65,8 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
   const underWay = new Set<Promise<unknown>>();
   // Per storage key, the text this run first read or last wrote; null for no value.
   const known = new Map<string, string | null>();
+  // Per storage key, the newest request that is not confirmed in storage.
+  const unsaved = new Map<string, { readonly text: string | null }>();
 
   const release = (): void => {
     const writes = held;
@@ -70,9 +78,37 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
     for (const done of waiters) done();
   };
 
-  const retire = (): void => {
+  // Read through a function: `end` sets it where the compiler cannot see.
+  const isRetired = (): boolean => retired;
+
+  const end = (): void => {
     retired = true;
+    unsaved.clear();
+  };
+
+  const retire = (): void => {
+    end();
     release();
+  };
+
+  /**
+   * Remembers `text` as the newest request for `key` until `request` has resolved and reading the
+   * key gives `text` back. A newer request replaces it; an older one finishing late clears nothing.
+   */
+  const track = (
+    key: string,
+    text: string | null,
+    read: () => string | null,
+    request: Promise<void>,
+  ): Promise<void> => {
+    if (retired) return request;
+    const entry = { text };
+    unsaved.set(key, entry);
+    const settle = (): void => {
+      if (unsaved.get(key) === entry && read() === text) unsaved.delete(key);
+    };
+    request.then(settle, settle);
+    return request;
   };
 
   const goStale = (): void => {
@@ -135,24 +171,20 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
         return value;
       },
       keys: () => store.keys(),
-      write: (key, value) =>
-        change(() =>
-          unlessChangedElsewhere(
-            `${store.prefix}${key}`,
-            value,
-            () => store.read(key),
-            () => store.write(key, value),
-          ),
-        ),
-      delete: (key) =>
-        change(() =>
-          unlessChangedElsewhere(
-            `${store.prefix}${key}`,
-            null,
-            () => store.read(key),
-            () => store.delete(key),
-          ),
-        ),
+      write: (key, value) => {
+        const full = `${store.prefix}${key}`;
+        const request = change(() =>
+          unlessChangedElsewhere(full, value, () => store.read(key), () => store.write(key, value)),
+        );
+        return track(full, value, () => store.read(key), request);
+      },
+      delete: (key) => {
+        const full = `${store.prefix}${key}`;
+        const request = change(() =>
+          unlessChangedElsewhere(full, null, () => store.read(key), () => store.delete(key)),
+        );
+        return track(full, null, () => store.read(key), request);
+      },
     }),
     wrapBooks(books) {
       const gated: BookFileStore = {
@@ -169,13 +201,13 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
       running += 1;
       try {
         await work();
-        retired = true;
+        end();
       } catch (error) {
-        if (!keepsRun(error)) retired = true;
+        if (!keepsRun(error)) end();
         throw error;
       } finally {
         running -= 1;
-        if (running === 0 || retired) release();
+        if (running === 0 || isRetired()) release();
       }
     },
     settled: () =>
@@ -194,5 +226,6 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
     changedElsewhere: (key) => {
       if (sharedWithOtherTabs && (key === null || known.has(key))) goStale();
     },
+    unsaved: () => new Map([...unsaved].map(([key, { text }]) => [key, text])),
   };
 }

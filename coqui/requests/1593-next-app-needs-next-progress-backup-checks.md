@@ -20,6 +20,17 @@ in `coqui_progress/lib/src/progress_file.dart` asks a word only for a string `w`
 should check these too. I have read that code; I have not run a failing Flutter case, and I did
 not check what Flutter does at start with a word that has no `ear`.
 
+3. A save that fails must reach `makeFile`. `safeWrite` in `progress-storage.ts` absorbs a rejected
+   write, and the browser storage absorbs a full one, so after `flush` the stored record can be
+   older than what the store holds. The file then restores an older state without any error:
+   the repeat hearing of a word, or minutes, are lost. The package should lay the store's own
+   newest record over the stored one, or fail the export.
+4. A language or shared record of broken JSON opens empty, and the next flush writes over it.
+   `@coqui/progress` should keep the raw text aside first, as the Town does.
+
+Flutter's `makeFile` in `coqui/app/lib/src/progress_backup.dart` has the same shape as point 3: it
+flushes, then reads the storage. I have read it; I have not run it.
+
 ## Why
 
 `parseTownSave` takes any text for the day, and `loadTownSave` in `@coqui/world` throws on one
@@ -31,7 +42,9 @@ JSON went into the file under its own key, so the export succeeded and the file 
 
 `GuardedProgressBackup` in `apps/coqui/src/start/backup.ts`, around `AppProgressBackup`. It runs
 the two checks after the package's `inspect`, gives the export a read-only view of the storage
-with an unreadable Town save moved aside, and rejects an export it cannot inspect.
+with an unreadable Town save moved aside, lays over it what the write gate holds that the device
+did not take (language and shared records) and the engine's own Town record, and rejects an
+export it cannot inspect.
 
 ## Order and branch
 

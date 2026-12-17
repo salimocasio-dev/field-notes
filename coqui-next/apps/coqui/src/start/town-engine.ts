@@ -96,7 +96,8 @@ function engineFlagsOf(save: TownSave): Record<string, unknown> {
   );
 }
 
-const encode = (save: TownSave): string => JSON.stringify(townSaveToJson(save));
+/** A save as the engine writes it. */
+export const encode = (save: TownSave): string => JSON.stringify(townSaveToJson(save));
 
 /** A value and its listeners. */
 class Emitter<T> implements Subscribable<T> {

@@ -17,24 +17,59 @@ export const startOptions: StartOptions = {
   restart: () => undefined,
 };
 
+/** What a device does with one write: refuses it, or takes it and keeps nothing. */
+export type Fault = (write: {
+  readonly key: string;
+  readonly value: string;
+  /** The characters stored now, and under this key. */
+  readonly total: number;
+  readonly before: number;
+}) => 'reject' | 'drop' | null;
+
+/** A browser storage that can be made to refuse or lose a write, as a full one does. */
+class FaultyStorage extends MemoryStorage {
+  fault: Fault | null = null;
+
+  override setItem(key: string, value: string): void {
+    const total = [...this.values.values()].reduce((sum, text) => sum + text.length, 0);
+    const before = this.values.get(key)?.length ?? 0;
+    const verdict = this.fault?.({ key, value, total, before }) ?? null;
+    if (verdict === 'reject') throw new Error('QuotaExceededError');
+    if (verdict === null) super.setItem(key, value);
+  }
+}
+
 export function device(kind: DeviceKind, seed: Readonly<Record<string, string>>) {
   if (kind === 'browser') {
     // Without Web Locks a browser restores nothing.
     vi.stubGlobal('navigator', {
       locks: { request: (_name: string, _how: unknown, work: () => unknown) => work() },
     });
-    const memory = new MemoryStorage();
+    const memory = new FaultyStorage();
     for (const [key, value] of Object.entries(seed)) memory.setItem(key, value);
     const fake = fakeHost({ browser: fakeBrowser(memory) });
-    return { ...fake, stored: () => Object.fromEntries(memory.values) };
+    return {
+      ...fake,
+      stored: () => Object.fromEntries(memory.values),
+      setFault: (fault: Fault | null) => {
+        memory.fault = fault;
+      },
+      /** A browser writes at once: there is nothing to hold. */
+      holdWrites: () => () => undefined,
+    };
   }
   const entries = new Map(Object.entries(seed));
+  let fault: Fault | null = null;
+  let held: Promise<void> | null = null;
   const plugin = {
     prefsGetAll: () => Promise.resolve({ entries: Object.fromEntries(entries) }),
     prefsKeys: () => Promise.resolve({ keys: [...entries.keys()] }),
-    prefsSet: ({ key, value }: { key: string; value: string }) => {
-      entries.set(key, value);
-      return Promise.resolve();
+    prefsSet: async ({ key, value }: { key: string; value: string }) => {
+      if (held !== null) await held;
+      const total = [...entries.values()].reduce((sum, text) => sum + text.length, 0);
+      const verdict = fault?.({ key, value, total, before: entries.get(key)?.length ?? 0 }) ?? null;
+      if (verdict === 'reject') throw new Error('the preferences are full');
+      if (verdict === null) entries.set(key, value);
     },
     prefsRemove: ({ key }: { key: string }) => {
       entries.delete(key);
@@ -44,5 +79,20 @@ export function device(kind: DeviceKind, seed: Readonly<Record<string, string>>)
   } as unknown as NativeStoragePlugin;
   const fake = fakeHost();
   const host: Host = { ...fake.host, openStorage: () => openNativeStorage(plugin) };
-  return { ...fake, host, stored: () => Object.fromEntries(entries) };
+  return {
+    ...fake,
+    host,
+    stored: () => Object.fromEntries(entries),
+    setFault: (next: Fault | null) => {
+      fault = next;
+    },
+    /** Holds every write on the phone until the returned function is called. */
+    holdWrites: () => {
+      let release = (): void => undefined;
+      held = new Promise<void>((done) => {
+        release = done;
+      });
+      return release;
+    },
+  };
 }

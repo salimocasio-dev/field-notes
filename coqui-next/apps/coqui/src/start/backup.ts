@@ -7,6 +7,7 @@ import {
   type ListableKeyValueStore,
   listKeys,
   type ProgressBackup,
+  SHARED_PROGRESS_KEY,
 } from '@coqui/contracts';
 import { AppProgressBackup, type AppProgressBackupOptions, PalabrasStore } from '@coqui/progress';
 
@@ -20,6 +21,24 @@ const townSaveKey = /^coqui\.town_[^.\s]+\.town_save$/u;
 
 /** A language's record in a file, as the package matches it. */
 const wordRecordKey = /^coqui\.[^.\s]+\.palabras\.v1$/u;
+
+/** Records the app treats as missing when empty, and that a file does not carry empty. */
+const leavesOutEmpty = (key: string): boolean =>
+  wordRecordKey.test(key) || key === SHARED_PROGRESS_KEY || townSaveKey.test(key);
+
+/** What a run holds that the device did not take, for a file to carry. */
+export interface UnsavedProgress {
+  /** Per storage key, the newest text this run asked for and the storage is not known to hold. */
+  readonly records: () => ReadonlyMap<string, string | null>;
+  /** The active Town's key and the engine's own record, when its last save failed. */
+  readonly town: () => { readonly key: string; readonly text: string } | null;
+}
+
+const NOTHING_UNSAVED: UnsavedProgress = { records: () => new Map(), town: () => null };
+
+export interface GuardedProgressBackupOptions extends AppProgressBackupOptions {
+  readonly unsaved?: UnsavedProgress;
+}
 
 /** Whether every word of a language's record can be read, as a start and the word lists do. */
 export function readableWords(record: string, clock: Clock): boolean {
@@ -47,12 +66,19 @@ function keepAside(values: Map<string, string>, base: string, text: string): voi
 }
 
 /** What goes into a file: a Town save the app cannot open goes beside its key, not under it. */
-function exportValues(stored: KeyValueStore): Map<string, string> {
+function exportValues(stored: KeyValueStore, unsaved: UnsavedProgress): Map<string, string> {
   const values = new Map<string, string>();
   for (const key of listKeys(stored)) {
     const value = stored.read(key);
-    // The app treats an empty record as missing, and an empty record is not a file's to carry.
-    if (value !== null && value !== '') values.set(key, value);
+    // Any other empty key is a marker a feature reads, and goes into the file as it is.
+    if (value !== null && (value !== '' || !leavesOutEmpty(key))) values.set(key, value);
+  }
+  // The device may not have taken the last saves, for example when it is full. A feature is told
+  // when its own write fails and owns that: only the records of the app's progress are laid over.
+  for (const [key, text] of unsaved.records()) {
+    if (!wordRecordKey.test(key) && key !== SHARED_PROGRESS_KEY) continue;
+    if (text === null || text === '') values.delete(key);
+    else values.set(key, text);
   }
   for (const [key, value] of [...values]) {
     if (!townSaveKey.test(key) || openableTownSave(value) !== null) continue;
@@ -60,11 +86,13 @@ function exportValues(stored: KeyValueStore): Map<string, string> {
     const beside = key.slice(0, -TOWN_SAVE_KEY.length) + TOWN_UNREADABLE_SAVE_KEY;
     keepAside(values, beside, value);
   }
+  const town = unsaved.town();
+  if (town !== null) values.set(town.key, town.text);
   return values;
 }
 
 /** The storage as the export sees it, taken when its keys are listed. Nothing is changed. */
-function exportView(stored: KeyValueStore): KeyValueStore {
+function exportView(stored: KeyValueStore, unsaved: UnsavedProgress): KeyValueStore {
   let values = new Map<string, string>();
   const refuse = () => Promise.reject(new Error('an export writes nothing'));
   const view: KeyValueStore & DeletableKeyValueStore & ListableKeyValueStore = {
@@ -72,7 +100,7 @@ function exportView(stored: KeyValueStore): KeyValueStore {
     write: refuse,
     delete: refuse,
     keys: () => {
-      values = exportValues(stored);
+      values = exportValues(stored, unsaved);
       return values.keys();
     },
   };
@@ -85,10 +113,10 @@ export class GuardedProgressBackup implements ProgressBackup {
   private readonly exporter: AppProgressBackup;
   private readonly clock: Clock;
 
-  constructor(options: AppProgressBackupOptions) {
+  constructor(options: GuardedProgressBackupOptions) {
     this.clock = options.clock;
     this.stored = new AppProgressBackup(options);
-    this.exporter = new AppProgressBackup({ ...options, keys: exportView(options.keys) });
+    this.exporter = new AppProgressBackup({ ...options, keys: exportView(options.keys, options.unsaved ?? NOTHING_UNSAVED) });
   }
 
   async makeFile(): Promise<string> {

@@ -29,7 +29,7 @@ import type { Host } from './host.ts';
 import type { IntentInbox } from './intents.ts';
 import { languageOnlyCatalog } from './language-catalog.ts';
 import { NO_SHELL_NAMES, parseShellNames, SHELL_NAMES_PATH, type ShellNames } from './shell-names.ts';
-import { AppTownEngine } from './town-engine.ts';
+import { AppTownEngine, encode, TOWN_SAVE_KEY } from './town-engine.ts';
 import {
   mergeTownItemIdWords,
   storeLanguageForPack,
@@ -255,12 +255,13 @@ async function assemble(
   const progress = stores.forLanguage(language);
   const dictionary = OfflineDictionary.load(host.readText);
   mergeTownItemIdWords(pack, progress);
+  const townSpace = storage.space(townPackStorageSpace(packCode));
   const engine = new AppTownEngine({
     pack,
     progress,
     clock: host.clock,
     rng: host.rng,
-    townStore: gate.wrap(storage.space(townPackStorageSpace(packCode))),
+    townStore: gate.wrap(townSpace),
   });
   made.push(() => engine.dispose());
 
@@ -329,6 +330,14 @@ async function assemble(
     build: host.appInfo.build,
     clock: host.clock,
     flush,
+    unsaved: {
+      records: () => gate.unsaved(),
+      // Nothing is saved before the character exists, and a run that is over has nothing newer.
+      town: () =>
+        gate.retired || !engine.characterCreated || !engine.saveFailed.get()
+          ? null
+          : { key: `${townSpace.prefix}${TOWN_SAVE_KEY}`, text: encode(engine.exportSave()) },
+    },
     onRestored: restarts.now,
     onErased: restarts.now,
     storage: {
