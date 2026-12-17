@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import * as THREE from 'three';
+import type * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   buildFallbackCharacter,
@@ -64,10 +64,8 @@ function getFallbackBodyVertexColorSignature(
     let bodyColorAttr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute | undefined;
     character.root.traverse((obj) => {
       if (bodyColorAttr || !isMesh(obj)) return;
-      const attr = obj.geometry.getAttribute('color');
-      if (attr) {
-        bodyColorAttr = attr;
-      }
+      if (!obj.geometry.hasAttribute('color')) return;
+      bodyColorAttr = obj.geometry.getAttribute('color');
     });
 
     expect(bodyColorAttr).toBeDefined();
