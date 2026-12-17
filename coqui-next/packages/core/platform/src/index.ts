@@ -16,9 +16,12 @@ export type {
   NativeLifecyclePlugin,
   NativeStoragePlugin,
   NativeWebPagePlugin,
+  NativeYouTubePlayerPlugin,
 } from './plugins';
 export * from './progress-storage';
 export * from './restore-journal';
 export * from './storage';
+export * from './text-file-saver';
 export * from './web-book-store';
 export * from './web-page';
+export * from './youtube-player';

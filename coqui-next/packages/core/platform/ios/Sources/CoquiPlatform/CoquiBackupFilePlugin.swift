@@ -17,6 +17,7 @@ public class CoquiBackupFilePlugin: CAPPlugin, CAPBridgedPlugin {
     public let jsName = "CoquiBackupFile"
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "save", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "saveText", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "purgeStaging", returnType: CAPPluginReturnPromise)
     ]
 
@@ -51,6 +52,22 @@ public class CoquiBackupFilePlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("save needs a plain fileName and text", "BAD_ARGUMENT")
             return
         }
+        writeToDocuments(call, fileName: fileName, text: text)
+    }
+
+    /// Saves UTF-8 text under the exact name; the MIME type is checked, not used, on iOS.
+    @objc func saveText(_ call: CAPPluginCall) {
+        guard let fileName = call.getString("fileName"), let mimeType = call.getString("mimeType"),
+            let text = call.getString("text"), TextMime.isPlainFileName(fileName),
+            TextMime.essence(mimeType) != nil
+        else {
+            call.reject("saveText needs a plain fileName, a UTF-8 text mimeType and text", "BAD_ARGUMENT")
+            return
+        }
+        writeToDocuments(call, fileName: fileName, text: text)
+    }
+
+    private func writeToDocuments(_ call: CAPPluginCall, fileName: String, text: String) {
         do {
             let documents = try FileManager.default.url(
                 for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
