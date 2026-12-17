@@ -1,0 +1,52 @@
+/* The shell around the Words tab in the screenshots: the app's own measurements (apps/coqui/src/app.css),
+   full width (the app's 480px column belongs to another story). Colours and type come from the Noche tokens. */
+html,
+body,
+#root {
+  margin: 0;
+  block-size: 100%;
+  overflow: hidden;
+  background: var(--noche-ground);
+  overscroll-behavior: none;
+}
+
+html {
+  color-scheme: dark;
+}
+
+.shell {
+  position: relative;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: hidden;
+}
+
+.screen {
+  position: absolute;
+  inset: 0;
+  overflow: hidden auto;
+}
+
+/* A stand-in for the floating tab bar: the same box, padding, panel fill and radius as .tab-bar. */
+.tab-bar {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
+  padding: 0 16px 16px;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.tab-bar-box {
+  position: relative;
+  block-size: 88px;
+}
+
+.tab-bar-panel {
+  position: absolute;
+  inset-block: 24px 0;
+  inset-inline: 0;
+  border: 1px solid var(--noche-line);
+  border-radius: 32px;
+  background: var(--noche-panel);
+}
