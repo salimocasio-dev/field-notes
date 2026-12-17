@@ -87,7 +87,9 @@ describe('native text file saver', () => {
   });
 
   it('allows a name of 255 units', () => {
-    expect(() => checkTextFileName(`${'x'.repeat(251)}.tsv`)).not.toThrow();
+    expect(() => {
+      checkTextFileName(`${'x'.repeat(251)}.tsv`);
+    }).not.toThrow();
   });
 });
 
@@ -112,8 +114,12 @@ describe('web text file saver', () => {
       href: '',
       download: '',
       style: { display: '' },
-      click: () => log.push(`click ${anchor.download}`),
-      remove: () => log.push('remove'),
+      click: () => {
+        log.push(`click ${anchor.download}`);
+      },
+      remove: () => {
+        log.push('remove');
+      },
     };
     return {
       log,

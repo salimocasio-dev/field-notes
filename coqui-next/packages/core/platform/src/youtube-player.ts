@@ -220,13 +220,15 @@ function checkBounds(bounds: YouTubePlayerBounds): YouTubePlayerBounds {
 }
 
 function checkMount(options: YouTubePlayerMountOptions): YouTubePlayerMountOptions {
+  // The types say these hold; JavaScript may have sent anything.
+  const loose = options as unknown as Record<string, unknown>;
   const flags: readonly boolean[] = [
-    (options.bridgeFree as boolean) === true,
-    (options.allowCapacitorBridge as boolean) === false,
-    (options.allowMicrophone as boolean) === false,
-    (options.allowCamera as boolean) === false,
-    (options.showControls as boolean) === true,
-    (options.enableCaption as boolean) === true,
+    loose['bridgeFree'] === true,
+    loose['allowCapacitorBridge'] === false,
+    loose['allowMicrophone'] === false,
+    loose['allowCamera'] === false,
+    loose['showControls'] === true,
+    loose['enableCaption'] === true,
   ];
   if (flags.some((ok) => !ok)) throw new TypeError('The player must be isolated.');
   const playerId = checkPlayerId(options.playerId);
@@ -356,6 +358,6 @@ export function createNativeYouTubePlayerBridge(
     destroy: (options) =>
       guarded(() => plugin.destroy({ playerId: checkPlayerId(options.playerId) })),
     destroyAll: () => guarded(() => plugin.destroyAll()),
-    addListener: addListener as IsolatedYouTubePlayerBridge['addListener'],
+    addListener,
   };
 }

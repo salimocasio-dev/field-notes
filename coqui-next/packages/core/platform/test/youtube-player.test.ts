@@ -36,7 +36,7 @@ function mountOptions(over: Record<string, unknown> = {}): YouTubePlayerMountOpt
     allowCamera: false,
     bounds: { x: 10, y: 20, width: 320, height: 180, devicePixelRatio: 2 },
     ...over,
-  } as YouTubePlayerMountOptions;
+  };
 }
 
 class FakePlugin implements NativeYouTubePlayerPlugin {
@@ -93,7 +93,9 @@ class FakePlugin implements NativeYouTubePlayerPlugin {
     if (this.registration === 'reject') return Promise.reject(new Error('not implemented on web'));
     if (this.registration === 'later') {
       return new Promise((resolve) => {
-        this.resolveRegistration = () => resolve(handle);
+        this.resolveRegistration = () => {
+          resolve(handle);
+        };
       });
     }
     return Promise.resolve(handle);
@@ -424,7 +426,9 @@ describe('listeners', () => {
       isNativePlatform: () => false,
       isPluginAvailable: () => false,
     });
-    expect(() => bridge.addListener('error', () => undefined).remove()).not.toThrow();
+    expect(() => {
+      bridge.addListener('error', () => undefined).remove();
+    }).not.toThrow();
   });
 });
 
