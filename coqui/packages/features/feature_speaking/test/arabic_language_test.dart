@@ -157,7 +157,7 @@ void main() {
           Directionality.of(tester.element(find.text('تكلم'))),
           TextDirection.rtl,
         );
-        expect(find.textContaining('Danny'), findsNothing);
+        expect(find.textContaining(Language.spanish.partnerName), findsNothing);
         if (placed) {
           expect(find.text('Call Tariq'), findsOneWidget);
           final speak = tester.getCenter(
@@ -180,7 +180,7 @@ void main() {
       final w = await _ArabicWorld.create(callAvailable: false);
       await tester.pumpWidget(w.app(HablarTab(services: w.services)));
       expect(find.text(SpeakWording.callsLaterFor('Tariq')), findsOneWidget);
-      expect(find.textContaining('Danny'), findsNothing);
+      expect(find.textContaining(Language.spanish.partnerName), findsNothing);
       await w.close(tester);
     });
   });
@@ -198,7 +198,10 @@ void main() {
         await tester.pump();
         expect(tester.takeException(), isNull);
         expect(find.bySemanticsLabel(RegExp('Call Tariq')), findsWidgets);
-        expect(find.bySemanticsLabel(RegExp('Call Danny')), findsNothing);
+        expect(
+          find.bySemanticsLabel(RegExp('Call ${Language.spanish.partnerName}')),
+          findsNothing,
+        );
         expect(find.text('البيت'), findsOneWidget);
         semantics.dispose();
 

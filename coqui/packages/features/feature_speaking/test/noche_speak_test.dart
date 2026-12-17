@@ -26,7 +26,7 @@ class _Course extends FakeCourseCatalog {
           placeId: spec.placeId,
           minutes: spec.minutes,
           title: spec.titleEs,
-          job: spec.jobFor('Danny'),
+          job: spec.jobFor(Language.spanish.partnerName),
           opening: 'Hola',
           isMain: spec.isMain,
         ),
@@ -82,7 +82,7 @@ void main() {
         expect(find.text('agua'), findsOneWidget);
         expect(find.text('word'), findsOneWidget);
         expect(w.call.starts, 0);
-        await tester.tap(find.text('Call Danny'));
+        await tester.tap(find.text('Call ${Language.spanish.partnerName}'));
         final route = w.nav.last!;
         expect(route, const CallRoute('casa'));
         // The shell probes screenFor before mounting the same route.

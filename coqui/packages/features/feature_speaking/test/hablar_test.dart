@@ -72,16 +72,16 @@ void main() {
         WordRecord(w: 'last', primera: 1, mouth: SkillRecord(n: 1)),
       );
       await settle(tester);
-      expect(find.text('Call Danny'), findsOneWidget);
+      expect(find.text('Call ${Language.spanish.partnerName}'), findsOneWidget);
       expect(call.asked, 1);
       w.progress.put(
         WordRecord(w: 'w1', primera: 1, ear: SkillRecord(etapa: 1)),
       );
       await settle(tester);
       expect(CallPlan.read(w.progress).speaking.length, 19);
-      expect(find.text('Call Danny'), findsOneWidget);
+      expect(find.text('Call ${Language.spanish.partnerName}'), findsOneWidget);
       await tester.pumpWidget(tab(w));
-      expect(find.text('Call Danny'), findsOneWidget);
+      expect(find.text('Call ${Language.spanish.partnerName}'), findsOneWidget);
       final reloaded = FakeProgressStore()..import(w.progress.export());
       expect(CallPlan.read(reloaded).open, isTrue);
       expect(CallPlan.read(FakeProgressStore()).open, isFalse);
@@ -171,7 +171,7 @@ void main() {
           .toList();
       expect(preview, ['agua', ...mouth.take(79), ...ear.take(80)]);
       expect(find.text('160'), findsOneWidget);
-      await tester.tap(find.text('Call Danny'));
+      await tester.tap(find.text('Call ${Language.spanish.partnerName}'));
       final screen = const SpeakingModule().screenFor(w.nav.last!, w.services)!;
       await tester.pumpWidget(w.app(screen));
       await tester.pump();
@@ -219,11 +219,11 @@ void main() {
     plan.plan = Plan.courseAndCalls;
     await settle(tester);
     expect(find.text('9 min left'), findsOneWidget);
-    expect(find.text('Call Danny'), findsOneWidget);
+    expect(find.text('Call ${Language.spanish.partnerName}'), findsOneWidget);
     expect(find.text('0'), findsNWidgets(3));
     plan.plan = Plan.free;
     await settle(tester);
-    expect(find.text('Call Danny'), findsNothing);
+    expect(find.text('Call ${Language.spanish.partnerName}'), findsNothing);
     expect(find.text('See plans'), findsOneWidget);
     await w.close(tester);
     plan.dispose();
@@ -235,7 +235,7 @@ void main() {
     final w = await World.create(callAvailable: false);
     await tester.pumpWidget(tab(w, callsLater: 'Unavailable'));
     expect(find.text('Unavailable'), findsOneWidget);
-    expect(find.text('Call Danny'), findsNothing);
+    expect(find.text('Call ${Language.spanish.partnerName}'), findsNothing);
     expect(w.call.starts, 0);
     await w.close(tester);
   });
