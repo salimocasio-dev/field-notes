@@ -49,12 +49,14 @@ interface Games {
 export class ReviewPlanner {
   #serving: ReviewServing;
   readonly #used = new Set<string>();
+  readonly #duePhrases = new Set<string>();
   readonly #games = new Map<ReviewWord, Games>();
   #nextKind: number;
 
   constructor(readonly options: ReviewPlannerOptions) {
     this.#serving = new ReviewServing(options);
     const kind = options.nextKind ?? 0;
+    this.#indexDuePhrases();
     this.#nextKind = Number.isSafeInteger(kind) && kind >= 0 ? kind % PLAY_KINDS.length : 0;
   }
 
@@ -65,6 +67,7 @@ export class ReviewPlanner {
   refreshAdded(): void {
     this.#serving = new ReviewServing(this.options);
     this.#games.clear();
+    this.#indexDuePhrases();
   }
 
   addedEntry(word: string): ScoredEntry | null {
@@ -78,11 +81,54 @@ export class ReviewPlanner {
     return this.#nextKind;
   }
 
+  #phrase(text: string): string {
+    // Keep distinct written forms (e.g. accented and unaccented articles/pronouns).
+    return languageTokens(this.options.language, text).map(({ text }) => text.toLowerCase()).join(' ');
+  }
+
+  #indexDuePhrases(): void {
+    const { clock, progress } = this.options;
+    const now = clock.nowMs();
+    this.#duePhrases.clear();
+    const due = new Set(this.serving.dueRecords(now));
+    // Legacy saves can have only Ear. The typed records supply defaults for absent skills,
+    // whereas querying the raw Mouth schedule assumes every row already has one.
+    for (const { w, mouth, read } of progress.words) {
+      if ([mouth, read].some((skill) => skill && skill.etapa > 0 && skill.due !== 0 &&
+        skill.due <= now && !(skill.aparcada > now))) due.add(w);
+    }
+    for (const word of due) {
+      const phrase = this.#phrase(word);
+      if (phrase) this.#duePhrases.add(phrase);
+    }
+  }
+
+  // A multiword target is a single unit. Check the surrounding words and phrases, too.
+  #safeLine(word: ReviewWord, line: ReviewLine): boolean {
+    const target = this.#phrase(word.word);
+    const text = this.#phrase(line.text);
+    if (text === target) return true;
+    const context = (' ' + text + ' ').replaceAll(' ' + target + ' ', ' | ');
+    for (const phrase of this.#duePhrases) {
+      if (phrase !== target && context.includes(' ' + phrase + ' ')) return false;
+    }
+    return true;
+  }
+
   #gamesFor(word: ReviewWord): Games {
     const cached = this.#games.get(word);
     if (cached) return cached;
-    const cual = this.serving.cualLines(word);
-    const hear = this.serving.hearLines(word);
+    const safe = (line: ReviewLine) => this.#safeLine(word, line);
+    const cual = this.serving.cualLines(word).filter(safe);
+    let hear = this.serving.hearLines(word).filter(safe);
+    if (!hear.length && !cual.length) {
+      const own = this.serving.own(word);
+      if (own && this.options.phoneVoice && this.serving.tilePair(word, own.alone, this.options.data.words)) {
+        hear = [own.alone];
+      } else {
+        hear = this.serving.pairHearingFallbacks(word).filter(safe);
+      }
+    }
     const meaning = this.serving.meaningPool(word);
     const canMean = firstPair(meaning, meaningFair) !== null;
     const kinds: ScoredKind[] = [];
@@ -365,7 +411,7 @@ export class ReviewPlanner {
       const own = this.serving.own(word);
       if (own) {
         if (!phoneVoice) continue;
-        const kept = own.kept && !this.#used.has(own.kept.clip) &&
+        const kept = own.kept && this.#safeLine(word, own.kept) && !this.#used.has(own.kept.clip) &&
           findWord(language, own.kept.text, word.word) ? own.kept : null;
         const sentence = kept ?? own.alone;
         this.#used.add(sentence.clip);
@@ -375,7 +421,7 @@ export class ReviewPlanner {
         };
       }
       const line = choose(word.say.filter((line) =>
-        line.forms.length > 0 && this.serving.finished(line.story) && !this.#used.has(line.clip)), rng);
+        line.forms.length > 0 && this.#safeLine(word, line) && this.serving.finished(line.story) && !this.#used.has(line.clip)), rng);
       if (!line) continue;
       this.#used.add(line.clip);
       return { kind: 'say', word: word.word, text: line.text, clip: clip(line.clip), line, wordAlone: false };

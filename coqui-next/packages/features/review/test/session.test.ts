@@ -1,5 +1,6 @@
 import { makeAddedWord } from '@coqui/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ReviewSession } from '../src/session';
 import { correct, current, heard, open, rig, START } from './rig';
 
 afterEach(() => vi.useRealTimers());
@@ -46,20 +47,49 @@ describe('review grading with the real progress store', () => {
     expect(streak).not.toHaveBeenCalled();
   });
 
-  it.each([{ n: 0, practice: false }, { n: 3, practice: true }])(
-    'uses intro for first encounters and practice with $n previous answers, practice=$practice',
-    async ({ n, practice }) => {
-      const { answer, progress, session } = rig({ n, practice, count: 2 });
-      await session.start();
-      const { item, target } = current(session);
-      if (!target || item.kind !== 'cual') throw new Error('Expected picture round');
-      session.choose(1 - item.answer);
-      expect(answer.mock.calls).toEqual([[target.recordKey, 'ear', { ok: false, ms: 0, intro: true }]]);
-      expect(progress.word(target.recordKey)?.ear.fallos).toBe(0);
-      expect(progress.word(target.recordKey)?.ear.etapa).toBe(n === 0 ? 1 : 4);
-      session.close();
-    },
-  );
+  it('guides a first encounter without a miss, penalty or return', async () => {
+    const { answer, progress, session } = rig({ n: 0, count: 1 });
+    await session.start();
+    const { item, target, guided } = current(session);
+    if (!target || item.kind !== 'cual') throw new Error('Expected picture round');
+    expect(guided).toBe(true);
+    session.choose(1 - item.answer);
+    expect(answer).not.toHaveBeenCalled();
+    expect(session.getSnapshot().dashes.get(target.word)).toBe('pending');
+    session.choose(item.answer);
+    expect(answer.mock.calls).toEqual([[target.recordKey, 'ear', { ok: true, ms: 0, intro: false }]]);
+    expect(progress.due('ear')).toEqual([]);
+    expect(progress.word(target.recordKey)?.ear.fallos).toBe(0);
+    session.next();
+    expect(session.getSnapshot().screen).toBe('end');
+    expect(session.getSnapshot().summary.map(({ ok }) => ok)).toEqual([true]);
+    session.close();
+  });
+
+  it('advances the first due review of a word heard in a story', async () => {
+    const { answer, clock, progress, services } = rig({ count: 0 });
+    const heardWord = progress.heard('libro');
+    clock.set(heardWord.ear.due);
+    const session = new ReviewSession(services);
+    await session.start();
+    expect(current(session).guided).toBe(false);
+    correct(session);
+    expect(answer.mock.calls).toEqual([['libro', 'ear', { ok: true, ms: 0, intro: false }]]);
+    expect(progress.word('libro')?.ear.due).toBeGreaterThan(clock.nowMs());
+    session.close();
+  });
+
+  it('uses intro for extra practice with an already met word', async () => {
+    const { answer, progress, session } = rig({ n: 3, practice: true, count: 2 });
+    await session.start();
+    const { item, target } = current(session);
+    if (!target || item.kind !== 'cual') throw new Error('Expected picture round');
+    session.choose(1 - item.answer);
+    expect(answer.mock.calls).toEqual([[target.recordKey, 'ear', { ok: false, ms: 0, intro: true }]]);
+    expect(progress.word(target.recordKey)?.ear.fallos).toBe(0);
+    expect(progress.word(target.recordKey)?.ear.etapa).toBe(4);
+    session.close();
+  });
 
   it('honors local same-day scheduling and summarizes the first response with a replay', async () => {
     const { clock, clipPlayer, minutes, session, storage, answer } = rig({ count: 2 });
@@ -142,6 +172,27 @@ describe('audio and review interactions', () => {
     expect(answer).toHaveBeenCalledTimes(1);
     session.close();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps muted recordings playable and does not cut off an active prompt on mute', async () => {
+    const { session, clipPlayer, answer } = rig({ count: 2 });
+    clipPlayer.outcomes.push('pending');
+    const running = session.start();
+    await vi.waitFor(() => { expect(current(session).phase).toBe('prompt'); });
+    const play = clipPlayer.calls.find((call) => call.kind === 'play');
+    if (!play || play.kind !== 'play') throw new Error('Expected a pending recording');
+    session.toggleSound();
+    expect(clipPlayer.muted).toBe(true);
+    play.finish();
+    await running;
+    correct(session);
+    session.next();
+    await open(session);
+    correct(session);
+    session.next();
+    expect(session.getSnapshot().summary).toHaveLength(2);
+    expect(answer).toHaveBeenCalledTimes(2);
+    session.close();
   });
 
   it('skips a missing dedicated picture before playing or grading', async () => {
@@ -262,7 +313,8 @@ describe('speech writes', () => {
     session.close();
   });
 
-  it.each([heard([]), heard(['…']), heard(['different'], 'no-speech')])(
+  it.each([heard([]), heard(['…']), heard(['different'], 'no-speech'),
+    { ...heard(['different']), confidence: 0.49 }, { ...heard(['different']), confidence: Number.NaN }])(
     'does not penalize an unclear or errored capture paired with a clear miss $alternatives',
     async (unclear) => {
       const { answer, session, speechListener } = await atSpeech();
@@ -331,6 +383,7 @@ it('adds a newly due word mid-review, with written meaning when there is no phon
   const { item } = await open(session);
   expect(item).toMatchObject({ kind: 'meaning', word: 'Lápiz', writtenOnly: true });
   correct(session);
-  expect(answer.mock.calls.at(-1)).toEqual(['lápiz', 'ear', { ok: true, ms: 0, intro: true }]);
+  expect(answer.mock.calls.at(-1)).toEqual(['lápiz', 'ear', { ok: true, ms: 0, intro: false }]);
+  expect(progress.due('ear')).not.toContain('lápiz');
   session.close();
 });

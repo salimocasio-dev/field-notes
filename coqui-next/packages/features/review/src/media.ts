@@ -69,7 +69,9 @@ export class ReviewMedia {
     try {
       const stopped = await settledWithin(this.#stop.then(() => true), turn.signal, LOAD_LIMIT_MS, false);
       if (!stopped || !await this.allReady([clip], turn.signal)) return false;
-      if (turn.signal.aborted || this.audio.muted) return false;
+      // The player mutes recordings at the master gain. They still finish normally.
+      const { aborted } = turn.signal;
+      if (aborted || (clip.voice !== undefined && this.audio.muted)) return false;
       this.#source = clip.voice === undefined ? 'recording' : 'voice';
       const playing = Promise.resolve().then(() => {
         if (turn.signal.aborted) return false;
@@ -86,7 +88,8 @@ export class ReviewMedia {
       });
       const played = await settledWithin(completion, turn.signal, PLAY_LIMIT_MS + 100, false);
       if (!status.ended && this.#play === turn) void this.stop();
-      return played && !turn.signal.aborted;
+      // Some hosts complete a preloaded recording immediately when the gain is zero.
+      return !turn.signal.aborted && (played || (clip.voice === undefined && this.audio.muted));
     } finally {
       item.removeEventListener('abort', abort);
       if (this.#play === turn) {
@@ -94,6 +97,10 @@ export class ReviewMedia {
         this.#play = null;
       }
     }
+  }
+
+  stopVoice(): void {
+    if (this.#source === 'voice') void this.stop();
   }
 
   stop(): Promise<void> {

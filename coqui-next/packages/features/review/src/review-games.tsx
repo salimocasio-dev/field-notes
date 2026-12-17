@@ -23,7 +23,7 @@ function Tile({
   readonly onPress?: (() => void) | undefined;
   readonly number?: number | undefined;
 }) {
-  const status = mode === 'point' ? 'Touch to correct' : mode === 'wrong' ? 'Incorrect' :
+  const status = mode === 'point' ? 'Touch here' : mode === 'wrong' ? 'Incorrect' :
     mode === 'right' ? (number === undefined ? 'Correct' : `Match ${String(number)}`) : undefined;
   return (
     <button
@@ -57,15 +57,17 @@ function ChoiceGame({ item, round, language, session, imageUrl }: GameProps & { 
         const ready = round.phase === 'answering';
         const correct = item.answer === index;
         const wrong = round.chosen === index && !correct;
+        const guiding = ready && round.guided;
         const fixing = round.phase === 'correcting' && correct;
+        const pointed = fixing || (guiding && correct);
         const resolved = round.phase === 'reveal';
-        const mode = wrong ? 'wrong' : fixing ? 'point' : resolved ? (correct ? 'right' : 'dim') : undefined;
+        const mode = wrong ? 'wrong' : pointed ? 'point' : resolved ? (correct ? 'right' : 'dim') : undefined;
         return (
           <div className="review-choice" key={choice.picture ?? choice.label} data-hide-narrow={index === windowedPicture || undefined}>
             <Tile
-              label={pictures ? `Picture ${String(index + 1)}${fixing ? ', touch to correct' : ''}` : undefined}
+              label={pictures ? `Picture ${String(index + 1)}${fixing ? ', touch to correct' : pointed ? ', touch here' : ''}` : undefined}
               mode={mode}
-              onPress={ready || fixing ? () => { session.choose(index); } : undefined}
+              onPress={(ready && (!guiding || correct)) || fixing ? () => { session.choose(index); } : undefined}
             >
               {choice.picture ? <img src={imageUrl(choice.picture)} alt="" /> :
                 item.kind === 'meaning' ? <span lang="en">{choice.label}</span> :

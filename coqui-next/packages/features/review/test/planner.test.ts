@@ -126,6 +126,26 @@ describe('day, rotation and distractors', () => {
     progress.dispose();
   });
 
+  it('chooses a different graded line when another due word occurs in the prompt', () => {
+    const { clock, progress } = storeWith(terms.slice(0, 5).map((word) =>
+      [word, { n: 3, etapa: 4, due: START - 1 }]), { heard: { done: 1 } });
+    const { data, ...options } = model();
+    const words = data.words.map((word) => word.word !== 'libro' ? word : {
+      ...word,
+      pairLines: word.pairLines.map((line, i) => i === 0 ? { ...line, text: 'Libro y mesa.' } : line),
+      say: word.say.map((line) => ({ ...line, text: 'Libro y mesa.' })),
+    });
+    const planner = new ReviewPlanner({
+      ...options, data: { ...data, words }, progress, clock, rng: new Mulberry32(4), language: SPANISH,
+      phoneVoice: false, nextKind: 2,
+    });
+    const entry = planner.plan({ only: ['libro'] }).entries[0];
+    if (!entry) throw new Error('Expected an alternate picture round');
+    expect(entry.item.text).toBe('Mira libro.');
+    expect(planner.playItem([entry.target], true)?.kind).not.toBe('say');
+    progress.dispose();
+  });
+
   it('keeps same-place fair distractors and excludes prohibited words from hearing and meaning', () => {
     const { clock, progress } = storeWith(terms.map((word) => [word, { n: 1, etapa: 2, due: START - 1 }]),
       { heard: { done: 1 } });

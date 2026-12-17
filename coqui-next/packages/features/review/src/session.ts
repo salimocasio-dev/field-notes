@@ -3,6 +3,7 @@ import {
   type ClipPlayer, type Clock, type Haptics, type KeyValueStore, type PhoneVoice,
   type SpeechListener, type SpeechResult, type SpeechTurn,
 } from '@coqui/contracts';
+import { DEFAULT_MIN_SPEECH_CONFIDENCE } from '@coqui/world';
 import { dedicatedPicture, folded, heardRight } from './data';
 import {
   isChoice, REVIEW_PLAY_EVERY, REVIEW_RETURN_AFTER, REVIEW_RETURN_LIMIT, REVIEW_SILENCE_MS,
@@ -47,6 +48,7 @@ export interface ReviewRound {
   readonly item: ReviewItem;
   readonly target: ReviewTarget | null;
   readonly again: boolean;
+  readonly guided: boolean;
   readonly phase: Phase;
   readonly playing: boolean;
   readonly chosen: number | null;
@@ -269,10 +271,14 @@ export class ReviewSession {
     this.#attempts = 0;
     this.#clearWrong = 0;
     const { item } = entry;
+    // Placement and a word heard in a previous lesson are already encounters, even at n=0.
+    const record = entry.scored ? reviewRecord(this.options.progress, entry.scored.target.recordKey) : null;
+    const guided = Boolean(entry.scored && !entry.again && (!record ||
+      (record.ear.n === 0 && record.ear.etapa <= 1 && !record.ear.presunta && !record.oida)));
     this.#publish({
       round: {
         key: ++this.#roundKey, item, target: entry.scored?.target ?? entry.bonusTarget ?? null,
-        again: entry.again ?? false, phase: 'opening', playing: false, chosen: null, selected: null,
+        again: entry.again ?? false, guided, phase: 'opening', playing: false, chosen: null, selected: null,
         placed: [], matched: [], flash: null, transcript: '', speechResult: null,
       },
     });
@@ -357,7 +363,7 @@ export class ReviewSession {
     if (this.#life.signal.aborted) return;
     const { audio } = this.options;
     audio.muted = !audio.muted;
-    if (audio.muted) void this.#hush();
+    if (audio.muted) this.#media.stopVoice();
     this.#publish({ muted: audio.muted });
   }
 
@@ -406,6 +412,7 @@ export class ReviewSession {
       return;
     }
     if (phase !== 'answering') return;
+    if (isChoice(item) && round.guided && index !== item.answer) return;
     if (isChoice(item)) this.#answerChoice(item, index);
     else if (item.kind === 'build') this.#place(item, index, round);
     else if (item.kind === 'match') this.#match(item, index, round);
@@ -450,7 +457,7 @@ export class ReviewSession {
     const { progress, clock } = this.options;
     const ear = reviewRecord(progress, target.recordKey)?.ear;
     const ms = Math.max(0, clock.nowMs() - this.#promptEndedAt);
-    const intro = (ear?.n ?? 0) === 0 || this.#snapshot.plan.practice || !this.#planner.isDue(target);
+    const intro = !this.#planner.isDue(target);
     const record = progress.answer(target.recordKey, 'ear', { ok, ms, intro });
     const answer = { target, item, ok, ms, previousStage: ear?.etapa ?? 0, stage: record.etapa };
     this.#publish({ answers: [...this.#snapshot.answers, answer] });
@@ -548,7 +555,10 @@ export class ReviewSession {
       return;
     }
     const language = this.options.language;
-    const alternatives = result?.error === null
+    // A missing rating is normal on some platforms. A supplied unreliable transcript is unusable.
+    const confidence = result?.confidence ?? null;
+    const reliable = confidence === null || (Number.isFinite(confidence) && confidence >= DEFAULT_MIN_SPEECH_CONFIDENCE);
+    const alternatives = result?.error === null && reliable
       ? result.alternatives.filter((text) => folded(language, text).length > 0)
       : [];
     const transcript = alternatives[0] ?? '';
