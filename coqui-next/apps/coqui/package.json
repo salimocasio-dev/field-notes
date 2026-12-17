@@ -13,5 +13,42 @@
     "cap:sync": "node tool/prepare-native.mjs && cap sync",
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@capacitor/core": "catalog:",
+    "@coqui/content": "workspace:*",
+    "@coqui/contracts": "workspace:*",
+    "@coqui/feature-check": "workspace:*",
+    "@coqui/feature-library": "workspace:*",
+    "@coqui/feature-profile": "workspace:*",
+    "@coqui/feature-review": "workspace:*",
+    "@coqui/feature-speaking": "workspace:*",
+    "@coqui/feature-town": "workspace:*",
+    "@coqui/feature-video": "workspace:*",
+    "@coqui/feature-words": "workspace:*",
+    "@coqui/platform": "workspace:*",
+    "@coqui/progress": "workspace:*",
+    "@coqui/town-overlays": "workspace:*",
+    "@coqui/town-scenes": "workspace:*",
+    "@coqui/town-stage": "workspace:*",
+    "@coqui/ui": "workspace:*",
+    "@coqui/wiring": "workspace:*",
+    "@coqui/world": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "catalog:",
+    "@coqui/testing": "workspace:*",
+    "@testing-library/dom": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "jsdom": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
   }
 }
