@@ -183,6 +183,7 @@ export {
   meReadingOpenNote,
   meSkillGoodLabel,
   meSkillGoodSemanticLabel,
+  meSkillNoWordsYet,
   meSpeaking,
   meStreakLabel,
   meTitle,

@@ -55,6 +55,11 @@
   padding: 8px 16px;
 }
 
+/* Flutter `_LanguageCard`: 16 around, 8 under the skill rows. */
+.profile-card--language {
+  padding-block-end: 8px;
+}
+
 .profile-card--ground {
   background: var(--noche-ground);
 }
@@ -94,7 +99,12 @@
 .profile-stats-caption {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+}
+
+/* Both lines are 16 high (Flutter sets height 16/14 on each). */
+.profile-page .profile-stats-caption__line {
+  line-height: 16px;
+  white-space: nowrap;
 }
 
 .profile-streak {
@@ -103,6 +113,10 @@
   gap: var(--noche-size-grid);
   color: var(--noche-text);
   white-space: nowrap;
+}
+
+.profile-page .profile-streak__label {
+  line-height: 16px;
 }
 
 .profile-chart {
@@ -121,10 +135,12 @@
   block-size: 64px;
 }
 
+/* A dashed line: 4 on, 4 off, 1 high (Flutter `_StudyGoalDashPainter`). */
 .profile-chart__goal {
   position: absolute;
   inset-inline: 0;
-  border-block-start: 1px dashed var(--noche-label);
+  block-size: 1px;
+  background: repeating-linear-gradient(90deg, var(--noche-label) 0 4px, transparent 4px 8px);
   pointer-events: none;
 }
 
@@ -142,6 +158,7 @@
   background: var(--noche-bar);
 }
 
+/* Flutter paints today in the orange, which check:noche only allows on the one next action. */
 .profile-chart__bar--today {
   background: var(--noche-text);
 }
@@ -153,7 +170,10 @@
   margin-block-start: var(--noche-size-grid);
 }
 
-.profile-chart__day {
+/* One 16 high line a day, in the tab-label type (no capitals, no tracking). */
+.profile-page .profile-chart__day {
+  min-block-size: 16px;
+  line-height: 16px;
   text-align: center;
   color: var(--noche-label);
   overflow: hidden;
@@ -161,7 +181,7 @@
   white-space: nowrap;
 }
 
-.profile-chart__day--today {
+.profile-page .profile-chart__day--today {
   color: var(--noche-text);
 }
 
@@ -202,6 +222,10 @@
   text-align: end;
 }
 
+.profile-page .profile-place-name:not([data-script="Arab"]) {
+  line-height: 16px;
+}
+
 .profile-dashes {
   display: flex;
   align-items: center;
@@ -215,11 +239,13 @@
 
 .profile-dash {
   flex: 1 1 0;
-  block-size: 6px;
-  border-radius: 3px;
+  block-size: 8px;
+  border-radius: 4px;
   background: var(--noche-line);
 }
 
+/* Flutter: done is the text colour and the current place the orange, which check:noche only
+   allows on the one next action; here done is the bar colour so the current place still stands out. */
 .profile-dash--done {
   background: var(--noche-bar);
 }
@@ -253,6 +279,25 @@
   background: var(--noche-text);
 }
 
+.profile-skill-row__count {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-align: end;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-reading-row__note {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-page .profile-reading-row__note {
+  line-height: 14px;
+}
+
 .profile-reading-row {
   display: grid;
   grid-template-columns: 80px minmax(0, 1fr);
@@ -266,10 +311,20 @@
   color: var(--noche-label);
 }
 
+/* Inside the 8 gap stack the label adds no gap of its own (Flutter `bottomGap: 8`). */
+.profile-stack--compact > .profile-section-label {
+  margin: 0;
+}
+
+/* Flutter `NocheSegmented`: one track, four equal slots, the chosen slot filled. */
 .profile-segmented {
+  box-sizing: border-box;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--noche-size-grid);
+  padding: 4px;
+  border: 1px solid var(--noche-line);
+  border-radius: calc(var(--noche-size-pill-radius) + 4px);
+  background: var(--noche-panel);
 }
 
 .profile-segmented__option {
@@ -278,17 +333,21 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-block-size: var(--noche-size-touch);
+  min-inline-size: 0;
+  block-size: var(--noche-size-touch);
+  margin: 0;
   padding: 0 8px;
-  border: 1px solid var(--noche-line);
+  border: 0;
   border-radius: var(--noche-size-pill-radius);
-  background: var(--noche-panel);
+  background: transparent;
   color: var(--noche-text);
+  white-space: nowrap;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 .profile-segmented__option[aria-checked="true"] {
-  border-color: var(--noche-text);
   background: var(--noche-text);
   color: var(--noche-ground);
 }
@@ -298,47 +357,66 @@
   outline-offset: 2px;
 }
 
+/* Flutter `NocheSwitchRow`: the whole row is the control, the track is its picture. */
 .profile-switch-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-block-size: 56px;
-  padding-block: 8px;
-}
-
-.profile-switch-button {
   appearance: none;
   box-sizing: border-box;
-  position: relative;
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  flex: none;
-  inline-size: 52px;
-  block-size: 32px;
-  padding: 3px;
-  border: 1px solid var(--noche-line);
-  border-radius: var(--noche-size-pill-radius);
-  background: var(--noche-ground);
+  gap: 12px;
+  inline-size: 100%;
+  min-block-size: 52px;
+  margin: 0;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
-.profile-switch-button[aria-checked="true"] {
-  border-color: var(--noche-text);
-  background: var(--noche-text);
-}
-
-.profile-switch-button:disabled {
-  opacity: 0.5;
+.profile-switch-row:disabled {
   cursor: default;
 }
 
-.profile-switch-button:focus-visible {
+.profile-switch-row:focus-visible {
   outline: 2px solid var(--noche-text);
   outline-offset: 2px;
 }
 
-.profile-switch-thumb {
+.profile-switch-row__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+/* Flutter sets this title to weight 600, 15 on 20; the nearest token is rowTitle (16 on 20). */
+.profile-page .profile-switch-row__title {
+  font-weight: 600;
+  color: var(--noche-text);
+}
+
+.profile-switch-row:disabled .profile-switch-row__title {
+  color: var(--noche-label);
+}
+
+.profile-switch-track {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  inline-size: 52px;
+  block-size: 32px;
+  padding-inline: 4px;
+  border-radius: 16px;
+  background: var(--noche-line);
+}
+
+.profile-switch-knob {
   display: block;
   inline-size: 24px;
   block-size: 24px;
@@ -346,18 +424,44 @@
   background: var(--noche-label);
 }
 
-.profile-switch-button[aria-checked="true"] .profile-switch-thumb {
-  background: var(--noche-ground);
-  transform: translateX(20px);
+.profile-switch-row[aria-checked="true"] .profile-switch-track {
+  background: var(--noche-text);
 }
 
-.profile-settings-divider {
-  border-block-start: 1px solid var(--noche-line);
-  padding-block: 12px;
+.profile-switch-row[aria-checked="true"] .profile-switch-knob {
+  margin-inline-start: 20px;
+  background: var(--noche-ground);
+}
+
+.profile-speech-note {
+  margin: 0;
+  padding-block: 4px 12px;
+}
+
+/* Flutter `_LevelCheckRow`: 12 above and below, a 1 px rule on top, the button at its own width. */
+.profile-level-check {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
+  padding-block: 12px;
+  border-block-start: 1px solid var(--noche-line);
+}
+
+.profile-level-check__text {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  min-inline-size: 0;
+}
+
+.profile-page .profile-level-check__title {
+  font-weight: 600;
+  color: var(--noche-text);
+}
+
+.profile-level-check__action {
+  flex: none;
 }
 
 .profile-action-row {
@@ -383,7 +487,12 @@
   outline-offset: 2px;
 }
 
-.profile-footer-build {
+.profile-page .profile-section > .profile-action-row {
+  min-block-size: 0;
+}
+
+.profile-page .profile-footer-build {
+  line-height: 16px;
   text-align: center;
   color: var(--noche-label);
   margin: 0;
@@ -482,6 +591,35 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--noche-size-grid);
+}
+
+.profile-welcome__back {
+  align-self: flex-start;
+  margin-block-end: 12px;
+}
+
+/* Paragraphs 16 apart, 16 clear of the footer (Flutter pads each by 16, then adds 16). */
+.profile-welcome__step {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-block-end: 16px;
+}
+
+.profile-welcome {
+  display: flex;
+  flex-direction: column;
+}
+
+.profile-welcome__level-check {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-block-start: 8px;
+}
+
+.profile-welcome__primary {
+  margin-block-start: 16px;
 }
 
 .profile-dots {
@@ -588,11 +726,16 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .profile-switch-thumb,
+  .profile-switch-track,
+  .profile-switch-knob {
+    transition:
+      margin-inline-start var(--noche-motion-quick) var(--noche-ease-enter),
+      background-color var(--noche-motion-quick) var(--noche-ease-enter);
+  }
+
   .profile-progress-fill,
   .profile-chart__bar {
     transition:
-      transform var(--noche-motion-quick) var(--noche-ease-enter),
       inline-size var(--noche-motion-quick) var(--noche-ease-enter),
       block-size var(--noche-motion-quick) var(--noche-ease-enter);
   }

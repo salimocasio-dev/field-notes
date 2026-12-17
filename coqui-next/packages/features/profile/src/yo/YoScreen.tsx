@@ -37,9 +37,9 @@ import {
   meReadingOpenNote,
   meSkillGoodLabel,
   meSkillGoodSemanticLabel,
+  meSkillNoWordsYet,
   meSpeaking,
   meTitle,
-  minutePillLabel,
   offlinePacksTitle,
   startOverTitle,
   backupMoveTitle,
@@ -52,8 +52,10 @@ import {
   yoSpeechUnavailable,
   yoStart,
 } from "../wording.ts";
-import { buildMeViewData, MINUTE_PILLS } from "./me-data.ts";
+import { buildMeViewData } from "./me-data.ts";
+import { MinutesSegmented } from "./MinutesSegmented.tsx";
 import { StudyBarChart } from "./StudyBarChart.tsx";
+import { SwitchRow } from "./SwitchRow.tsx";
 
 const INSTALL_HINT_SPACE = "yo";
 const INSTALL_HINT_SPACE_KEY = "installHintShown";
@@ -81,6 +83,7 @@ function SkillProgressRow({
   readonly testId: string;
 }) {
   const percent = Math.round(fraction * 100);
+  const empty = total === 0;
   return (
     <div className="profile-skill-row" data-testid={testId}>
       <span className={`${typeClass("button")} profile-text`}>{label}</span>
@@ -90,12 +93,12 @@ function SkillProgressRow({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={percent}
-        aria-label={meSkillGoodSemanticLabel(good, total)}
+        aria-label={empty ? meSkillNoWordsYet : meSkillGoodSemanticLabel(good, total)}
       >
         <div className="profile-progress-fill" style={{ inlineSize: `${String(percent)}%` }} />
       </div>
-      <span className={`${typeClass("button")} profile-text`} dir="ltr">
-        {meSkillGoodLabel(good, total)}
+      <span className={`${typeClass("button")} profile-text profile-skill-row__count`} dir="ltr">
+        {empty ? meSkillNoWordsYet : meSkillGoodLabel(good, total)}
       </span>
     </div>
   );
@@ -271,15 +274,19 @@ function YoScreenView({
                   {data.totalMinutes}
                 </span>
                 <div className="profile-stats-caption">
-                  <span className={`${typeClass("button")} profile-text`}>{meMinutesStudied}</span>
-                  <span className={`${typeClass("body")} profile-muted`}>{meAllLanguages}</span>
+                  <span className={`${typeClass("button")} profile-text profile-stats-caption__line`}>
+                    {meMinutesStudied}
+                  </span>
+                  <span className={`${typeClass("body")} profile-muted profile-stats-caption__line`}>
+                    {meAllLanguages}
+                  </span>
                 </div>
               </div>
 
               {data.streak > 0 && (
                 <div className="profile-streak" data-testid="me-streak" dir="ltr">
                   <NocheIcon icon="flame" size={18} />
-                  <span className={typeClass("rowTitle")}>{data.streakLabel}</span>
+                  <span className={`${typeClass("rowTitle")} profile-streak__label`}>{data.streakLabel}</span>
                 </div>
               )}
             </div>
@@ -291,7 +298,7 @@ function YoScreenView({
             />
           </section>
 
-          <section className="profile-card" data-testid="me-language-card">
+          <section className="profile-card profile-card--language" data-testid="me-language-card">
             <div className="profile-language-header">
               <button
                 type="button"
@@ -323,7 +330,7 @@ function YoScreenView({
                   <CourseText
                     course={toCourseLanguage(data.language)}
                     type="body"
-                    className="profile-muted"
+                    className="profile-muted profile-place-name"
                   >
                     {currentPlace.name}
                   </CourseText>
@@ -375,7 +382,7 @@ function YoScreenView({
               />
               <div className="profile-reading-row" data-testid="me-skill-reading">
                 <span className={`${typeClass("button")} profile-text`}>{meReading}</span>
-                <span className={`${typeClass("body")} profile-muted`}>
+                <span className={`${typeClass("body")} profile-muted profile-reading-row__note`}>
                   {data.tracksReading ? meReadingOpenNote : meReadingNote}
                 </span>
               </div>
@@ -384,86 +391,56 @@ function YoScreenView({
 
           <section className="profile-stack profile-stack--compact">
             <h2 className={`${typeClass("label")} profile-section-label`}>{yoMinutesADay}</h2>
-            <div
-              className="profile-segmented"
-              role="radiogroup"
-              aria-label={yoMinutesADay}
-              data-testid="yo-minutes-segmented"
-            >
-              {MINUTE_PILLS.map((minutes) => {
-                const selected = data.selectedMinutePill === minutes;
-                return (
-                  <button
-                    key={minutes}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    className={`${typeClass(selected ? "buttonStrong" : "button")} profile-segmented__option`}
-                    onClick={() => {
-                      services.progressStore.setSetting("min", minutes);
-                      services.haptics.tick();
-                    }}
-                  >
-                    {minutePillLabel(minutes)}
-                  </button>
-                );
-              })}
-            </div>
+            <MinutesSegmented
+              selected={data.selectedMinutePill}
+              ariaLabel={yoMinutesADay}
+              testId="yo-minutes-segmented"
+              onSelect={(minutes) => {
+                services.progressStore.setSetting("min", minutes);
+                services.haptics.tick();
+              }}
+            />
             <p className={`${typeClass("bodySmall")} profile-muted`} data-testid="yo-minutes-help">
               {yoPlanSized}
             </p>
           </section>
 
           <section className="profile-card profile-card--compact">
-            <div className="profile-switch-row">
-              <div className="profile-stack profile-stack--compact">
-                <span className={`${typeClass("rowTitle")} profile-text`}>
-                  {yoSpeakInStories}
-                </span>
-                <span className={`${typeClass("bodySmall")} profile-muted`}>
-                  {speechAvailable === false && !showSpeechNote
-                    ? yoSpeechUnavailable
-                    : yoSpeakInStoriesHelp}
-                </span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={speakEnabled}
-                aria-label={yoSpeakInStories}
-                disabled={!canSpeak}
-                data-testid="yo-habla"
-                className="profile-switch-button"
-                onClick={() => {
-                  services.progressStore.setSetting("habla", speakEnabled ? 0 : 1);
-                  services.haptics.tick();
-                }}
-              >
-                <span className="profile-switch-thumb" aria-hidden="true" />
-              </button>
-            </div>
+            <SwitchRow
+              testId="yo-habla"
+              label={yoSpeakInStories}
+              subtitle={
+                speechAvailable === false && !showSpeechNote ? yoSpeechUnavailable : yoSpeakInStoriesHelp
+              }
+              checked={speakEnabled}
+              disabled={!canSpeak}
+              onToggle={() => {
+                services.progressStore.setSetting("habla", speakEnabled ? 0 : 1);
+                services.haptics.tick();
+              }}
+            />
 
             {showSpeechNote && (
-              <p className={`${typeClass("bodySmall")} profile-muted`} data-testid="yo-speech-note">
+              <p className={`${typeClass("bodySmall")} profile-muted profile-speech-note`} data-testid="yo-speech-note">
                 {yoSpeechNote}
               </p>
             )}
 
-            <div className="profile-settings-divider">
-              <div className="profile-stack profile-stack--compact">
-                <span className={`${typeClass("rowTitle")} profile-text`}>{yoLevelCheck}</span>
-                <span className={`${typeClass("bodySmall")} profile-muted`}>
-                  {data.levelCheckHelp}
-                </span>
+            <div className="profile-level-check">
+              <div className="profile-level-check__text">
+                <span className={`${typeClass("rowTitle")} profile-level-check__title`}>{yoLevelCheck}</span>
+                <span className={`${typeClass("bodySmall")} profile-muted`}>{data.levelCheckHelp}</span>
               </div>
-              <NocheOutlineButton
-                label={yoStart}
-                expand={false}
-                onPress={() => {
-                  services.haptics.tick();
-                  services.appNavigator.go({ type: "levelCheckRoute" });
-                }}
-              />
+              <div className="profile-level-check__action">
+                <NocheOutlineButton
+                  label={yoStart}
+                  expand={false}
+                  onPress={() => {
+                    services.haptics.tick();
+                    services.appNavigator.go({ type: "levelCheckRoute" });
+                  }}
+                />
+              </div>
             </div>
           </section>
 
