@@ -22,7 +22,7 @@ const townSaveKey = /^coqui\.town_[^.\s]+\.town_save$/u;
 const wordRecordKey = /^coqui\.[^.\s]+\.palabras\.v1$/u;
 
 /** Whether every word of a language's record can be read, as a start and the word lists do. */
-function readableWords(record: string, clock: Clock): boolean {
+export function readableWords(record: string, clock: Clock): boolean {
   // The record alone, in a store that keeps nothing.
   const store = new PalabrasStore({ read: () => record, write: () => Promise.resolve() }, clock);
   try {
@@ -51,13 +51,14 @@ function exportValues(stored: KeyValueStore): Map<string, string> {
   const values = new Map<string, string>();
   for (const key of listKeys(stored)) {
     const value = stored.read(key);
-    if (value !== null) values.set(key, value);
+    // The app treats an empty record as missing, and an empty record is not a file's to carry.
+    if (value !== null && value !== '') values.set(key, value);
   }
   for (const [key, value] of [...values]) {
     if (!townSaveKey.test(key) || openableTownSave(value) !== null) continue;
     values.delete(key);
     const beside = key.slice(0, -TOWN_SAVE_KEY.length) + TOWN_UNREADABLE_SAVE_KEY;
-    if (value !== '') keepAside(values, beside, value);
+    keepAside(values, beside, value);
   }
   return values;
 }

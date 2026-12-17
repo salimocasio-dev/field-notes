@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The backup against Town saves the app cannot open: a file is refused before it replaces
 // anything, and the file the app makes is one it can restore.
-import { languageProgressKey, SPANISH } from '@coqui/contracts';
+import { languageProgressKey, SHARED_PROGRESS_KEY, SPANISH } from '@coqui/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createRunController } from '../src/start/controller.ts';
@@ -182,6 +182,21 @@ describe.each(DEVICES)('the backup on a %s', (kind) => {
     expect(keysOf(file)).not.toHaveProperty([frenchKeptKey]);
     expect(() => run.extras.progressBackup.inspect(file)).not.toThrow();
     await run.dispose();
+  });
+
+  it.each([
+    ['French', languageProgressKey('fr')],
+    ['shared', SHARED_PROGRESS_KEY],
+  ])('leaves an empty %s record out of the file, which opens and restores', async (_n, key) => {
+    const phone = device(kind, { [saveKey]: HEALTHY, [key]: '' });
+    const run = await startCoqui(phone.host, startOptions);
+    const file = await run.extras.progressBackup.makeFile();
+    expect(keysOf(file)).not.toHaveProperty([key]);
+    expect(() => run.extras.progressBackup.inspect(file)).not.toThrow();
+    await run.extras.progressBackup.restore(file);
+    await run.dispose();
+    const next = await startCoqui(phone.host, startOptions);
+    await next.dispose();
   });
 
   it('makes no file over a broken language record', async () => {

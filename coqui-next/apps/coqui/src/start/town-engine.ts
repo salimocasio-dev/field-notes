@@ -32,6 +32,8 @@ export const TOWN_SAVE_KEY = 'town_save';
 export const TOWN_UNREADABLE_SAVE_KEY = 'town_save_unreadable';
 /** The world flag the character creator sets once the character is made. */
 const CHARACTER_CREATED = 'characterCreated';
+/** The furthest back a saved day is handed to the world engine. */
+const MAX_DAYS_BACK = 400;
 
 export interface AppTownEngineOptions {
   readonly pack: TownPack;
@@ -153,7 +155,7 @@ export class AppTownEngine implements TownEngine {
     if (saved !== null) this.featureFlags = featureFlagsOf(saved);
     this.inner = this.world(
       resolveHomeBuildingId(options.pack, options.progress, saved),
-      saved ?? undefined,
+      saved === null ? undefined : this.withinReach(saved),
     );
     this.stopInner = this.follow(this.inner);
   }
@@ -296,6 +298,17 @@ export class AppTownEngine implements TownEngine {
       next.currentRoomId !== current.currentRoomId ||
       !jsonEqual(engineFlagsOf(next), engineFlagsOf(current));
     if (worldChanged) this.adopt(next);
+  }
+
+  /**
+   * The world engine walks every day since the saved one, so a day centuries back never finishes.
+   * A word that is due stays due, so a day more than `MAX_DAYS_BACK` back ends in the same state.
+   */
+  private withinReach(saved: TownSave): TownSave {
+    const calendar = new TownCalendar();
+    const today = calendar.dayKey(this.options.clock.nowMs());
+    if (TownCalendar.daysBetween(saved.lastRealDayUtc, today) <= MAX_DAYS_BACK) return saved;
+    return { ...saved, lastRealDayUtc: TownCalendar.addDays(today, -MAX_DAYS_BACK) };
   }
 
   private readSaved(): TownSave | null {

@@ -23,7 +23,7 @@ import { ProgressStores } from '@coqui/progress';
 import { prepareActiveTownPack } from '@coqui/town-overlays';
 import type { CoquiServices } from '@coqui/wiring';
 
-import { GuardedProgressBackup } from './backup.ts';
+import { GuardedProgressBackup, readableWords } from './backup.ts';
 import { preBillingEntitlements } from './entitlements.ts';
 import type { Host } from './host.ts';
 import type { IntentInbox } from './intents.ts';
@@ -95,8 +95,22 @@ async function loadCourse(
   };
 }
 
+/** A start that fails because the learner's saved progress cannot be opened: no second attempt. */
+export class ProgressNotOpenedError extends Error {
+  override readonly name: string = 'ProgressNotOpenedError';
+}
+
+/** The active language's record holds a word that cannot be read. Storage is left as it is. */
+export class UnreadableWordsError extends ProgressNotOpenedError {
+  override readonly name = 'UnreadableWordsError';
+
+  constructor(key: string) {
+    super(`${key}: a word cannot be read`);
+  }
+}
+
 /** An old learner's progress was not copied out of `coqui.palabras.v1`. */
-export class MigrationIncompleteError extends Error {
+export class MigrationIncompleteError extends ProgressNotOpenedError {
   override readonly name = 'MigrationIncompleteError';
 
   constructor() {
@@ -234,6 +248,10 @@ async function assemble(
   const pack = prepareActiveTownPack(await new TownPackLoader(host.readText).load(packCode));
   const { catalog, language } = await loadCourse(host, packCode, pack);
   if (language.code !== requested) stores.currentLanguageCode = language.code;
+  const recordKey = languageProgressKey(language.code);
+  const record = storage.progress.read(recordKey) ?? '';
+  // Broken JSON opens empty; a word that cannot be read would fail every list later.
+  if (record !== '' && !readableWords(record, host.clock)) throw new UnreadableWordsError(recordKey);
   const progress = stores.forLanguage(language);
   const dictionary = OfflineDictionary.load(host.readText);
   mergeTownItemIdWords(pack, progress);

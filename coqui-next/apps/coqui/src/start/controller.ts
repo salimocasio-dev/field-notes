@@ -3,7 +3,7 @@ import type { AppNavigator } from '@coqui/contracts';
 import type { Host } from './host.ts';
 import { createIntentInbox, type IntentInbox } from './intents.ts';
 import {
-  MigrationIncompleteError,
+  ProgressNotOpenedError,
   startCoqui,
   type CoquiRun,
   type StartOptions,
@@ -61,7 +61,7 @@ export function createRunController(host: Host, options: RunControllerOptions): 
       if (askedAgain()) restart();
     } catch (error) {
       console.error('the app could not start', error);
-      const reason = error instanceof MigrationIncompleteError ? 'progress' : 'load';
+      const reason = error instanceof ProgressNotOpenedError ? 'progress' : 'load';
       set({ phase: 'failed', reason });
     }
   };

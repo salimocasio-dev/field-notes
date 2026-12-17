@@ -107,9 +107,10 @@ const TOWN: readonly (readonly [string, string])[] = [
   ['the schema is newer', townWith('schemaVersion', '2')],
   ['the day is not a day', day('not a day')],
   ['the day is impossible', day('2026-11-31')],
-  // The world engine walks every day since the save, so this one is slow, and a day centuries
-  // back does not come back in the time of a test.
+  // The world engine walks every day since the save; the app hands it no day further back than 400.
   ['the day is ten years back', day('2016-11-20')],
+  ['the day is centuries back', day('1000-01-01')],
+  ['the day is in year 0', day('0000-01-01')],
   ['the day is in the far future', day('9999-12-31')],
   ['a plan is long due', townWith('activePlans', JSON.stringify([{ ...plan, townDay: -9 }]))],
   ['a plan is far off', townWith('activePlans', JSON.stringify([{ ...plan, townDay: 1e308 }]))],
@@ -202,6 +203,26 @@ async function survives(kind: DeviceKind, key: string, seed: Seed): Promise<void
 describe.each(DEVICES)('a damaged record on a %s', (kind) => {
   it.each(CASES)('%s', { timeout: 30_000 }, async (_name, key, seed, raw) => {
     await survives(kind, key, damaged(seed, key, raw));
+  });
+
+  it('says the progress cannot be opened for a word the Spanish record cannot read, once', async () => {
+    const seed = damaged(BASE, spanishKey, '{"palabras":{"zzz":{"w":"zzz"}}}');
+    const phone = device(kind, seed);
+    let starts = 0;
+    const controller = createRunController(phone.host, {
+      navigator: fakeNavigator,
+      run: (host, options) => {
+        starts += 1;
+        return startCoqui(host, options);
+      },
+    });
+    controller.start();
+    await vi.waitFor(() => {
+      expect(controller.get().phase).toBe('failed');
+    });
+    expect(controller.get()).toEqual({ phase: 'failed', reason: 'progress' });
+    expect(starts).toBe(1);
+    expect(phone.stored()).toEqual(seed);
   });
 
   // Known and accepted: `@coqui/progress` opens a record of broken JSON as an empty one.
