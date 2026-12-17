@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { TranscriptController } from '../transcripts/transcript-controller.ts';
 import { VIDEO_WORDING } from '../wording.ts';
 import { RemoveSubtitlesSheet } from './RemoveSubtitlesSheet.tsx';
+import { AddHereRow, OutlinePill, TranscriptLoadingDots, TranscriptStatusRow } from './TranscriptChrome.tsx';
 import { TranscriptCueList } from './TranscriptCueList.tsx';
 import { TranscriptEditor } from './TranscriptEditor.tsx';
 import { TranscriptWordCard } from './TranscriptWordCard.tsx';
@@ -38,9 +39,9 @@ export function TranscriptPanel({
     <section
       aria-label={VIDEO_WORDING.transcript}
       data-testid="transcript-panel"
-      className="coqui-video-section coqui-video-stack-sm"
+      className="coqui-video-transcript"
     >
-      <h2 className={`${typeClass('label')} coqui-video-label`}>
+      <h2 className={`coqui-video-transcript-title ${typeClass('label')} coqui-video-label`}>
         {VIDEO_WORDING.transcript}
       </h2>
 
@@ -99,42 +100,41 @@ export function TranscriptPanel({
           )}
 
           {controller.userRaw !== null && (
-            <div className="coqui-video-stack">
-              <div className="coqui-video-row-split">
-                <button
-                  type="button"
-                  data-testid="transcript-add"
-                  data-expand="true"
-                  className={`noche-pressable coqui-video-outline-pill ${typeClass('button')}`}
-                  onClick={() => {
+            <>
+              <div className="coqui-video-track-actions">
+                <OutlinePill
+                  testId="transcript-add"
+                  tone="lesson"
+                  expand
+                  label={VIDEO_WORDING.replaceSubtitles}
+                  onPress={() => {
                     controller.startEditing();
                   }}
-                >
-                  {VIDEO_WORDING.replaceSubtitles}
-                </button>
-                <button
-                  type="button"
-                  data-testid="transcript-remove"
-                  data-expand="true"
-                  className={`noche-pressable coqui-video-outline-pill ${typeClass('button')}`}
-                  onClick={() => {
+                />
+                <OutlinePill
+                  testId="transcript-remove"
+                  tone="lesson"
+                  expand
+                  label={VIDEO_WORDING.removeSubtitles}
+                  onPress={() => {
                     void controller.requestRemove(confirmRemove);
                   }}
-                >
-                  {VIDEO_WORDING.removeSubtitles}
-                </button>
+                />
               </div>
               {confirmRemove === undefined && controller.confirmingRemove && (
-                <RemoveSubtitlesSheet
-                  onConfirm={() => {
-                    void controller.remove();
-                  }}
-                  onCancel={() => {
-                    controller.cancelConfirmRemove();
-                  }}
-                />
+                <div className="coqui-video-inline-remove">
+                  <RemoveSubtitlesSheet
+                    inline
+                    onConfirm={() => {
+                      void controller.remove();
+                    }}
+                    onCancel={() => {
+                      controller.cancelConfirmRemove();
+                    }}
+                  />
+                </div>
               )}
-            </div>
+            </>
           )}
         </>
       ) : auto === 'loading' ? (
@@ -142,104 +142,78 @@ export function TranscriptPanel({
           role="status"
           aria-live="polite"
           data-testid="transcript-generate-loading"
-          className="coqui-video-row-actions"
+          className="coqui-video-loading"
         >
-          <span aria-hidden="true" className="coqui-video-loading-dots">
-            <span className="coqui-video-loading-dot" />
-            <span className="coqui-video-loading-dot" />
-            <span className="coqui-video-loading-dot" />
-          </span>
+          <TranscriptLoadingDots />
           <span className={`${typeClass('body')} coqui-video-text`}>
             {VIDEO_WORDING.generatingSubtitles}
           </span>
         </div>
       ) : auto === 'failed' ? (
-        <div className="coqui-video-stack-sm">
-          <div
-            role="status"
-            aria-live="polite"
-            data-testid="transcript-generate-error"
-            className={`${typeClass('body')} coqui-video-text`}
-          >
+        <>
+          <TranscriptStatusRow testId="transcript-generate-error">
             {VIDEO_WORDING.generateFailed}
-          </div>
+          </TranscriptStatusRow>
           {canGenerate && (
-            <div>
-              <button
-                type="button"
-                data-testid="transcript-generate-retry"
-                className={`noche-pressable coqui-video-outline-pill ${typeClass('button')}`}
-                onClick={() => {
+            <div className="coqui-video-transcript-pill coqui-video-transcript-pill--start">
+              <OutlinePill
+                testId="transcript-generate-retry"
+                label={VIDEO_WORDING.tryAgain}
+                icon="sentenceAgain"
+                onPress={() => {
                   void controller.generate();
                 }}
-              >
-                {VIDEO_WORDING.tryAgain}
-              </button>
+              />
             </div>
           )}
-          <AddHereRow onStartEditing={() => { controller.startEditing(); }} />
-        </div>
+          <AddHereRow
+            onStartEditing={() => {
+              controller.startEditing();
+            }}
+          />
+        </>
       ) : auto === 'capReached' ? (
-        <div className="coqui-video-stack-sm">
-          <div
-            role="status"
-            aria-live="polite"
-            data-testid="transcript-generate-cap"
-            className={`${typeClass('body')} coqui-video-text`}
-          >
+        <>
+          <TranscriptStatusRow testId="transcript-generate-cap">
             {VIDEO_WORDING.generateCapReached}
+          </TranscriptStatusRow>
+          <div className="coqui-video-transcript-pill">
+            <OutlinePill
+              testId="transcript-generate-cap-button"
+              expand
+              label={VIDEO_WORDING.generateSubtitles}
+            />
           </div>
-          <button
-            type="button"
-            disabled
-            data-testid="transcript-generate-cap-button"
-            data-expand="true"
-            className={`noche-pressable coqui-video-outline-pill ${typeClass('button')}`}
-          >
-            {VIDEO_WORDING.generateSubtitles}
-          </button>
-          <AddHereRow onStartEditing={() => { controller.startEditing(); }} />
-        </div>
+          <AddHereRow
+            onStartEditing={() => {
+              controller.startEditing();
+            }}
+          />
+        </>
       ) : (
-        <div className="coqui-video-stack-sm">
+        <>
           <div data-testid="transcript-empty" className={`${typeClass('body')} coqui-video-text`}>
             {VIDEO_WORDING.noTranscript}
           </div>
           {canGenerate && (
-            <button
-              type="button"
-              data-testid="transcript-generate"
-              data-expand="true"
-              className={`noche-pressable coqui-video-outline-pill ${typeClass('button')}`}
-              onClick={() => {
-                void controller.generate();
-              }}
-            >
-              {VIDEO_WORDING.generateSubtitles}
-            </button>
+            <div className="coqui-video-transcript-pill">
+              <OutlinePill
+                testId="transcript-generate"
+                expand
+                label={VIDEO_WORDING.generateSubtitles}
+                onPress={() => {
+                  void controller.generate();
+                }}
+              />
+            </div>
           )}
-          <AddHereRow onStartEditing={() => { controller.startEditing(); }} />
-        </div>
+          <AddHereRow
+            onStartEditing={() => {
+              controller.startEditing();
+            }}
+          />
+        </>
       )}
     </section>
-  );
-}
-
-function AddHereRow({ onStartEditing }: { readonly onStartEditing: () => void }) {
-  return (
-    <div className="coqui-video-row-actions">
-      <span className={`${typeClass('bodySmall')} coqui-video-label`}>
-        {VIDEO_WORDING.haveYourOwn}
-      </span>
-      <button
-        type="button"
-        data-testid="transcript-add"
-        aria-label={VIDEO_WORDING.addHere}
-        className={`noche-pressable coqui-video-link-btn ${typeClass('bodySmall')}`}
-        onClick={onStartEditing}
-      >
-        {VIDEO_WORDING.addHere}
-      </button>
-    </div>
   );
 }

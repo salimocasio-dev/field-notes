@@ -6,7 +6,7 @@ import {
 } from '@coqui/contracts';
 import { NocheScreen, typeClass } from '@coqui/ui';
 import type { CoquiServices } from '@coqui/wiring';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PlayTimeCounter } from '../play-time.ts';
 import type { IsolatedYouTubeWebViewBridge } from '../player/native-webview-port.ts';
 import { DEFAULT_VIDEO_PLAYBACK, type VideoPlayback, type VideoPlayerFactory, type VideoPlayerPort } from '../player/types.ts';
@@ -39,8 +39,9 @@ import { VIDEO_WORDING } from '../wording.ts';
 import { openExternalUrlWithFallback, youTubeVideoUrl } from '../youtube-urls.ts';
 import { RemoveSubtitlesSheet } from './RemoveSubtitlesSheet.tsx';
 import { TranscriptPanel } from './TranscriptPanel.tsx';
+import { MIN_PLAYER_SIDE, computePortraitPlayerSize } from './player-size.ts';
+import { useScreenBox } from './useScreenBox.ts';
 import {
-  MIN_PLAYER_SIDE,
   VideoLandscapeSidePanel,
   VideoLandscapeStrip,
   computeSidewaysMetrics,
@@ -82,28 +83,6 @@ export interface VideoScreenProps {
   readonly autoFetchTranscript?: boolean | undefined;
   readonly loadAsset?: TranscriptAssetLoader | undefined;
   readonly openExternalUrl?: ExternalUrlOpener | undefined;
-}
-
-function useViewportSize(): { readonly width: number; readonly height: number } {
-  const readSize = (): { readonly width: number; readonly height: number } => {
-    if (typeof window === 'undefined') return { width: 400, height: 800 };
-    return {
-      width: window.innerWidth > 0 ? window.innerWidth : 400,
-      height: window.innerHeight > 0 ? window.innerHeight : 800,
-    };
-  };
-  const [size, setSize] = useState(readSize);
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onResize = (): void => {
-      setSize(readSize());
-    };
-    window.addEventListener('resize', onResize);
-    return () => {
-      window.removeEventListener('resize', onResize);
-    };
-  }, []);
-  return size;
 }
 
 function defaultPlayerFactory(
@@ -693,29 +672,55 @@ export function VideoScreen(props: VideoScreenProps) {
     services.language.a11yWords,
   );
 
-  const viewport = useViewportSize();
-  const sideways = computeSidewaysMetrics(viewport.width, viewport.height);
-  const portraitWidth = Math.min(viewport.width, 720);
-  const naturalPlayerHeight = Math.max(MIN_PLAYER_SIDE, (portraitWidth * 9) / 16);
-  const canPin = sideways === null && viewport.height - (56 + naturalPlayerHeight) >= 160;
+  const { ref: layoutRef, box } = useScreenBox();
+  const sideways = computeSidewaysMetrics(box.width, box.height);
+  const portrait = computePortraitPlayerSize(box);
+  const canPin = sideways === null && portrait.canPin;
   const playerView =
     activePort?.view({
       aspectRatio: sideways !== null ? sideways.playerWidth / sideways.playerHeight : 16 / 9,
       minSidePx: MIN_PLAYER_SIDE,
     }) ?? null;
 
+  // The pinned remove prompt sits right under the pinned header and player.
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [overlayTop, setOverlayTop] = useState(0);
+  const pinnedPrompt = confirmingRemove && canPin;
+  useLayoutEffect(() => {
+    if (!pinnedPrompt) return;
+    setOverlayTop(stageRef.current?.getBoundingClientRect().bottom ?? 0);
+  }, [pinnedPrompt, box.width, box.height]);
+
+  const removePrompt = (inline: boolean) => (
+    <RemoveSubtitlesSheet
+      inline={inline}
+      onConfirm={() => {
+        finishRemovePrompt(true);
+      }}
+      onCancel={() => {
+        finishRemovePrompt(false);
+      }}
+    />
+  );
+
   return (
     <NocheScreen className="coqui-video-lesson-shell">
       <div
+        ref={layoutRef}
         data-testid={sideways !== null ? 'video-landscape' : 'video-portrait'}
         className={
           sideways !== null
             ? 'coqui-video-screen-layout coqui-video-screen-layout--landscape'
             : 'coqui-video-screen-layout coqui-video-screen-layout--portrait'
         }
-        style={sideways !== null ? undefined : { maxWidth: `${String(portraitWidth)}px` }}
+        style={
+          sideways !== null
+            ? { blockSize: `${String(box.height)}px` }
+            : { maxInlineSize: `${String(portrait.columnWidth)}px` }
+        }
       >
         <div
+          ref={stageRef}
           className={
             sideways !== null
               ? 'coqui-video-stage-column coqui-video-stage-column--landscape'
@@ -742,9 +747,8 @@ export function VideoScreen(props: VideoScreenProps) {
                     height: `${String(sideways.playerHeight)}px`,
                   }
                 : {
-                    width: '100%',
-                    maxWidth: `${String(portraitWidth)}px`,
-                    minHeight: `${String(Math.round(naturalPlayerHeight))}px`,
+                    width: `${String(portrait.playerWidth)}px`,
+                    height: `${String(portrait.playerHeight)}px`,
                   }
             }
           >
@@ -816,19 +820,6 @@ export function VideoScreen(props: VideoScreenProps) {
             />
           ) : (
             <>
-              {confirmingRemove && (
-                <div className="coqui-video-remove-overlay">
-                  <RemoveSubtitlesSheet
-                    onConfirm={() => {
-                      finishRemovePrompt(true);
-                    }}
-                    onCancel={() => {
-                      finishRemovePrompt(false);
-                    }}
-                  />
-                </div>
-              )}
-
               {playback.state === 'failed' && (
                 <VideoPlayerFailedBanner
                   onRetry={handleRetryPlayer}
@@ -859,7 +850,7 @@ export function VideoScreen(props: VideoScreenProps) {
                   role="status"
                   aria-live="polite"
                   data-testid="video-save-status"
-                  className={`coqui-video-section ${typeClass('bodySmall')} coqui-video-label`}
+                  className={`coqui-video-save-feedback ${typeClass('bodySmall')} coqui-video-label`}
                 >
                   {saveFeedback}
                 </div>
@@ -871,6 +862,10 @@ export function VideoScreen(props: VideoScreenProps) {
                 confirmRemove={confirmRemoveSubtitles}
                 onCloseCard={closeWordCard}
               />
+
+              {confirmingRemove && !canPin && (
+                <div className="coqui-video-inline-remove">{removePrompt(true)}</div>
+              )}
 
               <VideoInfoSection
                 title={infoTitle}
@@ -895,6 +890,27 @@ export function VideoScreen(props: VideoScreenProps) {
           )}
         </div>
       </div>
+
+      {pinnedPrompt && (
+        <div className="coqui-video-remove-overlay" style={{ insetBlockStart: `${String(overlayTop)}px` }}>
+          <button
+            type="button"
+            data-testid="transcript-remove-scrim"
+            aria-label={VIDEO_WORDING.cancel}
+            tabIndex={-1}
+            className="coqui-video-scrim"
+            onClick={() => {
+              finishRemovePrompt(false);
+            }}
+          />
+          <div
+            className="coqui-video-sheet-slot"
+            style={{ maxInlineSize: `${String(portrait.columnWidth)}px` }}
+          >
+            {removePrompt(false)}
+          </div>
+        </div>
+      )}
     </NocheScreen>
   );
 }
