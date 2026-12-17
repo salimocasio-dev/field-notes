@@ -9,7 +9,7 @@ import type { CoquiRun } from '../src/start/start.ts';
 import { TOWN_SAVE_KEY } from '../src/start/town-engine.ts';
 import { townPackStorageSpace } from '../src/start/town-packs.ts';
 import { fakeBrowser, fakeHost, fakeNavigator, MemoryStorage } from './fake-host.ts';
-import { encodeSave, makeSave } from './helpers.ts';
+import { encodeSave, HOUSE_DONE, makeSave } from './helpers.ts';
 import { stubWebLocks } from './web-locks.ts';
 
 const saveKey = `coqui.${townPackStorageSpace('es')}.${TOWN_SAVE_KEY}`;
@@ -40,7 +40,7 @@ type Browser = ReturnType<typeof fakeBrowser>;
 
 function seeded(): Browser {
   const memory = new MemoryStorage();
-  memory.setItem(saveKey, encodeSave(makeSave({ money: 40 })));
+  memory.setItem(saveKey, encodeSave(makeSave({ money: 40, flags: HOUSE_DONE })));
   return fakeBrowser(memory);
 }
 

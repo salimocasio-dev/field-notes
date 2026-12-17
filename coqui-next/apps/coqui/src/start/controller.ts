@@ -2,6 +2,7 @@ import type { AppNavigator } from '@coqui/contracts';
 
 import type { Host } from './host.ts';
 import { createIntentInbox, type IntentInbox } from './intents.ts';
+import { createWelcomeOnce } from './welcome-once.ts';
 import {
   ProgressNotOpenedError,
   startCoqui,
@@ -43,6 +44,8 @@ export function createRunController(host: Host, options: RunControllerOptions): 
   let number = 0;
   // The run being started has already asked for another one.
   let again = false;
+  // The welcome is asked once per app: a new language takes the setting of the one before it.
+  const welcomeOnce = createWelcomeOnce();
   const askedAgain = (): boolean => again;
 
   const set = (next: RunState): void => {
@@ -56,6 +59,7 @@ export function createRunController(host: Host, options: RunControllerOptions): 
     intents ??= createIntentInbox(host.lifecycle, { launchRepeats: host.appInfo.isIos });
     try {
       const run = await start(host, { navigator: options.navigator, intents, restart });
+      welcomeOnce(run.services.progressStore);
       number += 1;
       set({ phase: 'ready', run, number });
       if (askedAgain()) restart();

@@ -11,7 +11,7 @@ import { townPackStorageSpace } from '../src/start/town-packs.ts';
 import { device, DEVICES, startOptions, type DeviceKind, type Fault } from './device.ts';
 import { stubWebLocks } from './web-locks.ts';
 import { fakeBrowser, fakeHost, fakeNavigator } from './fake-host.ts';
-import { encodeSave, makeSave } from './helpers.ts';
+import { encodeSave, HOUSE_DONE, makeSave } from './helpers.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -19,7 +19,7 @@ afterEach(() => {
 
 const townKey = `coqui.${townPackStorageSpace('es')}.${TOWN_SAVE_KEY}`;
 const wordsKey = languageProgressKey(SPANISH.code);
-const SEED = { [townKey]: encodeSave(makeSave()) };
+const SEED = { [townKey]: encodeSave(makeSave({ flags: HOUSE_DONE })) };
 
 const language = (run: CoquiRun) => run.extras.progressStores.forLanguage(SPANISH);
 const keysOf = (file: string): Record<string, string> =>

@@ -1,9 +1,16 @@
-import type { AppRoute } from '@coqui/contracts';
+import { checkLevelFromStageSlug, stageExamRoute, type AppRoute } from '@coqui/contracts';
 
-import { HOME_ROUTE, HOME_TAB, isTabId, MAP_TAB, tabRoute } from './routes.ts';
+import {
+  HOME_ROUTE,
+  HOME_TAB,
+  isTabId,
+  MAP_TAB,
+  tabRoute,
+  type ShellRoute,
+} from './routes.ts';
 
 // addresses.dart: every screen has a stable address, after the `#`. The Town is home: anything that
-// names no route opens it. `#/examen/<stage>` names nothing yet: `AppRoute` has no stage exam route.
+// names no route opens it. A stage exam is `#/examen/<stage>`, the stage in lower case.
 
 export const TOWN_PATH = '/town';
 
@@ -19,7 +26,7 @@ const withQuery = (path: string, name: string, value: string | null): string =>
   value === null ? path : `${path}?${new URLSearchParams({ [name]: value }).toString()}`;
 
 /** The address of `route` (the part after `#`). */
-export function addressOf(route: AppRoute): string {
+export function addressOf(route: ShellRoute): string {
   switch (route.type) {
     case 'tabRoute':
       return route.tab === HOME_TAB || route.tab === MAP_TAB ? TOWN_PATH : `/tab/${route.tab}`;
@@ -30,6 +37,8 @@ export function addressOf(route: AppRoute): string {
       return route.practice ? '/repaso?practica=1' : '/repaso';
     case 'levelCheckRoute':
       return '/nivel';
+    case 'stageExamRoute':
+      return `/examen/${route.stage}`;
     case 'bookRoute':
       return `/libro/${route.id}`;
     case 'callRoute':
@@ -75,8 +84,12 @@ function parse(address: string): Address | null {
   }
 }
 
-function twoPartRoute(kind: string, id: string, query: URLSearchParams): AppRoute | null {
+function twoPartRoute(kind: string, id: string, query: URLSearchParams): ShellRoute | null {
   switch (kind) {
+    case 'examen': {
+      const stage = checkLevelFromStageSlug(id);
+      return stage === null ? null : stageExamRoute(stage);
+    }
     case 'tab':
       if (id === MAP_TAB) return HOME_ROUTE;
       return isTabId(id) ? tabRoute(id) : null;
@@ -133,7 +146,7 @@ function onePartRoute(name: string, query: URLSearchParams): AppRoute | null {
 }
 
 /** The route an address names, or null when it names none. */
-export function routeOf(address: string): AppRoute | null {
+export function routeOf(address: string): ShellRoute | null {
   const parsed = parse(address);
   if (parsed === null) return null;
   const [first, second, ...rest] = parsed.segments;

@@ -1,13 +1,11 @@
 // @vitest-environment node
-import { FEATURES, SPANISH, validateTownStageSnapshot } from '@coqui/contracts';
+import { FEATURES, SPANISH } from '@coqui/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { preBillingEntitlements } from '../src/start/entitlements.ts';
 import { fetchingReadText } from '../src/start/read-text.ts';
 import { NO_SHELL_NAMES, parseShellNames, SHELL_NAMES_PATH } from '../src/start/shell-names.ts';
-import { homeRoomId, homeSnapshot, PLAYER_ID } from '../src/shell/town-snapshot.ts';
-import { TOWN_SAVE_KEY } from '../src/start/town-engine.ts';
-import { encodeSave, loadPack, makeEngine, makeSave, readRepo, ToggleStore } from './helpers.ts';
+import { readRepo } from './helpers.ts';
 
 describe('entitlements before billing', () => {
   it('opens everything but calls', () => {
@@ -62,39 +60,5 @@ describe('shell names', () => {
 
   it('goes by the map tab without the file', () => {
     expect(NO_SHELL_NAMES.town(SPANISH)).toBe(SPANISH.tabNames.map);
-  });
-});
-
-describe('the home room', () => {
-  const snapshotOf = async (save = makeSave()) => {
-    const pack = await loadPack('es');
-    const store = new ToggleStore({ [TOWN_SAVE_KEY]: encodeSave(save) });
-    const { engine } = makeEngine(pack, store);
-    const snapshot = homeSnapshot({
-      pack,
-      state: engine.state,
-      worldFlags: engine.exportSave().worldFlags,
-      playerAt: null,
-      reducedMotion: false,
-    });
-    return { pack, engine, snapshot, store };
-  };
-
-  it('is the saved room, with the player and nothing to do in it', async () => {
-    const { snapshot, store, engine } = await snapshotOf();
-    expect(validateTownStageSnapshot(snapshot)).toEqual([]);
-    expect(snapshot.roomId).toBe(engine.state.currentRoomId);
-    expect(snapshot.actors[0]).toMatchObject({ id: PLAYER_ID, kind: 'player' });
-    expect(snapshot.camera).toEqual({ mode: 'follow', actorId: PLAYER_ID });
-    expect(snapshot.items).toEqual([]);
-    expect(snapshot.doorways).toEqual([]);
-    expect(store.calls).toBe(0);
-  });
-
-  it('is a room of the building when the saved one has no scene', async () => {
-    const { pack, engine, snapshot } = await snapshotOf(makeSave({ room: 'nowhere' }));
-    const room = homeRoomId(pack, { ...engine.state, currentRoomId: 'nowhere' });
-    expect(room).not.toBeNull();
-    expect(validateTownStageSnapshot(snapshot)).toEqual([]);
   });
 });

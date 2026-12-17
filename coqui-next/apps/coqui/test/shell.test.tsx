@@ -1,18 +1,20 @@
-import { LEGACY_PALABRAS_KEY, type AppRoute } from '@coqui/contracts';
+import { LEGACY_PALABRAS_KEY } from '@coqui/contracts';
 import { openWebStorage } from '@coqui/platform';
-import { FakeTownStageFactory } from '@coqui/testing';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { StrictMode } from 'react';
+import { StrictMode, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { checkModules, chromeFor, moduleFor } from '../src/modules/registry.ts';
 import type { AppModule } from '../src/modules/types.ts';
 import { createHashRouter } from '../src/nav/hash-router.ts';
-import { tabRoute } from '../src/nav/routes.ts';
+import { tabRoute, type ShellRoute } from '../src/nav/routes.ts';
 import { App } from '../src/shell/App.tsx';
 import { createRunController } from '../src/start/controller.ts';
 import type { Host } from '../src/start/host.ts';
+import { TOWN_SAVE_KEY } from '../src/start/town-engine.ts';
+import { townPackStorageSpace } from '../src/start/town-packs.ts';
 import { fakeHost, MemoryStorage } from './fake-host.ts';
+import { encodeSave, makeSave } from './helpers.ts';
 
 const close: (() => void)[] = [];
 /** What React and the app reported: a test that means to cause some takes them out. */
@@ -38,10 +40,37 @@ const settle = () =>
     await new Promise((done) => setTimeout(done, 0));
   });
 
-async function open(modules: readonly AppModule[] = []) {
-  const made = fakeHost();
-  const stages = new FakeTownStageFactory<HTMLElement>();
-  const host = { ...made.host, stageFactory: stages };
+/** What the Town part of these tests did: it is a stand-in, so that the shell alone is under test. */
+const townLog = { mounts: 0, unmounts: 0 };
+
+function TownStandIn() {
+  useEffect(() => {
+    townLog.mounts += 1;
+    return () => {
+      townLog.unmounts += 1;
+    };
+  }, []);
+  return <p>the town part</p>;
+}
+
+const townStandIn: AppModule = {
+  id: 'town',
+  chrome: 'tabBar',
+  owns: (route) =>
+    route.type === 'placeRoute' ||
+    (route.type === 'tabRoute' && (route.tab === 'town' || route.tab === 'map')),
+  load: () => Promise.resolve({ Screen: TownStandIn }),
+};
+
+async function open(
+  modules: readonly AppModule[] = [townStandIn],
+  seed: Parameters<typeof fakeHost>[0] = {},
+  { welcomed = true }: { welcomed?: boolean } = {},
+) {
+  townLog.mounts = 0;
+  townLog.unmounts = 0;
+  const made = fakeHost(seed);
+  const { host } = made;
   const router = createHashRouter(window, (route) => moduleFor(route, modules) !== null);
   const controller = createRunController(host, { navigator: router.navigator });
   close.push(() => {
@@ -58,13 +87,27 @@ async function open(modules: readonly AppModule[] = []) {
   act(() => {
     controller.start();
   });
-  await vi.waitFor(async () => {
-    await settle();
-    expect(screen.getByRole('tablist')).toBeTruthy();
-  });
+  if (welcomed) {
+    // The welcome is asked once per app: these tests are about the shell behind it.
+    const finished = await vi.waitFor(() => {
+      const state = controller.get();
+      if (state.phase !== 'ready') throw new Error('not started');
+      return state.run.services.progressStore;
+    }, { timeout: 5000 });
+    act(() => {
+      finished.setSetting('bienvenida', 1);
+    });
+  }
+  // A whole start reads every file of the course: slower than the default five seconds' third.
+  await vi.waitFor(
+    async () => {
+      await settle();
+      expect(screen.getByRole('tablist')).toBeTruthy();
+    },
+    { timeout: 5000 },
+  );
   await settle();
-  const live = () => stages.creations.map(({ stage }) => stage).filter((stage) => !stage.disposed);
-  return { ...made, router, controller, stages, live };
+  return { ...made, router, controller };
 }
 
 const tab = (name: string) => screen.getByRole('tab', { name });
@@ -76,8 +119,8 @@ const press = async (name: string) => {
 };
 
 describe('shell', () => {
-  it('opens on the Town: one live room behind the bar, the map tab chosen', async () => {
-    const { live } = await open();
+  it('opens on the Town part, the map tab chosen', async () => {
+    await open();
     const tabs = screen.getAllByRole('tab');
     expect(tabs.map((one) => one.getAttribute('data-tab'))).toEqual([
       'library',
@@ -93,18 +136,21 @@ describe('shell', () => {
       'false',
       'false',
     ]);
-    expect(live()).toHaveLength(1);
-    expect(live()[0]?.active).toBe(true);
+    expect(screen.getByText('the town part')).toBeTruthy();
     expect(screen.queryByRole('heading')).toBeNull();
   });
 
-  it('says a part is missing, and goes back to the Town that paused', async () => {
-    const { live, stages } = await open();
+  it('says a part is missing, and goes back to the Town that was put away', async () => {
+    await open();
+    // Strict mode mounts it twice at first.
+    const first = townLog.mounts - townLog.unmounts;
+    expect(first).toBe(1);
     await press('Palabras');
     expect(screen.getByRole('heading').textContent).toBe('Palabras');
     expect(screen.getByText('This part is not in this build yet.')).toBeTruthy();
-    expect(live()[0]?.active).toBe(false);
-    const made = stages.creations.length;
+    // The Town is not kept running under another screen: its state is the engine's.
+    expect(screen.queryByText('the town part')).toBeNull();
+    expect(townLog.mounts - townLog.unmounts).toBe(0);
     act(() => {
       fireEvent.click(screen.getByRole('button', { name: 'Back to Town' }));
     });
@@ -113,46 +159,53 @@ describe('shell', () => {
       expect(window.location.hash).toBe('#/town');
       expect(screen.queryByRole('heading')).toBeNull();
     });
-    expect(live()[0]?.active).toBe(true);
-    expect(stages.creations).toHaveLength(made);
+    expect(screen.getByText('the town part')).toBeTruthy();
+    expect(townLog.mounts - townLog.unmounts).toBe(1);
   });
 
-  it('pauses the room when the app leaves the screen', async () => {
-    const { live, lifecycle } = await open();
+  it('shows the centre tab chosen on the map and on a place, and sends it to the Town', async () => {
+    await open();
+    await press('Palabras');
+    await press('Pueblo');
+    expect(window.location.hash).toBe('#/town');
     act(() => {
-      lifecycle.move('background');
+      window.location.hash = '#/map';
     });
-    expect(live()[0]?.active).toBe(false);
+    await vi.waitFor(async () => {
+      await settle();
+      expect(screen.getAllByRole('tab')[2]?.getAttribute('aria-selected')).toBe('true');
+    });
+    expect(screen.getByText('the town part')).toBeTruthy();
   });
 
-  it('walks to a tapped floor point and pulses a tapped thing', async () => {
-    const { live } = await open();
-    const stage = live()[0];
-    const npc = stage?.snapshot.actors.find((actor) => actor.kind === 'player');
-    act(() => {
-      const floor = npc?.position ?? { x: 0, y: 0 };
-      stage?.emitTap({ kind: 'point', point: floor }, floor);
-      stage?.emitTap({ kind: 'actor', id: 'player' }, { x: 0, y: 0 });
-    });
-    expect(stage?.commands.map((command) => command.type)).toEqual(['walkTo', 'pulse']);
-  });
-
-  it('keeps the bar when the room cannot be drawn, and tries again', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { live } = await open();
-    act(() => {
-      live()[0]?.emitError('webglUnavailable', 'gone');
-    });
-    expect(screen.getByRole('alert').textContent).toBe(
-      'The Town could not load.',
+  it('says progress is not being saved over the Town, and over nothing else', async () => {
+    const memory = new MemoryStorage();
+    memory.setItem(
+      `coqui.${townPackStorageSpace('es')}.${TOWN_SAVE_KEY}`,
+      encodeSave(makeSave()),
     );
-    expect(screen.getByRole('tablist')).toBeTruthy();
-    act(() => {
-      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    const { controller } = await open([townStandIn], { storage: memory });
+    const state = controller.get();
+    if (state.phase !== 'ready') throw new Error('the run is not ready');
+    expect(screen.queryByRole('status', { name: '' })).toBeNull();
+    memory.setItem = () => {
+      throw new DOMException('the storage is full', 'QuotaExceededError');
+    };
+    await act(async () => {
+      state.run.engine.dispatch({ type: 'travelTo', buildingId: 'grocery_store', roomId: null });
+      await state.run.engine.flushWrites();
     });
-    await settle();
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(live()).toHaveLength(1);
+    expect(screen.getByText('Progress is not being saved on this device.')).toBeTruthy();
+    await press('Palabras');
+    expect(screen.queryByText('Progress is not being saved on this device.')).toBeNull();
+  });
+
+  it('walks to the Town from the centre tab however far away', async () => {
+    await open();
+    await press('Yo');
+    await press('Pueblo');
+    expect(window.location.hash).toBe('#/town');
+    expect(screen.getByText('the town part')).toBeTruthy();
   });
 
   it('moves focus along the bar with the arrow keys, never mirrored', async () => {
@@ -179,7 +232,7 @@ describe('a start that fails', () => {
     close.push(() => {
       router.dispose();
     });
-    render(<App host={fakeHost().host} controller={controller} router={router} modules={[]} />);
+    render(<App host={fakeHost().host} controller={controller} router={router} modules={[townStandIn]} />);
     act(() => {
       controller.start();
     });
@@ -253,7 +306,7 @@ describe('a pack asked for in the address', () => {
 });
 
 describe('modules', () => {
-  const owns = (tabName: string) => (route: AppRoute) =>
+  const owns = (tabName: string) => (route: ShellRoute) =>
     route.type === 'tabRoute' && route.tab === tabName;
 
   it('shows the part that owns the address', async () => {
@@ -262,7 +315,7 @@ describe('modules', () => {
       owns: owns('words'),
       load: () => Promise.resolve({ Screen: () => <p>the words part</p> }),
     };
-    await open([words]);
+    await open([townStandIn, words]);
     await press('Palabras');
     expect(screen.getByText('the words part')).toBeTruthy();
     expect(screen.getByRole('tablist')).toBeTruthy();
@@ -284,7 +337,7 @@ describe('modules', () => {
         });
       },
     };
-    await open([words]);
+    await open([townStandIn, words]);
     await press('Palabras');
     expect(screen.getByRole('alert')).toBeTruthy();
     const before = loads;

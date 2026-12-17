@@ -1,3 +1,6 @@
+import { SPANISH } from '@coqui/contracts';
+import { ProgressStores } from '@coqui/progress';
+import { FakeClock, FakeKeyValueStore } from '@coqui/testing';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createRunController, type RunState } from '../src/start/controller.ts';
@@ -6,7 +9,10 @@ import type { CoquiRun, StartOptions } from '../src/start/start.ts';
 import { fakeHost, fakeLifecycle, fakeNavigator } from './fake-host.ts';
 
 const fakeRun = (dispose = vi.fn(() => Promise.resolve())) =>
-  ({ dispose }) as unknown as CoquiRun;
+  ({
+    dispose,
+    services: { progressStore: new ProgressStores(new FakeKeyValueStore(), new FakeClock(0)).forLanguage(SPANISH) },
+  }) as unknown as CoquiRun;
 
 const settle = () => new Promise((done) => setTimeout(done, 0));
 const phase = (state: RunState) => state.phase;

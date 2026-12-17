@@ -74,6 +74,11 @@ export class ToggleStore implements KeyValueStore {
   }
 }
 
+/** The Family House's first day, finished: the world engine takes its commands as any other day. */
+export const HOUSE_DONE: Readonly<Record<string, unknown>> = {
+  'quest.family_house': { scriptState: { step: 'q15Done' } },
+};
+
 export interface SaveChanges {
   readonly building?: string;
   readonly room?: string;

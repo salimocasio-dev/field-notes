@@ -1,7 +1,17 @@
 import type { AppNavigator, AppRoute } from '@coqui/contracts';
 
 import { addressOf } from './addresses.ts';
-import { HOME_ROUTE, HOME_TAB, isHome, isTabId, MAP_TAB, sameRoute, tabRoute, type TabRoute } from './routes.ts';
+import {
+  HOME_ROUTE,
+  HOME_TAB,
+  isHome,
+  isTabId,
+  MAP_TAB,
+  sameRoute,
+  tabRoute,
+  type ShellRoute,
+  type TabRoute,
+} from './routes.ts';
 
 // navigator.dart: ShellNavigator. The address is where the app is.
 //
@@ -15,12 +25,12 @@ import { HOME_ROUTE, HOME_TAB, isHome, isTabId, MAP_TAB, sameRoute, tabRoute, ty
 // - `back` at home does nothing: the phone's own back is the shell's.
 
 /** A screen other screens open over, and come back to. */
-export function isHub(route: AppRoute): boolean {
+export function isHub(route: ShellRoute): boolean {
   return route.type === 'placeRoute' || route.type === 'videosRoute' || route.type === 'playlistRoute';
 }
 
 /** Whether `route`, asked for from `below`, is a new step above it. */
-export function opensOver(below: AppRoute, route: AppRoute): boolean {
+export function opensOver(below: ShellRoute, route: ShellRoute): boolean {
   return (
     isHub(below) &&
     (!isHub(route) || (below.type === 'videosRoute' && route.type === 'playlistRoute'))
@@ -41,21 +51,21 @@ export const BACK_GUARD_MS = 800;
 
 export class ShellNavigator implements AppNavigator {
   /** Whether some module answers a route that is not a tab. */
-  answers: (route: AppRoute) => boolean = () => true;
+  answers: (route: ShellRoute) => boolean = () => true;
 
   private origin_ = HOME_TAB;
-  private readonly hubs_: AppRoute[] = [];
-  private current_: AppRoute | null = null;
+  private readonly hubs_: ShellRoute[] = [];
+  private current_: ShellRoute | null = null;
   // The address route handled last: the shell asks about one address more than once.
-  private arrived: AppRoute | null = null;
+  private arrived: ShellRoute | null = null;
   // The part shown (or under the lesson shown) is a step above home.
   private aboveHome = false;
   // How many history steps sit above the origin.
   private historyDepth = 0;
   // While the browser's back is in flight: where it is going.
-  private pending: AppRoute | null = null;
+  private pending: ShellRoute | null = null;
   // While the add-word sheet shows: the step behind it in the history.
-  private behindSheet: AppRoute | null = null;
+  private behindSheet: ShellRoute | null = null;
   private guard: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -71,15 +81,15 @@ export class ShellNavigator implements AppNavigator {
   }
 
   /** The hubs under the screen shown, nearest last. */
-  get hubs(): readonly AppRoute[] {
+  get hubs(): readonly ShellRoute[] {
     return [...this.hubs_];
   }
 
-  get current(): AppRoute | null {
+  get current(): ShellRoute | null {
     return this.current_;
   }
 
-  go(route: AppRoute): void {
+  go(route: ShellRoute): void {
     const cur = this.current_;
     if (route.type === 'tabRoute') {
       this.goTab(route, cur);
@@ -114,7 +124,7 @@ export class ShellNavigator implements AppNavigator {
    * what it was opened from, and its address is replaced by that one. Only the first time an address
    * is asked about moves anything.
    */
-  arrive(route: AppRoute): AppRoute {
+  arrive(route: ShellRoute): ShellRoute {
     if (!sameRoute(route, this.arrived)) {
       this.arrived = route;
       if (!sameRoute(route, this.current_)) this.take(route);
@@ -129,7 +139,7 @@ export class ShellNavigator implements AppNavigator {
     this.cancelGuard();
   }
 
-  private goTab(route: TabRoute, cur: AppRoute | null): void {
+  private goTab(route: TabRoute, cur: ShellRoute | null): void {
     // The bar's centre tab is home.
     const target = route.tab === MAP_TAB ? HOME_ROUTE : route;
     if (target.tab !== HOME_TAB && !isTabId(target.tab)) return;
@@ -151,7 +161,7 @@ export class ShellNavigator implements AppNavigator {
     }
   }
 
-  private take(route: AppRoute): void {
+  private take(route: ShellRoute): void {
     if (this.pending !== null) {
       this.arriveLeaving(route, this.pending);
       return;
@@ -185,7 +195,7 @@ export class ShellNavigator implements AppNavigator {
     this.current_ = route;
   }
 
-  private takeHub(route: AppRoute, prev: AppRoute | null): void {
+  private takeHub(route: ShellRoute, prev: ShellRoute | null): void {
     if (prev === null) {
       // Opened by its address: a playlist goes back to the Videos page.
       this.origin_ = HOME_TAB;
@@ -216,7 +226,7 @@ export class ShellNavigator implements AppNavigator {
     }
   }
 
-  private takeScreen(route: AppRoute, prev: AppRoute | null): void {
+  private takeScreen(route: ShellRoute, prev: ShellRoute | null): void {
     if (prev === null) {
       this.origin_ = HOME_TAB;
       this.historyDepth = 0;
@@ -247,7 +257,7 @@ export class ShellNavigator implements AppNavigator {
   }
 
   // An address no screen answers: where it was asked from, in its place.
-  private unanswered(route: AppRoute): void {
+  private unanswered(route: ShellRoute): void {
     console.warn(`No screen registered for route ${addressOf(route)}.`);
     this.behindSheet = null;
     const prev = this.current_;
@@ -264,7 +274,7 @@ export class ShellNavigator implements AppNavigator {
 
   // The browser's back, on its way to `target`, came in at `route`. The step behind is not always
   // the one the screen was opened from, so whatever it is, the shell ends on `target`.
-  private arriveLeaving(route: AppRoute, target: AppRoute): void {
+  private arriveLeaving(route: ShellRoute, target: ShellRoute): void {
     this.behindSheet = null;
     this.cancelGuard();
     this.historyDepth = Math.max(0, this.historyDepth - 1);
@@ -339,7 +349,7 @@ export class ShellNavigator implements AppNavigator {
 
   // Leaves the screen shown for `target`: the browser's back when the screen is a step above where
   // it was opened from, in place of the screen otherwise.
-  private leaveTo(target: AppRoute): void {
+  private leaveTo(target: ShellRoute): void {
     if (this.pending !== null) {
       this.pending = target;
       return;
@@ -356,7 +366,7 @@ export class ShellNavigator implements AppNavigator {
   }
 
   // Should the browser not answer (nothing behind), the target is shown anyway.
-  private stepBack(back: () => void, target: AppRoute): void {
+  private stepBack(back: () => void, target: ShellRoute): void {
     this.pending = target;
     const step = this.current_;
     back();
@@ -374,7 +384,7 @@ export class ShellNavigator implements AppNavigator {
     }, BACK_GUARD_MS);
   }
 
-  private hubIndex(route: AppRoute): number {
+  private hubIndex(route: ShellRoute): number {
     return this.hubs_.findIndex((hub) => sameRoute(hub, route));
   }
 
@@ -387,11 +397,11 @@ export class ShellNavigator implements AppNavigator {
     this.guard = null;
   }
 
-  private push(route: AppRoute): void {
+  private push(route: ShellRoute): void {
     this.history.push(addressOf(route));
   }
 
-  private replace(route: AppRoute): void {
+  private replace(route: ShellRoute): void {
     this.history.replace(addressOf(route));
   }
 }

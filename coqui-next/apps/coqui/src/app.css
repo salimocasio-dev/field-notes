@@ -21,23 +21,6 @@ html {
   overflow: hidden;
 }
 
-/* The Town is full bleed, behind the bar. */
-.coqui-town {
-  position: absolute;
-  inset: 0;
-}
-
-.coqui-town[data-shown='false'] {
-  visibility: hidden;
-}
-
-.coqui-stage {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  touch-action: none;
-}
-
 /* A screen: a centred column that clears the notch and the bar. */
 .coqui-screen {
   position: absolute;
@@ -103,25 +86,7 @@ html {
   background: var(--noche-label);
 }
 
-/* The Town's quiet lines, over the stage. */
-.town-failed {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 20px;
-  padding: 24px 24px calc(104px + env(safe-area-inset-bottom, 0px));
-  overflow: hidden auto;
-  background: var(--noche-ground);
-  text-align: center;
-}
-
-.town-failed p {
-  margin: 0;
-}
-
+/* The Town's quiet line, over it, when what it holds is not being saved. */
 .town-unsaved {
   position: absolute;
   inset-block-start: calc(8px + env(safe-area-inset-top, 0px));

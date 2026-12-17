@@ -1,10 +1,10 @@
-import type { AppRoute } from '@coqui/contracts';
+import { stageExamRoute } from '@coqui/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { addressOf, requestedPack, routeOf } from '../src/nav/addresses.ts';
-import { HOME_ROUTE, tabRoute } from '../src/nav/routes.ts';
+import { HOME_ROUTE, tabRoute, type ShellRoute } from '../src/nav/routes.ts';
 
-const BOTH_WAYS: readonly (readonly [string, AppRoute])[] = [
+const BOTH_WAYS: readonly (readonly [string, ShellRoute])[] = [
   ['/town', HOME_ROUTE],
   ['/tab/library', tabRoute('library')],
   ['/tab/words', tabRoute('words')],
@@ -21,6 +21,9 @@ const BOTH_WAYS: readonly (readonly [string, AppRoute])[] = [
   ['/planes', { type: 'plansRoute' }],
   ['/importar', { type: 'importRoute' }],
   ['/agregar', { type: 'addWordRoute' }],
+  ['/examen/a1', stageExamRoute('a1')],
+  ['/examen/a2', stageExamRoute('a2')],
+  ['/examen/c2', stageExamRoute('c2')],
   ['/videos', { type: 'videosRoute' }],
   ['/playlist/easy-spanish', { type: 'playlistRoute', playlistId: 'easy-spanish' }],
   ['/video/dQw4w9WgXcQ', { type: 'videoRoute', videoId: 'dQw4w9WgXcQ', playlistId: null }],
@@ -66,7 +69,10 @@ describe('addresses', () => {
     '#/playlist/NO',
     '#/cuento/a',
     '#/lugar/a',
-    '#/examen/a1',
+    '#/examen/A1',
+    '#/examen/zz',
+    '#/examen/a1/x',
+    '#/examen',
     '#/%E0%A4%A',
   ])('%s names no route', (address) => {
     expect(routeOf(address)).toBeNull();
