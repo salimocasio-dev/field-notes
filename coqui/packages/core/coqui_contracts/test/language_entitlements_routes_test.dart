@@ -105,7 +105,7 @@ void main() {
       expect(es.recognitionLocale, 'es-US');
       expect(es.direction, LanguageDirection.ltr);
       expect(es.script, 'Latn');
-      expect(es.partnerName, 'Danny');
+      expect(es.partnerName, 'Juan');
       expect(es.callAgentId, 'agent_3301m795q3xtfpx8c99zc0s870vm');
       expect(es.callAgentId, spanishCallAgentId);
       expect(es.micWords, {
@@ -191,7 +191,7 @@ void main() {
       recognitionLocale: 'es-US',
       direction: LanguageDirection.ltr,
       script: 'Latn',
-      partnerName: 'Danny',
+      partnerName: 'Juan',
       callAgentId: spanishCallAgentId,
       micWords: micWords ?? validMic(),
       tabNames: tabNames ?? validTabs(),
