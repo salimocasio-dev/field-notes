@@ -43,6 +43,22 @@
     "playerFrame": null,
     "cueList": null
   },
+  "shelf-saved-393x852": {
+    "innerWidth": 393,
+    "innerHeight": 852,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 0,
+    "windowScrollY": 0,
+    "lastElementBottom": 852,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "saved-title-393x852": {
+    "titleRight": 314.640625,
+    "removeLeft": 314.640625,
+    "ellipsized": true
+  },
   "playlist-393x852": {
     "innerWidth": 393,
     "innerHeight": 852,
@@ -103,7 +119,10 @@
     "slotScrollTopBefore": 0,
     "slotScrollTopAfter": 0,
     "windowScrollYBefore": 0,
-    "windowScrollYAfter": 0
+    "windowScrollYAfter": 0,
+    "listScrollTopBefore": 0,
+    "listScrollTopAfter": 1110,
+    "activeCueInsideList": true
   },
   "word-393x852": {
     "innerWidth": 393,
@@ -166,6 +185,22 @@
     "playerFrame": null,
     "cueList": null
   },
+  "shelf-saved-1280x800": {
+    "innerWidth": 1280,
+    "innerHeight": 800,
+    "horizontalOverflow": false,
+    "slotScrollTop": 0,
+    "slotScrollMax": 0,
+    "windowScrollY": 0,
+    "lastElementBottom": 800,
+    "playerFrame": null,
+    "cueList": null
+  },
+  "saved-title-1280x800": {
+    "titleRight": 921.640625,
+    "removeLeft": 921.640625,
+    "ellipsized": false
+  },
   "playlist-1280x800": {
     "innerWidth": 1280,
     "innerHeight": 800,
@@ -226,7 +261,10 @@
     "slotScrollTopBefore": 0,
     "slotScrollTopAfter": 0,
     "windowScrollYBefore": 0,
-    "windowScrollYAfter": 0
+    "windowScrollYAfter": 0,
+    "listScrollTopBefore": 0,
+    "listScrollTopAfter": 1007,
+    "activeCueInsideList": true
   },
   "word-1280x800": {
     "innerWidth": 1280,
@@ -244,5 +282,21 @@
       "width": 688,
       "height": 260
     }
+  },
+  "remove-sheet-393x852": {
+    "sheetTop": 578,
+    "sheetBottom": 852,
+    "frameBottom": 277,
+    "cancelBottom": 827,
+    "focused": "transcript-remove-cancel",
+    "innerHeight": 852
+  },
+  "remove-sheet-393x480": {
+    "sheetTop": 258,
+    "sheetBottom": 480,
+    "frameBottom": 258,
+    "cancelBottom": 503,
+    "focused": "transcript-remove-cancel",
+    "innerHeight": 480
   }
 }

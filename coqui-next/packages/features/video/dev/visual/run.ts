@@ -170,6 +170,30 @@ async function capture(browser: Browser, origin: string, size: Size): Promise<vo
   await shoot(shelf, 'link-error', size);
   await shelf.close();
 
+  // A long saved title must stay left of its Remove button.
+  const saved = await open('shelf-saved', '[data-testid^="videos-saved-video-"]');
+  const edges = await saved.evaluate(() => {
+    const title = document.querySelector<HTMLElement>('[data-testid^="videos-saved-video-"] .coqui-video-ellipsis');
+    const remove = document.querySelector<HTMLElement>('[data-testid^="videos-remove-video-"]');
+    if (title === null || remove === null) return null;
+    return {
+      titleRight: title.getBoundingClientRect().right,
+      removeLeft: remove.getBoundingClientRect().left,
+      clipped: title.scrollWidth > title.clientWidth,
+    };
+  });
+  await shoot(saved, 'shelf-saved', size);
+  metrics[`saved-title-${String(size.width)}x${String(size.height)}`] = {
+    titleRight: edges?.titleRight ?? -1,
+    removeLeft: edges?.removeLeft ?? -1,
+    ellipsized: edges?.clipped ?? false,
+  };
+  check(
+    edges !== null && edges.titleRight <= edges.removeLeft + 0.5,
+    `shelf-saved ${String(size.width)}: title ends at ${String(edges?.titleRight)}, over Remove at ${String(edges?.removeLeft)}`,
+  );
+  await saved.close();
+
   // The playlist.
   const playlist = await open('playlist', '[data-testid^="playlist-"]');
   await shoot(playlist, 'playlist', size);
@@ -200,18 +224,42 @@ async function capture(browser: Browser, origin: string, size: Size): Promise<vo
     if (slot !== null) slot.scrollTop = 0;
   });
 
+  const listScrollTop = (): Promise<number> =>
+    player.evaluate(
+      () => document.querySelector<HTMLElement>('[data-testid="transcript-list"]')?.scrollTop ?? -1,
+    );
   const before = await measure(player);
+  const listBefore = await listScrollTop();
   await player.evaluate(() => {
-    window.dispatchEvent(new CustomEvent('harness-seek', { detail: 150 }));
+    window.dispatchEvent(new CustomEvent('harness-seek', { detail: 157 }));
   });
-  await player.waitForTimeout(1200);
+  // The cue that starts at 2:35 must become the active one.
+  await player.waitForFunction(() => {
+    const row = document.querySelector('[data-testid^="transcript-line-"][data-active="true"]');
+    return row?.querySelector('[data-testid^="transcript-time-"]')?.textContent === '2:35';
+  });
+  await player.waitForTimeout(600);
   const after = await measure(player);
+  const listAfter = await listScrollTop();
+  const inside = await player.evaluate(() => {
+    const list = document.querySelector<HTMLElement>('[data-testid="transcript-list"]');
+    const row = document.querySelector<HTMLElement>('[data-testid^="transcript-line-"][data-active="true"]');
+    if (list === null || row === null) return false;
+    const box = list.getBoundingClientRect();
+    const at = row.getBoundingClientRect();
+    return at.top >= box.top - 0.5 && at.bottom <= box.bottom + 0.5;
+  });
   metrics[`auto-scroll-${key}`] = {
     slotScrollTopBefore: Number(before['slotScrollTop']),
     slotScrollTopAfter: Number(after['slotScrollTop']),
     windowScrollYBefore: Number(before['windowScrollY']),
     windowScrollYAfter: Number(after['windowScrollY']),
+    listScrollTopBefore: listBefore,
+    listScrollTopAfter: listAfter,
+    activeCueInsideList: inside,
   };
+  check(listAfter > listBefore, `player ${key}: the cue list did not scroll (${String(listBefore)} to ${String(listAfter)})`);
+  check(inside, `player ${key}: the active cue is outside the visible list`);
   check(
     before['slotScrollTop'] === after['slotScrollTop'] && before['windowScrollY'] === after['windowScrollY'],
     `player ${key}: the page scrolled when the active line moved`,
@@ -226,6 +274,59 @@ async function capture(browser: Browser, origin: string, size: Size): Promise<vo
   await player.waitForTimeout(600);
   await shoot(player, 'word', size);
   await player.close();
+  await context.close();
+}
+
+/** The pinned remove-subtitles sheet must sit entirely below the pinned player. */
+async function captureSheet(browser: Browser, origin: string, width: number, height: number): Promise<void> {
+  const key = `${String(width)}x${String(height)}`;
+  const context = await browser.newContext({
+    viewport: { width, height },
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+    reducedMotion: 'reduce',
+  });
+  await context.route('**/*', (route) => {
+    if (isLocal(route.request().url())) return route.continue();
+    return route.abort();
+  });
+  const page = await context.newPage();
+  page.on('pageerror', (error) => problems.push(`pageerror player-remove: ${error.message}`));
+  page.on('console', (message) => {
+    if (message.type() !== 'error' || !isLocal(message.location().url)) return;
+    problems.push(`console player-remove: ${message.text()}`);
+  });
+  await page.goto(`${origin}/index.html?screen=player-remove`);
+  await page.locator('[data-testid="transcript-remove"]').waitFor({ state: 'visible', timeout: 20_000 });
+  await page.waitForTimeout(600);
+  await page.locator('[data-testid="transcript-remove"]').tap();
+  await page.locator('[data-testid="transcript-remove-sheet"]').waitFor({ state: 'visible' });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(SHOTS, `player-remove-${key}.png`) });
+  const boxes = await page.evaluate(() => {
+    const rect = (selector: string) => document.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
+    const sheet = rect('[data-testid="transcript-remove-sheet"]');
+    const frame = rect('[data-testid="video-player"]');
+    const cancel = rect('[data-testid="transcript-remove-cancel"]');
+    const focused = document.activeElement?.getAttribute('data-testid') ?? null;
+    return {
+      sheetTop: sheet?.top ?? -1,
+      sheetBottom: sheet?.bottom ?? -1,
+      frameBottom: frame?.bottom ?? -1,
+      cancelBottom: cancel?.bottom ?? -1,
+      focused,
+      innerHeight: window.innerHeight,
+    };
+  });
+  metrics[`remove-sheet-${key}`] = boxes;
+  check(boxes.sheetTop >= boxes.frameBottom - 0.5, `remove sheet ${key}: top ${String(boxes.sheetTop)} is over the player (bottom ${String(boxes.frameBottom)})`);
+  check(boxes.sheetBottom <= boxes.innerHeight + 0.5, `remove sheet ${key}: bottom ${String(boxes.sheetBottom)} is below the window`);
+  check(boxes.focused === 'transcript-remove-cancel', `remove sheet ${key}: focus is on ${String(boxes.focused)}, want Cancel`);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-testid="transcript-remove-sheet"]').waitFor({ state: 'detached' });
+  const restored = await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? null);
+  check(restored === 'transcript-remove', `remove sheet ${key}: focus returned to ${String(restored)}, want the Remove subtitles trigger`);
   await context.close();
 }
 
@@ -245,6 +346,8 @@ const origin = `http://${HOST}:${String(address.port)}`;
 const browser = await launch();
 try {
   for (const size of SIZES) await capture(browser, origin, size);
+  await captureSheet(browser, origin, 393, 852);
+  await captureSheet(browser, origin, 393, 480);
 } finally {
   await browser.close();
   await server.close();

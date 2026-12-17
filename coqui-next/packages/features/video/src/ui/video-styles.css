@@ -215,10 +215,16 @@ textarea.coqui-video-field-control {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 2px;
   flex: 1;
   min-inline-size: 0;
+}
+
+.coqui-video-saved-text > span {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow: hidden;
 }
 
 .coqui-video-remove {
@@ -864,6 +870,7 @@ textarea.coqui-video-field-control {
   flex-direction: column;
   justify-content: flex-end;
   align-items: center;
+  overflow: hidden;
 }
 
 .coqui-video-scrim {
@@ -878,7 +885,18 @@ textarea.coqui-video-field-control {
 
 .coqui-video-sheet-slot {
   position: relative;
+  display: flex;
+  flex-direction: column;
   inline-size: 100%;
+  min-block-size: 0;
+  max-block-size: 100%;
+}
+
+/* The sheet scrolls inside itself when the room under the pinned player is short. */
+.coqui-video-sheet-slot > .coqui-video-remove-sheet {
+  min-block-size: 0;
+  max-block-size: 100%;
+  overflow-y: auto;
 }
 
 /* Queue */
@@ -961,7 +979,7 @@ textarea.coqui-video-field-control {
 }
 
 .coqui-video-queue-item[data-current="true"] .coqui-video-queue-item-title {
-  color: var(--noche-next);
+  color: var(--noche-listening);
 }
 
 .coqui-video-queue-item .coqui-video-row-text > :last-child {

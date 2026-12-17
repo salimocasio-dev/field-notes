@@ -594,10 +594,19 @@ export function VideoScreen(props: VideoScreenProps) {
     });
   };
 
+  const removeTriggerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (confirmingRemove) return;
+    const trigger = removeTriggerRef.current;
+    removeTriggerRef.current = null;
+    if (trigger !== null && trigger.isConnected) trigger.focus();
+  }, [confirmingRemove]);
+
   const confirmRemoveSubtitles = (): Promise<boolean> => {
     if (removeResolverRef.current !== null) return Promise.resolve(false);
     return new Promise((resolve) => {
       removeResolverRef.current = resolve;
+      removeTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       setConfirmingRemove(true);
     });
   };
@@ -694,6 +703,7 @@ export function VideoScreen(props: VideoScreenProps) {
   const removePrompt = (inline: boolean) => (
     <RemoveSubtitlesSheet
       inline={inline}
+      modal={!inline}
       onConfirm={() => {
         finishRemovePrompt(true);
       }}
@@ -721,6 +731,7 @@ export function VideoScreen(props: VideoScreenProps) {
       >
         <div
           ref={stageRef}
+          inert={pinnedPrompt}
           className={
             sideways !== null
               ? 'coqui-video-stage-column coqui-video-stage-column--landscape'
@@ -768,6 +779,7 @@ export function VideoScreen(props: VideoScreenProps) {
 
         <div
           data-testid={sideways !== null ? 'video-landscape-panel' : 'video-scroll'}
+          inert={pinnedPrompt}
           className={
             sideways !== null
               ? 'coqui-video-content-column coqui-video-content-column--landscape'
@@ -892,7 +904,15 @@ export function VideoScreen(props: VideoScreenProps) {
       </div>
 
       {pinnedPrompt && (
-        <div className="coqui-video-remove-overlay" style={{ insetBlockStart: `${String(overlayTop)}px` }}>
+        <div
+          className="coqui-video-remove-overlay"
+          style={{ insetBlockStart: `${String(overlayTop)}px` }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape') return;
+            event.preventDefault();
+            finishRemovePrompt(false);
+          }}
+        >
           <button
             type="button"
             data-testid="transcript-remove-scrim"

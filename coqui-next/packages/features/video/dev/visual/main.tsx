@@ -2,6 +2,9 @@ import { NocheRoot } from '@coqui/ui';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
+  TranscriptStore,
+  VideoShelf,
+  createPrefixedKeyValueStore,
   PlaylistScreen,
   VideoScreen,
   VideosScreen,
@@ -27,13 +30,25 @@ const { services } = createDevServices({
   courseCatalog: createDevCourseCatalog({ repasoPalabras: DEV_MEANINGS }),
 });
 
+const LONG_SAVED_VIDEO_ID = 'FO2VKAnR9yw';
+const videoStorage = createPrefixedKeyValueStore(services.keyValueStore);
+if (screen === 'shelf-saved') {
+  // The saved video with the longest catalogue title, to prove it ellipsizes before Remove.
+  await new VideoShelf(videoStorage).save('video', LONG_SAVED_VIDEO_ID, 1);
+}
+if (screen === 'player-remove') {
+  // The learner's own subtitles, so the Remove subtitles action exists.
+  const text = await loadBundledTranscript('assets/transcripts/4UZ0FYAxn0s.vtt');
+  if (text !== null) await new TranscriptStore(videoStorage).save(VIDEO_ID, text);
+}
+
 function Screen() {
   if (screen === 'playlist') {
     return (
       <PlaylistScreen services={services} playlistId={PLAYLIST_ID} personalUseTranscripts />
     );
   }
-  if (screen === 'player') {
+  if (screen === 'player' || screen === 'player-remove') {
     return (
       <VideoScreen
         services={services}
