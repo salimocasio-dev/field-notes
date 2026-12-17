@@ -1,21 +1,12 @@
 // coqui_contracts import_sources.dart and coqui_platform web_page/web_page_limits.dart.
 // The native side enforces the SSRF policy on every hop; this pre-checks the address.
+import type { FetchedWebPage, WebPageFetcher } from '@coqui/contracts';
 import { isBlockedAddress } from './blocked-address';
 import { errorCode, errorData, errorMessage } from './native-error';
 import { nativeWebPagePlugin, type NativeWebPagePlugin } from './plugins';
 
-// import_sources.dart: FetchedWebPage
-export interface FetchedWebPage {
-  /** The address the body came from, after any redirects. */
-  readonly url: string;
-  readonly contentType: string | null;
-  readonly bytes: Uint8Array;
-}
-
-// import_sources.dart: WebPageFetcher
-export interface WebPageFetcher {
-  fetch(url: string): Promise<FetchedWebPage>;
-}
+// FetchedWebPage and WebPageFetcher are declared once, in @coqui/contracts.
+export type { FetchedWebPage, WebPageFetcher };
 
 // web_page_limits.dart
 export const WEB_PAGE_LIMITS = Object.freeze({

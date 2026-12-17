@@ -9,7 +9,7 @@
 import { serialQueue } from '../serial';
 import { startTimeout, within, type StartTimer } from './timers';
 
-export type AudioActivityKind = 'clip' | 'listening' | 'speaking' | 'capture';
+export type AudioActivityKind = 'clip' | 'listening' | 'speaking' | 'capture' | 'call';
 
 export type AudioState = 'idle' | AudioActivityKind | 'interrupted';
 

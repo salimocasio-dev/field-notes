@@ -19,6 +19,7 @@ import {
   type AudioActivityKind,
   type AudioLease,
   type AudioState,
+  type EndReason,
 } from './audio-slot';
 import { GraphClipPlayer, type ClipLookup, type FetchBytes } from './clip-player';
 import {
@@ -86,6 +87,25 @@ export interface MicCapture {
   start(): Promise<CaptureResult>;
 }
 
+export type CallAudioResult =
+  | {
+      readonly ok: true;
+      readonly stream: MediaStream;
+      /** Resolves only when the coordinator ends the call's audio itself; never after `stop()`. */
+      readonly ended: Promise<EndReason>;
+      stop(): Promise<void>;
+    }
+  | { readonly ok: false; readonly error: CaptureError };
+
+export interface CallAudio {
+  /** Never rejects. */
+  start(): Promise<CallAudioResult>;
+}
+
+type MicOutcome =
+  | { readonly ok: true; readonly mic: OpenMic; readonly lease: AudioLease }
+  | { readonly ok: false; readonly error: CaptureError };
+
 export interface AudioCoordinator {
   readonly state: AudioState;
   readonly generation: number;
@@ -94,6 +114,8 @@ export interface AudioCoordinator {
   readonly speech: SpeechListener;
   readonly voice: PhoneVoice;
   readonly mic: MicCapture;
+  /** The microphone and the playback session for a call (duplex), until stopped or taken over. */
+  readonly call: CallAudio;
   /** Takes the audio for something of the caller's own; release it when done. */
   acquire(kind: AudioActivityKind): Promise<AudioLease>;
   onStateChange(listener: (state: AudioState) => void): () => void;
@@ -128,6 +150,7 @@ class Coordinator implements AudioCoordinator {
   readonly speech: SpeechListener;
   readonly voice: PhoneVoice;
   readonly mic: MicCapture;
+  readonly call: CallAudio;
 
   private readonly native: boolean;
   private readonly slot: AudioSlot;
@@ -196,6 +219,7 @@ class Coordinator implements AudioCoordinator {
       },
     };
     this.mic = { start: () => this.startCapture() };
+    this.call = { start: () => this.startCall() };
     this.listenToSystem();
   }
 
@@ -517,9 +541,49 @@ class Coordinator implements AudioCoordinator {
   }
 
   private startCapture(): Promise<CaptureResult> {
-    const done = deferred<CaptureResult>();
+    return this.requestMic('capture', () => undefined).then(
+      (outcome): CaptureResult =>
+        outcome.ok
+          ? {
+              ok: true,
+              stream: outcome.mic.stream,
+              stop: () => {
+                outcome.mic.stop();
+                return outcome.lease.release();
+              },
+            }
+          : outcome,
+    );
+  }
+
+  private startCall(): Promise<CallAudioResult> {
+    const ended = deferred<EndReason>();
+    return this.requestMic('call', (why) => {
+      ended.resolve(why);
+    }).then(
+      (outcome): CallAudioResult =>
+        outcome.ok
+          ? {
+              ok: true,
+              stream: outcome.mic.stream,
+              ended: ended.promise,
+              stop: () => {
+                outcome.mic.stop();
+                return outcome.lease.release();
+              },
+            }
+          : outcome,
+    );
+  }
+
+  // One duplex microphone activity. `onEnded` hears of the slot ending it after it started.
+  private requestMic(
+    kind: 'capture' | 'call',
+    onEnded: (why: EndReason) => void,
+  ): Promise<MicOutcome> {
+    const done = deferred<MicOutcome>();
     this.slot.request(
-      'capture',
+      kind,
       (lease) => {
         const holder: { mic: OpenMic | null } = { mic: null };
         void this.openMic(lease, holder, done);
@@ -527,8 +591,9 @@ class Coordinator implements AudioCoordinator {
           holder.mic?.stop();
         };
       },
-      () => {
+      (why) => {
         done.resolve({ ok: false, error: 'aborted' });
+        onEnded(why);
       },
     );
     return done.promise;
@@ -537,7 +602,7 @@ class Coordinator implements AudioCoordinator {
   private async openMic(
     lease: AudioLease,
     holder: { mic: OpenMic | null },
-    done: Deferred<CaptureResult>,
+    done: Deferred<MicOutcome>,
   ): Promise<void> {
     await this.setMode('duplex');
     if (!lease.current()) return;
@@ -560,14 +625,7 @@ class Coordinator implements AudioCoordinator {
     }
     holder.mic = mic;
     this.micKnownGranted = true;
-    done.resolve({
-      ok: true,
-      stream: mic.stream,
-      stop: () => {
-        mic.stop();
-        return lease.release();
-      },
-    });
+    done.resolve({ ok: true, mic, lease });
   }
 
   // Whether opening the mic may ask the learner; such a request is counted.

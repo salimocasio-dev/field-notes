@@ -867,6 +867,83 @@ describe('the commit is confirmed once', () => {
   );
 });
 
+describe('a snapshot while a restore journal exists', () => {
+  it('is refused, and nothing is captured', async () => {
+    const { plugin, journal } = await device();
+    const reads: string[] = [];
+    const books = createNativeBookFileStore(plugin);
+    const spied = {
+      ...books,
+      bookIds: () => {
+        reads.push('bookIds');
+        return books.bookIds();
+      },
+      readBook: (id: string) => {
+        reads.push('readBook');
+        return books.readBook(id);
+      },
+    };
+    await journal.write('{"waiting":true}');
+    const progress = onPhone({ storage: await openNativeStorage(plugin), books: spied, journal });
+    await expect(progress.snapshot()).rejects.toBeInstanceOf(RestoreFailedError);
+    await expect(progress.snapshot()).rejects.toThrow('waiting to be recovered');
+    expect(reads).toEqual([]);
+  });
+
+  it('is refused when the journal cannot be read', async () => {
+    const { plugin } = await device();
+    const journal: RestoreJournal = {
+      read: () => Promise.reject(new Error('disk')),
+      write: () => Promise.resolve(),
+      clear: () => Promise.resolve(),
+    };
+    const progress = onPhone({
+      storage: await openNativeStorage(plugin),
+      books: createNativeBookFileStore(plugin),
+      journal,
+    });
+    await expect(progress.snapshot()).rejects.toThrow('could not be read');
+  });
+
+  it('reads the journal inside the lock, after the reload and before the capture', async () => {
+    const { plugin } = await device();
+    const order: string[] = [];
+    const storage = await openNativeStorage(plugin);
+    const reload = storage.reload.bind(storage);
+    storage.reload = () => {
+      order.push('reload');
+      return reload();
+    };
+    const books = createNativeBookFileStore(plugin);
+    const journal: RestoreJournal = {
+      read: () => {
+        order.push('journal');
+        return Promise.resolve(null);
+      },
+      write: () => Promise.resolve(),
+      clear: () => Promise.resolve(),
+    };
+    const lock = fakeLock();
+    const progress = onPhone({
+      storage,
+      books: {
+        ...books,
+        bookIds: () => {
+          order.push('capture');
+          return books.bookIds();
+        },
+      },
+      journal,
+      lock: <T>(work: () => Promise<T>) => {
+        order.push('lock');
+        return lock(work);
+      },
+    });
+    expect(await progress.snapshot()).toEqual(before);
+    expect(order).toEqual(['lock', 'reload', 'journal', 'capture']);
+  });
+});
+
 describe('a cache read before another instance committed', () => {
   it.each(['recover', 'snapshot'] as const)('is read again inside the lock by %s', async (how) => {
     const { plugin, journal, make } = await device();

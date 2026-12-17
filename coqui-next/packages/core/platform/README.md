@@ -179,8 +179,114 @@ the first use shows, and whether ducking ends after a spoken text.
 
 The ElevenLabs client's worklet (`ELEVENLABS_CLIENT_VERSION`) is served by the app host from its
 own origin, never a CDN. This package holds only its path (`libsampleratePath(appBase)` gives the
-URL) and its hash (`LIBSAMPLERATE_WORKLET_GIT_BLOB`), not its bytes. The call itself is not in this
-package yet.
+URL) and its hash (`LIBSAMPLERATE_WORKLET_GIT_BLOB`), not its bytes.
+
+## Calls with Danny
+
+A call goes from the phone to **our call server** (page 25, `docs/proyecto/25-call-token-server.md`)
+and nowhere else. The phone never talks to the ElevenLabs agent, and no address in this code
+names ElevenLabs.
+
+What the app passes in:
+
+- `createCallTokenSource({ tokenUrl, language, credentials, appCheck })` asks the call server for
+  a single-use ticket. `tokenUrl` must be `https://<call server>/v1/call-token`.
+- `createRelayCallSession({ tokenSource, credentials, appCheck, audio, engine })` is the
+  `CallSession` the speaking feature takes. `audio` is `coordinator.call`.
+- `createWebCallAudioEngine({ appBase })` is the engine: the microphone to 20 ms chunks, and
+  Danny's chunks to the speaker.
+- `coordinator.call.start()` takes the audio for the call (a duplex session, state `call`). It
+  gives the microphone stream, `ended` (resolves with `cancelled` or `interrupted` when the
+  coordinator ends the call itself, never after the holder's own `stop()`) and `stop()`.
+
+The order of a start, each step checked again before the next:
+
+1. The microphone (`coordinator.call.start()`). A refusal ends the start here.
+2. The audio engine (both worklets load). A failure ends the start here.
+3. The call ticket from the call server.
+4. A fresh credential and a fresh App Check token for the auth frame.
+5. The call socket opens, and the **first frame** is `auth`, which the relay needs within 5 seconds.
+   Nothing else is sent, and no microphone audio, until `ready`.
+6. `ready` arrives: the call is live.
+
+Any failure frees the engine and the microphone before the start rejects, so no token is asked
+for with the microphone refused, and no microphone is left open after a failure.
+
+### Socket wire v1
+
+Every frame is a JSON text frame; binary frames are ignored. Audio is PCM16 little-endian,
+16 kHz mono, in 20 ms chunks (320 samples), as base64 inside the JSON.
+
+| Direction | Message | Fields |
+|---|---|---|
+| app to server | `auth` | `credential`, `appCheck` |
+| app to server | `audio` | `pcm` (base64) |
+| app to server | `user_text` | `text` (at most 500 characters) |
+| app to server | `end` | none |
+| server to app | `ready` | `maxDurationSeconds` (above 0, at most 3600) |
+| server to app | `goodbye` | none |
+| server to app | `agent_line`, `heard` | `text` (1 to 2000 characters) |
+| server to app | `mode` | `speaking` or `listening` |
+| server to app | `show_picture` | `picture` (1 to 200 characters) |
+| server to app | `audio` | `pcm` (base64, even byte count, at most 320000 bytes) |
+| server to app | `error` | none read; the app shows a fixed text |
+| server to app | `ended` | `reason` |
+
+A server frame over 1,048,576 characters, bad JSON, an unknown type or a wrong field type is
+ignored. Before `ready`, a socket close or error, `ended`, `error` or 8 seconds without `ready`
+fails the start.
+
+### When a call cannot start
+
+| What happened | `CallStartError` |
+|---|---|
+| Microphone refused | `microphone` |
+| Microphone could not open, no usable call server answer, any other refusal, socket failure | `failed` |
+| Worklet or audio engine did not load | `library` |
+| No credential, or the server says sign-in is needed (401 `auth_required` / `auth_invalid`) | `authRequired` |
+| 429 `daily_limit_reached` | `dailyLimit` |
+| 503 `service_busy` | `serviceBusy` |
+
+Error texts are fixed. They never hold a credential, an App Check token, a ticket, a signed
+address or the text the server sent.
+
+### Worklets and the host
+
+`assets/call/pcm-capture.worklet.js` (in this package, pinned by `PCM_CAPTURE_WORKLET_GIT_BLOB`)
+and `libsamplerate.worklet.js` are served by the app host from its own origin, never a CDN.
+`pcmCaptureWorkletPath(appBase)` and `libsampleratePath(appBase)` give the URLs and refuse any
+other origin. The capture worklet needs the libsamplerate one loaded first when the audio
+context does not run at 16 kHz.
+
+### Ending a call
+
+`end()` sends the end frame, closes the socket, frees the microphone and puts the playback
+session back within 1 second, even if the engine's stop hangs. Sending the app to the
+background ends the call the same way, as `interrupted`. The next lesson clip plays right after.
+
+### Gate D1 (release step, not run by the tests)
+
+It needs Salim's explicit yes and an exact capped amount before it runs. Nothing in this package
+or its tests contacts the call server or ElevenLabs.
+
+Prerequisites:
+
+- The call server and the voice pipeline are deployed, each with his yes.
+- Firebase App Check is set up for both apps.
+- The restricted ElevenLabs key exists, with its credit quota.
+
+Steps: one real call on a physical iPhone and one on a physical Android phone, both on cellular
+data with Wi-Fi off (2 calls in all).
+
+Pass when:
+
+- the call connects;
+- Danny is heard on the speaker and on Bluetooth, and the learner is heard;
+- hanging up turns the microphone indicator off and the next lesson clip plays within 1 second;
+- sending the app to the background in the middle of a call ends the call and frees the microphone;
+- the server logs show no ticket.
+
+Record the results on the GitHub issue.
 
 ## Isolated YouTube player
 
@@ -252,6 +358,8 @@ most). Android gives the system picker the MIME essence; iOS writes into Documen
 - Serve `libsamplerate.worklet.js` at `assets/elevenlabs/libsamplerate.worklet.js` under the app's
   web root, byte-identical to the file in
   `coqui/packages/core/coqui_platform/assets/elevenlabs/` (`LIBSAMPLERATE_WORKLET_GIT_BLOB`).
+- Serve `assets/call/pcm-capture.worklet.js` at that path under the app's web root, byte-identical
+  to the file in this package's `assets/call/` (`PCM_CAPTURE_WORKLET_GIT_BLOB`).
 - Call `createNativeYouTubePlayerBridge().destroyAll()` once at start-up, so a reloaded page never
   leaves an overlay behind.
 - Give `createNativeYouTubePlayerBridge()` to `@coqui/feature-video` as its `isolatedYouTubeBridge`

@@ -3,6 +3,7 @@ export * from './audio/index';
 export * from './backup-file-saver';
 export * from './blocked-address';
 export * from './book-ids';
+export * from './call/index';
 export * from './credentials';
 export * from './lifecycle';
 export * from './native-book-store';
