@@ -95,7 +95,7 @@ class TaggedStorage implements Storage {
   constructor(
     private readonly inner: Storage,
     /** Called after every write or delete, refused or not, with the text from before. */
-    private readonly touched: (key: string, before: string | null) => void,
+    private readonly touched: (key: string, before: string | null, next: string | null) => void,
     private readonly fault: (key: string, value: string) => 'reject' | 'drop' | null,
   ) {}
   get length(): number {
@@ -114,13 +114,13 @@ class TaggedStorage implements Storage {
       if (verdict === 'reject') throw new DOMException('full', 'QuotaExceededError');
       if (verdict === null) this.inner.setItem(key, value);
     } finally {
-      this.touched(key, before);
+      this.touched(key, before, value);
     }
   }
   removeItem(key: string): void {
     const before = this.inner.getItem(key);
     this.inner.removeItem(key);
-    this.touched(key, before);
+    this.touched(key, before, null);
   }
   clear(): void {
     this.inner.clear();
@@ -145,6 +145,9 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     return new Promise<void>((go) => waiting.push({ label, go }));
   };
   const faults = new Map<string, FaultKind>();
+  // Once a write has failed, a file may hold unsaved text of A's, and its keys are no longer the
+  // storage's own: only a play without failures can tell a half-finished restore by its keys.
+  let failed = false;
 
   // Truth: per record the values that were true, in order, each from a sampling moment.
   const history = Object.fromEntries(NAMES.map((name) => [name, [] as string[]])) as Record<
@@ -172,7 +175,12 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     const run = runOf(0);
     const text = stored();
     for (const name of NAMES) {
-      const foreign = knows.has(name) && knows.get(name) !== (text[RECORDS[name]] ?? null);
+      const stored = text[RECORDS[name]] ?? null;
+      // A write of what is already stored is not made, and the run then knows what is stored.
+      if (run !== null && knows.has(name) && FROM_RUN[name](run) === FROM_TEXT[name](stored)) {
+        knows.set(name, stored);
+      }
+      const foreign = knows.has(name) && knows.get(name) !== stored;
       const live = run !== null && !foreign;
       const now = live ? FROM_RUN[name](run) : FROM_TEXT[name](text[RECORDS[name]]);
       const list = history[name];
@@ -206,11 +214,13 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
       await pause('journal write');
       await write.call(journal, text);
       journaled = true;
+      sample();
     };
     const { clear } = journal;
     journal.clear = async () => {
       await clear.call(journal);
       journaled = false;
+      sample();
     };
   };
 
@@ -239,11 +249,13 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
       const fake = fakeHost({ browser });
       const tagged = new TaggedStorage(
         fake.tab?.storage as Storage,
-        (key, before) => {
+        (key, before, next) => {
           const name = ofKey(key);
           const now = memory.getItem(key);
-          // A tries a write only while it knows what is stored; it then knows what is there.
-          if (who === 'A' && name !== undefined && knows.get(name) === before) knows.set(name, now);
+          // A writes only while it knows what is stored, or when what is stored is what it asks
+          // for; it then knows what is there.
+          const knowsIt = knows.get(name as Record3) === before || before === next;
+          if (who === 'A' && name !== undefined && knowsIt) knows.set(name, now);
           sample();
         },
         (key, value) =>
@@ -274,11 +286,10 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     tabs.push(controller);
     if (tabs.length === 1) {
       controller.subscribe(() => {
-        // A new run reads what is stored: nothing of another tab's is still to be learned.
-        const phase = controller.get().phase;
-        if (phase === 'loading') knows.clear();
-        if (phase === 'ready' && web)
+        // A new run is about to read what is stored: that is what it knows.
+        if (controller.get().phase === 'loading' && web) {
           for (const name of NAMES) knows.set(name, stored()[RECORDS[name]] ?? null);
+        }
         sample();
       });
     }
@@ -312,7 +323,7 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     }
     // A half-finished restore is never what a file holds.
     const sig = backupKeys(new Map(Object.entries(keys)));
-    if (mid.has(sig) && !calm.has(sig))
+    if (!failed && mid.has(sig) && !calm.has(sig))
       problems.push('the file holds the keys of a half-finished restore ' + sig.slice(0, 300));
     // (a) it opens, and a device with nothing starts cold from it.
     const run = runOf(0);
@@ -348,6 +359,7 @@ async function playOnce(kind: DeviceKind, seed: number, known: string): Promise<
     const name = pick(NAMES);
     const kindOfFault = pick<FaultKind | null>(['reject', 'drop', 'quota', null]);
     setFault(RECORDS[name], kindOfFault);
+    if (kindOfFault !== null) failed = true;
     return `${name} writes ${kindOfFault ?? 'work again'}`;
   };
   const actions: (() => string)[] = [
