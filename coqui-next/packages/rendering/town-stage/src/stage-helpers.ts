@@ -1003,14 +1003,6 @@ export function advanceActorWalkOnNavMesh(
   let isWalking = false;
 
   while (rem > 1e-5 && actor.walkQueue.length > 0) {
-    if (
-      actor.navOffMeshCrossing !== null &&
-      actor.navOffMeshCrossing.doorId !== null &&
-      navController?.isDoorLocked(actor.navOffMeshCrossing.doorId)
-    ) {
-      return rejectMidWalk();
-    }
-
     const subDt = Math.min(0.05, rem);
     rem -= subDt;
     const nextPt = actor.walkQueue[0];

@@ -941,6 +941,133 @@ describe('QF08 pure-TS navcat locomotion, three-mesh-bvh raycasting, and rbush t
     stage.dispose();
   });
 
+  it('completes an already-started off-mesh portal crossing cleanly onto walkable ground when its door locks mid-crossing', async () => {
+    const roomMesh = buildNavMeshFromDescriptor({ minX: -2, maxX: 2, minZ: -2, maxZ: 2 }, [], 0.26);
+    const composed = RoomNavController.composeRooms(
+      [
+        { roomId: 'wing_a', navMesh: roomMesh, offset: { x: 0, y: 0, z: 0 } },
+        { roomId: 'wing_b', navMesh: roomMesh, offset: { x: 10, y: 0, z: 0 } },
+      ],
+      [],
+    );
+
+    const mock = createMockRendererHandle();
+    const base = makeTestSceneDescriptor('portal_mid_crossing_lock');
+    const descriptor = {
+      ...base,
+      floorSpace: {
+        minLx: 0,
+        maxLx: 1600,
+        minLy: 0,
+        maxLy: 400,
+        minWx: -2,
+        maxWx: 14,
+        minWz: -2,
+        maxWz: 2,
+      },
+      walkBounds: { minX: -2, maxX: 12, minZ: -2, maxZ: 2 },
+      obstacles: [],
+      props: [],
+      doorways: [
+        {
+          id: 'door_wing_ab',
+          targetKind: 'room' as const,
+          targetRoomId: 'wing_b',
+          direction: 'east' as const,
+          labelKey: null,
+          position: { x: 1.8, y: 0, z: 0 },
+          rotationY: 0,
+          walkTo: { x: 1.5, y: 0, z: 0 },
+          arrival: { x: 8.5, y: 0, z: 0 },
+          hitBox: { minX: 1.5, minY: 0, minZ: -0.5, maxX: 2.1, maxY: 2.1, maxZ: 0.5 },
+          traversal: 'bidirectional' as const,
+        },
+      ],
+    };
+
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: () => descriptor,
+      navMeshResolver: () => composed.navMesh,
+    });
+
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: makeTestSnapshot({
+        sceneId: 'portal_mid_crossing_lock',
+        actors: [
+          {
+            id: 'player',
+            kind: 'player',
+            position: { x: 100, y: 200 }, // (-1.0, 0) in wing_a
+            heading: 0,
+            animation: 'idle',
+            appearance: DEFAULT_APPEARANCE,
+          },
+        ],
+        items: [],
+        doorways: [{ id: 'door_wing_ab', open: true, highlighted: false }],
+      }),
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => id,
+    });
+
+    const events: TownStageEvent[] = [];
+    stage.subscribe((e) => events.push(e));
+    await flushMicrotasks();
+
+    stage.send({
+      type: 'walkTo',
+      requestId: 'walk-portal-crossing',
+      actorId: 'player',
+      to: { x: 1200, y: 200 }, // (10.0, 0) in wing_b
+    });
+
+    const internalActors = (
+      stage as unknown as { actors: Map<string, { position: { x: number; z: number } }> }
+    ).actors;
+
+    let lockedMidCrossing = false;
+    let ms = 16;
+    for (; ms <= 7000; ms += 16) {
+      stage.stepFrameForTest(ms);
+      const x = internalActors.get('player')?.position.x ?? 0;
+      if (!lockedMidCrossing && x > 2.5 && x < 7.5) {
+        stage.setDoorLocked('door_wing_ab', true);
+        lockedMidCrossing = true;
+      }
+    }
+
+    expect(lockedMidCrossing).toBe(true);
+    expect(events).toContainEqual({
+      type: 'completed',
+      requestId: 'walk-portal-crossing',
+    });
+    expect(events.some((e) => e.type === 'rejected')).toBe(false);
+    expect(internalActors.get('player')?.position.x).toBeGreaterThanOrEqual(8.5);
+
+    // Verify player is on walkable ground in wing_b and subsequent walkTo inside wing_b succeeds
+    stage.send({
+      type: 'walkTo',
+      requestId: 'walk-inside-wing-b',
+      actorId: 'player',
+      to: { x: 1300, y: 250 }, // (11.0, 0.5) in wing_b
+    });
+    for (let nextMs = ms; nextMs <= ms + 3000; nextMs += 16) {
+      stage.stepFrameForTest(nextMs);
+    }
+
+    expect(events).toContainEqual({
+      type: 'completed',
+      requestId: 'walk-inside-wing-b',
+    });
+    expect(events.some((e) => e.type === 'rejected')).toBe(false);
+    expect(internalActors.get('player')?.position.x).toBeCloseTo(11.0, 1);
+    expect(internalActors.get('player')?.position.z).toBeCloseTo(0.5, 1);
+    stage.dispose();
+  });
+
   it('removes departed NPC triggers from FloorPartitionedSpatialIndex on apply()', async () => {
     const triggerEvents: StageSpatialTriggerEvent[] = [];
     const mock = createMockRendererHandle();

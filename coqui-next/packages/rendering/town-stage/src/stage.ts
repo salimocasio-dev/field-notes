@@ -751,7 +751,18 @@ export class ThreeTownStage implements ThreeTownStageController {
             this.emit({ type: 'ready', sceneId: next.sceneId });
           }
         })
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          if (this.disposed) return;
+          if (this.loadingSceneId === next.sceneId) {
+            this.loadingSceneId = null;
+          }
+          const message = error instanceof Error ? error.message : String(error);
+          this.emit({
+            type: 'error',
+            code: 'assetLoadFailed',
+            detail: `Unexpected error loading scene "${next.sceneId}": ${message}`,
+          });
+        });
       return;
     }
 
