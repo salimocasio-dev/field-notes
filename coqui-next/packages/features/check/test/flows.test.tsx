@@ -283,7 +283,6 @@ test('requires actual mic input, cancels on timeout, and ignores a recognizer ca
   await mount(hosted, levelRoute);
   card('Speaking');
   await flush();
-  press(copy.continueSpeaking);
   await flush();
   expect(screen.getByText(copy.speakingTestStatusNothing)).toBeTruthy();
   expect(screen.queryByRole('button', { name: copy.startSpeaking })).toBeNull();
@@ -325,12 +324,11 @@ test('runs a DELE sitting in paper order, shows the picture example, and persist
   while (screen.queryByRole('button', { name: examCopy.finishPaper }) === null) press(examCopy.nextTask);
   press(examCopy.finishPaper);
   confirm(examCopy.finishPaper);
+  hosted.speechListener.outcomes.push(heard('Buenas tardes.'));
   press(examCopy.nextPaper('Speaking'));
   await flush();
-  hosted.speechListener.outcomes.push(heard('Buenas tardes.'));
-  press(copy.continueSpeaking);
   await flush();
-  press(copy.startSpeaking);
+  press(copy.continueLabel);
   expect(screen.getByRole('heading', { name: /^Prepare/u })).toBeTruthy();
   hosted.clock.advance((paperFor(examForm, 'speaking').prepSeconds + paperFor(examForm, 'speaking').timeLimitSeconds) * 1000);
   await tick(hosted, 1000);

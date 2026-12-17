@@ -158,7 +158,7 @@ export function ResultScreen({ store, outcomes, presumed, storageError, onBack, 
       <PinnedFooter>
         {allDone ? (
           <div className="check-result-actions">
-            <Outline label={copy.takeASkillAgain} onPress={onRetake} expand={false} />
+            <Outline label={copy.takeASkillAgain} onPress={onRetake} />
             <Primary label={isRetake ? copy.keepLearning : copy.startInStage((stage ?? 'a1').toUpperCase())} onPress={onStartLearning} />
           </div>
         ) : <Primary label={copy.backToSkills} onPress={onBack} />}

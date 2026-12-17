@@ -1,7 +1,7 @@
 import type { AppNavigator } from '@coqui/contracts';
 import type { CheckSkill, StageExamResult } from '@coqui/progress';
 import { useState } from 'react';
-import { CheckHeader, CheckPage, PinnedFooter, PinnedLinkFooter, PinnedPrimaryFooter, ScrollFooterLayout } from './chrome.tsx';
+import { CheckHeader, CheckPage, PinnedFooter, PinnedLinkFooter, PinnedPrimaryFooter, QuietLink, ScrollFooterLayout } from './chrome.tsx';
 import { Card, Chevron, Icon, Outline, Primary, SectionLabel, tx } from './components.tsx';
 import { examPassed } from './exam-scoring.ts';
 import { examPaper, type ExamSession } from './exam-session.ts';
@@ -16,7 +16,7 @@ function code(stage: string): string {
 
 /** A rounded label of the stage: filled with the accent when it is the one that opens. */
 export function ExamChip({ text, open = false }: { readonly text: string; readonly open?: boolean }) {
-  return <span className={tx('labelStrong', 'check-chip')} data-open={open}>{text}</span>;
+  return <span className={tx('bodySmall', 'check-chip')} data-open={open}>{text}</span>;
 }
 
 function paperState(paper: CheckPaper, session: ExamSession | null): string | undefined {
@@ -76,34 +76,40 @@ export function ExamEntrance({ test, session, latest, days, resumed, next, stora
     <CheckPage>
       <CheckHeader title={examCopy.title(label)} back={onBack} />
       <ScrollFooterLayout padding={[8, 16, 16]}
-        footer={latest === null
-          ? <PinnedPrimaryFooter label={primaryLabel} onPress={open ? onStart : undefined} />
-          : <PinnedLinkFooter primaryLabel={primaryLabel} onPrimary={open ? onStart : undefined}
-            quietLabel={examCopy.seeLastResult} onQuiet={onSeeResult} />}>
+        footer={(
+          <PinnedFooter>
+            <Primary label={primaryLabel} onPress={open ? onStart : undefined} />
+            {latest === null ? null : <div className="check-footer__link"><QuietLink label={examCopy.seeLastResult} onPress={onSeeResult} /></div>}
+            <p className={tx('bodySmall', 'check-label-text check-order')}>{examCopy.orderLine(papers.map((paper) => skillNames[paper.skill]))}</p>
+          </PinnedFooter>
+        )}>
         {storageError ? <p role="alert" className={tx('bodySmall', 'check-error')}>{copy.storageError}</p> : null}
-        <Card highlight>
-          <div className="check-chips">
+        <Card className="check-exam-hero">
+          <div className="check-hero-row">
             <ExamChip text={examCopy.nowChip(label)} />
-            {after === null ? null : <><Chevron size={18} /><ExamChip text={examCopy.opensChip(after)} open /></>}
+            {after === null ? null : <span className="check-next-text check-hero-row__arrow"><Chevron size={18} /></span>}
+            {after === null ? null : <ExamChip text={examCopy.opensChip(after)} open />}
           </div>
           {life === null ? null : (
-            <p className={tx('bodySmall', 'check-label-text')}>{nextLife === null ? life : `${life} → ${nextLife}`}</p>
+            <div className="check-hero-row">
+              <span className={tx('body', 'check-label-text')}>{life}</span>
+              {nextLife === null ? null : <span className={tx('primarySmall', 'check-hero-row__end')}>{nextLife}</span>}
+            </div>
           )}
-          <p className={tx('lessonPrompt')}>{examCopy.headline(stage)}</p>
         </Card>
+        <h2 className={tx('cardTitle')}>{examCopy.headline(stage)}</h2>
         <SectionLabel>{examCopy.papersLabel(papers.length, papers[0]?.maxPoints ?? 25)}</SectionLabel>
         {groups.map((pair, index) => (
-          <Card key={pair.join('-')}>
-            <p className={tx('rowTitle')}>{examCopy.groupTitle(index + 1, groupMax(pair))}</p>
+          <Card key={pair.join('-')} className="check-exam-group" >
+            <p className={tx('bodySmall', 'check-group-title')} data-group={index + 1}>{examCopy.groupTitle(index + 1, groupMax(pair))}</p>
             {pair.map((skill) => {
               const paper = papers.find((entry) => entry.skill === skill);
               return paper === undefined ? null : <PaperRow key={skill} paper={paper} session={session} />;
             })}
           </Card>
         ))}
-        <p className={tx('bodyLarge', 'check-label-text')}>{examCopy.passRule(line, groupMax(groups[0] ?? []))}</p>
+        <p className={tx('bodyLarge')}>{examCopy.passRule(line, groupMax(groups[0] ?? []))}</p>
         <p className={tx('bodyLarge', 'check-label-text')}>{examCopy.restLine}</p>
-        <p className={tx('bodySmall', 'check-label-text')}>{examCopy.orderLine(papers.map((paper) => skillNames[paper.skill]))}</p>
         {days > 0 && !passed ? <p className={tx('bodyLarge')} role="status">{examCopy.retakeIn(days)}</p> : null}
       </ScrollFooterLayout>
     </CheckPage>
@@ -117,13 +123,13 @@ export function ExamPaperEnd({ skill, timedOut, minutes, answered, total, next, 
 }) {
   const name = skillNames[skill];
   return (
-    <ScrollFooterLayout padding={[40, 16, 16]} start
+    <ScrollFooterLayout padding={[56, 16, 16]} start
       footer={next === undefined
         ? <PinnedPrimaryFooter label={copy.seeYourResults} onPress={onNext} />
         : <PinnedLinkFooter primaryLabel={examCopy.nextPaper(skillNames[next])} onPrimary={onNext}
           quietLabel={examCopy.restAndGoOn} onQuiet={onLeave} />}>
       <h2 className={tx('placeTitle')}>{timedOut ? examCopy.timeIsUp : examCopy.paperFinished(name)}</h2>
-      <p className={tx('lessonPrompt', 'check-label-text check-gap-14')}>
+      <p className={tx('lessonPrompt', 'check-gap-14')}>
         {timedOut ? examCopy.timeIsUpBody(minutes, name) : examCopy.answeredQuestions(answered, total)}
       </p>
       <p className={tx('bodyLarge', 'check-label-text check-gap-12')}>{examCopy.nothingShowsYet}</p>

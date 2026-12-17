@@ -21,6 +21,10 @@ export interface PaperEnd {
   readonly timedOut: boolean;
   readonly stoppedEarly: boolean;
   readonly outcome?: SkillOutcome;
+  /** Where the paper stopped, and the time it had left, for the chrome of the end page. */
+  readonly taskNumber: number;
+  readonly totalTasks: number;
+  readonly remainingMs: number;
 }
 
 type Phase = 'sound' | 'mic' | 'run' | 'jump';
@@ -59,12 +63,16 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
   function finishPaper(timedOut: boolean, stoppedEarly = false) {
     if (closed.current || !mounted.current) return;
     closed.current = true;
+    const where = {
+      taskNumber: Math.min(run.state.taskIndex, run.paper.tasks.length - 1) + 1, totalTasks: run.paper.tasks.length,
+      remainingMs: remainingMs(run),
+    };
     if (run.mode === 'level') {
       const outcome = run.finish(timedOut);
-      finish({ timedOut, stoppedEarly, outcome });
+      finish({ timedOut, stoppedEarly, outcome, ...where });
     } else {
       run.finish(timedOut);
-      finish({ timedOut, stoppedEarly });
+      finish({ timedOut, stoppedEarly, ...where });
     }
   }
   function live(): boolean {
@@ -159,6 +167,7 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
   const started = phase === 'run' && state.startedAtMs !== undefined;
   const subtitle = phase === 'sound' ? (speaking ? copy.speakingTestSubtitle : copy.soundTest)
     : phase === 'mic' ? copy.speakingTestSubtitle
+    : preparing ? examCopy.prepareTitle(run.paper.tasks.filter(({ prepSeconds }) => (prepSeconds ?? 0) > 0).map(({ number }) => number))
     : copy.taskOf(taskIndex + 1, run.paper.tasks.length);
   const clock = timeText(started ? remainingMs(run) : run.paper.timeLimitSeconds * 1000);
   return (

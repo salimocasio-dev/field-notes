@@ -1,7 +1,7 @@
 import type { AppNavigator } from '@coqui/contracts';
 import type { CheckSkill, StageExamResult } from '@coqui/progress';
 import { useLayoutEffect, useState } from 'react';
-import { CheckPage, SkillEndView } from './chrome.tsx';
+import { CheckPage, RunnerScaffold, SkillEndView } from './chrome.tsx';
 import { type PictureResolver } from './components.tsx';
 import { ExamEntrance, ExamPaperEnd, ExamResultScreen } from './exam-screens.tsx';
 import { examPassed } from './exam-scoring.ts';
@@ -15,7 +15,7 @@ import { ExamRun, LevelRun, recoverExam, type RunServices } from './run.ts';
 import { StartScreen } from './start-screen.tsx';
 import type { SkillOutcome } from './store.ts';
 import type { MediaServices } from './use-media.ts';
-import { copy, skillNames } from './wording.ts';
+import { copy, skillNames, timeText } from './wording.ts';
 
 interface FlowProps {
   readonly services: RunServices;
@@ -64,13 +64,14 @@ export function LevelFlow({ test, services, audio, navigator, picture, soundClip
       : skill === 'speaking' ? (allDone ? copy.speakingSavedAllDoneBody : copy.speakingSavedWaitBody)
       : allDone ? copy.answersInAllDoneBody : copy.answersInWaitBody;
     return (
-      <CheckPage>
+      <RunnerScaffold skillUpper={skillNames[skill].toUpperCase()} subtitle={copy.taskOf(end.taskNumber, end.totalTasks)}
+        clock={timeText(end.remainingMs)} total={end.totalTasks} current={end.taskNumber} onClose={startScreen}>
         {storageError ? <p role="alert" className="noche-type-body-small check-error">{copy.storageError}</p> : null}
         <SkillEndView title={early ? copy.enoughSkillTitle(lower) : copy.allSkillTitle(lower)}
           body={early ? copy.stoppedEarlyBody : copy.finishedAllBody} extra={extra}
           primaryLabel={allDone || next === undefined ? copy.seeYourLevel : copy.nextSkill(skillNames[next].toLowerCase())}
           onPrimary={allDone || next === undefined ? resultsScreen : () => { open(next); }} onLeave={startScreen} />
-      </CheckPage>
+      </RunnerScaffold>
     );
   }
   if (view.screen === 'results') {

@@ -59,7 +59,7 @@ export function Card({ children, highlight = false, className }: {
 /** A dot list line. */
 export function BulletLine({ children }: { readonly children: ReactNode }) {
   return (
-    <p className={tx('bodyLarge', 'check-bullet')}>
+    <p className={tx('body', 'check-bullet check-label-text')}>
       <span className="check-bullet__dot" aria-hidden="true" />
       <span>{children}</span>
     </p>

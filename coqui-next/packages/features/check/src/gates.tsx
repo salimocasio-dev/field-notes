@@ -29,6 +29,8 @@ export function SoundGate({ services, clip, speaking, ready, unlock, leave }: {
           try { player.tone(440, { dur: 0.25 }); }
           catch { setFailed(true); return; }
         }
+        // The speaking test plays the sample once, then goes on to listen for the learner.
+        if (speaking) { ready(); return; }
         if (!await turn.wait(assessmentTiming.soundGap)) return;
       }
     })();
@@ -100,12 +102,14 @@ export function MicGate({ services, locale, ready, leave, exam }: {
     : copy.speakingMicTestBodyListening;
   const line = status === 'heard' ? copy.speakingTestStatusHeard : status === 'silent' ? copy.speakingTestStatusNothing
     : status === 'checking' ? copy.checkingMicrophone : copy.speakingTestStatusListening;
-  const primary = status === 'heard' ? copy.startSpeaking : status === 'silent' ? copy.recordTestAgain : copy.finishRecording;
+  const primary = status === 'heard' ? (exam ? copy.continueLabel : copy.startSpeaking)
+    : status === 'silent' ? copy.recordTestAgain : exam ? copy.speakingTestStatusListening : copy.finishRecording;
   return (
     <ScrollFooterLayout padding={[24, 16, 16]} start
       footer={<PinnedLinkFooter primaryLabel={primary}
         onPrimary={status === 'heard' ? () => { media.stop(); ready(); } : status === 'silent' ? testMic : undefined}
-        quietLabel={copy.leaveForNow} onQuiet={() => { media.stop(); leave(); }} />}>
+        quietLabel={status === 'heard' ? copy.recordTestAgain : exam && status === 'silent' ? examCopy.backToExamPage : copy.leaveForNow}
+        onQuiet={status === 'heard' ? testMic : () => { media.stop(); leave(); }} />}>
       <h2 className={tx('placeTitle')}>{copy.speakingMicTestTitle}</h2>
       <p className={tx('lessonPrompt', 'check-gap-14')}>{body}</p>
       <Card className="check-status-card">
@@ -113,11 +117,13 @@ export function MicGate({ services, locale, ready, leave, exam }: {
           <AudioBars active={status === 'listening'} />
           <p className={tx('primarySmall')} role="status">{line}</p>
         </div>
-        <p className={tx('bodySmall', 'check-label-text')}>{copy.notScored}</p>
+        {exam ? null : <p className={tx('bodySmall', 'check-label-text')}>{copy.notScored}</p>}
       </Card>
-      <div className="check-bullets">
-        {copy.speakingTestBullets.map((text) => <BulletLine key={text}>{text}</BulletLine>)}
-      </div>
+      {exam ? null : (
+        <div className="check-bullets">
+          {copy.speakingTestBullets.map((text) => <BulletLine key={text}>{text}</BulletLine>)}
+        </div>
+      )}
     </ScrollFooterLayout>
   );
 }

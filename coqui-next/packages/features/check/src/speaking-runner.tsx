@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ChoiceCard, ContextCard, PinnedLinkFooter, ScrollFooterLayout } from './chrome.tsx';
-import { AudioBars, Card, CourseText, Outline, SectionLabel, tx } from './components.tsx';
+import { NocheIcon } from '@coqui/ui';
+import { ChoiceCard, ContextCard, DockPill, PinnedFooter, PinnedLinkFooter, ScrollFooterLayout } from './chrome.tsx';
+import { AudioBars, BulletLine, Card, CourseText, Primary, ProgressBar, Outline, SectionLabel, tx } from './components.tsx';
 import { examShownPassage } from './exam-scoring.ts';
 import { fillTalkChoices, prepElapsed } from './exam-session.ts';
 import { assessmentTiming, fatalSpeechErrors, unlockAudio } from './media.ts';
@@ -223,7 +224,6 @@ export function PlacementSpeaking({ task, ctx }: { readonly task: CheckTask; rea
   );
   const lead = (
     <>
-      <CourseText as="h2" course={ctx.language} type="primarySmall">{task.title}</CourseText>
       <CourseText as="p" course={ctx.language} type="bodyLarge" className="check-label-text">{task.instructions}</CourseText>
       {shown !== undefined && recording ? <ContextCard passage={shown} resolve={ctx.picture} language={ctx.language} /> : null}
     </>
@@ -237,7 +237,7 @@ export function PlacementSpeaking({ task, ctx }: { readonly task: CheckTask; rea
 }
 
 export function ExamPreparation({ ctx }: { readonly ctx: PaperContext }) {
-  const { run, language, picture } = ctx;
+  const { run, language } = ctx;
   const { paper, state } = run;
   const left = paper.prepSeconds * 1000 - prepElapsed(paper, state, run.services.clock.nowMs());
   const tasks = paper.tasks.filter(({ prepSeconds }) => (prepSeconds ?? 0) > 0);
@@ -249,9 +249,9 @@ export function ExamPreparation({ ctx }: { readonly ctx: PaperContext }) {
   function start() {
     ctx.change({ ...fillTalkChoices(paper, run.state), startedAtMs: run.services.clock.nowMs() });
   }
-  const numbers = tasks.map(({ number }) => number);
   const preparedNumbers = tasks.filter(asksForCard).map(({ number }) => number);
-  const otherNumbers = numbers.filter((number) => !preparedNumbers.includes(number));
+  const prepared = tasks.filter((task) => !asksForCard(task) || preparedNumbers.includes(task.number)).map(({ number }) => number);
+  const notPrepared = paper.tasks.filter((task) => !(task.prepSeconds && task.prepSeconds > 0)).map(({ number }) => number);
   const minutes = Math.round(paper.prepSeconds / 60);
   const firstIncomplete = tasks.find((task) => {
     if (!asksForCard(task)) return false;
@@ -260,31 +260,37 @@ export function ExamPreparation({ ctx }: { readonly ctx: PaperContext }) {
   });
   return (
     <ScrollFooterLayout padding={[8, 16, 16]}
-      footer={<PinnedLinkFooter primaryLabel={copy.startSpeaking} onPrimary={complete ? start : undefined}
-        quietLabel={examCopy.backToExamPage} onQuiet={ctx.leave} />}>
-      <h2 className={tx('placeTitle')}>{examCopy.prepareTitle(numbers)}</h2>
-      <p className={tx('lessonPrompt', 'check-gap-14')}>{examCopy.prepIntro(minutes, preparedNumbers.length > 0 ? preparedNumbers : numbers,
-        preparedNumbers.length > 0 ? otherNumbers : [])}</p>
-      <p className={tx('rowTitle', 'check-label-text')} role="timer">{copy.timeRemainingShort(left / 1000)}</p>
+      footer={(
+        <PinnedFooter>
+          <Primary label={copy.startSpeaking} onPress={complete ? start : undefined} />
+          {firstIncomplete === undefined ? null : (
+            <p className={tx('bodySmall', 'check-label-text check-order')}>{examCopy.chooseFirst(3, firstIncomplete.number)}</p>
+          )}
+        </PinnedFooter>
+      )}>
+      <p className={tx('bodyLarge', 'check-label-text')} role="timer" aria-label={copy.timeRemainingShort(left / 1000)}>
+        {examCopy.prepIntro(minutes, prepared, notPrepared)}
+      </p>
       {tasks.map((task) => {
         const choice = state.choices[task.id];
         const card = task.passages.find(({ id }) => id === choice) ?? (asksForCard(task) ? undefined : task.passages[0]);
         const selected = state.options[task.id] ?? [];
         const max = Math.min(3, card?.points.length ?? 0);
         return (
-          <Card key={task.id}>
-            <p className={tx('label', 'check-label-text')}>{examCopy.taskUpTo(task.number, Math.round((task.responseSeconds ?? 0) / 60))}</p>
+          <div key={task.id} className="check-lesson-card">
+            <p className={tx('label', 'check-label-text')}>{examCopy.taskUpTo(task.number, Math.round((task.responseSeconds ?? 0) / 60)).toUpperCase()}</p>
             <CourseText as="h3" course={language} type="primarySmall">{task.title}</CourseText>
+            <CourseText as="p" course={language} type="bodyLarge">{task.instructions}</CourseText>
             {asksForCard(task) && card === undefined ? (
-              <div className="check-choices">
+              <div className="check-pills">
                 {task.passages.map((entry, i) => (
-                  <ChoiceCard key={entry.id} label={copy.promptChoiceLabel(i + 1)} selected={choice === entry.id}
-                    picture={entry.picture} title={entry.title} text={entry.text} resolve={picture} language={language}
-                    onPress={() => { ctx.change({ choices: { ...state.choices, [task.id]: entry.id }, options: { ...state.options, [task.id]: [] } }); }} />
+                  <button key={entry.id} type="button" className={tx('button', 'check-chip-btn')} aria-label={`${entry.title ?? copy.promptChoiceLabel(i + 1)}`}
+                    onClick={() => { ctx.change({ choices: { ...state.choices, [task.id]: entry.id }, options: { ...state.options, [task.id]: [] } }); }}>
+                    <CourseText as="span" course={language} type="button">{entry.title ?? copy.promptChoiceLabel(i + 1)}</CourseText>
+                  </button>
                 ))}
               </div>
-            ) : card === undefined ? null : <ContextCard passage={card} resolve={picture} language={language} pictureHeight={120}
-              {...(asksForCard(task) ? { bodyNode: <p className={tx('bodySmall', 'check-label-text')}>{copy.chooseCountOf(max, card.points.length)}</p> } : {})} />}
+            ) : null}
             {card !== undefined && asksForCard(task) ? (
               <div className="check-stack" role="group" aria-label={copy.chooseCountOf(max, card.points.length)}>
                 <p className={tx('bodySmall', 'check-label-text')}>{copy.chosenOf(selected.length, max)}</p>
@@ -301,15 +307,16 @@ export function ExamPreparation({ ctx }: { readonly ctx: PaperContext }) {
                   );
                 })}
               </div>
-            ) : null}
-          </Card>
+            ) : card === undefined ? null : (
+              <div className="check-bullets">
+                {card.points.map((point, i) => <BulletLine key={i}><CourseText as="span" course={language} type="body">{point}</CourseText></BulletLine>)}
+              </div>
+            )}
+          </div>
         );
       })}
-      {firstIncomplete === undefined ? null : (
-        <p className={tx('bodySmall', 'check-label-text')}>{examCopy.chooseFirst(3, firstIncomplete.number)}</p>
-      )}
       <label className="check-editor">
-        <span className={tx('label', 'check-label-text')}>{examCopy.yourNotes}</span>
+        <span className={tx('rowTitle')}>{examCopy.yourNotes}</span>
         <textarea className={tx('bodyLarge', 'check-field')} rows={4} spellCheck={false} value={state.notes ?? ''}
           onChange={(event) => { ctx.change({ notes: event.currentTarget.value }); }} />
       </label>
@@ -445,41 +452,56 @@ function ExamAnswer({ item, task, index, ctx, next }: {
     return text === undefined ? [] : [text];
   }) : (task.prepSeconds ?? 0) > 0 || phase === 'failed' ? card?.points ?? [] : [];
   const hearAgain = clip !== undefined && !hasText && plays < 2 && !expired && phase !== 'playing';
-  const left = Math.max(0, limit - elapsed);
+  const turnLimit = Math.round(limit / 1000);
+  const clockText = (ms: number) => timeText(ms);
+  const status = phase === 'playing' ? examCopy.examinerSpeaking
+    : phase === 'failed' ? examCopy.recordingDidNotPlay : expired ? copy.recordingYourAnswer
+    : phase === 'listening' ? examCopy.listeningToYou : copy.recordingYourAnswer;
   return (
-    <ScrollFooterLayout padding={[8, 16, 16]}
-      footer={<PinnedLinkFooter primaryLabel={copy.finishAnswer}
-        onPrimary={phase === 'playing' || expired ? undefined : () => {
-          const used = Math.min(limit, Math.max(elapsed, captureStart.base + run.services.clock.nowMs() - captureStart.at));
-          ctx.change({ spentMs: { ...run.state.spentMs, [item.id]: phase === 'listening' ? used : base } });
-          end.finish();
-        }} quietLabel={examCopy.backToExamPage} onQuiet={ctx.leave} />}>
-      <p className={tx('label', 'check-label-text')}>{examCopy.taskUpTo(task.number, Math.round((task.responseSeconds ?? 0) / 60))}</p>
-      <CourseText as="h2" course={ctx.language} type="primarySmall">{task.title}</CourseText>
-      <CourseText as="p" course={ctx.language} type="bodyLarge" className="check-label-text">{item.prompt}</CourseText>
-      {card === undefined || (examiner !== undefined && phase !== 'failed') ? null :
-        <ContextCard passage={card} resolve={ctx.picture} language={ctx.language}
-          bodyNode={points.length === 0 ? undefined : points.map((point, i) => <CourseText key={i} as="p" course={ctx.language} type="body">{point}</CourseText>)} />}
-      {saved.notes === undefined || saved.notes === '' ? null : (
-        <Card><SectionLabel>{examCopy.yourNotes}</SectionLabel><CourseText as="p" course={ctx.language} type="body">{saved.notes}</CourseText></Card>
-      )}
-      <Card className="check-status-card">
-        <div className="check-status-card__row">
-          <AudioBars active={phase === 'listening' || phase === 'playing'} />
-          <p className={tx('primarySmall')} role="status">{phase === 'playing' ? examCopy.examinerSpeaking
-            : phase === 'failed' ? examCopy.recordingDidNotPlay : expired ? copy.recordingYourAnswer
-            : phase === 'listening' ? examCopy.listeningToYou : copy.recordingYourAnswer}</p>
-          <span className={tx('rowTitle', 'check-label-text')} role="timer">{timeText(left)}</span>
-        </div>
+    <>
+      <ScrollFooterLayout padding={[8, 16, 16]} footer={null}>
+        <CourseText as="p" course={ctx.language} type="bodyLarge">{item.prompt}</CourseText>
+        {card === undefined || (examiner !== undefined && phase !== 'failed') ? null : (
+          <div className="check-lesson-card">
+            <p className={tx('label', 'check-label-text')}>{examCopy.taskUpTo(task.number, Math.round((task.responseSeconds ?? 0) / 60)).toUpperCase()}</p>
+            <CourseText as="h3" course={ctx.language} type="primarySmall">{card.title ?? task.title}</CourseText>
+            {card.picture === undefined ? null : <ContextCard passage={{ ...card, title: '', text: '', points: [] }} resolve={ctx.picture} language={ctx.language} />}
+            <div className="check-bullets">
+              {(points.length > 0 ? points : card.points).map((point, i) => (
+                <BulletLine key={i}><CourseText as="span" course={ctx.language} type="body">{point}</CourseText></BulletLine>
+              ))}
+            </div>
+          </div>
+        )}
+        {saved.notes === undefined || saved.notes === '' ? null : (
+          <Card><SectionLabel>{examCopy.yourNotes}</SectionLabel><CourseText as="p" course={ctx.language} type="body">{saved.notes}</CourseText></Card>
+        )}
         {hasText ? <CourseText as="p" course={ctx.language} type="body" className="check-label-text">{string(saved.answers[item.id])}</CourseText>
           : phase === 'listening' ? <p className={tx('bodySmall', 'check-label-text')}>{examCopy.nothingHeardYet}</p> : null}
-        {hearAgain ? <Outline label={phase === 'failed' ? copy.audioTryAgain : copy.hearOnceMore} expand={false}
-          onPress={() => {
+      </ScrollFooterLayout>
+      <div className="check-dock check-talk">
+        <div className="check-talk__row">
+          <span className="check-mic-disc" aria-hidden="true"><NocheIcon icon="mic" size={22} /></span>
+          <div className="check-status-card__text">
+            <p className={tx('primarySmall')} role="status">{status}</p>
+            <p className={tx('bodySmall', 'check-label-text')}>{examCopy.elapsedOf(clockText(Math.min(elapsed, limit)), clockText(turnLimit * 1000))}</p>
+          </div>
+          <AudioBars active={phase === 'listening' || phase === 'playing'} />
+        </div>
+        <ProgressBar value={limit <= 0 ? 0 : elapsed / limit} tone="other" track="ground" />
+        <div className="check-dock__actions">
+          {hearAgain ? <DockPill label={phase === 'failed' ? copy.audioTryAgain : copy.hearOnceMore} outline onPress={() => {
             ctx.change({ spentMs: { ...run.state.spentMs, [item.id]: elapsed } });
             prompt(unlockAudio(ctx.media.clipPlayer));
           }} /> : null}
-        {phase === 'failed' ? <Outline label={copy.startRecording} expand={false} onPress={capture} /> : null}
-      </Card>
-    </ScrollFooterLayout>
+          {phase === 'failed' ? <DockPill label={copy.startRecording} outline onPress={capture} /> : null}
+          <DockPill label={copy.finishAnswer} outline disabled={phase === 'playing' || expired} onPress={() => {
+            const used = Math.min(limit, Math.max(elapsed, captureStart.base + run.services.clock.nowMs() - captureStart.at));
+            ctx.change({ spentMs: { ...run.state.spentMs, [item.id]: phase === 'listening' ? used : base } });
+            end.finish();
+          }} />
+        </div>
+      </div>
+    </>
   );
 }

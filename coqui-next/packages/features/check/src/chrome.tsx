@@ -96,7 +96,7 @@ export function PinnedFooter({ children }: { readonly children: ReactNode }) {
 }
 /** The quiet underlined link under a primary button. */
 export function QuietLink({ label, onPress }: { readonly label: string; readonly onPress: () => void }) {
-  return <button type="button" className={tx('button', 'check-quiet-link')} onClick={onPress}>{label}</button>;
+  return <button type="button" className={tx('buttonStrong', 'check-quiet-link')} onClick={onPress}>{label}</button>;
 }
 export function PinnedPrimaryFooter({ label, onPress }: { readonly label: string; readonly onPress: (() => void) | undefined }) {
   return <PinnedFooter><Primary label={label} onPress={onPress} /></PinnedFooter>;
@@ -146,10 +146,10 @@ export function SkillEndView({ title, body, extra, primaryLabel, onPrimary, onLe
 }
 
 /** The stimulus of a writing prompt or a speaking step. */
-export function ContextCard({ passage, text, picture, resolve, language, header, pictureHeight = 160, bodyNode }: {
+export function ContextCard({ passage, text, picture, resolve, language, header, pictureHeight = 160, bodyNode, titleAsLabel = false }: {
   readonly passage?: CheckPassage | undefined; readonly text?: string | undefined; readonly picture?: string | undefined;
   readonly resolve: PictureResolver; readonly language: Language; readonly header?: ReactNode;
-  readonly pictureHeight?: number; readonly bodyNode?: ReactNode;
+  readonly pictureHeight?: number; readonly bodyNode?: ReactNode; readonly titleAsLabel?: boolean;
 }) {
   const pic = passage?.picture ?? picture;
   const title = passage?.title;
@@ -159,7 +159,9 @@ export function ContextCard({ passage, text, picture, resolve, language, header,
     <div className="check-lesson-card">
       {header === undefined ? null : <div className="check-lesson-card__header">{header}</div>}
       {pic === undefined || pic === '' ? null : <Picture path={pic} resolve={resolve} size={pictureHeight} />}
-      {title === undefined || title === '' ? null : <CourseText as="p" course={language} type="primarySmall">{title}</CourseText>}
+      {title === undefined || title === '' ? null
+        : titleAsLabel ? <CourseText as="p" course={language} type="label" className="check-label-text">{title.toUpperCase()}</CourseText>
+        : <CourseText as="p" course={language} type="primarySmall">{title}</CourseText>}
       {bodyNode !== undefined ? bodyNode : body === undefined || body === '' ? null
         : <CourseText as="p" course={language} type="transcript">{body}</CourseText>}
       {points.map((point, index) => <CourseText key={index} as="p" course={language} type="body" className="check-label-text">{point}</CourseText>)}
@@ -200,11 +202,11 @@ export function PillPair({ backLabel, onBack, nextLabel, onNext }: {
 }
 
 /** A pill of a dock: the next step is filled with the accent. */
-export function DockPill({ label, onPress, accent = false, trailing = false, disabled = false }: {
-  readonly label: string; readonly onPress: () => void; readonly accent?: boolean; readonly trailing?: boolean; readonly disabled?: boolean;
+export function DockPill({ label, onPress, accent = false, trailing = false, disabled = false, outline = false }: {
+  readonly label: string; readonly onPress: () => void; readonly accent?: boolean; readonly outline?: boolean; readonly trailing?: boolean; readonly disabled?: boolean;
 }) {
   return (
-    <button type="button" className={tx('buttonStrong', 'check-pill', accent && 'check-pill--next')} disabled={disabled} onClick={onPress}>
+    <button type="button" className={tx('buttonStrong', 'check-pill', accent && 'check-pill--next', outline && 'check-pill--outline')} disabled={disabled} onClick={onPress}>
       <span className="check-pill__label">{label}</span>
       {trailing ? <Chevron /> : null}
     </button>

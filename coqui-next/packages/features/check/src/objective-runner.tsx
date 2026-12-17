@@ -61,7 +61,10 @@ function AudioCard({ ctx, ids, playKey, task }: {
     <Card className="check-audio-card">
       <div className="check-status-card__row">
         <AudioBars active={status === 'playing'} />
-        <p className={tx('primarySmall')} role="status">{title}</p>
+        <div className="check-status-card__text">
+          <p className={tx('primarySmall')} role="status">{title}</p>
+          <p className={tx('bodySmall', 'check-label-text')}>{sub}</p>
+        </div>
         <span className="check-plays" aria-hidden="true">
           {Array.from({ length: max }, (_unused, index) => (
             <span key={index} className={tx('bodySmall', 'check-play')} data-lit={playing > index}>{index + 1}</span>
@@ -69,7 +72,6 @@ function AudioCard({ ctx, ids, playKey, task }: {
         </span>
       </div>
       <ProgressBar value={progress} />
-      <p className={tx('bodySmall', 'check-label-text')}>{sub}</p>
       {status === 'failed' || status === 'unlock' ? (
         <Outline label={copy.audioTryAgain} expand={false} onPress={() => {
           setStatus('preRead');
@@ -224,15 +226,15 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
   const canBackTask = exam && run.paper.allowsTaskNavigation && previousTask !== undefined;
   const back = page > 0 ? () => { goTo(saved.taskIndex, page - 1); }
     : canBackTask ? () => { goTo(saved.taskIndex - 1, previousTask.items.length - 1); } : undefined;
-  const unit = task.kind === 'match' ? copy.statementOf(questionIndex, questionTotal)
+  const unit = exam ? copy.questionOf(questionIndex, questionTotal) : task.kind === 'match' ? copy.statementOf(questionIndex, questionTotal)
     : task.kind === 'fillGap' ? copy.gapOf(questionIndex, questionTotal) : copy.questionOf(questionIndex, questionTotal);
-  const upper = exam || !listening;
+  const upper = exam || !listening || (task.kind !== 'threeOptions' && task.kind !== 'pictureOptions' && opts.length > 3);
   const picturesIn = opts.some(({ picture }) => picture !== undefined);
   const grid = !exam && (opts.length >= 10 || picturesIn);
   const letters = exam && (task.kind === 'match' || task.kind === 'optionBank') && opts.length > 4;
 
   const dockFooter = exam ? (
-    <PillPair backLabel={copy.backOne} onBack={back} nextLabel={page < items.length - 1 ? copy.next
+    <PillPair backLabel={copy.back} onBack={back} nextLabel={page < items.length - 1 ? copy.next
       : nextTaskAllowed ? examCopy.nextTask : examCopy.finishPaper} onNext={advance} />
   ) : (
     <div className="check-dock__footer">
@@ -255,7 +257,7 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
           options={task.passages.map((entry, index) => ({ value: entry.id, label: entry.title ?? String(index + 1) }))}
           onChange={setPassage} />
       )}
-      <ContextCard passage={passage} resolve={ctx.picture} language={ctx.language}
+      <ContextCard passage={passage} resolve={ctx.picture} language={ctx.language} titleAsLabel
         {...(!exam && task.kind === 'fillGap' ? { bodyNode: <GapPassage passage={passage} task={task} items={items} page={page}
           goTo={(index) => { goTo(saved.taskIndex, index); }} ctx={ctx} /> } : {})} />
     </>
@@ -264,7 +266,6 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
   return (
     <>
       <ScrollFooterLayout padding={[8, 16, 16]} footer={null}>
-        <CourseText as="h2" course={ctx.language} type="primarySmall">{task.title}</CourseText>
         <CourseText as="p" course={ctx.language} type="bodyLarge" className="check-label-text">{task.instructions}</CourseText>
         {listening && (!exam || ids.length > 0) ? <AudioCard key={playKey} ctx={ctx} ids={ids} playKey={playKey} task={task} /> : null}
         {context}
