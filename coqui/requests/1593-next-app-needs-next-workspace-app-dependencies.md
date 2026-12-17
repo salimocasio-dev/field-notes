@@ -27,3 +27,7 @@ Order #1593, branch `lane/next-app/1593`.
 ## Status (#1684)
 
 `pnpm-lock.yaml` now has an empty `apps/coqui: {}` importer, so `pnpm install --frozen-lockfile` no longer rewrites the lockfile. The `dependencies` block in `apps/coqui/package.json` (and its importer entries) is still open for the `next-app` lane.
+
+## Status (#1718)
+
+All 8 feature packages now have lockfile importers. The root `coqui-next/package.json` will not list feature packages; `@coqui/app` declares the `@coqui/*` packages it imports (including all 8 features) in `apps/coqui/package.json`. That block and its `apps/coqui` lockfile importer must land in the same pull request: one atomic dependency story that holds `lane:next-app` and `lane:next-workspace`, labelled `multi-package-ok`, on a `story/<n>` branch (`tools/lanes.json` `lockfile_rules`).

@@ -207,9 +207,17 @@ importers:
 
   packages/core/world: {}
 
+  packages/features/check: {}
+
+  packages/features/library: {}
+
   packages/features/profile: {}
 
+  packages/features/review: {}
+
   packages/features/speaking: {}
+
+  packages/features/town: {}
 
   packages/features/video: {}
 

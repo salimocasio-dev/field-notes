@@ -23,3 +23,7 @@ A `package.json` with no dependency fields. Imports resolve through the workspac
 
 Land this lockfile change first, on its own lane (the workspace/tooling lane). After it merges,
 `next-ui` adds the dependency fields in a follow-up commit on the same story's branch.
+
+## Status (#1718)
+
+The `packages/core/ui` importer is in `pnpm-lock.yaml` and in sync, and every tool listed above is in the `pnpm-workspace.yaml` catalog. What is left is the `dependencies`/`devDependencies` block in `packages/core/ui/package.json`. The lockfile is generated from that file, so the block and its lockfile importer must land in the same pull request: one atomic dependency story that holds `lane:next-ui` and `lane:next-workspace`, labelled `multi-package-ok`, on a `story/<n>` branch (`tools/lanes.json` `lockfile_rules`).

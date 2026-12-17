@@ -15,3 +15,7 @@ Story #1600 (`lane:next-feature-profile`) is restricted to `coqui-next/packages/
 ## Order and branch
 
 Order #1600, branch `lane/next-feature-profile/1600`.
+
+## Status (#1718)
+
+The `packages/features/profile` importer is in `pnpm-lock.yaml` and in sync. What is left is the dependency block in `packages/features/profile/package.json`. That block and its lockfile importer must land in the same pull request: one atomic dependency story that holds `lane:next-feature-profile` and `lane:next-workspace`, labelled `multi-package-ok`, on a `story/<n>` branch (`tools/lanes.json` `lockfile_rules`).
