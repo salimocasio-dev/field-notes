@@ -1,0 +1,63 @@
+/* Padding 4 and radius 28; compact has no padding and radius 25 (24 inside the 1 px border). */
+.noche-segmented {
+  box-sizing: border-box;
+  padding: 4px;
+  border: 1px solid var(--noche-line);
+  border-radius: 28px;
+  background: var(--noche-panel);
+}
+
+.noche-segmented[data-compact="true"] {
+  padding: 0;
+  border-radius: 25px;
+}
+
+/* An equal grid, not flex: a label's padding must not make its slot wider than an icon's, or the
+   thumb (one slot wide) would overlap a neighbour's hit area. */
+.noche-segmented__track {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+
+/* The thumb is one slot wide and sits at its index from the inline start, so it mirrors in rtl. */
+.noche-segmented__thumb {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: calc(100% / var(--segment-count) * var(--segment-index));
+  inline-size: calc(100% / var(--segment-count));
+  block-size: 48px;
+  border-radius: 24px;
+  background: var(--noche-text);
+  pointer-events: none;
+}
+
+.noche-segmented__option.noche-pressable {
+  position: relative;
+  gap: 6px;
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: 48px;
+  padding-inline: 0;
+  border-radius: 24px;
+  color: var(--noche-text);
+}
+
+.noche-segmented__option[data-labelled="true"] {
+  padding-inline: 8px;
+}
+
+.noche-segmented__option[data-muted="true"] {
+  color: var(--noche-label);
+}
+
+.noche-segmented__option[data-selected="true"] {
+  color: var(--noche-ground);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .noche-segmented__thumb {
+    transition: inset-inline-start var(--noche-motion-move) var(--noche-ease-travel);
+  }
+}

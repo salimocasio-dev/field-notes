@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { typeClass } from "../tokens/type.ts";
-import type { NocheTypeName } from "../tokens/type.ts";
+import type { NocheDerivedTypeName, NocheTypeName } from "../tokens/type.ts";
 import { courseAttributes } from "./course.ts";
 import type { CourseLanguage } from "./course.ts";
 
@@ -10,7 +10,7 @@ export interface CourseTextProps {
   readonly course: CourseLanguage;
   readonly as?: CourseTextTag;
   /** A Noche text style; the Arabic form is chosen from the course script. */
-  readonly type?: NocheTypeName;
+  readonly type?: NocheTypeName | NocheDerivedTypeName;
   readonly className?: string;
   readonly id?: string;
   readonly children: ReactNode;

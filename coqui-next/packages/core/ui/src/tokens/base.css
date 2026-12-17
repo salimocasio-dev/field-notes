@@ -11,6 +11,16 @@
   font-variant-ligatures: none;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* Flutter draws grayscale text; without this, Chrome and Safari on macOS draw the same fonts heavier. */
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* A feature's own button or field would otherwise be drawn in the browser's Arial. Zero specificity,
+   so any class wins. */
+:where(.noche-root) :where(button, input, select, textarea) {
+  color: inherit;
+  font: inherit;
 }
 
 .noche-root *,

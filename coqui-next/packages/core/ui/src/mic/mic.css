@@ -85,6 +85,8 @@
 
 .noche-mic__word {
   max-inline-size: 100%;
+  padding-block: 0.25em;
+  margin-block: -0.25em;
   overflow: hidden;
   color: var(--mic-word, var(--noche-text));
   text-align: center;
