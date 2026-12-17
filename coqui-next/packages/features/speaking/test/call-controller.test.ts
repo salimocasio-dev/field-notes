@@ -1,4 +1,4 @@
-import { ALLOW_ALL_ENTITLEMENTS, makeCallBrief } from '@coqui/contracts';
+import { ALLOW_ALL_ENTITLEMENTS, makeCallBrief, SPANISH } from '@coqui/contracts';
 import { FakeClock, FakeKeyValueStore } from '@coqui/testing';
 import { describe, expect, it } from 'vitest';
 import {
@@ -200,7 +200,7 @@ describe('CallController, CallPlan, CallMinutesMeter, ReplyFit & CallReview', ()
     controller.help();
     expect(controller.helpPressed).toBe(true);
     expect(controller.helped).toEqual(['café']);
-    expect(controller.note).toBe("Danny will say it again, slowly.");
+    expect(controller.note).toBe(`${SPANISH.partnerName} will say it again, slowly.`);
     expect(session.sentMessages).toEqual([CALL_TEXTS.sendHelp, CALL_TEXTS.sendHelp]);
 
     // Simulate speaking loud for 150ms then 600ms quiet -> transitions to proc.
@@ -218,7 +218,7 @@ describe('CallController, CallPlan, CallMinutesMeter, ReplyFit & CallReview', ()
     expect(controller.said).toContain('agua');
     expect(controller.heardLine).toBe('Sí, agua por favor');
 
-    // Learner says goodbye -> sends (fin), then Danny speaks and yields -> ends 400ms later.
+    // Learner says goodbye -> sends (fin), then Juan speaks and yields -> ends 400ms later.
     session.emit({ type: 'heard', text: 'adiós' });
     expect(session.sentMessages.at(-1)).toBe(CALL_TEXTS.sendEnd);
     session.emit({ type: 'mode', mode: 'speaking' });
@@ -236,7 +236,7 @@ describe('CallController, CallPlan, CallMinutesMeter, ReplyFit & CallReview', ()
     controller.dispose();
   });
 
-  it('handles handshake timeout, pre-billing safety cap, and Danny-initiated goodbye + 15s fin cap', async () => {
+  it('handles handshake timeout, pre-billing safety cap, and Juan-initiated goodbye + 15s fin cap', async () => {
     // 1. Handshake timeout at 20s
     const clock1 = new FakeClock(0);
     const session1 = new FakeCallSession(true);
@@ -309,7 +309,7 @@ describe('CallController, CallPlan, CallMinutesMeter, ReplyFit & CallReview', ()
     expect(cMax.why).toBe('max');
     cMax.dispose();
 
-    // 3. Danny says goodbye on his own and finCapMs hits at 15s
+    // 3. Juan says goodbye on his own and finCapMs hits at 15s
     const clock3 = new FakeClock(0);
     const session3 = new FakeCallSession(true);
     const progress3 = new FakeProgressStore();
@@ -367,7 +367,7 @@ describe('CallController, CallPlan, CallMinutesMeter, ReplyFit & CallReview', ()
     await cErr.start();
     expect(cErr.state).toBe('err');
     expect(cErr.errorBack).toBe(true);
-    expect(cErr.errorLine).toContain("You've done your calls with Danny for today");
+    expect(cErr.errorLine).toContain(`You've done your calls with ${SPANISH.partnerName} for today`);
     cErr.dispose();
 
     const sessionLive = new FakeCallSession(true);
