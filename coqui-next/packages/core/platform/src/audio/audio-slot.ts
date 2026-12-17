@@ -9,7 +9,7 @@
 import { serialQueue } from '../serial';
 import { startTimeout, within, type StartTimer } from './timers';
 
-export type AudioActivityKind = 'clip' | 'listening' | 'speaking' | 'capture';
+export type AudioActivityKind = 'clip' | 'listening' | 'speaking' | 'capture' | 'call';
 
 export type AudioState = 'idle' | AudioActivityKind | 'interrupted';
 
@@ -162,6 +162,14 @@ export class AudioSlot {
   // then interrupted, and the session is restored by resume.
   private restingState(): AudioState {
     return this.backgrounded ? 'interrupted' : 'idle';
+  }
+
+  /** Ends this activity, and only it, as `why` (its mic was lost). Anything else is left alone. */
+  endActivity(activity: Activity, why: EndReason): void {
+    if (this.current !== activity) return;
+    this.generation++;
+    this.dropCurrent(why, !this.backgrounded);
+    this.setState(this.restingState());
   }
 
   cancelKind(kind: AudioActivityKind): void {

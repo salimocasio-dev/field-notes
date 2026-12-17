@@ -22,12 +22,9 @@ import {
 } from './audio-slot';
 import { GraphClipPlayer, type ClipLookup, type FetchBytes } from './clip-player';
 import {
-  captureError,
   createMicCaptureSource,
-  type CaptureError,
   type MediaDevicesLike,
   type MicCaptureSource,
-  type OpenMic,
 } from './mic-capture';
 import {
   nativeAudioSessionPlugin,
@@ -38,11 +35,12 @@ import {
   type NativeSpeechPlugin,
   type NativeVoicePlugin,
 } from './native-audio-plugins';
+import { MicActivities, type CallAudio, type MicCapture } from './mic-activity';
 import { PhoneSpeech } from './native-recognizer';
 import { NativeSynthesizer, SynthesisPhoneVoice } from './phone-voice';
 import { assertRate, SoundCore } from './sound-core';
 import { classifySpeechError, type ClassifiedSpeechResult } from './speech-errors';
-import { deferred, startTimeout, within, type Deferred, type StartTimer } from './timers';
+import { deferred, startTimeout, within, type StartTimer } from './timers';
 import { createWebPhoneVoice } from './web-phone-voice';
 import { createWebSpeechListener, type BrowserRecognitionClass } from './web-recognizer';
 
@@ -77,14 +75,12 @@ export interface AudioStats {
   readonly liveMicTracks: number;
 }
 
-export type CaptureResult =
-  | { readonly ok: true; readonly stream: MediaStream; stop(): Promise<void> }
-  | { readonly ok: false; readonly error: CaptureError };
-
-export interface MicCapture {
-  /** Never rejects. */
-  start(): Promise<CaptureResult>;
-}
+export type {
+  CallAudio,
+  CallAudioResult,
+  CaptureResult,
+  MicCapture,
+} from './mic-activity';
 
 export interface AudioCoordinator {
   readonly state: AudioState;
@@ -94,6 +90,8 @@ export interface AudioCoordinator {
   readonly speech: SpeechListener;
   readonly voice: PhoneVoice;
   readonly mic: MicCapture;
+  /** The microphone and the playback session for a call (duplex), until stopped or taken over. */
+  readonly call: CallAudio;
   /** Takes the audio for something of the caller's own; release it when done. */
   acquire(kind: AudioActivityKind): Promise<AudioLease>;
   onStateChange(listener: (state: AudioState) => void): () => void;
@@ -128,6 +126,7 @@ class Coordinator implements AudioCoordinator {
   readonly speech: SpeechListener;
   readonly voice: PhoneVoice;
   readonly mic: MicCapture;
+  readonly call: CallAudio;
 
   private readonly native: boolean;
   private readonly slot: AudioSlot;
@@ -195,7 +194,21 @@ class Coordinator implements AudioCoordinator {
         return Promise.resolve();
       },
     };
-    this.mic = { start: () => this.startCapture() };
+    const mics = new MicActivities({
+      slot: this.slot,
+      capture: this.capture,
+      setMode: (mode) => this.setMode(mode),
+      mayAsk: () => this.countCapturePermission(),
+      asking: (lease, request) => this.askingPermission(lease, request),
+      settle: (lease, deliver) => {
+        this.settle(lease, deliver);
+      },
+      granted: () => {
+        this.micKnownGranted = true;
+      },
+    });
+    this.mic = { start: () => mics.startCapture() };
+    this.call = { start: (signal) => mics.startCall(signal) };
     this.listenToSystem();
   }
 
@@ -514,60 +527,6 @@ class Coordinator implements AudioCoordinator {
       },
     );
     return done.promise;
-  }
-
-  private startCapture(): Promise<CaptureResult> {
-    const done = deferred<CaptureResult>();
-    this.slot.request(
-      'capture',
-      (lease) => {
-        const holder: { mic: OpenMic | null } = { mic: null };
-        void this.openMic(lease, holder, done);
-        return () => {
-          holder.mic?.stop();
-        };
-      },
-      () => {
-        done.resolve({ ok: false, error: 'aborted' });
-      },
-    );
-    return done.promise;
-  }
-
-  private async openMic(
-    lease: AudioLease,
-    holder: { mic: OpenMic | null },
-    done: Deferred<CaptureResult>,
-  ): Promise<void> {
-    await this.setMode('duplex');
-    if (!lease.current()) return;
-    const mayAsk = await this.countCapturePermission();
-    if (!lease.current()) return;
-    let mic: OpenMic;
-    try {
-      const open = () => this.capture.open();
-      mic = await (mayAsk ? this.askingPermission(lease, open) : open());
-    } catch (error) {
-      this.settle(lease, () => {
-        done.resolve({ ok: false, error: captureError(error) });
-      });
-      return;
-    }
-    if (!lease.current()) {
-      mic.stop();
-      this.slot.dropStale();
-      return;
-    }
-    holder.mic = mic;
-    this.micKnownGranted = true;
-    done.resolve({
-      ok: true,
-      stream: mic.stream,
-      stop: () => {
-        mic.stop();
-        return lease.release();
-      },
-    });
   }
 
   // Whether opening the mic may ask the learner; such a request is counted.

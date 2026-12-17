@@ -1,7 +1,7 @@
 // Audio, speech and the microphone. The raw players are not exported: callers reach them through
 // createAudioCoordinator(), the single owner.
 export type { AudioGraph } from './audio-graph';
-export type { AudioActivityKind, AudioLease, AudioState } from './audio-slot';
+export type { AudioActivityKind, AudioLease, AudioState, EndReason } from './audio-slot';
 export type { ClipLookup, FetchBytes } from './clip-player';
 export * from './coordinator';
 export * from './elevenlabs-assets';

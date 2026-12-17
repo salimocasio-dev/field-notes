@@ -197,10 +197,14 @@ export class ProgressStorage {
     this.exclusive = exclusive;
   }
 
-  /** Everything that goes into a backup. Rejects rather than leave something out. */
+  /**
+   * Everything that goes into a backup. Rejects rather than leave something out, and while a
+   * restore journal exists (or cannot be read), since the progress may be a half-made replacement.
+   */
   snapshot(): Promise<StorageSnapshot> {
     return this.lock(async () => {
       await this.storage.reload();
+      await this.refuseWhileJournaled();
       return this.capture(isBackupKey);
     });
   }
@@ -246,6 +250,18 @@ export class ProgressStorage {
   /** What a restore, rollback or erasure writes books through. A foreign store has no gate. */
   private get bookWrites(): BookWrites {
     return isGatedBooks(this.books) ? this.books[recoveryBooks] : this.books;
+  }
+
+  private async refuseWhileJournaled(): Promise<void> {
+    let record: string | null;
+    try {
+      record = await this.journal.read();
+    } catch {
+      throw new RestoreFailedError(false, 'the restore journal could not be read');
+    }
+    if (record !== null) {
+      throw new RestoreFailedError(false, 'a restore is waiting to be recovered');
+    }
   }
 
   private async journalIsGone(): Promise<boolean> {
