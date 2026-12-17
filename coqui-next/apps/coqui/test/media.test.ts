@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MediaArchiveError, readTar, unpackPinned } from '../src/media/archive.ts';
 import { createMediaManager, type MediaManager } from '../src/media/manager.ts';
@@ -282,6 +282,123 @@ describe('the optional packs manager', () => {
     if (cat === undefined) throw new Error('no file');
     store.packs.set('town_extended', { ...stored, files: [{ ...cat, bytes: bytesOf('cat modeL') }, ...rest] });
     expect(await manager.verify?.('town_extended')).toBe(false);
+  });
+
+  describe('a stored pack whose bytes are not the pinned ones', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    /** Both packs installed, then the cat model's bytes changed to others of the same length. */
+    const tampered = async () => {
+      const first = made();
+      serve(first.downloads);
+      await first.manager.install?.('town_extended');
+      await first.manager.install?.('town_audio');
+      const stored = first.store.packs.get('town_extended');
+      const [cat, ...rest] = stored?.files ?? [];
+      if (stored === undefined || cat === undefined) throw new Error('nothing stored');
+      // The same length, and the stored digests are still the pinned ones.
+      first.store.packs.set('town_extended', { ...stored, files: [{ ...cat, bytes: bytesOf('cat modeL') }, ...rest] });
+      return first;
+    };
+
+    it('is not served when reopened; the other pack still is, and the stored one is kept', async () => {
+      const first = await tampered();
+      const again = made({ store: first.store });
+      await again.manager.open();
+      expect(again.manager.urlFor('models/cat.glb')).toBeNull();
+      expect(again.manager.urlFor('models/dog.glb')).toBeNull();
+      expect(again.manager.urlFor('clips/a.mp3')).not.toBeNull();
+      expect(statusOf(again.manager, 'town_extended')).toBe('available');
+      expect(statusOf(again.manager, 'town_audio')).toBe('installed');
+      expect(first.store.packs.has('town_extended')).toBe(true);
+    });
+
+    it('is not installed again by a download that is offered', async () => {
+      const first = await tampered();
+      const again = made({ store: first.store });
+      serve(again.downloads);
+      await again.manager.open();
+      await again.manager.install?.('town_extended');
+      expect(statusOf(again.manager, 'town_extended')).toBe('installed');
+      expect(again.manager.urlFor('models/cat.glb')).not.toBeNull();
+    });
+
+    it('does not stop the other pack, or the start, when one pack cannot be read', async () => {
+      const first = made();
+      serve(first.downloads);
+      await first.manager.install?.('town_extended');
+      await first.manager.install?.('town_audio');
+      const read = first.store.read.bind(first.store);
+      first.store.read = (id) => (id === 'town_extended' ? Promise.reject(new Error('unreadable')) : read(id));
+      const again = made({ store: first.store });
+      await again.manager.open();
+      expect(again.manager.urlFor('models/cat.glb')).toBeNull();
+      expect(again.manager.urlFor('clips/a.mp3')).not.toBeNull();
+    });
+
+    it('is not trusted when this browser has no digest function', async () => {
+      const first = made();
+      serve(first.downloads);
+      await first.manager.install?.('town_extended');
+      vi.stubGlobal('crypto', {});
+      const again = made({ store: first.store });
+      await expect(again.manager.open()).resolves.toBeUndefined();
+      expect(again.manager.urlFor('models/cat.glb')).toBeNull();
+      expect(statusOf(again.manager, 'town_extended')).toBe('available');
+      expect(first.store.packs.has('town_extended')).toBe(true);
+    });
+
+    it('is not trusted when the check throws', async () => {
+      const first = made();
+      serve(first.downloads);
+      await first.manager.install?.('town_extended');
+      vi.stubGlobal('crypto', { subtle: { digest: () => Promise.reject(new Error('no digest')) } });
+      const again = made({ store: first.store });
+      await again.manager.open();
+      expect(again.manager.urlFor('models/cat.glb')).toBeNull();
+    });
+
+    it('installs nothing when the run ends during the check', async () => {
+      const first = made();
+      serve(first.downloads);
+      await first.manager.install?.('town_extended');
+      const real = globalThis.crypto.subtle.digest.bind(globalThis.crypto.subtle);
+      let letGo = (): void => undefined;
+      const held = new Promise<void>((done) => {
+        letGo = done;
+      });
+      vi.stubGlobal('crypto', {
+        subtle: { digest: async (algorithm: AlgorithmIdentifier, data: BufferSource) => (await held, real(algorithm, data)) },
+      });
+      const again = made({ store: first.store });
+      const opening = again.manager.open();
+      await new Promise((done) => setTimeout(done, 0));
+      again.manager.dispose();
+      letGo();
+      await opening;
+      expect(statusOf(again.manager, 'town_extended')).not.toBe('installed');
+      expect(again.manager.urlFor('models/cat.glb')).toBeNull();
+    });
+
+    it('stops being served when a check of an installed pack fails', async () => {
+      const { manager, downloads, store, scheduled } = made();
+      serve(downloads);
+      await manager.install?.('town_extended');
+      const address = manager.urlFor('models/cat.glb');
+      expect(address).not.toBeNull();
+      const stored = store.packs.get('town_extended');
+      const [cat, ...rest] = stored?.files ?? [];
+      if (stored === undefined || cat === undefined) throw new Error('nothing stored');
+      store.packs.set('town_extended', { ...stored, files: [{ ...cat, bytes: bytesOf('cat modeL') }, ...rest] });
+      expect(await manager.verify?.('town_extended')).toBe(false);
+      expect(manager.urlFor('models/cat.glb')).toBeNull();
+      expect(statusOf(manager, 'town_extended')).toBe('available');
+      // Its old address is revoked after the grace period, and the stored pack is not deleted.
+      expect(scheduled.map((one) => one.ms)).toEqual([60_000]);
+      expect(store.packs.has('town_extended')).toBe(true);
+    });
   });
 
   it('revokes the addresses of a pack once it is replaced or removed, and all of them at the end', async () => {

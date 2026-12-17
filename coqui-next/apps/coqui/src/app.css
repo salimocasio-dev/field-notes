@@ -128,6 +128,8 @@ html {
   background: var(--noche-panel);
   color: var(--noche-text);
   text-align: center;
+  /* Over the Town's own layers (its HUD and dock are z-index 2), so that the words can be read. */
+  z-index: 6;
   pointer-events: none;
 }
 

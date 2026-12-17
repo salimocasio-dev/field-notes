@@ -64,6 +64,25 @@ function matchesPin(stored: StoredMediaPack, pin: MediaPin): boolean {
   });
 }
 
+/**
+ * Whether what is stored is the pinned pack: the stored text of each digest and each length first,
+ * then the SHA-256 of the real bytes against the pin. The stored digests are only text that any
+ * write could have left behind; the bytes are what is served. A digest function that is missing, or
+ * a check that throws, is a pack that is not trusted.
+ */
+async function holdsPinnedBytes(stored: StoredMediaPack, pin: MediaPin): Promise<boolean> {
+  if (!matchesPin(stored, pin)) return false;
+  try {
+    const pinned = new Map(pin.files.map((file) => [file.path, file.sha256]));
+    for (const file of stored.files) {
+      if ((await sha256Hex(file.bytes)) !== pinned.get(file.path)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function createMediaManager(options: MediaManagerOptions): MediaManager {
   const canUnpack = options.canUnpack ?? canUnpackArchives();
   const createUrl =
@@ -155,12 +174,16 @@ export function createMediaManager(options: MediaManagerOptions): MediaManager {
       },
     },
     async open() {
+      // Each pack stands alone: one that cannot be read or does not check out leaves the other, and
+      // the start, as they were. It is not served, and stays in storage.
       for (const id of MEDIA_PACK_IDS) {
         const pin = options.pins.get(id);
         if (pin === undefined) continue;
         const stored = await options.store.read(id).catch(() => null);
         if (isDisposed()) return;
-        if (stored !== null && matchesPin(stored, pin)) installed.set(id, hold(stored));
+        if (stored === null || !(await holdsPinnedBytes(stored, pin))) continue;
+        if (isDisposed()) return;
+        installed.set(id, hold(stored));
       }
       changed();
     },
@@ -239,12 +262,10 @@ export function createMediaManager(options: MediaManagerOptions): MediaManager {
     changed();
     try {
       const stored = await options.store.read(id);
-      if (stored === null || !matchesPin(stored, pin)) return false;
-      const pinned = new Map(pin.files.map((file) => [file.path, file.sha256]));
-      for (const file of stored.files) {
-        if ((await sha256Hex(file.bytes)) !== pinned.get(file.path)) return false;
-      }
-      return true;
+      const ok = stored !== null && (await holdsPinnedBytes(stored, pin));
+      // A pack that fails its check is no longer served, whatever it was before.
+      if (!ok && !isDisposed() && installed.delete(id)) retire(id);
+      return ok;
     } finally {
       busy.delete(id);
       if (!isDisposed()) changed();

@@ -7,6 +7,8 @@ import { parseCheckTest, type CheckPaper, type CheckTest } from '@coqui/feature-
 // The level check is given only when every one of its papers can be sat: every clip it names is
 // recorded, and so is the sound test. Otherwise there is none, and the check part shows its "not
 // ready" page: a paper whose clips never play must not run its clock.
+// A clip is recorded only when its manifest says so AND its own file is in the build: the build
+// lists the recordings it really holds (`BuildFacts.checkRecordings`), by repository path.
 
 /** The languages with a level check and stage exams under `content/check/`. */
 const CHECK_LANGUAGES: ReadonlySet<string> = new Set(['es']);
@@ -91,6 +93,7 @@ function manifestClips(
   manifest: Row,
   scripts: Row | null,
   language: string,
+  held: ReadonlySet<string>,
 ): { clips: Map<string, ClipInfo>; soundTestClipId: string | null } {
   const clips = new Map<string, ClipInfo>();
   let soundTestClipId: string | null = null;
@@ -115,6 +118,9 @@ function manifestClips(
     const recorded = (row['recorded'] ?? topRecorded) === true;
     if (!recorded || typeof path !== 'string' || path.trim() === '') continue;
     if (typeof end !== 'number' || end <= start) continue;
+    const url = checkPath(language, path.replace(/^\/+/u, ''));
+    // The manifest says it is recorded; the build must hold that file too.
+    if (!held.has(url)) continue;
     clips.set(clipId, {
       id: clipId,
       who: typeof row['speakerId'] === 'string' ? row['speakerId'] : '',
@@ -122,7 +128,7 @@ function manifestClips(
       habla: null,
       startMs: start,
       endMs: end,
-      url: checkPath(language, path.replace(/^\/+/u, '')),
+      url,
     });
   }
   return { clips, soundTestClipId };
@@ -137,7 +143,7 @@ interface LevelRead {
 async function readLevelCheck(
   read: ReadText,
   language: string,
-  recordings: boolean,
+  recordings: ReadonlySet<string>,
 ): Promise<LevelRead | null> {
   try {
     const test = parseCheckTest(await readRow(read, checkPath(language, `level_check_${FORM}.json`)));
@@ -148,12 +154,17 @@ async function readLevelCheck(
       // The manifest is still read without scripts.
     }
     // A test the scripts call unrecorded has no manifest to ask for.
-    const asked = recordings && scripts?.['recorded'] !== false;
+    const asked = recordings.size > 0 && scripts?.['recorded'] !== false;
     let clips = new Map<string, ClipInfo>();
     let sound: string | null = null;
     if (asked) {
       try {
-        const found = manifestClips(await readRow(read, checkPath(language, 'audio_manifest.json')), scripts, language);
+        const found = manifestClips(
+          await readRow(read, checkPath(language, 'audio_manifest.json')),
+          scripts,
+          language,
+          recordings,
+        );
         clips = found.clips;
         sound = found.soundTestClipId;
       } catch {
@@ -182,12 +193,14 @@ async function readLevelCheck(
 }
 
 /** A reader that does not ask for the exam's audio manifest when its scripts say it is unrecorded. */
-function examReader(read: ReadText, language: string): ReadText {
+function examReader(read: ReadText, language: string, recordings: ReadonlySet<string>): ReadText {
   const stem = `stage_exam_a1_${FORM}`;
   const manifest = checkPath(language, `${stem}_audio_manifest.json`);
   const scriptsPath = checkPath(language, `${stem}_scripts.json`);
   return async (path) => {
     if (path !== manifest) return read(path);
+    // A build with no recording at all has nothing the manifest could make recorded.
+    if (recordings.size === 0) throw new Error(`${path} is not recorded`);
     try {
       if ((await readRow(read, scriptsPath))['recorded'] === false) {
         throw new Error(`${path} is not recorded`);
@@ -199,17 +212,47 @@ function examReader(read: ReadText, language: string): ReadText {
   };
 }
 
-async function readExam(read: ReadText, language: string): Promise<LoadedStageExam | null> {
+/**
+ * `exam` with each clip counted as recorded only when its file is in the build. The loader's result
+ * is frozen, so this is a new object: a clip whose file is missing is not recorded, and a sitting
+ * that needs it is not ready.
+ */
+function onlyHeldClips(exam: LoadedStageExam, held: ReadonlySet<string>): LoadedStageExam {
+  const clips = Object.fromEntries(
+    Object.entries(exam.clips).map(([id, clip]) => [
+      id,
+      clip.recorded && clip.audioPath !== null && !held.has(clip.audioPath)
+        ? { ...clip, recorded: false, audioPath: null }
+        : clip,
+    ]),
+  );
+  return {
+    ...exam,
+    clips,
+    missingRecordedClipIds: exam.requiredClipIds.filter((id) => clips[id]?.recorded !== true),
+  };
+}
+
+async function readExam(
+  read: ReadText,
+  language: string,
+  held: ReadonlySet<string>,
+): Promise<LoadedStageExam | null> {
   try {
-    return await new StageExamLoader(examReader(read, language)).load(language, 'a1', FORM);
+    const exam = await new StageExamLoader(examReader(read, language, held)).load(language, 'a1', FORM);
+    return onlyHeldClips(exam, held);
   } catch {
     return null;
   }
 }
 
 export interface CheckContentOptions {
-  /** This build holds the level check's recordings. When not, each of its clips counts as missing. */
-  readonly recordings: boolean;
+  /**
+   * The recordings this build really holds, as repository paths (`content/check/es/audio/….mp3`).
+   * A clip is recorded only if its manifest says so and its path is in this list; with none, every
+   * clip counts as missing and no manifest is asked for.
+   */
+  readonly recordings: readonly string[];
 }
 
 /** Reads the level check and the A1 exam of `language`; each on its own, a failure leaves only it out. */
@@ -219,9 +262,10 @@ export async function loadCheckContent(
   { recordings }: CheckContentOptions,
 ): Promise<CheckContent> {
   if (!CHECK_LANGUAGES.has(language)) return NO_CHECK_CONTENT;
+  const held: ReadonlySet<string> = new Set(recordings);
   const [level, exam] = await Promise.all([
-    readLevelCheck(read, language, recordings),
-    readExam(read, language),
+    readLevelCheck(read, language, held),
+    readExam(read, language, held),
   ]);
   const clips = new Map<string, ClipInfo>(level?.clips);
   if (exam !== null) {

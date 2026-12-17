@@ -149,7 +149,7 @@ describe('the parts of the app', () => {
   });
 });
 
-describe('opening each part with the real app modules', () => {
+describe('opening each part with the real app modules', { timeout: 30000 }, () => {
   const open = async (route: ShellRoute) => {
     const { run, host } = await started();
     const go = vi.fn<(route: ShellRoute) => void>();

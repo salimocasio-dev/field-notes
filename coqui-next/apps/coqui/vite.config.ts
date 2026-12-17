@@ -11,7 +11,7 @@ import {
 
 import {
   contentPlugin,
-  hasCheckRecordings,
+  checkRecordingPaths,
   hasModels,
   hasPipelineNotices,
   starterPackFolder,
@@ -65,7 +65,7 @@ export default defineConfig(() => {
       __COQUI_MODELS__: JSON.stringify(hasModels(starterPack)),
       __COQUI_BUILD__: JSON.stringify(process.env['COQUI_BUILD'] ?? 'dev'),
       __COQUI_STARTER__: JSON.stringify(starterPack !== null),
-      __COQUI_CHECK_AUDIO__: JSON.stringify(hasCheckRecordings(repoRoot, starterPack)),
+      __COQUI_CHECK_AUDIO__: JSON.stringify(checkRecordingPaths(repoRoot, starterPack)),
       __COQUI_NOTICES__: JSON.stringify(hasPipelineNotices(starterPack)),
       __COQUI_CALL_TOKEN_URL__: JSON.stringify(callTokenUrl),
       __COQUI_OPTIONAL_MEDIA__: JSON.stringify(

@@ -13,7 +13,7 @@ M37 #1608 registers the check feature and the calls. Without the recordings the 
 
 ## What I am using meanwhile
 
-The app's build copies the 14 recordings itself when there is no starter pack, and with a starter pack leaves them to the pack (it emits none, so `assemble` passes, and a starter build whose pack lacks them has no level check). A build without `COQUI_CALL_TOKEN_URL` emits no worklet, so `assemble` passes too. A real release build with calls would fail `assemble` until this is done, which is the safe way round.
+The app's build copies the 14 recordings itself when there is no starter pack, and with a starter pack leaves them to the pack (it emits none, so `assemble` passes, and a starter build whose pack lacks them has no level check). The build lists the recordings it really holds, by repository path with empty files left out, and a clip counts as recorded only when its manifest says so and its own file is in that list: one file missing leaves the whole level check out, and an exam clip whose file is missing is not recorded, so the A1 exam shows "not ready". A build without `COQUI_CALL_TOKEN_URL` emits no worklet, so `assemble` passes too. A real release build with calls would fail `assemble` until this is done, which is the safe way round.
 
 ## Order and branch
 

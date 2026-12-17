@@ -68,6 +68,11 @@ export function Shell({ run, host, router, modules }: ShellProps) {
     run.engine.saveFailed.subscribe,
     run.engine.saveFailed.get,
   );
+  // A language the learner chose that the app kept out of, because the device is not saving.
+  const languageKept = useSyncExternalStore(
+    run.languageRefused.subscribe,
+    run.languageRefused.get,
+  );
   // One context for the run: a part is made from it once, when its address first shows.
   const context = useMemo<ModuleContext>(
     () => ({ run, host, navigator: router.navigator }),
@@ -104,7 +109,12 @@ export function Shell({ run, host, router, modules }: ShellProps) {
               />
             </NocheScreen>
           )}
-          {unsaved && module?.id === 'town' ? (
+          {/* One quiet line at most: the language that did not change says why, and so more. */}
+          {bar && languageKept ? (
+            <p className={`${typeClass('bodySmall')} town-unsaved`} role="status">
+              {WORDS.languageKept}
+            </p>
+          ) : unsaved && module?.id === 'town' ? (
             <p className={`${typeClass('bodySmall')} town-unsaved`} role="status">
               {WORDS.saveFailed}
             </p>

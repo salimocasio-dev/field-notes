@@ -266,6 +266,16 @@ export class AppTownEngine implements TownEngine {
   }
 
   /**
+   * Writes the record again when the last save was refused or did not stick. Nothing else asks
+   * for it until the learner changes something, and a device that has room again should not wait
+   * for that. Resolves when the write has finished; does nothing when the last save held.
+   */
+  async saveAgain(): Promise<void> {
+    if (this.disposed || !this.characterCreated || !(this.failed || this.retryPending)) return;
+    await this.persist(false);
+  }
+
+  /**
    * Takes an outside `town_save` value (the character creator, a room's world flags) into the one
    * record, then writes the record. It is taken as the change it makes to the record it was built
    * from. A move between life stages is applied only once its own save is written. A value that is

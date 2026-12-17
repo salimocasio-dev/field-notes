@@ -11,7 +11,7 @@ import config from '../vite.config.ts';
 import {
   contentFiles,
   contentPlugin,
-  hasCheckRecordings,
+  checkRecordingPaths,
   hasPipelineNotices,
   isCheckAudioPath,
   isContentPath,
@@ -171,16 +171,30 @@ describe('the level check recordings in a build', () => {
     rmSync(temp, { recursive: true, force: true });
   });
 
-  it('are the repository’s own when there is no starter pack', () => {
-    expect(hasCheckRecordings(repoRoot, null)).toBe(true);
+  it('are the repository’s own files when there is no starter pack', () => {
+    const paths = checkRecordingPaths(repoRoot, null);
+    expect(paths).toHaveLength(14);
+    expect(paths.every((path) => /^content\/check\/es\/audio\/[\w-]+\.mp3$/u.test(path))).toBe(true);
+    expect(paths).toContain('content/check/es/audio/lc_es_sound_test.mp3');
   });
 
-  it('are the starter pack’s, and only if it holds them', () => {
-    expect(hasCheckRecordings(repoRoot, temp)).toBe(false);
+  it('are the starter pack’s files, by repository path, and only what it holds', () => {
+    expect(checkRecordingPaths(repoRoot, temp)).toEqual([]);
     mkdirSync(join(temp, 'content/check/es/audio'), { recursive: true });
-    expect(hasCheckRecordings(repoRoot, temp)).toBe(false);
+    expect(checkRecordingPaths(repoRoot, temp)).toEqual([]);
     writeFileSync(join(temp, 'content/check/es/audio/a.mp3'), 'x');
-    expect(hasCheckRecordings(repoRoot, temp)).toBe(true);
+    writeFileSync(join(temp, 'content/check/es/audio/b.mp3'), 'x');
+    writeFileSync(join(temp, 'content/check/es/audio/notes.txt'), 'x');
+    expect(checkRecordingPaths(repoRoot, temp)).toEqual([
+      'content/check/es/audio/a.mp3',
+      'content/check/es/audio/b.mp3',
+    ]);
+  });
+
+  it('leave out an empty file', () => {
+    writeFileSync(join(temp, 'content/check/es/audio/empty.mp3'), '');
+    expect(checkRecordingPaths(repoRoot, temp)).not.toContain('content/check/es/audio/empty.mp3');
+    expect(checkRecordingPaths(repoRoot, temp)).toContain('content/check/es/audio/a.mp3');
   });
 
   it('count the pipeline’s notices only from a starter pack that carries them', () => {

@@ -5,7 +5,7 @@ declare const __COQUI_BUILD__: string;
 /** Whether this build was made with the asset pipeline's starter pack. Set by Vite. */
 declare const __COQUI_STARTER__: boolean;
 /** Whether this build holds the level check's recordings. Set by Vite. */
-declare const __COQUI_CHECK_AUDIO__: boolean;
+declare const __COQUI_CHECK_AUDIO__: readonly string[];
 /** Whether this build holds the pipeline's notices (`notices/README.md`). Set by Vite. */
 declare const __COQUI_NOTICES__: boolean;
 /** The call server's token address (`COQUI_CALL_TOKEN_URL`), checked by the build; null when unset. */

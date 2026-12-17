@@ -140,14 +140,16 @@ async function baseline(kind: DeviceKind) {
 
 describe.each(DEVICES)('a backup on a %s that did not take the last saves', (kind) => {
   describe.each(TARGETS)('of $name', (target) => {
-    it.each(FAULTS)('holds the newest progress when it is %s', async (_name, fault) => {
+    it.each(FAULTS)('holds the newest progress when it is %s', async (name, fault) => {
       const { phone, run } = await baseline(kind);
       phone.setFault(fault(target.key));
       await target.change(run);
       expect(progressOf(run)).toEqual(target.after);
 
       const file = await run.extras.progressBackup.makeFile();
-      expect(phone.stored()[target.key]).not.toBe(keysOf(file)[target.key]);
+      // A device that refused once takes it when the export asks again; any other still does not.
+      if (name === 'rejected once') expect(phone.stored()[target.key]).toBe(keysOf(file)[target.key]);
+      else expect(phone.stored()[target.key]).not.toBe(keysOf(file)[target.key]);
       const cold = await restoredFrom(kind, file);
       expect(progressOf(cold)).toEqual(target.after);
       await cold.dispose();

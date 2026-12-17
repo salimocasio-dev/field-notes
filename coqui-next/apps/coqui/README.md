@@ -57,9 +57,12 @@ A build copies the text the content loaders read (`content/`, `historia/` JSON, 
 dictionary and its notice, the level check's and the stage exam's JSON). With no starter pack it also
 copies the level check's 14 recordings from `content/check/es/audio/`. With a starter pack it copies
 no audio: the recordings are used only if the pack holds them, and a define (`__COQUI_CHECK_AUDIO__`)
-tells the app which. Without them every clip of the level check counts as missing. The level check is
-given only when every paper of it can be sat (every clip it names is recorded, and the sound test
-too); otherwise there is none, and the check part shows its "not ready" page.
+lists the ones the build really holds, as repository paths with the empty files left out. A clip
+counts as recorded only when its manifest says so and its own file is in that list, for the level
+check, its sound test and the A1 exam alike. The level check is given only when every paper of it can
+be sat (every clip it names is recorded, and the sound test too); otherwise there is none, and the
+check part shows its "not ready" page. An exam clip whose file is missing is not recorded, so the
+exam shows "not ready" too.
 
 `COQUI_STARTER_PACK_DIR=<folder> pnpm run build` also merges the folder the asset pipeline's
 `stage` command makes into `dist/`, without replacing a file of the build. The build fails when the

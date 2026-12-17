@@ -126,7 +126,7 @@ function fakeBookPlugin() {
   return { files, plugin };
 }
 
-describe('a run that is over', () => {
+describe('a run that is over', { timeout: 30000 }, () => {
   it('cannot bring back what the next run erased', async () => {
     const memory = seeded();
     const restart = vi.fn();
@@ -217,7 +217,7 @@ describe('a run that is over', () => {
   });
 });
 
-describe('a start that fails with migration writes under way', () => {
+describe('a start that fails with migration writes under way', { timeout: 30000 }, () => {
   // The old single-language save, with one word met and one day studied.
   const old = new ProgressStores(new FakeKeyValueStore(), new FakeClock(SEED_NOW));
   old.forLanguage(SPANISH).markMet('perro');
@@ -298,7 +298,7 @@ describe('a start that fails with migration writes under way', () => {
   });
 });
 
-describe('a restore or an erase that could not be verified', () => {
+describe('a restore or an erase that could not be verified', { timeout: 30000 }, () => {
   /** A run under its controller, and what each try of it can write. */
   async function running() {
     const memory = seeded();

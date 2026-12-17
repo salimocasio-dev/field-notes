@@ -76,13 +76,17 @@ function mp3sIn(folder: string): string[] {
 }
 
 /**
- * Whether this build holds the level check's recordings. Without a starter pack the build copies
- * the repository's own; with one the pipeline's output rules decide, so the build emits none and
- * has them only if the pack does.
+ * The level check's recordings this build really holds, as repository paths
+ * (`content/check/es/audio/….mp3`), the empty files left out. Without a starter pack the build
+ * copies the repository's own; with one the pipeline's output rules decide, so the build emits none
+ * and has only the ones the pack holds. The app counts a clip as recorded only if its path is here.
  */
-export function hasCheckRecordings(repoRoot: string, starterPack: string | null): boolean {
-  const folder = starterPack === null ? repoRoot : starterPack;
-  return mp3sIn(join(folder, CHECK_AUDIO_FOLDER)).length > 0;
+export function checkRecordingPaths(repoRoot: string, starterPack: string | null): readonly string[] {
+  const folder = join(starterPack === null ? repoRoot : starterPack, CHECK_AUDIO_FOLDER);
+  return mp3sIn(folder)
+    .filter((name) => statSync(join(folder, name)).size > 0)
+    .map((name) => `${CHECK_AUDIO_FOLDER}/${name}`)
+    .filter(isCheckAudioPath);
 }
 
 /** Whether the starter pack carries the pipeline's notices, which the Me tab reads at run time. */

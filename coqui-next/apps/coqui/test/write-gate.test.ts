@@ -1,6 +1,6 @@
 // @vitest-environment node
 // What the gate remembers of the writes the storage has not confirmed.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createWriteGate, type SpaceOfStorage } from '../src/start/write-gate.ts';
 
@@ -159,5 +159,124 @@ describe('a key another tab has deleted', () => {
   it('is not overtaken when this run never read the key through the gate', () => {
     const gate = createWriteGate({ sharedWithOtherTabs: true, onStale: () => undefined });
     expect(gate.overtaken('coqui.never')).toBe(false);
+  });
+});
+
+/** A storage that takes a write at once, unless `refusing`. */
+function plainStore(refusing: { on: boolean }, initial: Record<string, string> = {}) {
+  const values = new Map(Object.entries(initial));
+  const writes: string[] = [];
+  const store: SpaceOfStorage = {
+    prefix: 'coqui.',
+    read: (key) => values.get(key) ?? null,
+    keys: () => [...values.keys()],
+    write: (key, value) => {
+      writes.push(`${key}=${value}`);
+      if (refusing.on) return Promise.reject(new Error('refused'));
+      values.set(key, value);
+      return Promise.resolve();
+    },
+    delete: (key) => {
+      writes.push(`${key}=`);
+      if (!refusing.on) values.delete(key);
+      return Promise.resolve();
+    },
+  };
+  return { store, values, writes };
+}
+
+describe('asking again for what the storage did not take', () => {
+  it.each([false, true])('writes the newest text of a refused key once there is room (shared: %s)', async (shared) => {
+    const refusing = { on: true };
+    const { store, values } = plainStore(refusing);
+    const gate = createWriteGate({ sharedWithOtherTabs: shared, onStale: () => undefined });
+    const wrapped = gate.wrap(store);
+    await wrapped.write('a', 'one').catch(() => undefined);
+    await wrapped.write('a', 'two').catch(() => undefined);
+    await tick();
+    expect(gate.unsaved()).toEqual(new Map([['coqui.a', 'two']]));
+
+    refusing.on = false;
+    await gate.rewriteUnsaved();
+    expect(values.get('a')).toBe('two');
+    expect(gate.unsaved().size).toBe(0);
+  });
+
+  it('asks again for a delete that was refused', async () => {
+    const refusing = { on: true };
+    const { store, values } = plainStore(refusing, { a: 'one' });
+    const gate = createWriteGate({ sharedWithOtherTabs: false, onStale: () => undefined });
+    await gate.wrap(store).delete('a');
+    await tick();
+    expect(gate.unsaved()).toEqual(new Map([['coqui.a', null]]));
+    refusing.on = false;
+    await gate.rewriteUnsaved();
+    expect(values.has('a')).toBe(false);
+    expect(gate.unsaved().size).toBe(0);
+  });
+
+  it('keeps what it could not write for the next time', async () => {
+    const refusing = { on: true };
+    const { store, values } = plainStore(refusing);
+    const gate = createWriteGate({ sharedWithOtherTabs: false, onStale: () => undefined });
+    await gate.wrap(store).write('a', 'one').catch(() => undefined);
+    await tick();
+    await gate.rewriteUnsaved();
+    expect(gate.unsaved()).toEqual(new Map([['coqui.a', 'one']]));
+    refusing.on = false;
+    await gate.rewriteUnsaved();
+    expect(values.get('a')).toBe('one');
+  });
+
+  it('never writes over what another tab saved since', async () => {
+    const refusing = { on: true };
+    const { store, values, writes } = plainStore(refusing, { a: 'old' });
+    const stale = vi.fn();
+    const gate = createWriteGate({ sharedWithOtherTabs: true, onStale: stale });
+    const wrapped = gate.wrap(store);
+    expect(wrapped.read('a')).toBe('old');
+    await wrapped.write('a', 'mine').catch(() => undefined);
+    await tick();
+    // Another tab saves its own text under the key.
+    values.set('a', 'theirs');
+    refusing.on = false;
+    const before = writes.length;
+    await gate.rewriteUnsaved();
+    expect(writes.length).toBe(before);
+    expect(values.get('a')).toBe('theirs');
+    expect(gate.unsaved().size).toBe(0);
+  });
+
+  it('writes nothing once retired', async () => {
+    const refusing = { on: true };
+    const { store, values } = plainStore(refusing);
+    const gate = createWriteGate({ sharedWithOtherTabs: false, onStale: () => undefined });
+    await gate.wrap(store).write('a', 'one').catch(() => undefined);
+    gate.retire();
+    refusing.on = false;
+    await gate.rewriteUnsaved();
+    expect(values.has('a')).toBe(false);
+  });
+
+  it('is held while a replace runs, like any write', async () => {
+    const refusing = { on: true };
+    const { store, values } = plainStore(refusing);
+    const gate = createWriteGate({ sharedWithOtherTabs: false, onStale: () => undefined });
+    await gate.wrap(store).write('a', 'one').catch(() => undefined);
+    await tick();
+    refusing.on = false;
+    let letGo = (): void => undefined;
+    const replacing = gate.replacing(
+      () => new Promise<void>((done) => { letGo = done; }),
+      () => true,
+    ).catch(() => undefined);
+    const again = gate.rewriteUnsaved();
+    await tick();
+    expect(values.has('a')).toBe(false);
+    letGo();
+    await replacing;
+    await again;
+    // The replace ended the run: its held write is dropped, never laid over what replaced it.
+    expect(values.has('a')).toBe(false);
   });
 });

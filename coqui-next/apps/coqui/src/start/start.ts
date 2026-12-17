@@ -52,7 +52,7 @@ import { createPresence, type Presence } from './presence.ts';
 import { NO_SHELL_NAMES, parseShellNames, SHELL_NAMES_PATH, type ShellNames } from './shell-names.ts';
 import { createStorageSpaces } from './storage-spaces.ts';
 import { appStorageLock, refusingWhileRestoring } from './storage-lock.ts';
-import { AppTownEngine, encode, TOWN_SAVE_KEY } from './town-engine.ts';
+import { AppTownEngine, encode, TOWN_SAVE_KEY, type SaveFailedState } from './town-engine.ts';
 import {
   mergeTownItemIdWords,
   storeLanguageForPack,
@@ -100,6 +100,12 @@ export interface CoquiRun {
   readonly extras: ExtraServices;
   readonly engine: AppTownEngine;
   readonly shellNames: ShellNames;
+  /**
+   * Whether a language the learner chose was refused because this device is not saving what they
+   * have: the run kept its language. It clears when the next choice starts, or once nothing is
+   * unsaved.
+   */
+  readonly languageRefused: SaveFailedState;
   /** Writes everything that is being held back. Does nothing after `dispose`. */
   flush(): Promise<void>;
   /** Ends the run. Nothing of it writes afterwards, whatever still holds it. */
@@ -246,9 +252,34 @@ function restartRequests(lifecycle: AppLifecycle, restart: () => void) {
       queueMicrotask(ifShown);
     },
     shown: ifShown,
+    /** Whether the run has been told to end, or has started to. */
+    over: (): boolean => over,
     end: (): void => {
       over = true;
     },
+  };
+}
+
+/** One yes/no state that can be read and followed, as `engine.saveFailed` is. */
+function flag() {
+  let value = false;
+  const listeners = new Set<(failed: boolean) => void>();
+  return {
+    get: (): boolean => value,
+    set: (next: boolean): void => {
+      if (value === next) return;
+      value = next;
+      for (const listener of [...listeners]) listener(next);
+    },
+    state: {
+      get: (): boolean => value,
+      subscribe: (listener: (failed: boolean) => void): (() => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    } satisfies SaveFailedState,
   };
 }
 
@@ -447,6 +478,11 @@ async function assemble(
     if (gate.retired) return;
     await stores.flush();
     await engine.flushWrites();
+    // A refused write is asked for again by nothing that does not change: a device that has room
+    // by now takes every record this run still holds, from here. What another tab saved since is
+    // never written over: the gate leaves that key alone, and so does the Town's retry.
+    await gate.rewriteUnsaved();
+    if (!gate.overtaken(`${townSpace.prefix}${TOWN_SAVE_KEY}`)) await engine.saveAgain();
     await storage.flush();
   };
   // A language, shared or Town record that the device has not taken is held in memory only: a run
@@ -455,14 +491,16 @@ async function assemble(
     !gate.retired &&
     ([...gate.unsaved().keys()].some(isOwnRecord) ||
       (engine.characterCreated && engine.saveFailed.get()));
-  aside.mayEnd = async () => {
+  // Saves what is held, then says whether the run holds nothing that would be lost if it ended.
+  const endsWithoutLoss = async (): Promise<boolean> => {
     try {
       await flush();
     } catch (error) {
-      console.error('could not save before stepping aside', error);
+      console.error('could not save before ending the run', error);
     }
     return !holdsUnsaved();
   };
+  aside.mayEnd = endsWithoutLoss;
   const stopLifecycle = host.lifecycle.onStateChange((state) => {
     if (state !== 'background') {
       restarts.shown();
@@ -475,9 +513,40 @@ async function assemble(
   made.push(stopLifecycle);
   // A tab that was hidden when it went stale can be on screen by now.
   restarts.shown();
-  // A new language is a new course, pack and dictionary: the app starts again with them.
+  // A new language is a new course, pack and dictionary: the app starts again with them. Only when
+  // nothing would be lost: a device that is not taking this run's saves keeps the run in its
+  // language, and says so. One check at a time; it reads the choice again once it has waited.
+  const refusal = flag();
+  let choosing = false;
+  const chooseLanguage = async (): Promise<void> => {
+    refusal.set(false);
+    const ends = await endsWithoutLoss();
+    if (gate.retired || restarts.over()) return;
+    if (stores.currentLanguageCode === language.code) return;
+    if (ends) {
+      restarts.now();
+      return;
+    }
+    stores.currentLanguageCode = language.code;
+    refusal.set(true);
+  };
   stores.changes.subscribe(() => {
-    if (stores.currentLanguageCode !== language.code) restarts.now();
+    if (stores.currentLanguageCode === language.code) {
+      // Anything that is saved by now takes the line away.
+      if (refusal.get() && !holdsUnsaved()) refusal.set(false);
+      return;
+    }
+    if (choosing) return;
+    choosing = true;
+    chooseLanguage().then(
+      () => {
+        choosing = false;
+      },
+      (error: unknown) => {
+        choosing = false;
+        console.error('could not check a change of language', error);
+      },
+    );
   });
   // After a rollback that was verified the run carries on. After any other failure the package may
   // be refusing writes, or what is stored is no longer what the run holds.
@@ -518,6 +587,7 @@ async function assemble(
   return {
     engine,
     shellNames,
+    languageRefused: refusal.state,
     flush,
     services: {
       courseCatalog: catalog,

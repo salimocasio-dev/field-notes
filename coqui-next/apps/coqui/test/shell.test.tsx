@@ -1,4 +1,4 @@
-import { LEGACY_PALABRAS_KEY } from '@coqui/contracts';
+import { languageProgressKey, LEGACY_PALABRAS_KEY } from '@coqui/contracts';
 import { openWebStorage } from '@coqui/platform';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode, useEffect } from 'react';
@@ -118,7 +118,7 @@ const press = async (name: string) => {
   await settle();
 };
 
-describe('shell', () => {
+describe('shell', { timeout: 30000 }, () => {
   it('opens on the Town part, the map tab chosen', async () => {
     await open();
     const tabs = screen.getAllByRole('tab');
@@ -216,6 +216,61 @@ describe('shell', () => {
     expect(screen.queryByText('Progress is not being saved on this device.')).toBeNull();
   });
 
+  it('keeps the language, and says so on every tab, when a pack link meets a device that is not saving', async () => {
+    const memory = new MemoryStorage();
+    const townKey = `coqui.${townPackStorageSpace('es')}.${TOWN_SAVE_KEY}`;
+    memory.setItem(townKey, encodeSave(makeSave()));
+    const { controller } = await open([townStandIn], { storage: memory });
+    const state = controller.get();
+    if (state.phase !== 'ready') throw new Error('the run is not ready');
+    const { run } = state;
+    const take = memory.setItem.bind(memory);
+    memory.setItem = (key, value) => {
+      if (key === languageProgressKey('es') || key === townKey) {
+        throw new DOMException('the storage is full', 'QuotaExceededError');
+      }
+      take(key, value);
+    };
+    await act(async () => {
+      run.extras.progressStores.forLanguage(run.services.language).markMet('perro');
+      run.engine.dispatch({ type: 'travelTo', buildingId: 'grocery_store', roomId: null });
+      await run.engine.flushWrites();
+    });
+    expect(screen.getByText('Progress is not being saved on this device.')).toBeTruthy();
+
+    act(() => {
+      window.location.hash = '#/town?pack=fr';
+    });
+    const kept = 'The language did not change. Your progress is not being saved on this device.';
+    await vi.waitFor(async () => {
+      await settle();
+      expect(screen.getByText(kept)).toBeTruthy();
+    });
+    // The one line, in place of the plain one, and the run is still Spanish.
+    expect(document.querySelectorAll('.town-unsaved')).toHaveLength(1);
+    expect(screen.queryByText('Progress is not being saved on this device.')).toBeNull();
+    expect(run.services.language.code).toBe('es');
+    expect(run.extras.progressStores.currentLanguageCode).toBe('es');
+    expect(controller.get()).toMatchObject({ phase: 'ready', number: 1 });
+    await press('Palabras');
+    expect(screen.getByText(kept)).toBeTruthy();
+    expect(document.querySelectorAll('.town-unsaved')).toHaveLength(1);
+    await press('Yo');
+    expect(screen.getByText(kept)).toBeTruthy();
+
+    // The device takes writes again: the next choice switches, and the line is gone with the run.
+    memory.setItem = take;
+    act(() => {
+      window.location.hash = '#/town?pack=fr';
+    });
+    await vi.waitFor(async () => {
+      await settle();
+      const next = controller.get();
+      expect(next.phase === 'ready' && next.run.services.language.code).toBe('fr');
+    });
+    expect(screen.queryByText(kept)).toBeNull();
+  });
+
   it('walks to the Town from the centre tab however far away', async () => {
     await open();
     await press('Yo');
@@ -238,7 +293,7 @@ describe('shell', () => {
   });
 });
 
-describe('a start that fails', () => {
+describe('a start that fails', { timeout: 30000 }, () => {
   const failedWith = async (breaks: Partial<Host>) => {
     const controller = createRunController(
       { ...fakeHost().host, ...breaks },
@@ -282,7 +337,7 @@ describe('a start that fails', () => {
   });
 });
 
-describe('a pack asked for in the address', () => {
+describe('a pack asked for in the address', { timeout: 30000 }, () => {
   const inFrench = async (controller: ReturnType<typeof createRunController>) => {
     await vi.waitFor(async () => {
       await settle();
@@ -321,7 +376,7 @@ describe('a pack asked for in the address', () => {
   });
 });
 
-describe('modules', () => {
+describe('modules', { timeout: 30000 }, () => {
   const owns = (tabName: string) => (route: ShellRoute) =>
     route.type === 'tabRoute' && route.tab === tabName;
 

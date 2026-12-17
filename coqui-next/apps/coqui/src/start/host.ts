@@ -40,8 +40,11 @@ export interface CallSupport {
 export interface BuildFacts {
   /** The asset pipeline's starter pack went into it. */
   readonly starterPack: boolean;
-  /** The level check's recordings are in it. */
-  readonly checkRecordings: boolean;
+  /**
+   * The level check's recordings it really holds, as repository paths
+   * (`content/check/es/audio/….mp3`). A clip counts as recorded only if its file is in this list.
+   */
+  readonly checkRecordings: readonly string[];
   /** The pipeline's notices (`notices/README.md`) are in it. */
   readonly pipelineNotices: boolean;
 }

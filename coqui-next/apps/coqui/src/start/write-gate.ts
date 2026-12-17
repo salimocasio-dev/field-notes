@@ -51,6 +51,12 @@ export interface WriteGate {
   newest(): ReadonlyMap<string, string | null>;
   /** Whether another tab has changed `key` since this run last knew it. Writes nothing. */
   overtaken(key: string): boolean;
+  /**
+   * Asks the storage again for each key that is still `unsaved()`: the newest text asked for, through
+   * the same check as any write, so that what another tab saved since is never written over. Resolves
+   * when those writes have finished, taken or refused. Nothing once the gate is retired.
+   */
+  rewriteUnsaved(): Promise<void>;
 }
 
 export interface WriteGateOptions {
@@ -73,8 +79,11 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
   const underWay = new Set<Promise<unknown>>();
   // Per storage key, the text this run first read or last wrote; null for no value.
   const known = new Map<string, string | null>();
-  // Per storage key, the newest request that is not confirmed in storage.
-  const unsaved = new Map<string, { readonly text: string | null }>();
+  // Per storage key, the newest request that is not confirmed in storage, and how to ask again.
+  const unsaved = new Map<
+    string,
+    { readonly text: string | null; readonly again: () => Promise<void> }
+  >();
   // A phone only: per storage key, the newest text this run asked for. Empty once retired.
   const asked = new Map<string, string | null>();
   // Per storage key, how to read what is stored now.
@@ -120,11 +129,12 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
     text: string | null,
     read: () => string | null,
     request: Promise<void>,
+    again: () => Promise<void>,
   ): Promise<void> => {
     readers.set(key, read);
     if (retired) return request;
     if (!sharedWithOtherTabs) asked.set(key, text);
-    const entry = { text };
+    const entry = { text, again };
     unsaved.set(key, entry);
     const settle = (): void => {
       if (unsaved.get(key) === entry && read() === text) unsaved.delete(key);
@@ -184,6 +194,20 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
     return done;
   };
 
+  /** A write (or, for null, a delete) of `key` of `store`, behind the gate and tracked. */
+  const put = (store: SpaceOfStorage, key: string, value: string | null): Promise<void> => {
+    const full = `${store.prefix}${key}`;
+    const request = change(() =>
+      unlessChangedElsewhere(
+        full,
+        value,
+        () => store.read(key),
+        () => (value === null ? store.delete(key) : store.write(key, value)),
+      ),
+    );
+    return track(full, value, () => store.read(key), request, () => put(store, key, value));
+  };
+
   const unsavedNow = (): ReadonlyMap<string, string | null> =>
     new Map([...unsaved].filter(([key]) => !overtaken(key)).map(([key, { text }]) => [key, text]));
 
@@ -197,20 +221,8 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
         return value;
       },
       keys: () => store.keys(),
-      write: (key, value) => {
-        const full = `${store.prefix}${key}`;
-        const request = change(() =>
-          unlessChangedElsewhere(full, value, () => store.read(key), () => store.write(key, value)),
-        );
-        return track(full, value, () => store.read(key), request);
-      },
-      delete: (key) => {
-        const full = `${store.prefix}${key}`;
-        const request = change(() =>
-          unlessChangedElsewhere(full, null, () => store.read(key), () => store.delete(key)),
-        );
-        return track(full, null, () => store.read(key), request);
-      },
+      write: (key, value) => put(store, key, value),
+      delete: (key) => put(store, key, null),
     }),
     wrapBooks(books) {
       const gated: BookFileStore = {
@@ -255,5 +267,11 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
     unsaved: unsavedNow,
     newest: () => (sharedWithOtherTabs ? unsavedNow() : new Map(asked)),
     overtaken,
+    async rewriteUnsaved() {
+      // The keys are taken first: asking again replaces an entry, and an entry cleared by a write
+      // that finishes at once must not be asked for twice.
+      const again = [...unsaved].filter(([key]) => !overtaken(key)).map(([, entry]) => entry.again);
+      await Promise.allSettled(again.map((ask) => (retired ? Promise.resolve() : ask())));
+    },
   };
 }

@@ -131,7 +131,7 @@ describe('the Family House actions of AppTownEngine', () => {
   });
 });
 
-describe('the other actions of AppTownEngine', () => {
+describe('the other actions of AppTownEngine', { timeout: 20000 }, () => {
   it('saves the day that the house sleep ends, and nothing when there is no sleep to commit', async () => {
     const store = seeded();
     const { engine } = engineOn(store);

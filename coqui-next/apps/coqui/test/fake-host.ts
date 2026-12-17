@@ -311,7 +311,7 @@ export function fakeHost(
     },
     build: {
       starterPack: false,
-      checkRecordings: false,
+      checkRecordings: [],
       pipelineNotices: false,
       ...seed.build,
     },

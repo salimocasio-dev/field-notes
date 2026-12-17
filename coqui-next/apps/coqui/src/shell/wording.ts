@@ -10,4 +10,7 @@ export const WORDS = {
   backToTown: 'Back to Town',
   partMissing: 'This part is not in this build yet.',
   saveFailed: 'Progress is not being saved on this device.',
+  // Not in the Flutter app: a language was chosen while the device was not taking the learner's saves.
+  languageKept:
+    'The language did not change. Your progress is not being saved on this device.',
 } as const;

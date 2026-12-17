@@ -81,4 +81,11 @@ describe('the shell stylesheet in a production build', () => {
     expect(z, 'the .tab-bar rule has a z-index').not.toBeNull();
     expect(Number(z?.[1])).toBeGreaterThan(2);
   });
+
+  it('keeps the quiet line about saving above the Town’s own layers (z-index 2)', { timeout: 60_000 }, async () => {
+    const css = await builtCss([], `import ${JSON.stringify(resolve(process.cwd(), 'src/app.css'))};`);
+    const z = /\.town-unsaved\s*\{[^}]*z-index:\s*(\d+)/u.exec(css);
+    expect(z, 'the .town-unsaved rule has a z-index').not.toBeNull();
+    expect(Number(z?.[1])).toBeGreaterThan(2);
+  });
 });

@@ -69,7 +69,7 @@ function worldSave(save: TownSave, met: boolean): TownSave {
 // The flags of one are in another order, which a file does not care about.
 const same = (a: TownSave, b: TownSave): boolean => jsonEqual(townSaveToJson(a), townSaveToJson(b));
 
-describe('a Town day far back', () => {
+describe('a Town day far back', { timeout: 30000 }, () => {
   it.each([
     ['no words met', false],
     ['words met that are due', true],

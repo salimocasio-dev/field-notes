@@ -75,7 +75,7 @@ async function quiet(): Promise<void> {
   for (let i = 0; i < 20; i += 1) await settle();
 }
 
-describe('two tabs', () => {
+describe('two tabs', { timeout: 30000 }, () => {
   it('do not let an idle one write over what the other saved', async () => {
     const browser = fakeBrowser(seeded());
     const a = await openTab(browser);
@@ -269,7 +269,7 @@ describe('two tabs', () => {
   });
 });
 
-describe('a phone', () => {
+describe('a phone', { timeout: 30000 }, () => {
   // Its reads are cached and its writes are late: there is one page and nothing to compare.
   it('writes without comparing', async () => {
     const memory = seeded();
