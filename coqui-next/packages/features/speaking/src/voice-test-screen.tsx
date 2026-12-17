@@ -1,7 +1,9 @@
 import { courseLanguage, type Language } from '@coqui/contracts';
 import {
+  a11yLabel,
   CourseText,
   NocheIcon,
+  NocheIconButton,
   NocheMic,
   NocheNextButton,
   NocheOutlineButton,
@@ -9,7 +11,7 @@ import {
   typeClass,
   type NocheMicState,
 } from '@coqui/ui';
-import { useClock, useCourseCatalog, useSpeechListener } from '@coqui/wiring';
+import { useAppNavigator, useClock, useCourseCatalog, useSpeechListener } from '@coqui/wiring';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { toCourseLanguage } from './hablar-widgets.tsx';
 import { useVoiceTestStorage } from './speaking-context.tsx';
@@ -57,15 +59,22 @@ function VoiceTestEndView({
   content,
   snapshot,
   onRestart,
+  onClose,
 }: {
   readonly language: Language;
   readonly content: VoiceTestContent;
   readonly snapshot: VoiceTestSnapshot;
   readonly onRestart: () => void;
+  readonly onClose: () => void;
 }) {
   const uiCourse = toCourseLanguage(language);
   return (
     <div className="coqui-voice-shell" dir={language.direction}>
+      <div className="coqui-voice-topbar">
+        <div data-testid="voice-test-close" className="coqui-call-close">
+          <NocheIconButton icon="close" label={a11yLabel('close')} onPress={onClose} />
+        </div>
+      </div>
       <h1 className={typeClass('pageTitle')} role="status" aria-live="polite" dir="ltr">
         {snapshot.result}
       </h1>
@@ -135,7 +144,11 @@ export function VoiceTestScreen({ content }: VoiceTestScreenProps) {
   const speech = useSpeechListener();
   const clock = useClock();
   const store = useVoiceTestStorage();
+  const navigator = useAppNavigator();
   const language = courseLanguage(course);
+  const handleClose = () => {
+    navigator.back();
+  };
 
   const [controller, setController] = useState<VoiceTestController | null>(null);
 
@@ -185,6 +198,7 @@ export function VoiceTestScreen({ content }: VoiceTestScreenProps) {
             content={content}
             snapshot={snapshot}
             onRestart={() => void controller.start()}
+            onClose={handleClose}
           />
         </div>
       </NocheScreen>
@@ -209,24 +223,29 @@ export function VoiceTestScreen({ content }: VoiceTestScreenProps) {
         className="coqui-voice-shell"
         dir={language.direction}
       >
-        <div
-          className="coqui-voice-dashes"
-          role="progressbar"
-          aria-label={content.labels.progress}
-          aria-valuemin={0}
-          aria-valuemax={snapshot.total}
-          aria-valuenow={snapshot.tried}
-        >
-          {snapshot.runLines.map((entry, idx) => {
-            const dashState = entry.tried
-              ? 'done'
-              : idx === snapshot.index
-                ? 'current'
-                : 'notYet';
-            return (
-              <span key={entry.i} className="coqui-voice-dash" data-state={dashState} />
-            );
-          })}
+        <div className="coqui-voice-topbar">
+          <div data-testid="voice-test-close" className="coqui-call-close">
+            <NocheIconButton icon="close" label={a11yLabel('close')} onPress={handleClose} />
+          </div>
+          <div
+            className="coqui-voice-dashes"
+            role="progressbar"
+            aria-label={content.labels.progress}
+            aria-valuemin={0}
+            aria-valuemax={snapshot.total}
+            aria-valuenow={snapshot.tried}
+          >
+            {snapshot.runLines.map((entry, idx) => {
+              const dashState = entry.tried
+                ? 'done'
+                : idx === snapshot.index
+                  ? 'current'
+                  : 'notYet';
+              return (
+                <span key={entry.i} className="coqui-voice-dash" data-state={dashState} />
+              );
+            })}
+          </div>
         </div>
 
         <p className={`${typeClass('bodyLarge')} coqui-voice-instruction`} dir="ltr">

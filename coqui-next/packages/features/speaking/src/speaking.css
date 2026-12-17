@@ -398,8 +398,15 @@
   gap: 16px;
 }
 
+.coqui-voice-topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .coqui-voice-dashes {
   display: grid;
+  flex: 1 1 auto;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   gap: 6px;

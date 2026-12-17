@@ -10,7 +10,7 @@ Story `#1602` creates `coqui-next/packages/features/speaking` and may not edit `
 
 ## What I am using meanwhile
 
-`coqui-next/packages/features/speaking/package.json` omits `dependencies` and `devDependencies` (matching `packages/core/wiring/package.json`), so `pnpm install --frozen-lockfile` succeeds without modifying `pnpm-lock.yaml`, and consumers can import `@coqui/feature-speaking` once M37 registers it in the workspace root/app manifest.
+`coqui-next/packages/features/speaking/package.json` omits package-level dependencies so `pnpm install --frozen-lockfile` passes today, while running `pnpm install` without `--frozen-lockfile` adds `packages/features/speaking: {}` to `coqui-next/pnpm-lock.yaml` (which `next-workspace` owns). Consumers can import `@coqui/feature-speaking` once M37 registers it in the workspace root/app manifest.
 
 ## Order and branch
 

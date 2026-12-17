@@ -292,6 +292,9 @@ describe('Speaking UI components & module', () => {
       expect(screen.getByText('1 / 2')).toBeInTheDocument();
     });
 
+    fireEvent.click(within(screen.getByTestId('voice-test-close')).getByRole('button'));
+    expect(ctx.navigator.backs).toBe(1);
+
     await act(async () => {
       fireEvent.click(within(screen.getByTestId('voice-test-mic')).getByRole('button'));
       await Promise.resolve();
@@ -308,6 +311,8 @@ describe('Speaking UI components & module', () => {
     fireEvent.click(within(screen.getByTestId('voice-test-next')).getByRole('button'));
     expect(screen.getByText('Heard right: 1 of 2')).toBeInTheDocument();
     expect(screen.getByTestId('voice-test-again')).toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId('voice-test-close')).getByRole('button'));
+    expect(ctx.navigator.backs).toBe(2);
   });
 
   it('exposes createSpeakingModule owning speak tab, callRoute, and optional voiceTestRoute', async () => {

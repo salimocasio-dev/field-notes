@@ -402,6 +402,7 @@ describe('CallController, CallPlan, CallMinutesMeter, ReplyFit & CallReview', ()
     clock.advance(10_000);
     cHide.pageHide();
     expect(sessionHide.endCount).toBe(1);
+    expect(cHide.getSnapshot().ticking).toBe(false);
     expect(progress.learningMinutesAdded.length).toBeGreaterThan(0);
     cHide.leave();
     cHide.dispose();
@@ -599,5 +600,129 @@ describe('CallController, CallPlan, CallMinutesMeter, ReplyFit & CallReview', ()
     expect(convB.ended).toBe(0);
     expect(controllerB.state).toBe('danny');
     controllerB.dispose();
+  });
+
+  it('prevents same-controller retry race when stale attempt A resolves or rejects late', async () => {
+    // 1. Same-controller retry + stale attempt A resolves late
+    const convA1 = new FakeConv();
+    const convB1 = new FakeConv();
+    let resolveA1!: (conv: Conv) => void;
+    let call1 = 0;
+    const opts1: ConvOptions[] = [];
+    const lib1: ConvLibrary = {
+      loaded: true,
+      libsampleratePath: 'assets/elevenlabs/libsamplerate.worklet.js',
+      load: () => Promise.resolve(true),
+      startSession: (opts) => {
+        call1 += 1;
+        opts1.push(opts);
+        if (call1 === 1) {
+          return new Promise<Conv>((resolve) => {
+            resolveA1 = resolve;
+          });
+        }
+        return Promise.resolve(convB1);
+      },
+    };
+    const session1 = new WebCallSession({
+      library: lib1,
+      callsAllowed: true,
+      isWeb: true,
+      origin: 'https://salimocasio-dev.github.io',
+    });
+    const progress1 = new FakeProgressStore();
+    progress1.seedUnlockedWords(20);
+    const controller1 = new CallController({
+      session: session1,
+      clock: new FakeClock(0),
+      course: new FakeCourseCatalog(),
+      progress: progress1,
+      placeId: 'casa',
+      entitlements: ALLOW_ALL_ENTITLEMENTS,
+    });
+
+    controller1.open();
+    const startA1 = controller1.start();
+    await flushMicrotasks();
+    controller1.pageHide();
+    expect(controller1.state).toBe('idle');
+
+    await controller1.start();
+    opts1[1]?.onConnect(null);
+    opts1[1]?.onModeChange({ mode: 'speaking' });
+    expect(controller1.state).toBe('danny');
+
+    resolveA1(convA1);
+    await startA1;
+    await flushMicrotasks();
+
+    expect(convA1.ended).toBe(1);
+    expect(convB1.ended).toBe(0);
+    expect(controller1.state).toBe('danny');
+    controller1.help();
+    expect(convB1.sent).toEqual([CALL_TEXTS.sendHelp]);
+
+    controller1.dispose();
+    expect(convB1.ended).toBe(1);
+
+    // 2. Same-controller retry + stale attempt A rejects late
+    const convB2 = new FakeConv();
+    let rejectA2!: (error: Error) => void;
+    let call2 = 0;
+    const opts2: ConvOptions[] = [];
+    const lib2: ConvLibrary = {
+      loaded: true,
+      libsampleratePath: 'assets/elevenlabs/libsamplerate.worklet.js',
+      load: () => Promise.resolve(true),
+      startSession: (opts) => {
+        call2 += 1;
+        opts2.push(opts);
+        if (call2 === 1) {
+          return new Promise<Conv>((_resolve, reject) => {
+            rejectA2 = reject;
+          });
+        }
+        return Promise.resolve(convB2);
+      },
+    };
+    const session2 = new WebCallSession({
+      library: lib2,
+      callsAllowed: true,
+      isWeb: true,
+      origin: 'https://salimocasio-dev.github.io',
+    });
+    const progress2 = new FakeProgressStore();
+    progress2.seedUnlockedWords(20);
+    const controller2 = new CallController({
+      session: session2,
+      clock: new FakeClock(0),
+      course: new FakeCourseCatalog(),
+      progress: progress2,
+      placeId: 'casa',
+      entitlements: ALLOW_ALL_ENTITLEMENTS,
+    });
+
+    controller2.open();
+    const startA2 = controller2.start();
+    await flushMicrotasks();
+    controller2.pageHide();
+    expect(controller2.state).toBe('idle');
+
+    await controller2.start();
+    opts2[1]?.onConnect(null);
+    opts2[1]?.onModeChange({ mode: 'speaking' });
+    expect(controller2.state).toBe('danny');
+
+    rejectA2(new Error('network abort from attempt A'));
+    await startA2;
+    await flushMicrotasks();
+
+    expect(convB2.ended).toBe(0);
+    expect(controller2.state).toBe('danny');
+    controller2.help();
+    expect(convB2.sent).toEqual([CALL_TEXTS.sendHelp]);
+
+    controller2.dispose();
+    expect(convB2.ended).toBe(1);
   });
 });

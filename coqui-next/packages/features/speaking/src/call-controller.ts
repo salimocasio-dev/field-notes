@@ -141,7 +141,7 @@ export class CallController {
   #closed = false;
   #done = false;
   #live = false;
-  #sessionAttemptActive = false;
+  #ownedSessionRun: number | null = null;
   #t0: number | null = null;
   #chargedUntil: number | null = null;
   #connectedMs = 0;
@@ -475,23 +475,28 @@ export class CallController {
       this.#onEvent(my, event);
     });
 
-    this.#sessionAttemptActive = true;
+    this.#ownedSessionRun = my;
     this.onSessionStart?.();
     try {
       await this.session.start(talk, vars);
     } catch (error: unknown) {
-      this.#sessionAttemptActive = false;
       if (my !== this.#run) return;
+      if (this.#ownedSessionRun === my) this.#ownedSessionRun = null;
       const reason = callStartReason(error);
       this.#fallo(callStartLine(reason, language.partnerName), isServerRefusal(reason));
       return;
     }
 
-    if (my !== this.#run || this.#done) {
-      this.#endOwnedSession();
+    if (my !== this.#run) return;
+    if (this.#isTerminated) {
+      this.#endOwnedSession(my);
       return;
     }
     this.#live = true;
+  }
+
+  get #isTerminated(): boolean {
+    return this.#done || this.#closed;
   }
 
   #onEvent(my: number, event: CallEvent): void {
@@ -536,7 +541,7 @@ export class CallController {
 
   #desconecta(my: number, reason: string): void {
     if (my !== this.#run || this.#closed || this.#done) return;
-    this.#sessionAttemptActive = false;
+    if (this.#ownedSessionRun === my) this.#ownedSessionRun = null;
     this.#disconnectReason = reason === '' ? null : reason;
     if (this.#t0 === null) {
       this.#fallo(callDroppedLine(this.#err));
@@ -897,9 +902,10 @@ export class CallController {
     return this.#connectedMs / 1000;
   }
 
-  #endOwnedSession(): void {
-    if (!this.#sessionAttemptActive) return;
-    this.#sessionAttemptActive = false;
+  #endOwnedSession(runId?: number): void {
+    if (this.#ownedSessionRun === null) return;
+    if (runId !== undefined && this.#ownedSessionRun !== runId) return;
+    this.#ownedSessionRun = null;
     try {
       void this.session.end().catch(() => undefined);
     } catch {
@@ -982,6 +988,7 @@ export class CallController {
       this.#endOwnedSession();
       this.#cuenta(secs);
       this.#locked = false;
+      this.#changed();
       return;
     }
     if (this.#locked) {
