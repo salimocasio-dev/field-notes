@@ -46,6 +46,29 @@ copies with pinned SHA-256 hashes. Their mapping is in
 is fixed for reproducibility. The pipeline copies the original dictionary TSV
 and its NOTICE byte for byte, retaining one canonical TSV in the repository.
 
+## Prepare the private Family House workshop assets
+
+```sh
+node src/cli.ts prepare-house --workshop "$WORKSHOP_ROOT" \
+  --gltfpack "$GLTFPACK" --dest "$PRIVATE_HOUSE_STAGE"
+```
+
+Use the trusted local workshop handoff, including
+`checks/next-integration/loader-check.json`. The command selects the five
+supported child bodies, Abuela with her glasses, Abuelo, Mami, Papi, Sofía,
+the three house animals, and four drink and handoff motion references.
+It matches exact source keys and relative paths and verifies each file's
+size, SHA-256 and sampled clip names against the handoff. It passes the
+three verified animal files through byte for byte and converts the portable
+GLBs with the pinned gltfpack release, Meshopt and embedded WebP up to 512 px.
+
+Choose a new directory outside the checkout and workshop with an existing
+parent. The command writes `actors/`, `motion-references/` and
+`inventory.json` inside it. Motion-reference GLBs include their demonstration
+actors and props. The inventory records source and output fingerprints,
+geometry and clip counts, and the loader check and optimizer fingerprints.
+Keep the staging directory and editable workshop files private.
+
 ## Room and audio inputs
 
 The six M16 room JSON files come from `content/town/es/rooms`. The

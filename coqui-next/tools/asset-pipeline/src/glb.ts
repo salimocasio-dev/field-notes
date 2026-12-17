@@ -189,6 +189,79 @@ export function inspectInput(bytes: Buffer) {
   return inspectGeometry(parseGlb(bytes).data);
 }
 
+export function inspectWorkshopRig(bytes: Buffer, portable: boolean) {
+  const { data, bin } = parseGlb(bytes);
+  const buffers = list(data["buffers"], "buffers").map((value) => object(value, "buffer"));
+  expect(buffers.every((buffer) => buffer["uri"] === undefined), "External workshop buffer");
+  const views = list(data["bufferViews"], "buffer views").map((value) => object(value, "buffer view"));
+  for (const value of list(data["images"], "images")) {
+    const image = object(value, "image");
+    expect(image["uri"] === undefined, "External workshop image");
+    inlineSlice(bin, at(views, image["bufferView"], "image buffer"), "image");
+  }
+  if (portable) {
+    expect(buffers.length === 1, "Portable workshop GLB must have one embedded buffer");
+    for (const view of views) inlineSlice(bin, view, "portable buffer");
+  }
+
+  const nodes = list(data["nodes"], "nodes").map((value) => object(value, "node"));
+  const meshes = list(data["meshes"], "meshes");
+  const accessors = list(data["accessors"], "accessors").map((value) => object(value, "accessor"));
+  const parents = new Map<number, unknown>();
+  const names = new Set<string>();
+  const bindings = new Map<string, { parent: unknown; morphTargets: number; targetNames: string[] }>();
+  for (const node of nodes) {
+    for (const child of list(node["children"] ?? [], "node children")) {
+      const index = integer(child, "child index");
+      at(nodes, index, "child node");
+      expect(!parents.has(index), "Workshop node has multiple parents");
+      parents.set(index, node["name"] ?? null);
+    }
+  }
+  for (const [index, node] of nodes.entries()) {
+    const name = node["name"];
+    if (typeof name !== "string") continue;
+    expect(name && !names.has(name), `Duplicate or empty workshop node name: ${name}`);
+    names.add(name);
+    if (node["mesh"] === undefined) continue;
+    const mesh = object(at(meshes, node["mesh"], "node mesh"), "mesh");
+    const targetCounts = list(mesh["primitives"], "mesh primitives").map((value) =>
+      list(object(value, "primitive")["targets"] ?? [], "morph targets").length);
+    const morphTargets = at(targetCounts, 0, "morph target count");
+    expect(targetCounts.every((count) => count === morphTargets), `Inconsistent morph targets: ${name}`);
+    const extras = object(mesh["extras"] ?? {}, "mesh extras");
+    const targetNames = list(extras["targetNames"] ?? [], "morph target names").map((value) => string(value, "morph target name"));
+    expect(targetNames.length === 0 || targetNames.length === morphTargets, `Invalid morph target names: ${name}`);
+    bindings.set(name, { parent: parents.get(index) ?? null, morphTargets, targetNames });
+  }
+  for (const value of list(data["animations"] ?? [], "animations")) {
+    const animation = object(value, "animation");
+    const samplers = list(animation["samplers"], "animation samplers");
+    const targets = new Set<string>();
+    for (const value of list(animation["channels"], "animation channels")) {
+      const channel = object(value, "channel");
+      const target = object(channel["target"], "target");
+      const name = string(at(nodes, target["node"], "animated node")["name"], "animated node name");
+      const path = target["path"];
+      expect(path === "translation" || path === "rotation" || path === "scale" || path === "weights", "Invalid animation target path");
+      const key = `${name}:${path}`;
+      expect(!targets.has(key), `Duplicate animation target: ${key}`);
+      targets.add(key);
+      const sampler = object(at(samplers, channel["sampler"], "animation sampler"), "sampler");
+      const input = at(accessors, sampler["input"], "sampler input");
+      const output = at(accessors, sampler["output"], "sampler output");
+      const interpolation = sampler["interpolation"] ?? "LINEAR";
+      expect(interpolation === "LINEAR" || interpolation === "STEP" || interpolation === "CUBICSPLINE", "Invalid animation interpolation");
+      const weights = path === "weights" ? bindings.get(name)?.morphTargets ?? 0 : 1;
+      const outputType = path === "weights" ? "SCALAR" : path === "rotation" ? "VEC4" : "VEC3";
+      const frames = integer(input["count"], "animation input count", 1);
+      expect(weights > 0 && input["type"] === "SCALAR" && output["type"] === outputType &&
+        output["count"] === frames * weights * (interpolation === "CUBICSPLINE" ? 3 : 1), `Invalid animation sampler for ${key}`);
+    }
+  }
+  return bindings;
+}
+
 export function inspectModel(bytes: Buffer) {
   const { data, bin } = parseGlb(bytes);
   const required = list(data["extensionsRequired"], "required extensions");
