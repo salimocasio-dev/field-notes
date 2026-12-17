@@ -207,9 +207,17 @@ def _check(site_dir: Path, *, prefix: str, manifest: Path | None) -> tuple[list[
             else:
                 targets.append(("location.replace", m.group(2)))
             for label, ref in targets:
-                resolved = urllib.parse.urljoin(prueba_prefix, ref)
-                if urllib.parse.urlsplit(resolved).path != app_prefix:
-                    problems.append(f"prueba {label} goes to {resolved!r}, expected {app_prefix!r}")
+                resolved = urllib.parse.urlsplit(
+                    urllib.parse.urljoin(f"{base}{prueba_prefix}", ref)
+                )
+                if (
+                    ref.strip().startswith("//")
+                    or f"{resolved.scheme}://{resolved.netloc}" != base
+                    or resolved.path != app_prefix
+                ):
+                    problems.append(
+                        f"prueba {label} goes to {ref!r}, expected the same-origin {app_prefix!r}"
+                    )
 
         curso = expect(f"{prefix}historia/datos/curso.json", None, "course data")
         if curso is not None:

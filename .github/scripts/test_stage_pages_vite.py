@@ -170,14 +170,14 @@ class ViteStageTests(ViteStageBase):
         manifest["index.html"]["file"] = "assets/index.js"
         make_vite_app(self.app, manifest)
         write(self.app / "assets" / "index.js", "x")
-        self.assert_fails("not content-hashed")
+        self.assert_fails("not a content-hashed")
 
     def test_unhashed_css(self) -> None:
         manifest = good_manifest()
         manifest["index.html"]["css"] = ["assets/index.css"]
         make_vite_app(self.app, manifest)
         write(self.app / "assets" / "index.css", "x")
-        self.assert_fails("not content-hashed")
+        self.assert_fails("not a content-hashed")
 
     def test_path_traversal(self) -> None:
         manifest = good_manifest()
@@ -203,6 +203,53 @@ class ViteStageTests(ViteStageBase):
         manifest["../../packages/x/src/index.ts"]["imports"] = ["missing.ts"]
         make_vite_app(self.app, manifest)
         self.assert_fails("not a manifest key")
+
+    def test_entry_file_must_be_hashed_js(self) -> None:
+        for bad in ("assets/index-AbCdEf12.txt", "assets/index.txt", "assets/index.js"):
+            with self.subTest(file=bad):
+                manifest = good_manifest()
+                manifest["index.html"]["file"] = bad
+                html = INDEX_HTML.replace(ENTRY_JS, bad)
+                make_vite_app(self.app, manifest, html)
+                write(self.app / bad, "x")
+                self.assert_fails("not a content-hashed JS chunk")
+
+    def test_entry_css_must_be_hashed_css(self) -> None:
+        font = "assets/font-AbCdEf12.woff2"
+        manifest = good_manifest()
+        manifest["index.html"]["css"] = [font]
+        html = INDEX_HTML.replace(ENTRY_CSS, font)
+        make_vite_app(self.app, manifest, html)
+        write(self.app / font, "x")
+        self.assert_fails("not a content-hashed CSS file")
+
+    def test_non_entry_chunk_file_must_be_hashed_js(self) -> None:
+        manifest = good_manifest()
+        manifest["src/lazy.ts"] = {"file": "assets/lazy-AbCdEf12.txt"}
+        make_vite_app(self.app, manifest)
+        write(self.app / "assets" / "lazy-AbCdEf12.txt", "x")
+        self.assert_fails("not a content-hashed JS chunk")
+
+    def test_unhashed_font_entry_refused(self) -> None:
+        manifest = good_manifest()
+        manifest["fonts/x.ttf"] = {"file": "assets/x.ttf"}
+        make_vite_app(self.app, manifest)
+        write(self.app / "assets" / "x.ttf", "x")
+        self.assert_fails("not a content-hashed asset")
+
+    def test_hashed_font_entry_passes(self) -> None:
+        manifest = good_manifest()
+        manifest["fonts/x.ttf"] = {"file": "assets/x-AbCdEf12.ttf"}
+        make_vite_app(self.app, manifest)
+        write(self.app / "assets" / "x-AbCdEf12.ttf", "x")
+        self.stage()
+
+    def test_css_only_entry_needs_hashed_css(self) -> None:
+        manifest = good_manifest()
+        manifest["theme.css"] = {"file": "assets/theme.css"}
+        make_vite_app(self.app, manifest)
+        write(self.app / "assets" / "theme.css", "x")
+        self.assert_fails("not a content-hashed CSS file")
 
     def test_index_entry_script_differs_from_manifest(self) -> None:
         html = INDEX_HTML.replace(ENTRY_JS, "assets/src-ZxCvBn56.js")
@@ -295,6 +342,26 @@ class PreviewTests(ViteStageBase):
         write(site / "prueba" / "index.html", PRUEBA_HTML.replace("../app/", "../other/"))
         problems = preview.check_preview(site)
         self.assertEqual(len([p for p in problems if "prueba" in p]), 2, problems)
+
+    def test_prueba_redirect_to_other_origin_reported(self) -> None:
+        site = self.staged()
+        for target in ("https://example.invalid/field-notes/app/", "//example.invalid/field-notes/app/"):
+            with self.subTest(target=target):
+                write(site / "prueba" / "index.html", PRUEBA_HTML.replace("../app/", target))
+                problems = [p for p in preview.check_preview(site) if "prueba" in p]
+                self.assertEqual(len(problems), 2, problems)
+                self.assertTrue(any("meta refresh" in p for p in problems))
+                self.assertTrue(any("location.replace" in p for p in problems))
+
+    def test_prueba_one_bad_form_reported_alone(self) -> None:
+        site = self.staged()
+        write(
+            site / "prueba" / "index.html",
+            PRUEBA_HTML.replace('location.replace("../app/")', 'location.replace("https://example.invalid/field-notes/app/")'),
+        )
+        problems = [p for p in preview.check_preview(site) if "prueba" in p]
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("location.replace", problems[0])
 
     def test_root_absolute_assets_reported(self) -> None:
         site = self.staged()

@@ -59,8 +59,10 @@ REQUIRED_STAGED_FILES_VITE = (
 
 APP_KINDS = ("flutter", "vite")
 VITE_MANIFEST = ".vite/manifest.json"
-VITE_HASHED_CHUNK = re.compile(r"-[A-Za-z0-9_-]{8,}\.(?:js|mjs|css)$")
-VITE_CHUNK_SUFFIXES = (".js", ".mjs", ".css")
+VITE_HASHED_JS = re.compile(r"-[A-Za-z0-9_-]{8,}\.(?:js|mjs)$")
+VITE_HASHED_CSS = re.compile(r"-[A-Za-z0-9_-]{8,}\.css$")
+VITE_HASHED_ANY = re.compile(r"-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$")
+VITE_CODE_KEY = re.compile(r"\.(?:html|js|mjs|cjs|jsx|ts|mts|cts|tsx)$", re.IGNORECASE)
 NON_LOCAL_REF = re.compile(r"^(?:https?:|data:|//)", re.IGNORECASE)
 
 HISTORIA_TOP_EXCLUDES = frozenset({"tools", "notas"})
@@ -196,21 +198,33 @@ def validate_vite_manifest(app_dir: Path) -> list[str]:
     app_root = app_dir.resolve()
     named: set[str] = set()
 
-    def _check_file(ref: object, where: str, *, chunk: bool) -> None:
+    def _check_file(ref: object, where: str, pattern: re.Pattern[str] | None, what: str) -> None:
         rel = _safe_relative(ref, where)  # type: ignore[arg-type]
-        if chunk and rel.endswith(VITE_CHUNK_SUFFIXES) and not VITE_HASHED_CHUNK.search(rel):
-            raise ValueError(f"{where}: {rel} is not content-hashed")
+        if pattern is not None and not pattern.search(rel):
+            raise ValueError(f"{where}: {rel} is not a content-hashed {what}")
         target = app_dir / rel
         if not target.is_file() or target.is_symlink() or app_root not in target.resolve().parents:
             raise ValueError(f"{where}: {rel} is not a regular file inside the app folder")
         named.add(rel)
 
     for key, entry in manifest.items():
-        _check_file(entry.get("file"), f"manifest[{key}].file", chunk=True)
+        bare_key = key.split("?", 1)[0]
+        is_code = (
+            VITE_CODE_KEY.search(bare_key) is not None
+            or any(entry.get(f) is True for f in ("isEntry", "isDynamicEntry", "isWorkerEntry"))
+            or any(entry.get(f) for f in ("imports", "dynamicImports", "css"))
+        )
+        where = f"manifest[{key}].file"
+        if is_code:
+            _check_file(entry.get("file"), where, VITE_HASHED_JS, "JS chunk (.js/.mjs)")
+        elif bare_key.lower().endswith(".css"):
+            _check_file(entry.get("file"), where, VITE_HASHED_CSS, "CSS file")
+        else:
+            _check_file(entry.get("file"), where, VITE_HASHED_ANY, "asset")
         for css in _as_list(entry.get("css"), f"manifest[{key}].css"):
-            _check_file(css, f"manifest[{key}].css", chunk=True)
+            _check_file(css, f"manifest[{key}].css", VITE_HASHED_CSS, "CSS file")
         for asset in _as_list(entry.get("assets"), f"manifest[{key}].assets"):
-            _check_file(asset, f"manifest[{key}].assets", chunk=False)
+            _check_file(asset, f"manifest[{key}].assets", None, "asset")
         # imports/dynamicImports name other manifest KEYS (source paths such as
         # "../../packages/x/src/index.ts"), not files; the files they lead to are checked above.
         for field in ("imports", "dynamicImports"):
