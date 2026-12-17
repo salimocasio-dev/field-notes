@@ -194,6 +194,7 @@ export function CaptionAndTurnDock({
   const showHeldBar =
     familyHouse !== null && familyHouse.heldItemId !== null && !familyHouse.needsSleep;
   const showSleepCard = familyHouse?.needsSleep === true;
+  const showQuietExitDock = quietMode && !showQuietBubbles;
 
   const heldItemLabel =
     familyHouse?.heldItemId != null ? resolveItemLabel(pack, familyHouse.heldItemId) : null;
@@ -206,6 +207,7 @@ export function CaptionAndTurnDock({
     captionWords.length === 0 &&
     lockedNotice === null &&
     !showSpeakingMic &&
+    !showQuietExitDock &&
     !showListeningOptions &&
     !showQuietBubbles &&
     !showWrongItemConfirm &&
@@ -305,7 +307,7 @@ export function CaptionAndTurnDock({
                     } else if (phoneVoiceReady) {
                       const clean = normalizedDisplayWord(word.text);
                       if (clean !== '') {
-                        void phoneVoice.speak(clean, pack.language.recognitionLocale);
+                        void phoneVoice.speak(clean, pack.language.recognitionLocale).catch(() => {});
                       }
                     }
                   }
@@ -419,6 +421,18 @@ export function CaptionAndTurnDock({
               onPress={onToggleQuietMode}
             />
           </div>
+        </div>
+      ) : null}
+
+      {showQuietExitDock ? (
+        <div className="town-mic-wrap" data-testid="town-quiet-dock">
+          <NochePill
+            label={TOWN_WORDING.quietModeLabel}
+            leading={<NocheIcon icon="headphones" size={18} />}
+            ariaLabel={TOWN_WORDING.quietModeOnSemantic}
+            selected={true}
+            onPress={onToggleQuietMode}
+          />
         </div>
       ) : null}
     </section>

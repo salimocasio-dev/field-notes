@@ -254,6 +254,58 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     expect(readQuietMode(env.townSpaceStore)).toBeNull();
   });
 
+  it('lets an A1 learner turn Quiet mode off from the dock after enabling it during a speaking turn', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const save = makeKidTownSave({
+      currentBuildingId: 'family_house',
+      currentRoomId: 'family_house_front',
+    });
+    const env = createTownTestEnv({ pack, initialSave: save, a1Done: false });
+    await env.townSpaceStore.write('town_save', JSON.stringify(townSaveToJson(save)));
+
+    renderWithCoqui(
+      env.services,
+      <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+    );
+
+    // Idle A1 room with quiet mode off: no Quiet button visible
+    expect(
+      screen.queryByRole('button', { name: TOWN_WORDING.quietModeOffSemantic }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: TOWN_WORDING.quietModeOnSemantic }),
+    ).not.toBeInTheDocument();
+
+    // Start an A1 speaking turn -> Quiet toggle appears beside the mic
+    env.townEngine.startSpeakingChallenge({
+      targetWordId: 'item_water',
+      promptText: '¿Qué quieres?',
+    });
+    const quietOffBtn = await screen.findByRole('button', {
+      name: TOWN_WORDING.quietModeOffSemantic,
+    });
+    fireEvent.click(quietOffBtn);
+
+    // Turning Quiet on persists true and shows the "Quiet mode on" exit toggle in the dock
+    await waitFor(() => {
+      expect(env.townEngine.state.quietMode).toBe(true);
+      expect(readQuietMode(env.townSpaceStore)).toBe(true);
+      expect(
+        screen.getByRole('button', { name: TOWN_WORDING.quietModeOnSemantic }),
+      ).toBeInTheDocument();
+    });
+
+    // Tapping "Quiet mode on" turns quiet mode back off, persists false, and hides the idle button
+    fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.quietModeOnSemantic }));
+    await waitFor(() => {
+      expect(env.townEngine.state.quietMode).toBe(false);
+      expect(readQuietMode(env.townSpaceStore)).toBe(false);
+      expect(
+        screen.queryByRole('button', { name: TOWN_WORDING.quietModeOnSemantic }),
+      ).not.toBeInTheDocument();
+    });
+  });
+
   it('prevents dead taps in word popovers: hides replay when unplayable and uses PhoneVoice fallback when available', async () => {
     const pack = await loadActiveSpanishTownPack();
     const dictionary = new FakeWordDictionary('es', {

@@ -190,7 +190,7 @@ function QuestLineCaption({
               } else if (phoneVoiceReady) {
                 const clean = normalizedDisplayWord(word.text);
                 if (clean !== '') {
-                  void phoneVoice.speak(clean, pack.language.recognitionLocale);
+                  void phoneVoice.speak(clean, pack.language.recognitionLocale).catch(() => {});
                 }
               }
             }
