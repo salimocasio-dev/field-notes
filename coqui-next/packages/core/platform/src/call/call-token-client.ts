@@ -11,6 +11,7 @@ import {
 } from '@coqui/contracts';
 import { startTimeout, type StartTimer } from '../audio/timers';
 import type { AppCheckTokenProvider, CallCredentialProvider } from './call-ports';
+import { checkedTokenUrl, checkSignedUrl } from './call-url';
 
 export interface CallTokenSourceOptions {
   /** `https://<call server>/v1/call-token`. */
@@ -27,10 +28,9 @@ export interface CallTokenSourceOptions {
 
 const MAX_WORDS = 80;
 const MAX_CALL_SECONDS = 3600;
-const TOKEN_PATH_SUFFIX = '/v1/call-token';
-const SOCKET_PATH = '/v1/call/ws';
 
-const MESSAGES = {
+/** The fixed text of each kind of refusal; nothing a server said is ever used instead. */
+export const CALL_START_MESSAGES = {
   authRequired: 'Sign-in is needed for calls.',
   dailyLimit: 'No calls left today.',
   serviceBusy: 'Calls are busy right now.',
@@ -47,26 +47,6 @@ const words = (list: readonly string[] | undefined): string[] =>
 
 const unusable = (): CallStartError => new CallStartError('failed', UNUSABLE);
 
-function checkedTokenUrl(tokenUrl: string): URL {
-  let url: URL;
-  try {
-    url = new URL(tokenUrl);
-  } catch {
-    throw new TypeError('tokenUrl must be an https address.');
-  }
-  if (
-    url.protocol !== 'https:' ||
-    url.username !== '' ||
-    url.password !== '' ||
-    url.search !== '' ||
-    url.hash !== '' ||
-    !url.pathname.endsWith(TOKEN_PATH_SUFFIX)
-  ) {
-    throw new TypeError('tokenUrl must be an https address ending in /v1/call-token.');
-  }
-  return url;
-}
-
 function isCount(value: unknown): value is number | null {
   return value === null || (typeof value === 'number' && Number.isInteger(value) && value >= 0);
 }
@@ -77,35 +57,13 @@ function readRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function signedUrlOf(value: unknown, host: string): string | null {
-  if (typeof value !== 'string') return null;
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return null;
-  }
-  const name = url.hostname;
-  if (
-    url.protocol !== 'wss:' ||
-    url.host !== host ||
-    url.pathname !== SOCKET_PATH ||
-    (url.searchParams.get('ticket') ?? '') === '' ||
-    name === 'elevenlabs.io' ||
-    name.endsWith('.elevenlabs.io')
-  ) {
-    return null;
-  }
-  return value;
-}
-
-function tokenFrom(body: unknown, host: string, now: number): CallToken {
+function tokenFrom(body: unknown, tokenUrl: string, now: number): CallToken {
   const record = readRecord(body);
   if (record === null) throw unusable();
   const conversationToken = record['conversationToken'];
   if (conversationToken !== null && conversationToken !== undefined) throw unusable();
   if (record['connectionType'] !== 'websocket') throw unusable();
-  const signedUrl = signedUrlOf(record['signedUrl'], host);
+  const signedUrl = checkSignedUrl(record['signedUrl'], tokenUrl);
   if (signedUrl === null) throw unusable();
   const expires = record['expiresAt'];
   if (typeof expires !== 'string') throw unusable();
@@ -133,18 +91,26 @@ function refusal(status: number, body: unknown): CallStartError {
   const error = readRecord(readRecord(body)?.['error']);
   const code = typeof error?.['code'] === 'string' ? error['code'] : '';
   if (status === 401 && (code === 'auth_required' || code === 'auth_invalid')) {
-    return new CallStartError('authRequired', MESSAGES.authRequired);
+    return new CallStartError('authRequired', CALL_START_MESSAGES.authRequired);
   }
   if (status === 429 && code === 'daily_limit_reached') {
-    return new CallStartError('dailyLimit', MESSAGES.dailyLimit);
+    return new CallStartError('dailyLimit', CALL_START_MESSAGES.dailyLimit);
   }
   if (status === 503 && code === 'service_busy') {
-    return new CallStartError('serviceBusy', MESSAGES.serviceBusy);
+    return new CallStartError('serviceBusy', CALL_START_MESSAGES.serviceBusy);
   }
-  return new CallStartError('failed', MESSAGES.failed);
+  return new CallStartError('failed', CALL_START_MESSAGES.failed);
 }
 
-export function createCallTokenSource(options: CallTokenSourceOptions): CallTokenSource {
+/** A token source whose request can be cancelled; still a `CallTokenSource`. */
+export interface CancellableCallTokenSource extends CallTokenSource {
+  fetchToken(
+    brief: CallBrief,
+    options?: CallTokenRequestOptions & { signal?: AbortSignal | undefined },
+  ): Promise<CallToken>;
+}
+
+export function createCallTokenSource(options: CallTokenSourceOptions): CancellableCallTokenSource {
   const url = checkedTokenUrl(options.tokenUrl);
   if (options.language.trim() === '') throw new TypeError('language must not be empty.');
   const timeoutMs = options.timeoutMs ?? 10_000;
@@ -159,7 +125,7 @@ export function createCallTokenSource(options: CallTokenSourceOptions): CallToke
       credential = null;
     }
     if (typeof credential !== 'string' || credential === '') {
-      throw new CallStartError('authRequired', MESSAGES.authRequired);
+      throw new CallStartError('authRequired', CALL_START_MESSAGES.authRequired);
     }
     return credential;
   }
@@ -178,9 +144,20 @@ export function createCallTokenSource(options: CallTokenSourceOptions): CallToke
   }
 
   return {
-    async fetchToken(brief: CallBrief, request?: CallTokenRequestOptions): Promise<CallToken> {
+    async fetchToken(
+      brief: CallBrief,
+      request?: CallTokenRequestOptions & { signal?: AbortSignal | undefined },
+    ): Promise<CallToken> {
+      const outer = request?.signal;
+      // a cancelled call asks the server for nothing
+      const notCancelled = (): void => {
+        if (outer?.aborted === true) throw new CallStartError('failed', CALL_START_MESSAGES.failed);
+      };
+      notCancelled();
       const credential = await credentialOrThrow();
+      notCancelled();
       const appCheck = await appCheckOrThrow();
+      notCancelled();
       const body = JSON.stringify({
         language: options.language,
         placeId: brief.placeId,
@@ -189,6 +166,10 @@ export function createCallTokenSource(options: CallTokenSourceOptions): CallToke
         wordsHeard: words(request?.wordsHeard),
       });
       const controller = new AbortController();
+      const cancelOuter = (): void => {
+        controller.abort();
+      };
+      outer?.addEventListener('abort', cancelOuter, { once: true });
       const cancelTimer = startTimer(timeoutMs, () => {
         controller.abort();
       });
@@ -214,6 +195,7 @@ export function createCallTokenSource(options: CallTokenSourceOptions): CallToke
         throw new CallStartError('failed', UNREACHABLE);
       } finally {
         cancelTimer();
+        outer?.removeEventListener('abort', cancelOuter);
       }
       let parsed: unknown;
       try {
@@ -222,7 +204,7 @@ export function createCallTokenSource(options: CallTokenSourceOptions): CallToke
         parsed = null;
       }
       if (status !== 200) throw refusal(status, parsed);
-      return tokenFrom(parsed, url.host, nowMs());
+      return tokenFrom(parsed, url.toString(), nowMs());
     },
   };
 }

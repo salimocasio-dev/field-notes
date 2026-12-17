@@ -30,9 +30,15 @@ class FakeContext {
   readonly media = { connect: () => undefined, disconnect: () => undefined };
   readonly destination = {};
   failModule: string | null = null;
+  state = 'running';
+  /** When set, this module's load never settles. */
+  hangModule: string | null = null;
   audioWorklet = {
     addModule: (url: string): Promise<void> => {
       this.modules.push(url);
+      if (this.hangModule !== null && url.includes(this.hangModule)) {
+        return new Promise<void>(() => undefined);
+      }
       return this.failModule !== null && url.includes(this.failModule)
         ? Promise.reject(new Error('no'))
         : Promise.resolve();
@@ -77,23 +83,37 @@ class FakeNode {
   }
 }
 
-function setup() {
+function setup(
+  worklet: 'ready' | 'silent' | 'error' = 'ready',
+  extra: { signal?: AbortSignal; onFatal?: () => void } = {},
+) {
   const context = new FakeContext();
+  const timers: (() => void)[] = [];
   const nodes: FakeNode[] = [];
   const seen: { name: string; options: unknown }[] = [];
   const engine = createWebCallAudioEngine({
     appBase: 'https://app.test/coqui/',
+    startTimer: (_ms: number, run: () => void) => {
+      timers.push(run);
+      return () => undefined;
+    },
     makeContext: () => context as unknown as AudioContext,
     makeWorkletNode: (_context, name, options) => {
       seen.push({ name, options });
       const node = new FakeNode();
       nodes.push(node);
+      if (worklet !== 'silent') {
+        queueMicrotask(() => {
+          node.emit(worklet === 'ready' ? { ready: true } : { error: 'no-resampler' });
+        });
+      }
       return node as unknown as AudioWorkletNode;
     },
   });
   const chunks: Int16Array[] = [];
-  const start = () => engine.start({} as MediaStream, (pcm) => chunks.push(pcm));
-  return { context, nodes, seen, chunks, start };
+  const start = () =>
+    engine.start({} as MediaStream, (pcm) => chunks.push(pcm), extra);
+  return { context, nodes, seen, chunks, start, timers };
 }
 
 const pcm = (samples: number, value = 1000) => new Int16Array(samples).fill(value);
@@ -232,6 +252,80 @@ describe('a load failure', () => {
     expect(error).toBeInstanceOf(CallAudioLoadError);
     expect((error as Error).message).toBe('The call audio did not load.');
     expect(context.closed).toBe(1);
+  });
+
+  it('a worklet that never says ready times out, closes the context and rejects', async () => {
+    const { context, start, timers } = setup('silent');
+    const result = start().catch((caught: unknown) => caught);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    timers.forEach((fire) => {
+      fire();
+    });
+    expect(await result).toBeInstanceOf(CallAudioLoadError);
+    expect(context.closed).toBe(1);
+  });
+
+  it('an error before ready (no resampler) rejects and closes the context', async () => {
+    const { context, start } = setup('error');
+    await expect(start()).rejects.toBeInstanceOf(CallAudioLoadError);
+    expect(context.closed).toBe(1);
+  });
+
+  it('a context that will not resume rejects', async () => {
+    const { context, start } = setup();
+    context.resume = () => Promise.reject(new Error('blocked'));
+    await expect(start()).rejects.toBeInstanceOf(CallAudioLoadError);
+    expect(context.closed).toBe(1);
+  });
+
+  it('a context that is not running after resume rejects', async () => {
+    const { context, start } = setup();
+    context.state = 'suspended';
+    await expect(start()).rejects.toBeInstanceOf(CallAudioLoadError);
+    expect(context.closed).toBe(1);
+  });
+
+  it('an error after ready is fatal to the call', async () => {
+    let fatal = 0;
+    const { nodes, start } = setup('ready', {
+      onFatal: () => {
+        fatal++;
+      },
+    });
+    await start();
+    nodes[0]?.emit({ error: 'no-resampler' });
+    expect(fatal).toBe(1);
+  });
+
+  it('an abort ends a stalled addModule and the context is closed', async () => {
+    const abort = new AbortController();
+    const { context, start } = setup('ready', { signal: abort.signal });
+    context.hangModule = 'pcm-capture';
+    const result = start().catch((caught: unknown) => caught);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(context.closed).toBe(0);
+    abort.abort();
+    expect(await result).toBeInstanceOf(CallAudioLoadError);
+    expect(context.closed).toBe(1);
+  });
+
+  it('an abort ends a resume that never settles', async () => {
+    const abort = new AbortController();
+    const { context, start } = setup('ready', { signal: abort.signal });
+    context.resume = () => new Promise<void>(() => undefined);
+    const result = start().catch((caught: unknown) => caught);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    abort.abort();
+    expect(await result).toBeInstanceOf(CallAudioLoadError);
+    expect(context.closed).toBe(1);
+  });
+
+  it('a signal that is aborted already never makes a context', async () => {
+    const abort = new AbortController();
+    abort.abort();
+    const { context, start } = setup('ready', { signal: abort.signal });
+    await expect(start()).rejects.toBeInstanceOf(CallAudioLoadError);
+    expect(context.modules).toEqual([]);
   });
 
   it('an app base on another origin than the page is a load failure too', async () => {

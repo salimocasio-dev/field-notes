@@ -1,28 +1,20 @@
 // The relay call session, on the real audio coordinator and fakes of the socket, the engine and
 // the token server. All time is fake.
-import {
-  CallStartError,
-  makeCallBrief,
-  makeSignedUrlCallToken,
-  type CallEvent,
-  type CallSession,
-  type CallToken,
-} from '@coqui/contracts';
+import { CallStartError } from '@coqui/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  createRelayCallSession,
-  type CallAudioEngine,
-  type CallAudioRun,
-  type CallSocketLike,
-} from '../src/index';
 import { drive } from './audio-fakes';
-import { harness } from './audio-harness';
-
-const CREDENTIAL = 'CRED-SECRET-VALUE';
-const APP_CHECK = 'APPCHK-SECRET-VALUE';
-const TICKET = 'TICKET-SECRET-VALUE';
-const URL = `wss://calls.test/v1/call/ws?ticket=${TICKET}`;
-const brief = makeCallBrief({ placeId: 'casa', minutes: 5, job: 'j', opening: 'o' });
+import {
+  APP_CHECK,
+  brief,
+  CREDENTIAL,
+  expectFailure,
+  live,
+  setup,
+  step,
+  toSocket,
+  TICKET,
+  URL,
+} from './relay-call-fakes';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -31,184 +23,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const step = (ms = 1) => vi.advanceTimersByTimeAsync(ms);
-
-class FakeSocket implements CallSocketLike {
-  readonly sent: string[] = [];
-  closes: [number | undefined, string | undefined][] = [];
-  private open: () => void = () => undefined;
-  private message: (text: string) => void = () => undefined;
-  private closed: (code: number) => void = () => undefined;
-  private error: () => void = () => undefined;
-  send(text: string): void {
-    this.sent.push(text);
-  }
-  close(code?: number, reason?: string): void {
-    this.closes.push([code, reason]);
-  }
-  onOpen(fn: () => void): void {
-    this.open = fn;
-  }
-  onMessage(fn: (text: string) => void): void {
-    this.message = fn;
-  }
-  onClose(fn: (code: number) => void): void {
-    this.closed = fn;
-  }
-  onError(fn: () => void): void {
-    this.error = fn;
-  }
-  doOpen = (): void => {
-    this.open();
-  };
-  server = (value: unknown): void => {
-    this.message(JSON.stringify(value));
-  };
-  serverText = (text: string): void => {
-    this.message(text);
-  };
-  doClose = (code: number): void => {
-    this.closed(code);
-  };
-  doError = (): void => {
-    this.error();
-  };
-  get types(): string[] {
-    return this.sent.map((frame) => (JSON.parse(frame) as { type: string }).type);
-  }
-}
-
-class FakeRun implements CallAudioRun {
-  played: Int16Array[] = [];
-  stops = 0;
-  volume: number | null = null;
-  hang = false;
-  play(pcm: Int16Array): void {
-    this.played.push(pcm);
-  }
-  setVolume(volume: number): void {
-    this.volume = volume;
-  }
-  inputLevel(): number {
-    return 0.3;
-  }
-  outputLevel(): number {
-    return 0.6;
-  }
-  stop(): Promise<void> {
-    this.stops++;
-    return this.hang ? new Promise<void>(() => undefined) : Promise.resolve();
-  }
-}
-
-function setup(overrides: { credential?: () => Promise<string | null> } = {}) {
-  const h = harness();
-  const log: string[] = [];
-  const sockets: FakeSocket[] = [];
-  const urls: string[] = [];
-  const runs: FakeRun[] = [];
-  const chunks: ((pcm: Int16Array) => void)[] = [];
-  const gates = { engine: null as Promise<void> | null, token: null as Promise<void> | null };
-  const fail = {
-    engine: false,
-    token: null as Error | null,
-    stopHangs: false,
-    openThrows: false,
-  };
-  const engine: CallAudioEngine = {
-    start: async (_stream, onChunk) => {
-      log.push('engine');
-      chunks.push(onChunk);
-      await gates.engine;
-      if (fail.engine) throw new Error(`engine ${CREDENTIAL}`);
-      const run = new FakeRun();
-      run.hang = fail.stopHangs;
-      runs.push(run);
-      return run;
-    },
-  };
-  const tokens: CallToken[] = [];
-  const fetchArgs: unknown[] = [];
-  const session: CallSession = createRelayCallSession({
-    tokenSource: {
-      fetchToken: async (_brief, options) => {
-        log.push('token');
-        fetchArgs.push(options);
-        await gates.token;
-        if (fail.token !== null) throw fail.token;
-        const token = makeSignedUrlCallToken(URL, { maxDurationSeconds: 420 });
-        tokens.push(token);
-        return token;
-      },
-    },
-    credentials: { credential: overrides.credential ?? (() => Promise.resolve(CREDENTIAL)) },
-    appCheck: {
-      limitedUseToken: () => {
-        log.push('appcheck');
-        return Promise.resolve(APP_CHECK);
-      },
-    },
-    audio: {
-      start: () => {
-        log.push('mic');
-        return h.coordinator.call.start();
-      },
-    },
-    engine,
-    openSocket: (url) => {
-      log.push('socket');
-      urls.push(url);
-      if (fail.openThrows) throw new Error(`socket ${TICKET}`);
-      const socket = new FakeSocket();
-      sockets.push(socket);
-      return socket;
-    },
-  });
-  const events: CallEvent[] = [];
-  session.events.subscribe((event) => events.push(event));
-  return { h, session, log, sockets, urls, runs, chunks, gates, fail, events, fetchArgs };
-}
-
-type Env = ReturnType<typeof setup>;
-
-// Runs a start to the point where the socket exists and waits for `ready`.
-async function toSocket(env: Env) {
-  await step();
-  const result = env.session.start(brief, { words_open: 'hola, casa,,' , words_heard: ' puerta ' });
-  const settled = { done: false, error: null as unknown };
-  result.then(
-    () => {
-      settled.done = true;
-    },
-    (error: unknown) => {
-      settled.done = true;
-      settled.error = error;
-    },
-  );
-  await step(200);
-  const socket = env.sockets[0];
-  if (socket === undefined) throw new Error('no socket');
-  return { socket, result, settled };
-}
-
-async function live(env: Env) {
-  const started = await toSocket(env);
-  started.socket.doOpen();
-  started.socket.server({ type: 'ready', maxDurationSeconds: 420 });
-  await step(10);
-  expect(started.settled.done).toBe(true);
-  return started;
-}
-
-async function expectFailure(kind: string, message: string, work: Promise<unknown>) {
-  const error = await work.catch((caught: unknown) => caught);
-  expect(error).toBeInstanceOf(CallStartError);
-  const failure = error as CallStartError;
-  expect([failure.kind, failure.message]).toEqual([kind, message]);
-  for (const text of [String(failure), failure.message]) {
-    for (const secret of [CREDENTIAL, APP_CHECK, TICKET]) expect(text).not.toContain(secret);
-  }
-}
 
 describe('a call that works', () => {
   it('goes mic, engine, token, auth frame, ready, and sends audio only after ready', async () => {

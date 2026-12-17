@@ -11,7 +11,9 @@ In `next-app`, wire what `@coqui/platform` now exports for calls with Danny.
 2. When `COQUI_CALL_TOKEN_URL` is set, add exactly that origin (https) and its `wss` equivalent
    to the CSP `connect-src`, and build the call session:
    `createCallTokenSource({ tokenUrl, language, credentials, appCheck })` and
-   `createRelayCallSession({ tokenSource, credentials, appCheck, audio: coordinator.call, engine: createWebCallAudioEngine({ appBase }) })`.
+   `createRelayCallSession({ tokenSource, tokenUrl, credentials, appCheck, audio: coordinator.call, engine: createWebCallAudioEngine({ appBase }) })`,
+   with `tokenUrl` the same `COQUI_CALL_TOKEN_URL` value given to the token source. The session
+   only opens a socket on that host.
    `appCheck` is a Firebase App Check provider that returns a new limited-use token on every
    call (`limitedUseToken()`), and `credentials` is the tester-code or Firebase credential
    provider. Pass the session to the wiring's call session.

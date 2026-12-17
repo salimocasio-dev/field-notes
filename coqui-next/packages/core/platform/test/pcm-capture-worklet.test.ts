@@ -14,7 +14,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const file = join(root, PCM_CAPTURE_WORKLET_ASSET);
 
 interface Posted {
-  message: { pcm?: ArrayBuffer; level?: number; error?: string };
+  message: { pcm?: ArrayBuffer; level?: number; error?: string; ready?: boolean };
   transfer: unknown[] | undefined;
 }
 
@@ -29,11 +29,12 @@ interface Lib {
 
 function load(options: { sampleRate: number; lib?: Lib | undefined }) {
   const posted: Posted[] = [];
+  const ready: Posted[] = [];
   const registered: { name: string; ctor: new (options: unknown) => Processor }[] = [];
   class AudioWorkletProcessor {
     port = {
       postMessage: (message: Posted['message'], transfer?: unknown[]) => {
-        posted.push({ message, transfer });
+        (message.ready === true ? ready : posted).push({ message, transfer });
       },
     };
   }
@@ -53,7 +54,7 @@ function load(options: { sampleRate: number; lib?: Lib | undefined }) {
   const entry = registered[0];
   if (entry === undefined) throw new Error('nothing registered');
   const processor = new entry.ctor({ processorOptions: { targetSampleRate: 16000, chunkSamples: 320 } });
-  return { name: entry.name, processor, posted };
+  return { name: entry.name, processor, posted, ready };
 }
 
 const block = (value: number, length = 128): Float32Array[][] => [[new Float32Array(length).fill(value)]];
@@ -97,6 +98,13 @@ describe('the capture worklet', () => {
     expect(pcmOf(posted[0] as Posted)[0]).toBe(Math.trunc(0.5 * 0x7fff));
   });
 
+  it('says ready once at construction when it runs at 16 kHz', () => {
+    const { processor, ready } = load({ sampleRate: 16000 });
+    expect(ready.map((r) => r.message)).toEqual([{ ready: true }]);
+    for (let i = 0; i < 5; i++) processor.process(block(0.5));
+    expect(ready).toHaveLength(1);
+  });
+
   it('keeps the remainder for the next chunk', () => {
     const { processor, posted } = load({ sampleRate: 16000 });
     for (let i = 0; i < 2; i++) processor.process(block(0.1));
@@ -121,12 +129,14 @@ describe('the capture worklet', () => {
 
   it('turns 48 kHz into 16 kHz with the libsamplerate converter and its full()', async () => {
     const { lib, created, fulls } = fakeLib(1 / 3);
-    const { processor, posted } = load({ sampleRate: 48000, lib });
+    const { processor, posted, ready } = load({ sampleRate: 48000, lib });
     expect(created).toEqual([[1, 48000, 16000, { converterType: 2 }]]);
+    expect(ready).toHaveLength(0);
     // input is dropped until the converter resolves
     processor.process(block(0.5, 960));
     expect(fulls).toEqual([]);
     await flush();
+    expect(ready.map((r) => r.message)).toEqual([{ ready: true }]);
     // 960 samples at 48 kHz are 320 at 16 kHz: exactly one chunk
     processor.process(block(0.5, 960));
     expect(fulls).toEqual([960]);
@@ -145,10 +155,11 @@ describe('the capture worklet', () => {
       },
     ],
   ])('posts no-resampler once and drops audio when %s', async (_why, lib) => {
-    const { processor, posted } = load({ sampleRate: 48000, lib });
+    const { processor, posted, ready } = load({ sampleRate: 48000, lib });
     await flush();
     for (let i = 0; i < 20; i++) processor.process(block(0.5, 960));
     expect(posted.map((p) => p.message)).toEqual([{ error: 'no-resampler' }]);
+    expect(ready).toHaveLength(0);
   });
 });
 

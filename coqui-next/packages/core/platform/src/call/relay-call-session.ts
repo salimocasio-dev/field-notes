@@ -8,12 +8,11 @@ import {
   type CallEvent,
   type CallSession,
   type CallToken,
-  type CallTokenSource,
   type Subscribable,
 } from '@coqui/contracts';
+import type { CallAudio } from '../audio/coordinator';
 import { deferred, startTimeout, within, type Deferred, type StartTimer } from '../audio/timers';
-import type { CallAudio, CallAudioResult } from '../audio/coordinator';
-import type { CallAudioEngine, CallAudioRun } from './call-audio-engine';
+import type { CallAudioEngine } from './call-audio-engine';
 import {
   browserCallSocket,
   type AppCheckTokenProvider,
@@ -21,10 +20,25 @@ import {
   type CallSocketLike,
   type OpenCallSocket,
 } from './call-ports';
+import {
+  CANNOT_CONNECT,
+  fixedStartError,
+  HARD_STOP_EXTRA_SECONDS,
+  KNOWN_ENDS,
+  newRun,
+  settleSafely,
+  STOPPED,
+  wordList,
+  type Run,
+} from './call-run';
+import type { CancellableCallTokenSource } from './call-token-client';
+import { checkedTokenUrl, checkSignedUrl } from './call-url';
 import { encodeAudio, encodeAuth, encodeEnd, encodeUserText, parseServerMessage } from './call-wire';
 
 export interface RelayCallSessionOptions {
-  tokenSource: CallTokenSource;
+  tokenSource: CancellableCallTokenSource;
+  /** The same address as the token source's (`COQUI_CALL_TOKEN_URL`): the socket must be on it. */
+  tokenUrl: string;
   credentials: CallCredentialProvider;
   appCheck: AppCheckTokenProvider;
   audio: CallAudio;
@@ -35,55 +49,6 @@ export interface RelayCallSessionOptions {
   readyTimeoutMs?: number;
   /** The longest `end()` and a failed start wait for the audio to be freed. Default 1000. */
   teardownMs?: number;
-}
-
-type MicResult = Extract<CallAudioResult, { ok: true }>;
-
-const KNOWN_ENDS = ['completed', 'learner_left', 'time_limit', 'turn_limit', 'day_changed'];
-/** The relay's own deadline after `ready` is the call's length plus its lease slack. */
-const HARD_STOP_EXTRA_SECONDS = 15 + 5;
-
-const CANNOT_CONNECT = 'The call could not connect.';
-const STOPPED = new Error('stopped');
-
-interface Run {
-  readonly stopped: Deferred<undefined>;
-  mic: MicResult | null;
-  engineRun: CallAudioRun | null;
-  micStop: Promise<void> | null;
-  engineStop: Promise<void> | null;
-  socket: CallSocketLike | null;
-  socketClosed: boolean;
-  live: boolean;
-  connected: boolean;
-  over: boolean;
-  userEnded: boolean;
-  silenced: boolean;
-  failure: CallStartError | null;
-  reason: string | null;
-  cancelReady: () => void;
-  cancelHardStop: () => void;
-  finishing: Promise<void> | null;
-}
-
-const settleSafely = (work: () => unknown): Promise<void> => {
-  try {
-    return Promise.resolve(work()).then(
-      () => undefined,
-      () => undefined,
-    );
-  } catch {
-    return Promise.resolve();
-  }
-};
-
-const ignore = (): void => undefined;
-
-function wordList(raw: string | undefined): string[] {
-  return (raw ?? '')
-    .split(',')
-    .map((word) => word.trim())
-    .filter((word) => word !== '');
 }
 
 export function createRelayCallSession(options: RelayCallSessionOptions): CallSession {
@@ -108,6 +73,8 @@ class RelayCallSession implements CallSession {
   private readonly teardownMs: number;
 
   constructor(private readonly options: RelayCallSessionOptions) {
+    // a token address that is not ours is a build mistake: nothing is ever sent to it
+    checkedTokenUrl(options.tokenUrl);
     this.startTimer = options.startTimer ?? startTimeout;
     this.openSocket = options.openSocket ?? browserCallSocket;
     this.readyTimeoutMs = options.readyTimeoutMs ?? 8000;
@@ -115,16 +82,28 @@ class RelayCallSession implements CallSession {
   }
 
   async start(brief: CallBrief, variables: Readonly<Record<string, string>>): Promise<void> {
-    if (this.current !== null) await this.end();
-    const run = this.newRun();
+    // The new run is the session's before the old one is waited for, so a hang-up during that
+    // wait ends the new run. The old call's `ended` is delivered while it is still current.
+    const previous = this.current;
+    const run = newRun();
+    let previousDone: Promise<void> | null = null;
+    if (previous !== null) {
+      previous.userEnded = true;
+      previousDone = this.finish(previous, 'user', true);
+    }
     this.current = run;
     try {
+      if (previousDone !== null) await this.step(run, previousDone);
+      this.guard(run);
       await this.connect(run, brief, variables);
     } catch (error) {
-      const failure = run.failure ?? (error instanceof CallStartError ? error : null);
       await this.finish(run, 'error', false);
-      if (run.userEnded || failure === null) return;
-      throw failure;
+      if (run.userEnded) return;
+      if (run.failure !== null) throw run.failure;
+      if (error === STOPPED) return;
+      throw error instanceof CallStartError
+        ? error
+        : new CallStartError('failed', 'The call could not start.');
     }
   }
 
@@ -166,31 +145,13 @@ class RelayCallSession implements CallSession {
     await this.finish(run, 'user', true);
   }
 
-  private newRun(): Run {
-    return {
-      stopped: deferred<undefined>(),
-      mic: null,
-      engineRun: null,
-      micStop: null,
-      engineStop: null,
-      socket: null,
-      socketClosed: false,
-      live: false,
-      connected: false,
-      over: false,
-      userEnded: false,
-      silenced: false,
-      failure: null,
-      reason: null,
-      cancelReady: ignore,
-      cancelHardStop: ignore,
-      finishing: null,
-    };
-  }
-
-  private emit(run: Run, event: CallEvent): void {
-    if (run.silenced || this.current !== run) return;
+  // `final` is the run's last event: it is delivered to every listener, once, even though the run
+  // is over by then. Anything else stops as soon as the run ends, also in the middle of a dispatch.
+  private emit(run: Run, event: CallEvent, final = false): void {
+    const ended = (): boolean => run.over || run.silenced || this.current !== run;
+    if (this.current !== run || run.silenced) return;
     for (const listener of [...this.listeners]) {
+      if (!final && ended()) return;
       try {
         listener(event);
       } catch {
@@ -231,8 +192,9 @@ class RelayCallSession implements CallSession {
     brief: CallBrief,
     variables: Readonly<Record<string, string>>,
   ): Promise<void> {
+    const { signal } = run.abort;
     // 1. the microphone
-    const micStart = this.options.audio.start().then((result) => {
+    const micStart = this.options.audio.start(signal).then((result) => {
       if (result.ok) {
         run.mic = result;
         if (run.over) void this.stopResources(run);
@@ -248,17 +210,26 @@ class RelayCallSession implements CallSession {
     void mic.ended.then(() => {
       this.audioEnded(run);
     });
-    // 2. the audio engine
-    const engineStart = this.options.engine
-      .start(mic.stream, (pcm) => {
-        if (run.live && !run.over) this.trySend(run, encodeAudio(pcm));
-      })
-      .then((engineRun) => {
-        run.engineRun = engineRun;
-        if (run.over) void this.stopResources(run);
-        return engineRun;
-      });
+    // 2. the audio engine: it resolves only when the capture can take audio
     try {
+      const engineStart = this.options.engine
+        .start(
+          mic.stream,
+          (pcm) => {
+            if (run.live && !run.over) this.trySend(run, encodeAudio(pcm));
+          },
+          {
+            signal,
+            onFatal: () => {
+              this.captureFailed(run);
+            },
+          },
+        )
+        .then((engineRun) => {
+          run.engineRun = engineRun;
+          if (run.over) void this.stopResources(run);
+          return engineRun;
+        });
       await this.step(run, engineStart);
     } catch (error) {
       if (error === STOPPED || error === run.failure) throw error;
@@ -272,18 +243,24 @@ class RelayCallSession implements CallSession {
         this.options.tokenSource.fetchToken(brief, {
           wordsOpen: wordList(variables['words_open']),
           wordsHeard: wordList(variables['words_heard']),
+          signal,
         }),
       );
     } catch (error) {
-      if (error === STOPPED || error === run.failure || error instanceof CallStartError) throw error;
-      throw new CallStartError('failed', 'The call could not start.');
+      if (error === STOPPED || error === run.failure) throw error;
+      this.guard(run);
+      throw error instanceof CallStartError
+        ? fixedStartError(error)
+        : new CallStartError('failed', 'The call could not start.');
     }
+    // only our own call server, whatever the token source said
+    const signedUrl = checkSignedUrl(token.signedUrl, this.options.tokenUrl);
+    if (signedUrl === null) throw new CallStartError('failed', CANNOT_CONNECT);
     // 4. who is calling and from which app, before the socket opens
     const credential = await this.step(run, this.credential());
     const appCheck = await this.step(run, this.appCheckToken());
-    const signedUrl = token.signedUrl;
-    if (signedUrl === null) throw new CallStartError('failed', CANNOT_CONNECT);
-    // 5. the socket
+    // 5. the socket, only if the run is still this call's
+    this.guard(run);
     const ready = deferred<undefined>();
     this.attach(run, signedUrl, encodeAuth(credential, appCheck), ready);
     // 6. ready
@@ -324,6 +301,16 @@ class RelayCallSession implements CallSession {
       throw new CallStartError('failed', CANNOT_CONNECT);
     }
     run.socket = socket;
+    if (run.over) {
+      // ended while the socket was being made: nothing of it stays open
+      run.socketClosed = true;
+      try {
+        socket.close(1000, 'done');
+      } catch {
+        // already closed
+      }
+      throw STOPPED;
+    }
     const cannotConnect = (): void => {
       this.fail(run, new CallStartError('failed', CANNOT_CONNECT));
     };
@@ -383,9 +370,13 @@ class RelayCallSession implements CallSession {
         case 'error':
           this.emit(run, { type: 'callError', message: 'The call had a problem.' });
           break;
-        case 'ended':
-          run.reason = KNOWN_ENDS.includes(message.reason) ? message.reason : 'agent';
+        case 'ended': {
+          // terminal: the call is over now, whenever the socket closes
+          const reason = KNOWN_ENDS.includes(message.reason) ? message.reason : 'agent';
+          run.reason = reason;
+          void this.finish(run, reason, false);
           break;
+        }
         default:
           break;
       }
@@ -396,11 +387,12 @@ class RelayCallSession implements CallSession {
     run.cancelReady();
     run.live = true;
     run.connected = true;
-    this.emit(run, { type: 'connected' });
+    // the timer and `ready` are set before anyone is told: a listener may hang up
     run.cancelHardStop = this.startTimer((maxSeconds + HARD_STOP_EXTRA_SECONDS) * 1000, () => {
       void this.finish(run, 'time_limit', true);
     });
     ready.resolve(undefined);
+    this.emit(run, { type: 'connected' });
   }
 
   // The coordinator ended the call's audio (taken over, an interruption, the background).
@@ -410,10 +402,27 @@ class RelayCallSession implements CallSession {
     else this.fail(run, new CallStartError('failed', CANNOT_CONNECT));
   }
 
+  // The capture failed: without the learner's voice the call cannot go on.
+  private captureFailed(run: Run): void {
+    if (run.over) return;
+    if (run.live) void this.finish(run, 'error', true);
+    else this.fail(run, new CallStartError('failed', CANNOT_CONNECT));
+  }
+
   // Ends the run once: the end frame, the socket, the event, then the audio. Resolves within
-  // `teardownMs` even when a stop hangs.
+  // `teardownMs` even when a stop hangs. The promise is published before anything is emitted.
   private finish(run: Run, reason: string, sendEnd: boolean): Promise<void> {
-    run.finishing ??= this.close(run, reason, sendEnd);
+    if (run.finishing !== null) return run.finishing;
+    const done = deferred<undefined>();
+    run.finishing = done.promise.then(() => undefined);
+    void this.close(run, reason, sendEnd).then(
+      () => {
+        done.resolve(undefined);
+      },
+      () => {
+        done.resolve(undefined);
+      },
+    );
     return run.finishing;
   }
 
@@ -421,6 +430,8 @@ class RelayCallSession implements CallSession {
     const wasLive = run.live;
     run.over = true;
     run.live = false;
+    // pending resources are cancelled first: the mic request, the context, the ticket request
+    run.abort.abort();
     run.cancelReady();
     run.cancelHardStop();
     run.stopped.resolve(undefined);
@@ -433,7 +444,7 @@ class RelayCallSession implements CallSession {
         // already closed
       }
     }
-    if (run.connected) this.emit(run, { type: 'ended', reason });
+    if (run.connected) this.emit(run, { type: 'ended', reason }, true);
     run.silenced = true;
     await this.stopResources(run);
     if (this.current === run) this.current = null;

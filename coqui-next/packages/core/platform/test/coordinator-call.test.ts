@@ -84,3 +84,55 @@ describe('call audio', () => {
     expect(await call).toEqual({ ok: false, error: 'aborted' });
   });
 });
+
+describe('call audio cancelled by a signal', () => {
+  it('a signal that is aborted already gives aborted and asks for nothing', async () => {
+    const { coordinator, media } = await ready();
+    const abort = new AbortController();
+    abort.abort();
+    expect(await coordinator.call.start(abort.signal)).toEqual({ ok: false, error: 'aborted' });
+    await step(200);
+    expect(media.constraints).toEqual([]);
+    expect(coordinator.state).toBe('idle');
+  });
+
+  it('an abort before the mode is set never asks for the microphone', async () => {
+    const { coordinator, media } = await ready();
+    const abort = new AbortController();
+    const call = coordinator.call.start(abort.signal);
+    abort.abort();
+    expect(await call).toEqual({ ok: false, error: 'aborted' });
+    await step(200);
+    expect(media.constraints).toEqual([]);
+    expect(coordinator.state).toBe('idle');
+  });
+
+  it('an abort while the microphone is opening frees the audio at once; a late stream is stopped', async () => {
+    const { coordinator, media, session } = await ready();
+    media.delayMs = 1500;
+    const abort = new AbortController();
+    const call = coordinator.call.start(abort.signal);
+    await step(100);
+    abort.abort();
+    expect(await call).toEqual({ ok: false, error: 'aborted' });
+    await step(500);
+    expect(coordinator.state).toBe('idle');
+    expect(session.modes.at(-1)).toBe('playback');
+    await step(1500);
+    expect(media.tracks.map((track) => track.readyState)).toEqual(['ended']);
+    expect(coordinator.stats.liveMicTracks).toBe(0);
+    expect(coordinator.state).toBe('idle');
+  });
+
+  it('an abort after the call started changes nothing', async () => {
+    const { coordinator } = await ready();
+    const abort = new AbortController();
+    const call = open(await drive(coordinator.call.start(abort.signal)));
+    abort.abort();
+    await step(100);
+    expect(coordinator.state).toBe('call');
+    await drive(call.stop());
+    expect(coordinator.state).toBe('idle');
+  });
+});
+

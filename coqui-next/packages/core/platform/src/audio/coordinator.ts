@@ -98,8 +98,12 @@ export type CallAudioResult =
   | { readonly ok: false; readonly error: CaptureError };
 
 export interface CallAudio {
-  /** Never rejects. */
-  start(): Promise<CallAudioResult>;
+  /**
+   * Never rejects. When `signal` aborts before the result is in, the activity is cancelled at
+   * once (no permission prompt starts if it had not) and the result is `{ ok: false, error:
+   * 'aborted' }`; a microphone that opens after that is stopped and its lease released.
+   */
+  start(signal?: AbortSignal): Promise<CallAudioResult>;
 }
 
 type MicOutcome =
@@ -219,7 +223,7 @@ class Coordinator implements AudioCoordinator {
       },
     };
     this.mic = { start: () => this.startCapture() };
-    this.call = { start: () => this.startCall() };
+    this.call = { start: (signal) => this.startCall(signal) };
     this.listenToSystem();
   }
 
@@ -541,7 +545,7 @@ class Coordinator implements AudioCoordinator {
   }
 
   private startCapture(): Promise<CaptureResult> {
-    return this.requestMic('capture', () => undefined).then(
+    return this.requestMic('capture', () => undefined, undefined).then(
       (outcome): CaptureResult =>
         outcome.ok
           ? {
@@ -556,11 +560,15 @@ class Coordinator implements AudioCoordinator {
     );
   }
 
-  private startCall(): Promise<CallAudioResult> {
+  private startCall(signal: AbortSignal | undefined): Promise<CallAudioResult> {
     const ended = deferred<EndReason>();
-    return this.requestMic('call', (why) => {
-      ended.resolve(why);
-    }).then(
+    return this.requestMic(
+      'call',
+      (why) => {
+        ended.resolve(why);
+      },
+      signal,
+    ).then(
       (outcome): CallAudioResult =>
         outcome.ok
           ? {
@@ -580,9 +588,11 @@ class Coordinator implements AudioCoordinator {
   private requestMic(
     kind: 'capture' | 'call',
     onEnded: (why: EndReason) => void,
+    signal: AbortSignal | undefined,
   ): Promise<MicOutcome> {
     const done = deferred<MicOutcome>();
-    this.slot.request(
+    if (signal?.aborted === true) return Promise.resolve({ ok: false, error: 'aborted' });
+    const activity = this.slot.request(
       kind,
       (lease) => {
         const holder: { mic: OpenMic | null } = { mic: null };
@@ -596,6 +606,17 @@ class Coordinator implements AudioCoordinator {
         onEnded(why);
       },
     );
+    if (signal !== undefined) {
+      // an abort ends the activity now: its pending mic request is dropped when it answers
+      const abort = (): void => {
+        this.slot.cancel(activity);
+        done.resolve({ ok: false, error: 'aborted' });
+      };
+      signal.addEventListener('abort', abort, { once: true });
+      void done.promise.then(() => {
+        signal.removeEventListener('abort', abort);
+      });
+    }
     return done.promise;
   }
 

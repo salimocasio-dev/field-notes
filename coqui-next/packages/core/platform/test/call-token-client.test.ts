@@ -1,6 +1,17 @@
-import { CallStartError, makeCallBrief, type CallBrief } from '@coqui/contracts';
+import {
+  CallStartError,
+  makeCallBrief,
+  type CallBrief,
+  type CallTokenSource,
+} from '@coqui/contracts';
 import { describe, expect, it } from 'vitest';
-import { createCallTokenSource, type CallTokenSourceOptions } from '../src/index';
+import {
+  checkSignedUrl,
+  createCallTokenSource,
+  isProviderHost,
+  normalizedHost,
+  type CallTokenSourceOptions,
+} from '../src/index';
 
 const TOKEN_URL = 'https://calls.example.test/v1/call-token';
 const CREDENTIAL = 'coqui_t_abcd1234_SECRETCREDENTIAL0000000';
@@ -89,6 +100,18 @@ describe('the constructor', () => {
     'https://calls.example.test/v1/other',
   ])('refuses %s', (url) => {
     expect(() => make(url)).toThrow(TypeError);
+  });
+  it.each([
+    'https://api.elevenlabs.io/v1/call-token',
+    'https://elevenlabs.io/v1/call-token',
+    'https://x.elevenlabs.com/v1/call-token',
+    'https://API.ElevenLabs.IO./v1/call-token',
+  ])('refuses the provider at %s', (url) => {
+    expect(() => make(url)).toThrow(TypeError);
+  });
+  it('is a CallTokenSource', () => {
+    const source: CallTokenSource = make(TOKEN_URL);
+    expect(typeof source.fetchToken).toBe('function');
   });
   it('refuses an empty language and accepts a prefixed path', () => {
     expect(() => make(TOKEN_URL, '')).toThrow(TypeError);
@@ -257,6 +280,24 @@ describe('a signed address that is not ours', () => {
     noSecrets(error);
   });
 
+  it('compares hosts with a trailing dot and case folded', async () => {
+    const dotted = setup(() => json(200, GOOD), {
+      tokenUrl: 'https://Calls.Example.Test./v1/call-token',
+    });
+    expect((await dotted.source.fetchToken(brief)).signedUrl).toBe(GOOD.signedUrl);
+    const other = setup(() =>
+      json(200, {
+        ...GOOD,
+        signedUrl: `wss://calls.example.test./v1/call/ws?ticket=${TICKET}`,
+      }),
+    );
+    expect((await other.source.fetchToken(brief)).connectionType).toBe('websocket');
+    const elevenlabs = setup(() =>
+      json(200, { ...GOOD, signedUrl: `wss://api.elevenlabs.io./v1/call/ws?ticket=${TICKET}` }),
+    );
+    expect((await failure(elevenlabs.source.fetchToken(brief))).kind).toBe('failed');
+  });
+
   it('refuses a body that is not an object', async () => {
     const { source } = setup(() => json(200, '[1]'));
     expect((await failure(source.fetchToken(brief))).kind).toBe('failed');
@@ -267,6 +308,75 @@ describe('a signed address that is not ours', () => {
     expect((await failure(source.fetchToken(brief))).message).toBe(
       'The call server sent an unusable answer.',
     );
+  });
+});
+
+describe('cancellation', () => {
+  it('an App Check token that arrives after the call was ended sends no request', async () => {
+    const abort = new AbortController();
+    let release: (token: string) => void = () => undefined;
+    const { source, seen } = setup(() => json(200, GOOD), {
+      appCheck: {
+        limitedUseToken: () =>
+          new Promise<string>((resolve) => {
+            release = resolve;
+          }),
+      },
+    });
+    const work = failure(source.fetchToken(brief, { signal: abort.signal }));
+    await Promise.resolve();
+    abort.abort();
+    release(APP_CHECK);
+    const error = await work;
+    expect(error.kind).toBe('failed');
+    expect(seen).toHaveLength(0);
+    noSecrets(error);
+  });
+
+  it('a signal aborted already asks for nothing', async () => {
+    const abort = new AbortController();
+    abort.abort();
+    const { source, seen } = setup(() => json(200, GOOD));
+    await failure(source.fetchToken(brief, { signal: abort.signal }));
+    expect(seen).toHaveLength(0);
+  });
+
+  it('an abort during the request aborts the fetch', async () => {
+    const abort = new AbortController();
+    const { source } = setup(
+      ({ init }) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => {
+            reject(new Error('aborted'));
+          });
+        }),
+    );
+    const work = failure(source.fetchToken(brief, { signal: abort.signal }));
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    abort.abort();
+    expect((await work).kind).toBe('failed');
+  });
+});
+
+describe('the host rules', () => {
+  it('normalizes hosts', () => {
+    expect(normalizedHost(new URL('wss://Calls.Test./x'))).toBe('calls.test');
+    expect(normalizedHost(new URL('wss://calls.test:8443/x'))).toBe('calls.test:8443');
+    expect(normalizedHost(new URL('wss://calls.test:443/x'))).toBe('calls.test');
+  });
+  it('knows the provider', () => {
+    for (const host of ['elevenlabs.io', 'a.b.elevenlabs.io.', 'ElevenLabs.com', 'x.elevenlabs.com']) {
+      expect(isProviderHost(host)).toBe(true);
+    }
+    for (const host of ['notelevenlabs.io', 'elevenlabs.io.evil.test', 'calls.test']) {
+      expect(isProviderHost(host)).toBe(false);
+    }
+  });
+  it('checks a signed address against the token address', () => {
+    const good = `wss://calls.example.test/v1/call/ws?ticket=${TICKET}`;
+    expect(checkSignedUrl(good, TOKEN_URL)).toBe(good);
+    expect(checkSignedUrl(good, 'https://other.test/v1/call-token')).toBeNull();
+    expect(checkSignedUrl(5, TOKEN_URL)).toBeNull();
   });
 });
 

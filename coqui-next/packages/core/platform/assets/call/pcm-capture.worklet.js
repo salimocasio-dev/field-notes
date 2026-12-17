@@ -8,6 +8,8 @@
 // When the context does not run at the target rate the resampler of libsamplerate.worklet.js is
 // needed (it sets globalThis.LibSampleRate, so that file is loaded into the context first). Without
 // it, or if it fails, the processor posts { error: 'no-resampler' } once and drops all audio.
+// Once it can take audio (at once at the target rate, otherwise when the resampler is made) it
+// posts { ready: true } once.
 // The outputs stay silent.
 // The worklet scope's globals are read through globalThis.
 const SAMPLE_RATE = globalThis.sampleRate;
@@ -22,7 +24,8 @@ class CoquiPcmCapture extends globalThis.AudioWorkletProcessor {
     this.failed = false;
     this.converter = null;
     this.pending = false;
-    if (SAMPLE_RATE !== this.target) this.startResampler();
+    if (SAMPLE_RATE === this.target) this.port.postMessage({ ready: true });
+    else this.startResampler();
   }
 
   startResampler() {
@@ -44,7 +47,9 @@ class CoquiPcmCapture extends globalThis.AudioWorkletProcessor {
     Promise.resolve(made).then(
       (converter) => {
         this.pending = false;
-        if (!this.failed) this.converter = converter;
+        if (this.failed) return;
+        this.converter = converter;
+        this.port.postMessage({ ready: true });
       },
       () => {
         this.fail();

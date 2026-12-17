@@ -3,5 +3,6 @@ export * from './call-assets';
 export * from './call-audio-engine';
 export * from './call-ports';
 export * from './call-token-client';
+export * from './call-url';
 export * from './call-wire';
 export * from './relay-call-session';

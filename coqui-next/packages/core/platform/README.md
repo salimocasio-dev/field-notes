@@ -191,8 +191,11 @@ What the app passes in:
 
 - `createCallTokenSource({ tokenUrl, language, credentials, appCheck })` asks the call server for
   a single-use ticket. `tokenUrl` must be `https://<call server>/v1/call-token`.
-- `createRelayCallSession({ tokenSource, credentials, appCheck, audio, engine })` is the
-  `CallSession` the speaking feature takes. `audio` is `coordinator.call`.
+- `createRelayCallSession({ tokenSource, tokenUrl, credentials, appCheck, audio, engine })` is the
+  `CallSession` the speaking feature takes. `audio` is `coordinator.call`; `tokenUrl` is the same
+  address as the token source's (`COQUI_CALL_TOKEN_URL`). A token address on ElevenLabs is refused
+  when either is made, and the ticket's socket must be on `tokenUrl`'s host (case and a trailing dot
+  do not matter), at `/v1/call/ws`, whatever token source is given.
 - `createWebCallAudioEngine({ appBase })` is the engine: the microphone to 20 ms chunks, and
   Danny's chunks to the speaker.
 - `coordinator.call.start()` takes the audio for the call (a duplex session, state `call`). It
@@ -202,7 +205,10 @@ What the app passes in:
 The order of a start, each step checked again before the next:
 
 1. The microphone (`coordinator.call.start()`). A refusal ends the start here.
-2. The audio engine (both worklets load). A failure ends the start here.
+2. The audio engine. It resolves only when both worklets loaded, the audio context is running
+   (`resume()` worked) and the capture worklet said `ready`, all within 3 seconds. A resampler that
+   cannot start (`no-resampler`), a timeout or a refused resume ends the start here, before any
+   ticket is asked for. A capture error after that ends the call.
 3. The call ticket from the call server.
 4. A fresh credential and a fresh App Check token for the auth frame.
 5. The call socket opens, and the **first frame** is `auth`, which the relay needs within 5 seconds.
@@ -211,6 +217,14 @@ The order of a start, each step checked again before the next:
 
 Any failure frees the engine and the microphone before the start rejects, so no token is asked
 for with the microphone refused, and no microphone is left open after a failure.
+
+Every pending step can be cancelled: the run holds an `AbortSignal` that `end()` fires first. It
+cancels a microphone request that has not been answered (no permission prompt starts if it had
+not, and a stream that opens late is stopped), a stalled worklet load or resume (the context is
+closed) and the ticket request (no POST is sent after a hang-up). A `start()` that replaces a
+running call announces that call's `ended` at once and can itself be ended while the old call is
+still being stopped. The server's `ended` frame ends the call at once, without waiting for the
+socket to close.
 
 ### Socket wire v1
 
@@ -247,12 +261,14 @@ fails the start.
 | 429 `daily_limit_reached` | `dailyLimit` |
 | 503 `service_busy` | `serviceBusy` |
 
-Error texts are fixed. They never hold a credential, an App Check token, a ticket, a signed
+Error texts are fixed, whatever token source or server said (a `CallStartError` from a token
+source keeps its kind and gets the text for that kind). They never hold a credential, an App Check token, a ticket, a signed
 address or the text the server sent.
 
 ### Worklets and the host
 
-`assets/call/pcm-capture.worklet.js` (in this package, pinned by `PCM_CAPTURE_WORKLET_GIT_BLOB`)
+`assets/call/pcm-capture.worklet.js` (in this package, pinned by `PCM_CAPTURE_WORKLET_GIT_BLOB`;
+it posts `{ ready: true }` once it can take audio and `{ error: 'no-resampler' }` if it cannot)
 and `libsamplerate.worklet.js` are served by the app host from its own origin, never a CDN.
 `pcmCaptureWorkletPath(appBase)` and `libsampleratePath(appBase)` give the URLs and refuse any
 other origin. The capture worklet needs the libsamplerate one loaded first when the audio
