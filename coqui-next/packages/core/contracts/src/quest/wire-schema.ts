@@ -246,15 +246,16 @@ export function toStrictWireJsonSchema(
     const branches = node['anyOf'];
     if (Array.isArray(branches)) {
       const kept: Json[] = [];
-      let firstDead: string | null = null;
+      const deadPaths: string[] = [];
       branches.forEach((branch, index) => {
         const result = clean(branch, `${path}/anyOf/${String(index)}`);
         if (result.dead === null) kept.push(result.node);
-        else firstDead ??= result.dead;
+        else deadPaths.push(result.dead);
       });
       node['anyOf'] = kept;
-      // A union with no branch left is unsatisfiable; one branch left stays as a one-branch anyOf.
-      if (kept.length === 0 && branches.length > 0) dead ??= firstDead;
+      // A union with no branch left is unsatisfiable, whether it was empty as emitted or every
+      // branch was pruned. One branch left stays as a one-branch anyOf.
+      if (kept.length === 0) dead ??= deadPaths[0] ?? path;
     }
     return { node, dead };
   };

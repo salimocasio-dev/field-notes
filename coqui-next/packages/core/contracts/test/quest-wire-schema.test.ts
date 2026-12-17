@@ -301,4 +301,27 @@ describe('the wire helper refuses what the providers refuse', () => {
       }
     }
   });
+
+  test('an empty union under a nullable keeps only the null branch', () => {
+    const doors: string[] = [];
+    const empty = z.union(doors.map((id) => z.literal(id)) as unknown as [z.ZodType, z.ZodType]);
+    const result = toStrictWireJsonSchema(z.strictObject({ door: empty.nullable() }));
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.schema['properties']).toEqual({ door: { anyOf: [{ type: 'null' }] } });
+      expect(JSON.stringify(result.schema)).not.toContain('"anyOf":[]');
+    }
+  });
+
+  test('an empty union that cannot be pruned is refused', () => {
+    const doors: string[] = [];
+    const empty = z.union(doors.map((id) => z.literal(id)) as unknown as [z.ZodType, z.ZodType]);
+    const result = toStrictWireJsonSchema(z.strictObject({ door: empty }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.issues.map((issue) => [issue.path, issue.rule])).toEqual([
+        ['/properties/door', 'enum.empty'],
+      ]);
+    }
+  });
 });
