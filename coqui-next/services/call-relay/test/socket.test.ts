@@ -32,6 +32,7 @@ async function openWith(r: Rig, ticket: string, message: string | null): Promise
   r.relay.openCallSocket(socketUrl(ticket), socket);
   if (message !== null) socket.deliver(message);
   if (message !== null) await waitFor(() => socketActive(socket), 'socket outcome');
+  await waitFor(() => r.store.core.inFlight === 0, 'store idle');
   return socket;
 }
 

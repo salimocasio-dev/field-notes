@@ -108,7 +108,7 @@ async function processToken(request: Request, ctx: RelayContext, origin: string 
     signedUrl: signedUrl(config, ticket),
     conversationToken: null,
     connectionType: 'websocket',
-    expiresAt: new Date(now + limits.ticketTtlMs).toISOString(),
+    expiresAt: new Date(reserved.expiresAtMs).toISOString(),
     maxDurationSeconds: duration,
     dailyLimit: limits.perCallerDaily,
     remainingToday: reserved.remainingToday,

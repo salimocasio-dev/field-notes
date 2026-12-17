@@ -55,6 +55,7 @@ void test('markers never reach logs, error bodies or close reasons', async () =>
     rig.relay.openCallSocket(url, socket);
     if (message !== null) socket.deliver(message);
     await waitFor(() => socketActive(socket), 'socket outcome');
+    await waitFor(() => rig.store.core.inFlight === 0, 'store idle');
     watchSocket(socket);
     return socket;
   };

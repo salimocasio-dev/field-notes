@@ -45,6 +45,7 @@ async function openAndAuth(r: Rig, ticket: string): Promise<FakeSocket> {
   r.relay.openCallSocket(socketUrl(ticket), socket);
   socket.deliver(authMessage(r));
   await waitFor(() => socketActive(socket), 'socket outcome');
+  await waitFor(() => r.store.core.inFlight === 0, 'store idle');
   return socket;
 }
 

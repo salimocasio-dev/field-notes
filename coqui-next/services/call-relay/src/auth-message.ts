@@ -28,7 +28,7 @@ export function mapPipelineReason(reason: string): string {
   return PIPELINE_REASONS.includes(reason) ? reason : 'pipeline_ended';
 }
 
-const LEASE_CLOSE_REASONS: readonly string[] = [
+const SERVER_CLOSE_REASONS: readonly string[] = [
   'lease_lost',
   'lease_unconfirmed',
   'unavailable',
@@ -36,5 +36,5 @@ const LEASE_CLOSE_REASONS: readonly string[] = [
 ];
 
 export function closeCodeFor(reason: string): number {
-  return LEASE_CLOSE_REASONS.includes(reason) ? 1011 : 1000;
+  return SERVER_CLOSE_REASONS.includes(reason) ? 1011 : 1000;
 }

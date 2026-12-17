@@ -204,5 +204,6 @@ export async function startCall(
   rig.relay.openCallSocket(socketUrl(ticket), socket);
   socket.deliver(authMessage(rig, name));
   await waitFor(() => socketActive(socket), 'call start');
+  await waitFor(() => rig.store.core.inFlight === 0, 'store idle');
   return socket;
 }

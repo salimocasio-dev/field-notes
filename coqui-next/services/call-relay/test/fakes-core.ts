@@ -73,7 +73,9 @@ export class FakeScheduler implements Scheduler {
   constructor(clock: FakeClock) {
     this.clock = clock;
   }
+  throwOnSet = false;
   setTimer(ms: number, fn: () => void): number {
+    if (this.throwOnSet) throw new Error('timer failure');
     const id = this.nextId++;
     this.timers.push({ id, at: this.clock.t + ms, fn });
     return id;
@@ -117,6 +119,7 @@ interface StoreCore {
   inFlight: number;
   gate: Promise<void> | undefined;
   onRead: (() => void) | undefined;
+  onCommit: ((paths: string[]) => void) | undefined;
 }
 
 export class MemoryStore implements Store {
@@ -124,7 +127,7 @@ export class MemoryStore implements Store {
   transactions = 0;
   readonly core: StoreCore;
   constructor(core?: StoreCore) {
-    this.core = core ?? { data: new Map(), chain: Promise.resolve(), inFlight: 0, gate: undefined, onRead: undefined };
+    this.core = core ?? { data: new Map(), chain: Promise.resolve(), inFlight: 0, gate: undefined, onRead: undefined, onCommit: undefined };
   }
   isOffline(): boolean {
     return this.offline;
@@ -156,6 +159,7 @@ export class MemoryStore implements Store {
         },
       };
       const result = await fn(tx);
+      this.core.onCommit?.([...writes.keys()]);
       if (this.isOffline()) throw new Error('store offline');
       for (const [path, write] of writes) {
         if ('value' in write) this.core.data.set(path, write.value);
@@ -244,6 +248,7 @@ export class FakeSocket implements CallSocket {
   sent: string[] = [];
   closeInfo: { code: number; reason: string } | null = null;
   throwOnClose = false;
+  throwOnSend = false;
   messageHandler: ((text: string) => void) | null = null;
   closeHandler: (() => void) | null = null;
   readonly events: string[];
@@ -251,6 +256,7 @@ export class FakeSocket implements CallSocket {
     this.events = events;
   }
   send(text: string): void {
+    if (this.throwOnSend) throw new Error('send failed');
     this.sent.push(text);
   }
   close(code: number, reason: string): void {
@@ -280,19 +286,25 @@ export class FakePipeline implements CallPipeline {
   throwOnStart = false;
   throwOnStop = false;
   endDuringStart: string | null = null;
+  onStart: (() => void) | undefined;
+  stopResult: (() => Promise<void>) | undefined;
   stops: string[] = [];
+  abortedAtStop: boolean[] = [];
   controls: CallControl[] = [];
   events: string[] = [];
   start(call: StartedCall, control: CallControl): PipelineHandle {
     this.started.push(call);
     this.controls.push(control);
+    this.onStart?.();
     if (this.throwOnStart) throw new Error('pipeline failed to start');
     if (this.endDuringStart !== null) control.end(this.endDuringStart);
     return {
       stop: (reason) => {
         this.events.push('pipeline-stop');
         this.stops.push(reason);
+        this.abortedAtStop.push(control.signal.aborted);
         if (this.throwOnStop) throw new Error('stop failed');
+        return this.stopResult?.();
       },
     };
   }

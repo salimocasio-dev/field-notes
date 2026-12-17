@@ -9,6 +9,7 @@ export interface SlotEntry {
   readonly appId: string;
   readonly day: string;
   readonly expiresAtMs: number;
+  readonly charged: boolean;
 }
 
 export interface ReservationDoc {
@@ -47,7 +48,7 @@ function toEntry(raw: unknown): SlotEntry | null {
   ) {
     return null;
   }
-  return { kind, id, callerId, appId, day, expiresAtMs };
+  return { kind, id, callerId, appId, day, expiresAtMs, charged: raw['charged'] !== false };
 }
 
 export interface SlotsView {
@@ -130,4 +131,14 @@ export function toReservation(doc: unknown): ReservationDoc | null {
     wordsOpen: strings(doc['wordsOpen']),
     wordsHeard: strings(doc['wordsHeard']),
   };
+}
+
+// Calls a day will still be charged for: reservations and leases not yet confirmed live.
+export function pendingFor(entries: readonly SlotEntry[], day: string, callerId?: string): number {
+  return entries.filter(
+    (e) =>
+      e.day === day &&
+      (e.kind === 'reservation' || !e.charged) &&
+      (callerId === undefined || e.callerId === callerId),
+  ).length;
 }

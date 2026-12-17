@@ -72,10 +72,16 @@ export interface CallSocket {
 export interface CallControl {
   recordTurn(): void;
   end(reason: string): void;
+  // Aborted on every teardown, before stop() is called. The pipeline must pass it to
+  // every upstream request and stop all work when it aborts.
+  readonly signal: AbortSignal;
 }
 
 export interface PipelineHandle {
-  stop(reason: string): void;
+  // May return a promise. The relay frees the call's slot early only after stop returns
+  // normally (or its promise resolves within limits.stopConfirmMs); otherwise the lease
+  // simply runs out.
+  stop(reason: string): void | Promise<void>;
 }
 
 export interface CallPipeline {

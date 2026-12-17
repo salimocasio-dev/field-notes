@@ -14,11 +14,13 @@ The security design is [page 25](../../../docs/proyecto/25-call-token-server.md)
 
 ## Limits and leases
 
-All limit decisions are single store transactions: a reservation (60 s) is made with the ticket, and turned into a counted call plus a lease when the socket authenticates. The lease lasts 60 s and is renewed every 20 s with its own random id. A call stops 5 s before the last lease expiry the store confirmed, so a freed slot never overlaps a running call. Renew and release only touch the exact lease id they own.
+All limit decisions are single store transactions. A reservation (60 s) is made with the ticket. When the socket authenticates it becomes a lease that is not yet charged. The call is charged to its UTC day only after `ready` has been sent and `confirmStart` commits, so a failed start never costs the learner a call and nothing is ever refunded. Daily caps count charged calls plus reservations and unconfirmed leases, so they stay exact. The lease lasts 60 s and is renewed every 20 s with its own random id. A call stops 5 s before the last lease expiry the store confirmed, so a freed slot never overlaps a running call. Renew and release only touch the exact lease id they own. A call that crosses midnight before it is confirmed ends with `day_changed` and does not count against the new day.
 
 ## Ports
 
 `Clock`, `Scheduler`, `RandomSource`, `IdTokenVerifier`, `AppCheckVerifier`, `TesterCodeStore`, `Store` (Firestore-shaped transactions), `Logger` (a closed event shape: no free-form fields), `CallSocket`, and `CallPipeline`. The pipeline is the seam where the voice pipeline plugs in. A port that throws means the provider is unreachable and the request fails closed with `503 upstream_unavailable`.
+
+Pipeline contract: `CallControl.signal` is aborted on every teardown, before `stop` is called. The pipeline must pass it to every upstream request and stop all work when it aborts. `stop` may return a promise; the relay frees the slot early only after `stop` returns normally, or its promise resolves within 3 seconds. If `stop` throws, rejects or times out, the lease is left to run out on its own. A pipeline that ignores both the signal and `stop` breaks this contract.
 
 Tickets, credentials, tester codes, App Check tokens and query strings are never logged, returned in an error or placed in an exception message.
 
