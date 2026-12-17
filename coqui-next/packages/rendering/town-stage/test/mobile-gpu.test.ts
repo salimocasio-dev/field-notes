@@ -242,6 +242,22 @@ describe('Mobile GPU hardening and zero-leak guarantees', () => {
     assertNotRed(resolveSkinToneColor('skin_warm'), 'skin_warm');
     assertNotRed(resolveHairColor('hair_auburn'), 'hair_auburn');
     assertNotRed(resolveGarmentColor('shirt_plum'), 'shirt_plum');
+
+    const creatorGarmentIds = [
+      'shirt_teal',
+      'shirt_coral',
+      'shirt_gold',
+      'shirt_indigo',
+      'shirt_sage',
+      'accent_navy',
+      'accent_charcoal',
+      'accent_khaki',
+      'accent_plum',
+      'accent_olive',
+    ] as const;
+    for (const id of creatorGarmentIds) {
+      assertNotRed(resolveGarmentColor(id), id);
+    }
   });
 
   it('registers MeshoptDecoder on default GlbAssetLoader and uses real GLB rigs for player and NPCs', async () => {
