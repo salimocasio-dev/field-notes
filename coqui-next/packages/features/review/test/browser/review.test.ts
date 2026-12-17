@@ -1,0 +1,217 @@
+// @vitest-environment node
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import type { Server } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildProbe, findChrome, onCi, serveSite } from './helpers.ts';
+
+const chrome = findChrome();
+if (chrome === undefined && onCi) throw new Error('Chrome is required when CI is set: install it or set CHROME_PATH');
+const suite = chrome === undefined ? describe.skip : describe;
+if (chrome === undefined) console.warn('review browser test skipped: no Chrome found (set CHROME_PATH)');
+
+const shots = process.env['REVIEW_SCREENSHOTS'] === '1';
+const shotDir = path.join(import.meta.dirname, '..', 'screenshots');
+const viewports = [{ width: 393, height: 852 }, { width: 1280, height: 800 }] as const;
+
+type Step = (page: Page) => Promise<void>;
+
+const pictures = (page: Page) => page.locator('button[aria-label^="Picture"]');
+const enabledPictures = (page: Page) => page.locator('button[aria-label^="Picture"]:not([disabled])');
+
+async function imageNames(page: Page): Promise<string[]> {
+  return pictures(page).evaluateAll((buttons) => buttons.map((button) =>
+    decodeURIComponent(button.querySelector('img')?.getAttribute('src') ?? '')));
+}
+
+async function start(page: Page): Promise<void> {
+  await page.getByTestId('review-start-disc').click();
+}
+
+/** Touches the right picture of a ¿Cuál? round (the wrong one is "other"). */
+async function answerRight(page: Page): Promise<void> {
+  await enabledPictures(page).first().waitFor();
+  const names = await imageNames(page);
+  const right = names.findIndex((name) => !name.includes('>other<'));
+  await pictures(page).nth(right).click();
+}
+
+async function touchWrong(page: Page): Promise<void> {
+  await enabledPictures(page).first().waitFor();
+  const names = await imageNames(page);
+  await pictures(page).nth(names.findIndex((name) => name.includes('>other<'))).click();
+}
+
+async function next(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Next' }).click();
+}
+
+/** Plays the three scored words that come before the first bonus round. */
+async function toBonus(page: Page, kind: string): Promise<void> {
+  await start(page);
+  for (let round = 0; round < 3; round++) {
+    await answerRight(page);
+    await next(page);
+  }
+  await page.locator(`.rv-round[data-kind="${kind}"]`).waitFor();
+}
+
+const pause = (page: Page) => page.waitForTimeout(250);
+
+interface Case {
+  readonly name: string;
+  readonly state: string;
+  /** How many dashes the bar has; none when it has none. */
+  readonly dashes?: number;
+  readonly steps?: Step;
+}
+
+const cases: readonly Case[] = [
+  { name: 'start', state: 'start', dashes: 6 },
+  { name: 'start-card', state: 'start-card', dashes: 4 },
+  { name: 'cual', state: 'scored', dashes: 6, steps: async (page) => { await start(page); await enabledPictures(page).first().waitFor(); } },
+  { name: 'cual-wrong', state: 'scored', dashes: 6, steps: async (page) => {
+    await start(page);
+    await touchWrong(page);
+    await page.locator('button[aria-label$="touch to correct"]').waitFor();
+  } },
+  { name: 'reveal', state: 'scored', dashes: 6, steps: async (page) => {
+    await start(page);
+    await answerRight(page);
+    await page.getByRole('button', { name: 'Next' }).waitFor();
+  } },
+  { name: 'hear', state: 'hear', dashes: 6, steps: async (page) => {
+    await toBonus(page, 'hear');
+    await page.locator('.rv-tile:not([disabled])').first().waitFor();
+  } },
+  { name: 'meaning', state: 'meaning', dashes: 4, steps: async (page) => {
+    await start(page);
+    await page.locator('[data-testid="meaning-prompt"]').waitFor();
+    await page.locator('.rv-tile:not([disabled])').first().waitFor();
+  } },
+  { name: 'build', state: 'build', dashes: 6, steps: async (page) => {
+    await toBonus(page, 'build');
+    await page.locator('.rv-bank .rv-tile:not([disabled])').first().waitFor();
+    await page.locator('.rv-bank .rv-tile:not([disabled])').first().click();
+    await pause(page);
+  } },
+  { name: 'match', state: 'match', dashes: 6, steps: async (page) => {
+    await toBonus(page, 'match');
+    await page.locator('.rv-match-row .rv-tile[data-variant="speaker"]:not([disabled])').first().waitFor();
+    await page.locator('.rv-match-row .rv-tile[data-variant="speaker"]').first().click();
+    await pause(page);
+  } },
+  { name: 'where', state: 'where', dashes: 6, steps: async (page) => {
+    await toBonus(page, 'where');
+    await enabledPictures(page).first().waitFor();
+  } },
+  { name: 'say', state: 'say', dashes: 6, steps: async (page) => {
+    await toBonus(page, 'say');
+    await page.getByTestId('review-skip-speaking').waitFor();
+  } },
+  { name: 'end', state: 'end', dashes: 1, steps: async (page) => {
+    await start(page);
+    await answerRight(page);
+    await next(page);
+    await page.getByTestId('review-end-action').waitFor();
+    await pause(page);
+  } },
+  { name: 'empty', state: 'empty' },
+  { name: 'empty-back', state: 'empty-back' },
+  { name: 'unavailable', state: 'unavailable' },
+];
+
+suite('the review screen in headless Chrome', () => {
+  let dir = '';
+  let server: Server | undefined;
+  let port = 0;
+  let browser: Browser | undefined;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(path.join(tmpdir(), 'review-probe-'));
+    const served = await serveSite(await buildProbe(dir));
+    server = served.server;
+    port = served.port;
+    browser = await chromium.launch({ executablePath: chrome ?? '', args: onCi ? ['--no-sandbox'] : [] });
+    if (shots) mkdirSync(shotDir, { recursive: true });
+  }, 180_000);
+
+  afterAll(async () => {
+    await browser?.close();
+    await new Promise<void>((done) => {
+      if (server) server.close(() => { done(); });
+      else done();
+    });
+    if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  }, 60_000);
+
+  for (const viewport of viewports) {
+    describe(`${String(viewport.width)} by ${String(viewport.height)}`, () => {
+      it('keeps the slot that holds Next in the same place when a round is answered', async () => {
+        if (!browser) throw new Error('no browser');
+        const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
+        try {
+          const page = await context.newPage();
+          await page.goto(`http://127.0.0.1:${String(port)}/?state=scored`);
+          await start(page);
+          await enabledPictures(page).first().waitFor();
+          const slot = page.getByTestId('next-slot');
+          const before = await slot.boundingBox();
+          await answerRight(page);
+          await page.getByRole('button', { name: 'Next' }).waitFor();
+          const after = await slot.boundingBox();
+          expect(before).not.toBeNull();
+          expect(after?.y).toBe(before?.y);
+          expect(after?.height).toBe(before?.height);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
+      for (const { name, state, dashes, steps } of cases) {
+        it(`${name}: fits, keeps its bottom area on screen, and has no self-report control`, async () => {
+          if (!browser) throw new Error('no browser');
+          const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
+          try {
+            const page = await context.newPage();
+            const errors: string[] = [];
+            page.on('pageerror', (error) => { errors.push(error.message); });
+            await page.goto(`http://127.0.0.1:${String(port)}/?state=${state}`);
+            await page.locator('html[data-ready="true"]').waitFor();
+            await page.evaluate(() => document.fonts.ready);
+            await steps?.(page);
+            await page.evaluate(() => document.fonts.ready);
+            await pause(page);
+
+            expect(errors).toEqual([]);
+            const found = await page.evaluate(() => {
+              const box = (element: Element) => { const { x, y, right, bottom } = element.getBoundingClientRect(); return { x, y, right, bottom }; };
+              return {
+                scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth, innerHeight: window.innerHeight,
+                bodyWidth: document.body.scrollWidth,
+                foot: [...document.querySelectorAll('.rv-foot button')].map(box),
+                dashes: document.querySelectorAll('.rv-dashes li').length,
+                text: document.body.innerText,
+              };
+            });
+            expect(found.scrollWidth).toBeLessThanOrEqual(found.innerWidth);
+            expect(found.bodyWidth).toBeLessThanOrEqual(found.innerWidth);
+            for (const button of found.foot) {
+              expect(button.x).toBeGreaterThanOrEqual(0);
+              expect(button.y).toBeGreaterThanOrEqual(0);
+              expect(button.right).toBeLessThanOrEqual(found.innerWidth);
+              expect(button.bottom).toBeLessThanOrEqual(found.innerHeight);
+            }
+            expect(found.dashes).toBe(dashes ?? 0);
+            expect(found.text).not.toMatch(/I said it|I knew|swipe/i);
+            if (shots) await page.screenshot({ path: path.join(shotDir, `${name}_${String(viewport.width)}x${String(viewport.height)}.png`) });
+          } finally {
+            await context.close();
+          }
+        }, 60_000);
+      }
+    });
+  }
+});

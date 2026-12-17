@@ -1,0 +1,42 @@
+.rv-say { display: grid; justify-items: center; gap: 0; }
+.rv-say > .rv-say-card { margin-block-end: 24px; }
+.rv-say-card { display: grid; justify-items: center; gap: 12px; padding: 16px; text-align: center; }
+.rv-say-card p { margin: 0; }
+.rv-say-card[data-hidden] { visibility: hidden; }
+
+.rv-say-word {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.rv-say-label { color: var(--noche-lesson-label); }
+
+.rv-say-pill {
+  padding: 4px 12px;
+  border: 1.5px solid var(--noche-listening);
+  border-radius: var(--noche-size-chip-radius);
+  background: var(--noche-lit-sentence);
+}
+
+.rv-say .noche-mic { margin-block-end: 8px; }
+
+.rv-say-status, .rv-say-heard {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  inline-size: 100%;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+
+.rv-say-status { block-size: 24px; color: var(--noche-lesson-label); }
+.rv-say-heard { block-size: 28px; color: var(--noche-text); }
+.rv-say-heard[data-right] { color: var(--noche-right); }

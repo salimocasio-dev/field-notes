@@ -1,0 +1,4 @@
+.rv-match { display: grid; gap: 12px; }
+.rv-match-row { display: flex; align-items: stretch; gap: 16px; }
+.rv-match-row > .rv-tile[data-variant="word"] { flex: 1; }
+.rv-match-row > .rv-tile[data-variant="speaker"] { flex: none; inline-size: 88px; }

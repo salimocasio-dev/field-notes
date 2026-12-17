@@ -1,0 +1,111 @@
+/* The lesson frame: a bar, the content that scrolls, the bottom area. It fills the screen. */
+.noche-screen.review-screen {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  block-size: 100dvh;
+  min-block-size: 0;
+  overflow: hidden;
+  background: var(--noche-lesson-ground);
+  color: var(--noche-text);
+}
+
+.rv-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-sizing: border-box;
+  block-size: 56px;
+  padding-inline: 8px;
+}
+
+.rv-bar-slot { position: relative; flex: none; inline-size: 48px; block-size: 48px; }
+.rv-bar-middle { flex: 1; min-inline-size: 0; }
+.rv-sound[data-muted] .noche-icon-button { color: var(--noche-lesson-label); }
+.rv-slash { position: absolute; inset: 12px; color: var(--noche-lesson-label); pointer-events: none; }
+
+.rv-body {
+  flex: 1 1 0;
+  min-block-size: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 8px 16px 16px;
+}
+
+.rv-foot {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  box-sizing: border-box;
+  padding: 0 16px calc(24px + env(safe-area-inset-bottom, 0px));
+}
+
+.rv-foot > * { inline-size: 100%; max-inline-size: 480px; }
+.rv-foot > .rv-disc { inline-size: 72px; margin-block-end: 16px; }
+
+.rv-disc {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  block-size: var(--noche-size-play-bar);
+  border: 0;
+  border-radius: var(--noche-size-play-bar-radius);
+  background: var(--noche-next);
+  color: var(--noche-on-accent);
+  cursor: pointer;
+}
+
+/* The dashes: one for each word, 8 high, 4 apart. */
+.rv-dashes {
+  display: flex;
+  gap: 4px;
+  max-inline-size: 480px;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.rv-dashes[data-dense] { gap: 1px; }
+
+.rv-dash {
+  position: relative;
+  flex: 1;
+  box-sizing: border-box;
+  block-size: 8px;
+  border-radius: 4px;
+  background: var(--noche-lesson-line);
+}
+
+.rv-dashes[data-dense] .rv-dash { border-radius: 1.5px; }
+.rv-dash[data-mark="skipped"] { background: var(--noche-lesson-border); }
+.rv-dash[data-mark="wrong"] { background: var(--noche-lesson-ground); border: 1.5px solid var(--noche-text); }
+.rv-dash[data-mark="right"] { background: var(--noche-lesson-line); }
+.rv-dash[data-current] { box-shadow: 0 0 0 1.5px var(--noche-listening); }
+.rv-dashes[data-dense] .rv-dash[data-current] { box-shadow: 0 0 0 1px var(--noche-listening); }
+
+.rv-dash-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 100%;
+  border-radius: inherit;
+  background: var(--noche-right);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rv-dash-fill { animation: rv-dash-fill var(--noche-motion-quick) var(--noche-ease-enter) 300ms both; }
+
+  @keyframes rv-dash-fill {
+    from { inline-size: 0; }
+    to { inline-size: 100%; }
+  }
+}
+
+@media (min-width: 900px) {
+  .rv-foot > * { max-inline-size: 760px; }
+  .rv-foot > .rv-disc { max-inline-size: 72px; }
+}

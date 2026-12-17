@@ -1,0 +1,100 @@
+.rv-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-inline-size: 56px;
+  min-block-size: 56px;
+  max-inline-size: 100%;
+  padding: 12px 16px;
+  border: 1.5px solid var(--noche-lesson-border);
+  border-radius: var(--noche-size-tile-radius);
+  background: var(--noche-lesson-panel);
+  color: var(--noche-text);
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.rv-tile:disabled { cursor: default; opacity: 1; }
+.rv-tile:not(:disabled):active { background: var(--noche-lit-sentence); }
+.rv-tile[data-room] { padding-inline: 40px; }
+
+/* The ring of a right, wrong or selected tile: 3 px, inside the edge. */
+.rv-tile::after {
+  content: "";
+  position: absolute;
+  inset: -1.5px;
+  border-radius: inherit;
+  border: 0 solid transparent;
+  pointer-events: none;
+}
+
+.rv-tile[data-mark="right"]::after,
+.rv-tile[data-mark="placed"]::after { border: 3px solid var(--noche-right); }
+.rv-tile[data-mark="wrong"]::after,
+.rv-tile[data-mark="selected"]::after { border: 3px solid var(--noche-text); }
+.rv-tile[data-mark="dim"] { opacity: 0.4; }
+.rv-tile[data-mark="dim"]:disabled { opacity: 0.4; }
+
+/* A used word leaves an empty outline: same size, nothing to touch. */
+.rv-tile[data-mark="empty"] {
+  border-color: color-mix(in srgb, var(--noche-lesson-line) 60%, transparent);
+  background: none;
+}
+
+.rv-tile[data-mark="empty"] > * { visibility: hidden; }
+.rv-tile-label { display: grid; place-items: center; color: var(--noche-text); }
+
+.rv-tile-badge, .rv-tile-number, .rv-tile-sign { position: absolute; z-index: 1; display: grid; }
+.rv-tile-badge { inset-inline-end: -6px; inset-block-start: -10px; }
+.rv-tile-number { inset-inline-end: -4px; inset-block-start: -8px; }
+.rv-tile-number[data-with-badge] { inset-inline-end: 28px; inset-block-start: -7px; }
+.rv-tile-sign { inset-inline-end: 6px; inset-block: 0; align-content: center; }
+
+/* A picture: radius 24, 1.5 px border, a frame ring drawn inside it. */
+.rv-tile[data-variant="picture"] {
+  display: block;
+  padding: 0;
+  inline-size: var(--pw, 100%);
+  border-radius: var(--noche-size-card-radius);
+  overflow: hidden;
+  aspect-ratio: 1;
+}
+
+.rv-tile[data-variant="picture"][data-shape="where"] { aspect-ratio: 196 / 216; }
+.rv-tile[data-variant="picture"]::after { inset: 0; }
+.rv-tile[data-variant="picture"] img { display: block; inline-size: 100%; block-size: 100%; object-fit: contain; }
+.rv-tile[data-variant="picture"] .rv-tile-badge { inset-inline-end: 8px; inset-block-start: 8px; }
+.rv-tile[data-variant="picture"] .rv-tile-sign { inset-inline-end: 12px; inset-block: auto 12px; }
+
+/* The speaker tile of Parejas: 88 wide. */
+.rv-tile[data-variant="speaker"] { min-inline-size: 88px; }
+.rv-tile[data-variant="speaker"] .rv-tile-label { color: var(--noche-lesson-label); }
+.rv-tile[data-variant="speaker"][data-playing] .rv-tile-label { color: var(--noche-text); }
+
+.rv-tilebox { position: relative; }
+.rv-tilebox > .rv-tile { inline-size: 100%; }
+
+/* The speaker inside the tile, at its end: a 40 px disc in a 48 px target. */
+.rv-tile-speaker {
+  position: absolute;
+  inset-inline-end: 2px;
+  inset-block: 0;
+  margin-block: auto;
+  inline-size: 48px;
+  block-size: 48px;
+  border-radius: 50%;
+  color: var(--noche-lesson-label);
+  z-index: 2;
+}
+
+.rv-tile-speaker > span {
+  display: grid;
+  place-items: center;
+  inline-size: 40px;
+  block-size: 40px;
+  border-radius: 50%;
+}
+
+.rv-tile-speaker:not(:disabled):active > span { background: var(--noche-lit-sentence); }

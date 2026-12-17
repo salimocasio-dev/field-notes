@@ -1,0 +1,127 @@
+.rv-sr {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* You added this: padding 10 by 4, the tab label type, a 1 px blue outline. */
+.rv-added {
+  display: inline-block;
+  box-sizing: border-box;
+  padding: 4px 10px;
+  border: 1px solid var(--noche-listening);
+  border-radius: var(--noche-size-chip-radius);
+  color: var(--noche-listening);
+  text-align: center;
+}
+
+.rv-badge {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--noche-text);
+}
+
+.rv-badge[data-kind="right"] { background: var(--noche-right); color: var(--noche-on-accent); }
+.rv-badge[data-kind="wrong"] { background: var(--noche-lesson-panel); color: var(--noche-text); }
+
+.rv-number {
+  display: grid;
+  place-items: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: 50%;
+  background: var(--noche-text);
+  color: var(--noche-lesson-ground);
+  letter-spacing: 0;
+}
+
+.rv-sign {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: 50%;
+  background: var(--noche-right);
+  color: var(--noche-on-accent);
+  box-shadow: 0 0 0 2px var(--noche-text);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rv-sign { animation: rv-bounce 700ms var(--noche-ease-travel) infinite alternate; }
+
+  @keyframes rv-bounce {
+    from { transform: translateY(0); }
+    to { transform: translateY(-5px); }
+  }
+}
+
+/* The streak chip: 132 px are always kept for it. */
+.rv-streak {
+  display: flex;
+  justify-content: flex-end;
+  inline-size: 132px;
+  block-size: 32px;
+}
+
+.rv-streak-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  max-inline-size: 100%;
+  block-size: 32px;
+  padding-inline: 12px;
+  border: 1px solid var(--noche-lesson-border);
+  border-radius: var(--noche-size-chip-radius);
+  background: var(--noche-lesson-panel);
+  color: var(--noche-text);
+  white-space: nowrap;
+}
+
+.rv-streak-chip .noche-icon { color: var(--noche-right); flex: none; }
+
+/* The stage bar: 96 by 8, radius 4. */
+.rv-stage {
+  display: block;
+  inline-size: 96px;
+  block-size: 8px;
+  border-radius: 4px;
+  background: var(--noche-line);
+  overflow: hidden;
+}
+
+.rv-stage-fill {
+  display: block;
+  block-size: 100%;
+  inline-size: calc(var(--to) * 100%);
+  border-radius: 4px;
+  background: var(--noche-text);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rv-stage-fill[data-grows] { animation: rv-grow var(--noche-motion-settle) var(--noche-ease-enter) both; animation-delay: var(--rv-stage-delay, 0ms); }
+
+  @keyframes rv-grow {
+    from { inline-size: calc(var(--from) * 100%); }
+    to { inline-size: calc(var(--to) * 100%); }
+  }
+}
+
+/* A panel card: the lesson panel, radius 24, a 1.5 px border. */
+.rv-card {
+  box-sizing: border-box;
+  inline-size: 100%;
+  border: 1.5px solid var(--noche-lesson-border);
+  border-radius: var(--noche-size-card-radius);
+  background: var(--noche-lesson-panel);
+}

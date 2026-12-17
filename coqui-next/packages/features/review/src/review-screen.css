@@ -1,0 +1,11 @@
+/* The slot Next and "Can't speak now" share: always 56 high, so nothing above it moves when one shows. */
+.rv-next-slot {
+  display: grid;
+  justify-items: center;
+  align-items: center;
+  block-size: var(--noche-size-primary);
+}
+
+.rv-next-slot > [data-testid="review-next-button"] { inline-size: 100%; }
+.rv-centered { flex: 1; display: grid; place-items: center; padding: 24px; text-align: center; }
+.rv-centered p { margin: 0; color: var(--noche-text); }
