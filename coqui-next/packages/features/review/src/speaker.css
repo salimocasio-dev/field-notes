@@ -1,0 +1,85 @@
+.rv-speaker-row {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  block-size: var(--noche-size-disc);
+}
+
+.rv-speaker-box {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: var(--noche-size-disc);
+  block-size: var(--noche-size-disc);
+}
+
+.rv-speaker {
+  box-sizing: border-box;
+  inline-size: var(--noche-size-disc);
+  block-size: var(--noche-size-disc);
+  border-radius: 50%;
+  border: 1.5px solid var(--noche-lesson-border);
+  background: var(--noche-lesson-panel);
+  color: var(--noche-text);
+}
+
+.rv-speaker[data-playing] { border-color: var(--noche-listening); color: var(--noche-listening); }
+.rv-speaker:disabled { opacity: 1; }
+.rv-speaker:not(:disabled):active { background: var(--noche-lit-sentence); }
+
+.rv-replay { display: grid; place-items: center; }
+
+/* The ring is the listening pulse, 10 px past the disc: still at the half way point when motion is reduced. */
+.rv-pulse {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 3px solid var(--noche-listening);
+  opacity: 0.45;
+  transform: scale(1.156);
+  pointer-events: none;
+}
+
+.rv-level {
+  position: absolute;
+  inset-inline-start: calc(50% + 44px);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  block-size: 24px;
+  opacity: 0;
+}
+
+.rv-level[data-playing] { opacity: 1; }
+
+.rv-level span {
+  inline-size: 4px;
+  block-size: 14px;
+  border-radius: 2px;
+  background: var(--noche-other);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rv-pulse { animation: rv-pulse 900ms linear infinite; }
+  .rv-replay[data-turned] { animation: rv-spin var(--noche-motion-settle) var(--noche-ease-enter); }
+  .rv-level { transition: opacity var(--noche-motion-quick) var(--noche-ease-enter); }
+  .rv-level[data-playing] span { animation: rv-level 900ms ease-in-out infinite alternate; }
+  .rv-level span:nth-child(2) { animation-delay: -300ms; }
+  .rv-level span:nth-child(3) { animation-delay: -600ms; }
+
+  @keyframes rv-pulse {
+    from { transform: scale(1); opacity: 0.9; }
+    to { transform: scale(1.3125); opacity: 0; }
+  }
+
+  @keyframes rv-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(-360deg); }
+  }
+
+  @keyframes rv-level {
+    from { block-size: 4px; }
+    to { block-size: 24px; }
+  }
+}

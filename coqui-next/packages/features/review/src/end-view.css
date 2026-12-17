@@ -1,0 +1,51 @@
+/* The end: the list scrolls above the pinned button, with a 16 px fade at both ends. */
+.rv-body.rv-end-body {
+  padding-block: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--noche-lesson-border) transparent;
+  mask-image: linear-gradient(to bottom, transparent, var(--noche-text) 16px, var(--noche-text) calc(100% - 16px), transparent);
+}
+
+.rv-end { padding-block: 16px 24px; }
+.rv-end h1, .rv-end h2 { margin: 0; color: var(--noche-text); }
+.rv-end p { margin: 0; color: var(--noche-label); }
+.rv-end .rv-end-summary { margin-block-start: 8px; }
+.rv-end section { margin-block-start: 24px; }
+.rv-end section > div > p { margin-block-start: 4px; }
+.rv-end section > div { margin-block-end: 8px; }
+.rv-end ul { margin: 0; padding: 0; list-style: none; }
+.rv-end-row { display: grid; justify-items: stretch; gap: 6px; padding-block-end: 8px; }
+
+.rv-end-press {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 56px;
+  padding: 8px 12px;
+  border-radius: var(--noche-size-tile-radius);
+  color: var(--noche-text);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.rv-end-press:not(:disabled):active { background: var(--noche-lesson-panel); }
+.rv-end-text { flex: 1; display: grid; justify-items: start; gap: 2px; }
+.rv-end-text > .rv-end-meta { margin-block-start: 2px; }
+.rv-end-sub { color: var(--noche-label); }
+.rv-end-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.rv-end-speaker { color: var(--noche-lesson-label); display: grid; }
+.rv-end-row > .rv-stage { inline-size: 100%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .rv-rise {
+    animation: rv-rise var(--noche-motion-move) var(--noche-ease-enter) both;
+    animation-delay: var(--rv-delay, 0ms);
+  }
+
+  @keyframes rv-rise {
+    from { opacity: 0; transform: translateY(var(--noche-motion-row)); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
