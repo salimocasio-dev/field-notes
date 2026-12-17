@@ -9,7 +9,8 @@ import {
   type TownSave,
   type TownSnapshot,
 } from '@coqui/contracts';
-import { TownWorldEngine } from '@coqui/world';
+import { getTownScene, worldPointToLayout } from '@coqui/town-scenes';
+import { HOUSE_DRAWS, TownWorldEngine } from '@coqui/world';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -1011,5 +1012,136 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     expect(
       wasFamilyHouseSpeechAccepted(pack, 'q1MeetAbuela', w2Before, wrapped.exportSave()),
     ).toBe(false);
+  });
+
+  it('walks multi-hop Family House room switcher paths (q12GoPatio front -> patio) through door inputs so q12Draw and q12MeetSofia advance on native and wrapped engines', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const makeQ12Save = () =>
+      makeKidTownSave({
+        currentBuildingId: 'family_house',
+        currentRoomId: 'family_house_front',
+        worldFlags: {
+          characterCreated: true,
+          lifeStage: 'a1_kid',
+          movedOut: false,
+          a1Stage: 'a1_1',
+          'quest.family_house': {
+            questNumber: 12,
+            heldItemId: 'item_water',
+            scriptState: {
+              scriptVersion: 4,
+              step: 'q12GoPatio',
+              heldItemId: 'item_water',
+              headlessPhase: 'task',
+              headlessBeats: [],
+            },
+          },
+        },
+      });
+
+    // 1. Native TownWorldEngine with Family House enabled
+    const nativeSave = makeQ12Save();
+    const nativeEnv = createTownTestEnv({
+      pack,
+      initialSave: nativeSave,
+      withFamilyHouse: true,
+    });
+    const first = renderWithCoqui(
+      nativeEnv.services,
+      <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /House map/i }));
+    const patioBtnNative = await screen.findByRole('listitem', { name: /Patio/i });
+    fireEvent.click(patioBtnNative);
+    await waitFor(() => {
+      expect(nativeEnv.townEngine.state.currentRoomId).toBe('family_house_patio');
+      expect(nativeEnv.townEngine.familyHouse?.step).toBe('q12MeetSofia');
+    });
+    const nativeScript = readHouseScript(nativeEnv.townEngine);
+    expect(HOUSE_DRAWS).toContain(nativeScript['q12Draw']);
+    first.unmount();
+
+    // 2. WrappedAppTownEngine (LocalFamilyHouseRunner fallback)
+    const wrappedSave = makeQ12Save();
+    const wrappedEnv = createTownTestEnv({ pack, initialSave: wrappedSave });
+    const wrapped = new WrappedAppTownEngine(wrappedEnv.townEngine, wrappedSave);
+    renderWithCoqui(
+      { ...wrappedEnv.services, townEngine: wrapped },
+      <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /House map/i }));
+    const patioBtnWrapped = await screen.findByRole('listitem', { name: /Patio/i });
+    fireEvent.click(patioBtnWrapped);
+    await waitFor(() => {
+      expect(wrapped.state.currentRoomId).toBe('family_house_patio');
+      expect(readHouseScript(wrapped)['step']).toBe('q12MeetSofia');
+    });
+    expect(HOUSE_DRAWS).toContain(readHouseScript(wrapped)['q12Draw']);
+  });
+
+  it('gives synthetic Family House props renderable 3D positions, walks direct 3D doorway taps to authored walkTo approach points, and hides Review when only a non-Town word is due', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const kidSave = makeKidTownSave({
+      currentBuildingId: 'family_house',
+      currentRoomId: 'family_house_front',
+    });
+    const env = createTownTestEnv({
+      pack,
+      initialSave: kidSave,
+      withFamilyHouse: true,
+      seedProgress: (progress) => {
+        // Non-Town word due in shared progress store — NOT an unlocked A1 Town item.
+        progress.markMet('sereno');
+        progress.answer('sereno', 'ear', { ok: true });
+      },
+    });
+    env.host.clock.advance(2 * 86_400_000);
+    expect(env.progressStore.due('ear', env.host.clock.nowMs())).toContain('sereno');
+
+    renderWithCoqui(env.services, <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />);
+
+    // 1. Non-Town due word must NOT surface a dead Review button on native A1 engine
+    expect(
+      screen.queryByRole('button', { name: TOWN_WORDING.a1DueReviewSemantic() }),
+    ).not.toBeInTheDocument();
+
+    // 2. Synthetic Family House targets in family_house_front all have finite renderable positions
+    const stage = env.host.townStageFactory.creations[0]?.stage;
+    expect(stage).toBeDefined();
+    for (const syntheticId of [
+      'porch_side_table',
+      'plant_big_planter',
+      'plant_small_pot_1',
+      'plant_small_pot_2',
+    ]) {
+      const item = stage?.snapshot.items.find((entry) => entry.id === syntheticId);
+      expect(item, `expected ${syntheticId} in stage snapshot`).toBeDefined();
+      expect(item?.position).not.toBeNull();
+      expect(Number.isFinite(item?.position?.x)).toBe(true);
+      expect(Number.isFinite(item?.position?.y)).toBe(true);
+    }
+
+    // 3. Direct 3D doorway tap walks to the authored doorway.walkTo approach point (not the raw raycast point)
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const frontScene = getTownScene('family_house_front');
+    const doorToLiving = frontScene?.doorways.find((d) => d.id === 'door_to_living');
+    expect(frontScene).not.toBeNull();
+    expect(doorToLiving).toBeDefined();
+    if (frontScene !== null && doorToLiving !== undefined) {
+      const expectedWalkTo = worldPointToLayout(frontScene.floorSpace, doorToLiving.walkTo);
+      act(() => {
+        stage?.emitTap({ kind: 'doorway', id: 'door_to_living' }, { x: 0.99, y: 0.99 });
+      });
+      const walkCmd = [...(stage?.commands ?? [])]
+        .reverse()
+        .find((cmd) => cmd.type === 'walkTo');
+      expect(walkCmd).toBeDefined();
+      if (walkCmd?.type === 'walkTo') {
+        expect(walkCmd.to.x).toBeCloseTo(expectedWalkTo.x, 4);
+        expect(walkCmd.to.y).toBeCloseTo(expectedWalkTo.y, 4);
+      }
+    }
   });
 });

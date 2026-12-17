@@ -17,6 +17,46 @@ const FAMILY_HOUSE_FLAG = 'quest.family_house';
 export interface FamilyHouseRoomTarget {
   readonly id: string;
   readonly itemId: string | null;
+  readonly sceneAnchorPropId?: string;
+  readonly spotKey?: string;
+  readonly offsetX?: number;
+}
+
+export interface FamilyHouseDoorHop {
+  readonly doorId: string;
+  readonly nextRoomId: string;
+}
+
+/**
+ * Computes the shortest sequence of Family House doorway hops from `fromRoomId` to `toRoomId`.
+ * Returns an empty list if already in the target room or unreachable inside `family_house`.
+ */
+export function shortestFamilyHouseDoorPath(
+  pack: TownPack,
+  fromRoomId: string,
+  toRoomId: string,
+): readonly FamilyHouseDoorHop[] {
+  if (fromRoomId === toRoomId) return [];
+  const visited = new Set<string>([fromRoomId]);
+  const queue: { readonly roomId: string; readonly path: readonly FamilyHouseDoorHop[] }[] = [
+    { roomId: fromRoomId, path: [] },
+  ];
+  for (const node of queue) {
+    const doorways = pack.rooms[node.roomId]?.doorways ?? [];
+    for (const door of doorways) {
+      if (door.targetKind !== 'room' || door.targetRoomId === null) continue;
+      if (pack.rooms[door.targetRoomId]?.buildingId !== 'family_house') continue;
+      if (visited.has(door.targetRoomId)) continue;
+      const nextPath: readonly FamilyHouseDoorHop[] = [
+        ...node.path,
+        { doorId: door.id, nextRoomId: door.targetRoomId },
+      ];
+      if (door.targetRoomId === toRoomId) return nextPath;
+      visited.add(door.targetRoomId);
+      queue.push({ roomId: door.targetRoomId, path: nextPath });
+    }
+  }
+  return [];
 }
 
 export interface ScriptedFamilyHouseNpc {
@@ -114,25 +154,57 @@ export function extraFamilyHouseRoomTargets(
   switch (roomId) {
     case FAMILY_HOUSE_ROOMS.front: {
       const targets: FamilyHouseRoomTarget[] = [
-        { id: 'porch_side_table', itemId: 'item_table' },
-        { id: 'plant_big_planter', itemId: 'adj_big' },
-        { id: 'plant_small_pot_1', itemId: 'adj_small' },
-        { id: 'plant_small_pot_2', itemId: 'adj_small' },
+        { id: 'porch_side_table', itemId: 'item_table', sceneAnchorPropId: 'front_bistro_table' },
+        { id: 'plant_big_planter', itemId: 'adj_big', sceneAnchorPropId: 'decor_porch_plant' },
+        {
+          id: 'plant_small_pot_1',
+          itemId: 'adj_small',
+          sceneAnchorPropId: 'decor_street_planter_l',
+        },
+        {
+          id: 'plant_small_pot_2',
+          itemId: 'adj_small',
+          sceneAnchorPropId: 'decor_street_planter_r',
+        },
       ];
       if (script['porchUmbrella'] === 'on_chair' || familyHouse.step === 'q14CheckVaso') {
-        targets.push({ id: 'porch_umbrella', itemId: null });
+        targets.push({
+          id: 'porch_umbrella',
+          itemId: null,
+          sceneAnchorPropId: 'front_chair_1',
+        });
       }
       return targets;
     }
     case FAMILY_HOUSE_ROOMS.living:
       if (script['livingEmptyGlass'] === 'on_sofa' || familyHouse.step === 'q11NeedMessy') {
-        return [{ id: 'living_empty_glass', itemId: 'item_drinking_glass' }];
+        return [
+          {
+            id: 'living_empty_glass',
+            itemId: 'item_drinking_glass',
+            sceneAnchorPropId: 'living_sofa_prop',
+          },
+        ];
       }
       return [];
     case FAMILY_HOUSE_ROOMS.patio:
-      return [{ id: 'patio_ball_small', itemId: 'adj_small' }];
+      return [
+        {
+          id: 'patio_ball_small',
+          itemId: 'adj_small',
+          sceneAnchorPropId: 'patio_ball_big',
+          offsetX: 0.65,
+        },
+      ];
     case FAMILY_HOUSE_ROOMS.bathroom:
-      return [{ id: 'bathroom_sink', itemId: 'item_soap' }];
+      return [
+        {
+          id: 'bathroom_sink',
+          itemId: 'item_soap',
+          spotKey: 'sink',
+          sceneAnchorPropId: 'bath_vanity_cabinet',
+        },
+      ];
     default:
       return [];
   }

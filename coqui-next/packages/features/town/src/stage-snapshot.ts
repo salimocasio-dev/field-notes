@@ -163,9 +163,26 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       const isHighlighted =
         highlightedItemIds?.has(extra.id) === true ||
         (extra.itemId !== null && highlightedItemIds?.has(extra.itemId) === true);
+      const spot = extra.spotKey !== undefined ? roomSpots?.[extra.spotKey] : undefined;
+      const anchorProp =
+        extra.sceneAnchorPropId !== undefined
+          ? scene.props.find((candidate) => candidate.id === extra.sceneAnchorPropId)
+          : undefined;
+      const basePos =
+        spot !== undefined
+          ? { x: spot.x, y: spot.y }
+          : anchorProp !== undefined
+            ? worldPointToLayout(scene.floorSpace, {
+                x: anchorProp.position.x + (extra.offsetX ?? 0),
+                z: anchorProp.position.z,
+              })
+            : worldPointToLayout(scene.floorSpace, {
+                x: scene.spawn.x + (extra.offsetX ?? 0.5),
+                z: scene.spawn.z,
+              });
       items.push({
         id: extra.id,
-        position: null,
+        position: basePos,
         state: isHidden ? 'hidden' : isHighlighted ? 'highlighted' : 'normal',
       });
     }

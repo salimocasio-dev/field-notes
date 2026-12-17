@@ -39,6 +39,7 @@ import { CaptionAndTurnDock } from './caption-and-turn.tsx';
 import {
   confirmWrongItemOnEngine,
   extraFamilyHouseRoomTargets,
+  hasEligibleA1DueReview,
   LocalFamilyHouseRunner,
   resolveA1ExamHandoff,
   resolveActiveHomeBuildingId,
@@ -50,6 +51,7 @@ import {
   resolveItemPrice,
   resolveShopCatalogIds,
   retrySpeakingOnEngine,
+  shortestFamilyHouseDoorPath,
   supportsNativeFamilyHouse,
   wasFamilyHouseSpeechAccepted,
   worldCapabilitiesOf,
@@ -589,16 +591,26 @@ export function TownRoomScreen({
   const handleSelectRoomFromSwitcher = useCallback(
     (roomId: string) => {
       if (roomId === activeRoomId) return;
-      const directDoor = roomLayout?.doorways.find((d) => d.targetRoomId === roomId);
-      if (directDoor !== undefined && familyHouse !== null) {
-        const handled = dispatchFamilyHouseInput(familyHouse.cue, {
-          kind: 'door',
-          id: directDoor.id,
-        });
-        if (handled) {
-          stageHandleRef.current?.resetPlayerPosition();
-          return;
+      if (familyHouse !== null && familyHouse.step !== 'q15Done' && activeRoomId !== null) {
+        const hops = shortestFamilyHouseDoorPath(pack, activeRoomId, roomId);
+        let movedAny = false;
+        for (const hop of hops) {
+          const liveView =
+            nativeFamilyHouse !== null
+              ? nativeFamilyHouse.familyHouse
+              : localHouseRunner.view(localHouseDeps);
+          if (liveView === null) break;
+          const handled = dispatchFamilyHouseInput(liveView.cue, {
+            kind: 'door',
+            id: hop.doorId,
+          });
+          if (!handled) break;
+          movedAny = true;
         }
+        if (movedAny) {
+          stageHandleRef.current?.resetPlayerPosition();
+        }
+        return;
       }
       engine.dispatch({
         type: 'travelTo',
@@ -612,7 +624,10 @@ export function TownRoomScreen({
       dispatchFamilyHouseInput,
       engine,
       familyHouse,
-      roomLayout?.doorways,
+      localHouseDeps,
+      localHouseRunner,
+      nativeFamilyHouse,
+      pack,
       snapshot.currentBuildingId,
     ],
   );
@@ -773,17 +788,9 @@ export function TownRoomScreen({
   );
 
   const hasA1DueReview = useMemo(() => {
-    if (
-      progressRevision < 0 ||
-      !isA1KidMode ||
-      typeof caps.startA1DuePrompt !== 'function'
-    ) {
-      return false;
-    }
-    const nowMs = clock.nowMs();
-    if (progress.due('ear', nowMs).length > 0) return true;
-    return !snapshot.quietMode && progress.due('mouth', nowMs).length > 0;
-  }, [caps.startA1DuePrompt, clock, isA1KidMode, progress, progressRevision, snapshot.quietMode]);
+    if (progressRevision < 0 || !isA1KidMode) return false;
+    return hasEligibleA1DueReview(engine, pack, progress, snapshot, clock.nowMs());
+  }, [clock, engine, isA1KidMode, pack, progress, progressRevision, snapshot]);
 
   const hasA1ExtraIntro =
     typeof caps.startA1ExtraIntroPrompt === 'function' &&

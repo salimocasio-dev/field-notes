@@ -1,6 +1,8 @@
 import {
   buildingById,
   CEFR_LEVELS,
+  needsSessionRecheck,
+  townItemProgressKey,
   type CefrLevel,
   type CharacterAppearance,
   type ProgressStore,
@@ -15,6 +17,7 @@ import {
 import {
   findCompanionNpc,
   isA1GraduationReady,
+  isItemEligibleForSpeaking,
   shouldTriggerGrowUp,
   TownEconomyConfig,
   WRONG_ITEM_CONFIRM_OPTION_ID,
@@ -35,7 +38,9 @@ export {
   extraFamilyHouseRoomTargets,
   resolveFamilyHouseTargetInput,
   scriptedFamilyHouseNpcs,
+  shortestFamilyHouseDoorPath,
   wasFamilyHouseSpeechAccepted,
+  type FamilyHouseDoorHop,
   type FamilyHouseRoomTarget,
   type ScriptedFamilyHouseNpc,
 } from './family-house-targets.ts';
@@ -239,6 +244,33 @@ export function retrySpeakingOnEngine(engine: TownEngine): TownEvent {
     return engine.dispatch({ type: 'submitListeningPick', itemId: WRONG_ITEM_RETRY_OPTION_ID });
   }
   return { type: 'townNoOpEvent', reason: 'no_wrong_item_confirm' };
+}
+
+/**
+ * Mirrors `TownEncounters.startA1DuePrompt` eligibility: returns true only when the engine exposes
+ * `startA1DuePrompt` AND at least one unlocked A1 Town item needs a session recheck, is due for
+ * ear, or (when not in quiet mode) is due and eligible for mouth.
+ */
+export function hasEligibleA1DueReview(
+  engine: TownEngine,
+  pack: TownPack,
+  progress: ProgressStore,
+  snapshot: TownSnapshot,
+  nowMs: number,
+): boolean {
+  const caps = worldCapabilitiesOf(engine);
+  if (typeof caps.startA1DuePrompt !== 'function') return false;
+  const earDue = new Set(progress.due('ear', nowMs));
+  const mouthDue = snapshot.quietMode ? null : new Set(progress.due('mouth', nowMs));
+  for (const item of Object.values(pack.items)) {
+    if (item.level !== 'a1' || !resolveIsItemUnlocked(engine, pack, snapshot, item.id)) continue;
+    const key = townItemProgressKey(item);
+    if (needsSessionRecheck(progress, key) || earDue.has(key)) return true;
+    if (mouthDue !== null && mouthDue.has(key) && isItemEligibleForSpeaking(progress, item)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function resolveAdultHomeDestination(pack: TownPack): {

@@ -137,8 +137,15 @@ function MountedStage({
           return;
         }
         if (event.target.kind === 'doorway') {
-          walksRef.current.set(requestId, { kind: 'doorway', doorwayId: event.target.id });
-          stage.send({ type: 'walkTo', requestId, actorId: PLAYER_ACTOR_ID, to: event.point });
+          const doorwayId = event.target.id;
+          const scene = snapshot.roomId !== null ? getTownScene(snapshot.roomId) : null;
+          const doorway = scene?.doorways.find((d) => d.id === doorwayId);
+          const approachPoint =
+            scene !== null && doorway !== undefined
+              ? worldPointToLayout(scene.floorSpace, doorway.walkTo)
+              : event.point;
+          walksRef.current.set(requestId, { kind: 'doorway', doorwayId });
+          stage.send({ type: 'walkTo', requestId, actorId: PLAYER_ACTOR_ID, to: approachPoint });
           return;
         }
         stage.send({ type: 'pulse', requestId, target: event.target });
