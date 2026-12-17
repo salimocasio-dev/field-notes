@@ -1,4 +1,4 @@
-/* One round: the column is 480 wide (760 from 900), and the game's own area takes what is left. */
+/* One round: the column is 480 wide. From 900 (of this screen) only the header and a side-by-side picture row are 760. */
 .rv-col {
   flex: 1 0 auto;
   display: flex;
@@ -43,8 +43,9 @@
 
 .rv-lit-underline mark { text-decoration: underline 2px var(--noche-listening); text-underline-offset: 4px; }
 
-@media (min-width: 900px) {
-  .rv-col { max-inline-size: 760px; }
+@container review (min-width: 900px) {
+  .rv-col[data-round] { max-inline-size: 760px; }
+  .rv-round > :not(.rv-instruction):not([data-side]) { inline-size: 100%; max-inline-size: 480px; align-self: center; }
   .rv-instruction { grid-template-columns: 132px minmax(0, 1fr) 132px; }
   .rv-instruction-spacer { display: block; }
   .rv-instruction-text { text-align: center; }

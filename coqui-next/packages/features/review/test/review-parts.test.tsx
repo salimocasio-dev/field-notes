@@ -128,6 +128,26 @@ describe("Can't speak now", () => {
   });
 });
 
+describe('the word speakers of ¿Qué oyes?', () => {
+  const hear = (word: string): ChoiceItem => ({
+    kind: 'hear', word, text: `veo ${word}`, clip: { id: 'sentence' },
+    choices: [{ label: 'gato', speaker: { id: 'c1' } }, { label: 'perro', speaker: { id: 'c2' } }, { label: 'luna', speaker: { id: 'c3' } }], answer: 0,
+  });
+
+  it('are enabled while the round is asked and silent, and disabled once it is answered', async () => {
+    const { services } = rig({ count: 6, override: { selectBonus: (_planner, targets) => (targets[0] ? hear(targets[0].word) : null) } });
+    show(services);
+    fireEvent.click(await screen.findByTestId('review-start-disc'));
+    await playScored(3);
+    const plays = await screen.findAllByRole('button', { name: /^Play (gato|perro|luna)$/ });
+    expect(plays).toHaveLength(3);
+    await waitFor(() => { for (const play of plays) expect(play).toBeEnabled(); });
+    fireEvent.click(screen.getByRole('button', { name: 'gato' }));
+    await screen.findByRole('button', { name: 'Next' });
+    for (const play of screen.getAllByRole('button', { name: /^Play (gato|perro|luna)$/ })) expect(play).toBeDisabled();
+  });
+});
+
 describe('the reveal', () => {
   const choice = (kind: ChoiceItem['kind']): ChoiceItem => ({
     kind, word: 'libro', text: 'Mira libro.', clip: { id: 'a' }, choices: [{ label: 'a' }, { label: 'b' }], answer: 0,

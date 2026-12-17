@@ -77,16 +77,16 @@ function Reveal({ round, language }: { readonly round: ReviewRound; readonly lan
 export function RoundGame({ round, session, language, imageUrl, streak }: RoundGameProps) {
   const { item, phase, playing } = round;
   const [measure, room] = useBox();
-  const wide = useWide();
+  const [place, wide] = useWide();
   const game = { round, session, language, imageUrl, room, wide };
   const fits = item.kind === 'cual' || item.kind === 'where';
   return (
-    <div className="rv-round" data-kind={item.kind}>
+    <div className="rv-round" data-kind={item.kind} ref={place}>
       <Instruction item={item} streak={streak} />
       {item.kind !== 'match' && (
         <RoundSpeaker playing={playing} onReplay={!playing && (phase === 'answering' || phase === 'reveal') ? () => { session.replay(); } : undefined} />
       )}
-      <div className="rv-area" data-fit={fits || undefined} ref={fits ? measure : undefined}>
+      <div className="rv-area" data-fit={fits || undefined} data-side={(fits && wide) || undefined} ref={fits ? measure : undefined}>
         {isChoice(item) && <ChoiceGame {...game} item={item} />}
         {item.kind === 'build' && <BuildGame {...game} item={item} />}
         {item.kind === 'match' && <MatchGame {...game} item={item} />}

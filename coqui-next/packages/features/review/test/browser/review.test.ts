@@ -228,7 +228,7 @@ suite('the review screen in headless Chrome', () => {
             const found = cases.find((item) => item.name === name);
             if (!found) throw new Error(`no case ${name}`);
             await page.goto(`http://127.0.0.1:${String(port)}/?state=${found.state}`);
-            await page.locator('html[data-ready="true"]').waitFor();
+            await page.locator('html[data-ready="true"]').waitFor({ state: 'attached' });
             await page.evaluate(() => document.fonts.ready);
             await found.steps?.(page);
             for (const role of wanted) {
@@ -246,6 +246,67 @@ suite('the review screen in headless Chrome', () => {
         }
       }, 120_000);
 
+      it('keeps the app shell narrow: in the 480 px column nothing goes wide, whatever the window', async () => {
+        if (!browser) throw new Error('no browser');
+        const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
+        try {
+          const page = await context.newPage();
+          await page.goto(`http://127.0.0.1:${String(port)}/?state=scored`);
+          await page.locator('html[data-ready="true"]').waitFor({ state: 'attached' });
+          await start(page);
+          await enabledPictures(page).first().waitFor();
+          const found = await page.evaluate(() => {
+            const width = (selector: string) => document.querySelector(selector)?.getBoundingClientRect().width ?? 0;
+            const tops = [...document.querySelectorAll('button[aria-label^="Picture"]')].map((button) => Math.round(button.getBoundingClientRect().top));
+            return { screen: width('.review-screen'), instruction: width('.rv-instruction'), area: width('.rv-area'), tops };
+          });
+          expect(found.screen).toBeLessThanOrEqual(480);
+          expect(found.instruction).toBeLessThanOrEqual(480);
+          expect(found.area).toBeLessThanOrEqual(480);
+          expect(new Set(found.tops).size).toBe(found.tops.length);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
+      it('shows the whole "Heard:" prefix and gives way in the transcript, with nothing overflowing', async () => {
+        if (!browser) throw new Error('no browser');
+        const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
+        try {
+          const page = await context.newPage();
+          await page.goto(`http://127.0.0.1:${String(port)}/?state=say-long`);
+          await page.locator('html[data-ready="true"]').waitFor({ state: 'attached' });
+          await toBonus(page, 'say');
+          await page.locator('.noche-mic button').first().click();
+          await page.locator('.rv-say-heard .rv-say-text').waitFor();
+          await page.evaluate(() => document.fonts.ready);
+          const found = await page.evaluate(() => {
+            const heard = document.querySelector('.rv-say-heard');
+            const prefix = document.querySelector('.rv-say-prefix');
+            const text = document.querySelector('.rv-say-text');
+            const box = heard?.getBoundingClientRect();
+            const prefixBox = prefix?.getBoundingClientRect();
+            return {
+              prefix: prefix?.textContent ?? '', prefixClipped: prefix ? prefix.scrollWidth > prefix.clientWidth : true,
+              prefixInside: Boolean(box && prefixBox && prefixBox.left >= box.left - 0.5 && prefixBox.right <= box.right + 0.5),
+              textShrinks: text ? text.scrollWidth > text.clientWidth : false,
+              scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth,
+              heardOverflows: heard ? heard.scrollWidth > heard.clientWidth : true,
+            };
+          });
+          expect(found).toMatchObject({ prefix: 'Heard:', prefixClipped: false, prefixInside: true, heardOverflows: false });
+          expect(found.prefix).toBe('Heard:');
+          expect(found.prefixClipped).toBe(false);
+          expect(found.prefixInside).toBe(true);
+          expect(found.heardOverflows).toBe(false);
+          expect(found.scrollWidth).toBeLessThanOrEqual(found.innerWidth);
+          if (viewport.width === 393) expect(found.textShrinks).toBe(true);
+          if (shots) await page.screenshot({ path: path.join(shotDir, `say-long_${String(viewport.width)}x${String(viewport.height)}.png`) });
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
       for (const { name, state, dashes, steps } of cases) {
         it(`${name}: fits, keeps its bottom area on screen, and has no self-report control`, async () => {
           if (!browser) throw new Error('no browser');
@@ -255,7 +316,7 @@ suite('the review screen in headless Chrome', () => {
             const errors: string[] = [];
             page.on('pageerror', (error) => { errors.push(error.message); });
             await page.goto(`http://127.0.0.1:${String(port)}/?state=${state}`);
-            await page.locator('html[data-ready="true"]').waitFor();
+            await page.locator('html[data-ready="true"]').waitFor({ state: 'attached' });
             await page.evaluate(() => document.fonts.ready);
             await steps?.(page);
             await page.evaluate(() => document.fonts.ready);
@@ -290,4 +351,58 @@ suite('the review screen in headless Chrome', () => {
       }
     });
   }
+  describe('a host that gives the screen the whole 1280 by 800 window', () => {
+    const viewport = { width: 1280, height: 800 } as const;
+    for (const state of ['scored', 'start'] as const) {
+      it(`${state}: goes wide, the header at 760, the rest of the column at 480, the pictures side by side`, async () => {
+        if (!browser) throw new Error('no browser');
+        const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
+        try {
+          const page = await context.newPage();
+          const errors: string[] = [];
+          page.on('pageerror', (error) => { errors.push(error.message); });
+          await page.goto(`http://127.0.0.1:${String(port)}/?state=${state}&host=wide`);
+          await page.locator('html[data-ready="true"]').waitFor({ state: 'attached' });
+          await page.evaluate(() => document.fonts.ready);
+          if (state === 'scored') {
+            await start(page);
+            await enabledPictures(page).first().waitFor();
+          }
+          await page.evaluate(() => document.fonts.ready);
+          await pause(page);
+          expect(errors).toEqual([]);
+          const found = await page.evaluate(() => {
+            const width = (selector: string) => document.querySelector(selector)?.getBoundingClientRect().width ?? 0;
+            const pictures = [...document.querySelectorAll('button[aria-label^="Picture"]')].map((button) => {
+              const { top, width: w } = button.getBoundingClientRect();
+              return { top: Math.round(top), width: w };
+            });
+            return {
+              screen: width('.review-screen'), instruction: width('.rv-instruction'), area: width('.rv-area'),
+              reveal: width('.rv-reveal'), text: width('.rv-text'), foot: width('.rv-foot > *'), pictures,
+              scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth,
+            };
+          });
+          expect(found.screen).toBe(1280);
+          expect(found.scrollWidth).toBeLessThanOrEqual(found.innerWidth);
+          if (state === 'scored') {
+            expect(found.instruction).toBeGreaterThan(480);
+            expect(found.instruction).toBeLessThanOrEqual(760);
+            expect(found.area).toBeGreaterThan(480);
+            expect(found.area).toBeLessThanOrEqual(760);
+            expect(found.reveal).toBeLessThanOrEqual(480);
+            expect(found.foot).toBeLessThanOrEqual(480);
+            expect(found.pictures.length).toBeGreaterThanOrEqual(2);
+            expect(new Set(found.pictures.map((picture) => picture.top)).size).toBe(1);
+          } else {
+            expect(found.text).toBeLessThanOrEqual(480);
+            expect(found.foot).toBeLessThanOrEqual(480);
+          }
+          if (shots) await page.screenshot({ path: path.join(shotDir, `${state === 'scored' ? 'cual' : 'start'}_1280x800_wide.png`) });
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+    }
+  });
 });

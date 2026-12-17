@@ -1,4 +1,4 @@
-.rv-say { display: grid; justify-items: center; gap: 0; }
+.rv-say { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 0; }
 .rv-say > .rv-say-card { margin-block-end: 24px; }
 .rv-say-card { display: grid; justify-items: center; gap: 12px; padding: 16px; text-align: center; }
 .rv-say-card p { margin: 0; }
@@ -31,11 +31,14 @@
   box-sizing: border-box;
   inline-size: 100%;
   margin: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
   text-align: center;
 }
+
+.rv-say-status { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* The "Heard:" prefix and the check never shrink: only the transcript gives way, with an ellipsis. */
+.rv-say-heard > .noche-icon, .rv-say-prefix { flex: none; white-space: pre; }
+.rv-say-text { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 .rv-say-status { block-size: 24px; color: var(--noche-lesson-label); }
 .rv-say-heard { block-size: 28px; color: var(--noche-text); }

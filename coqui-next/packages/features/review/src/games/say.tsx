@@ -34,8 +34,11 @@ export function SayGame({ item, language, round, session }: GameProps & { readon
       <p className={`rv-say-status ${typeClass('body')}`} role="status">{status}</p>
       <p className={`rv-say-heard ${typeClass('bodyLarge')}`} data-right={right || undefined} role="status">
         {right && <NocheIcon icon="check" size={20} strokeWidth={3} />}
-        {heard === null ? null : heard === '' ? wording.nothingHeard : (
-          <>{heardLine('')}<CourseText course={course}>{heard}</CourseText></>
+        {heard === null ? null : heard === '' ? <span className="rv-say-text">{wording.nothingHeard}</span> : (
+          <>
+            <span className="rv-say-prefix">{heardLine('').trimEnd()}</span>
+            <CourseText course={course} className="rv-say-text">{heard}</CourseText>
+          </>
         )}
       </p>
     </div>

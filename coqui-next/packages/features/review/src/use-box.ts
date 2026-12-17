@@ -1,4 +1,5 @@
-import { useCallback, useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useState } from 'react';
+import { WIDE_BREAKPOINT } from './layout';
 
 export interface Box {
   readonly width: number;
@@ -23,17 +24,21 @@ export function useBox(): readonly [(element: HTMLElement | null) => void, Box |
   return [useCallback((next: HTMLElement | null) => { setElement(next); }, []), box];
 }
 
-const WIDE_QUERY = '(min-width: 900px)';
-
-function wideMedia(): MediaQueryList | undefined {
-  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(WIDE_QUERY) : undefined;
-}
-
-/** True when the window is 900 px wide or more: pictures go side by side and the column is 760. */
-export function useWide(): boolean {
-  return useSyncExternalStore((onChange) => {
-    const list = wideMedia();
-    list?.addEventListener('change', onChange);
-    return () => { list?.removeEventListener('change', onChange); };
-  }, () => wideMedia()?.matches ?? false, () => false);
+/**
+ * True when the review screen itself (not the window) is 900 px wide or more. Give the returned function
+ * to an element inside the screen: it measures the nearest `.review-screen`.
+ */
+export function useWide(): readonly [(element: HTMLElement | null) => void, boolean] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    const frame = element?.closest('.review-screen');
+    if (!frame || typeof ResizeObserver === 'undefined') return undefined;
+    const read = () => { setWide(frame.getBoundingClientRect().width >= WIDE_BREAKPOINT); };
+    read();
+    const watcher = new ResizeObserver(read);
+    watcher.observe(frame);
+    return () => { watcher.disconnect(); };
+  }, [element]);
+  return [useCallback((next: HTMLElement | null) => { setElement(next); }, []), wide];
 }

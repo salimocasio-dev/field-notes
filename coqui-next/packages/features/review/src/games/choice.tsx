@@ -70,7 +70,9 @@ function Words({ language, ...props }: ChoiceProps) {
       {item.choices.map((choice, index) => {
         const look = lookOf({ language, ...props }, index);
         const speaker = choice.speaker && !look.pointed ? {
-          label: `Play ${choice.label}`, onPress: () => { session.speaker(index); },
+          label: `Play ${choice.label}`,
+          // The session takes a press only while the round is asked and no sound is playing (session.speaker).
+          onPress: props.round.phase === 'answering' && !props.round.playing ? () => { session.speaker(index); } : undefined,
         } : null;
         return (
           <SpeakerTile key={choice.label} speaker={speaker}

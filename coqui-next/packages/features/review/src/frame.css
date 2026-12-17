@@ -8,6 +8,8 @@
   overflow: hidden;
   background: var(--noche-lesson-ground);
   color: var(--noche-text);
+  /* "Wide" is the width of this screen, not of the window: queries below ask this container. */
+  container: review / inline-size;
 }
 
 .rv-bar {
@@ -41,7 +43,8 @@
   justify-items: center;
   gap: 16px;
   box-sizing: border-box;
-  padding: 0 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  /* NocheScreen already pads the bottom safe area. */
+  padding: 0 16px 24px;
 }
 
 .rv-foot > * { inline-size: 100%; max-inline-size: 480px; }
@@ -103,9 +106,4 @@
     from { inline-size: 0; }
     to { inline-size: 100%; }
   }
-}
-
-@media (min-width: 900px) {
-  .rv-foot > * { max-inline-size: 760px; }
-  .rv-foot > .rv-disc { max-inline-size: 72px; }
 }
