@@ -1,0 +1,533 @@
+.coqui-speak-shell {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  max-inline-size: 640px;
+  margin-inline: auto;
+  padding-inline: 16px;
+  padding-block-end: calc(var(--noche-size-above-tab-bar, 104px) + 32px);
+  min-block-size: 100%;
+  gap: 16px;
+}
+
+.coqui-speak-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-block-size: 64px;
+  gap: 12px;
+}
+
+.coqui-speak-title {
+  margin: 0;
+  color: var(--noche-text);
+}
+
+.coqui-minutes-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-block-size: 36px;
+  padding-inline: 12px;
+  border: 1px solid var(--noche-line);
+  border-radius: var(--noche-size-pill-radius, 24px);
+  background: var(--noche-panel);
+  color: var(--noche-text);
+}
+
+.coqui-minutes-pill[data-variant="call"] {
+  border-color: var(--noche-lesson-border);
+  background: var(--noche-lesson-panel);
+}
+
+.coqui-minutes-pill[data-low="true"] {
+  background: var(--noche-call-halo);
+  border-color: var(--noche-bar);
+  color: var(--noche-text);
+}
+
+.coqui-speak-gate {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding-block: 24px;
+  text-align: center;
+}
+
+.coqui-speak-gate__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 64px;
+  block-size: 64px;
+  border: 1px solid var(--noche-line);
+  border-radius: 50%;
+  background: var(--noche-panel);
+  color: var(--noche-label);
+}
+
+.coqui-speak-gate__count {
+  margin: 0;
+  color: var(--noche-text);
+}
+
+.coqui-speak-gate__subtitle {
+  margin: 0;
+  color: var(--noche-label);
+}
+
+.coqui-speak-gate__track {
+  inline-size: 100%;
+  max-inline-size: 280px;
+  block-size: 12px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--noche-line);
+}
+
+.coqui-speak-gate__fill {
+  block-size: 100%;
+  border-radius: 6px;
+  background: var(--noche-text);
+  transition: inline-size var(--noche-motion-move, 220ms) var(--noche-ease-enter, ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coqui-speak-gate__fill {
+    transition: none;
+  }
+}
+
+.coqui-speak-gate__after {
+  margin: 0;
+  color: var(--noche-text);
+}
+
+.coqui-speak-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.coqui-speak-tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.coqui-speak-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  inline-size: 100%;
+  padding: 16px;
+  border: 1px solid var(--noche-line);
+  border-radius: var(--noche-size-card-radius, 24px);
+  background: var(--noche-panel);
+  color: var(--noche-text);
+  text-align: start;
+  gap: 6px;
+}
+
+.coqui-speak-card__label {
+  color: var(--noche-label);
+}
+
+.coqui-speak-card__number {
+  color: var(--noche-text);
+}
+
+.coqui-speak-card__count-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.coqui-speak-card__unit {
+  color: var(--noche-label);
+}
+
+.coqui-speak-word-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-start: 6px;
+}
+
+.coqui-call-word {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  border-radius: var(--noche-size-pill-radius, 24px);
+  background: var(--noche-chip);
+  color: var(--noche-text);
+}
+
+.coqui-call-word[data-lesson="true"] {
+  background: var(--noche-lit-sentence);
+}
+
+.coqui-speak-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin-block-start: auto;
+  gap: 20px;
+}
+
+.coqui-speak-message {
+  margin: 0;
+  color: var(--noche-label);
+  text-align: center;
+}
+
+.coqui-speak-action {
+  inline-size: 100%;
+}
+
+.coqui-diagnostics-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--noche-line);
+  border-radius: var(--noche-size-tile-radius, 16px);
+  background: var(--noche-panel);
+  color: var(--noche-text);
+}
+
+.coqui-diagnostics-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.coqui-diagnostics-card__title {
+  margin: 0;
+  color: var(--noche-text);
+}
+
+.coqui-diagnostics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.coqui-diagnostics-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.coqui-diagnostics-item dt {
+  color: var(--noche-label);
+}
+
+.coqui-diagnostics-item dd {
+  margin: 0;
+  color: var(--noche-text);
+}
+
+.coqui-diagnostics-item dd[data-ok="true"] {
+  color: var(--noche-right);
+}
+
+.coqui-diagnostics-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.coqui-call-screen {
+  background: var(--noche-lesson-ground);
+  color: var(--noche-text);
+}
+
+.coqui-call-shell {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  max-inline-size: 640px;
+  min-block-size: 100%;
+  margin-inline: auto;
+  padding: 8px 16px 32px;
+  gap: 16px;
+}
+
+.coqui-call-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.coqui-call-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--noche-lesson-border);
+  border-radius: 50%;
+  background: var(--noche-lesson-panel);
+  color: var(--noche-text);
+}
+
+.coqui-call-transcript {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 20px;
+  padding: 12px 8px;
+}
+
+.coqui-call-line {
+  margin: 0;
+  color: var(--noche-text);
+  transition: opacity var(--noche-motion-move, 220ms) var(--noche-ease-enter, ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .coqui-call-line {
+    transition: none;
+  }
+}
+
+.coqui-call-line[data-muted="true"] {
+  color: var(--noche-lesson-label);
+}
+
+.coqui-call-heard {
+  margin: 0;
+  color: var(--noche-right);
+}
+
+.coqui-call-note {
+  margin: 0;
+  color: var(--noche-lesson-label);
+}
+
+.coqui-call-picture {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  padding: 8px 14px;
+  border: 1px solid var(--noche-lesson-border);
+  border-radius: var(--noche-size-pill-radius, 24px);
+  background: var(--noche-lesson-panel);
+  color: var(--noche-text);
+}
+
+.coqui-call-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding-block-end: 12px;
+}
+
+.coqui-call-timer {
+  color: var(--noche-lesson-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.coqui-call-help {
+  inline-size: 112px;
+  border-radius: var(--noche-size-pill-radius, 24px);
+}
+
+.coqui-call-help[data-pressed="true"] {
+  background: var(--noche-lesson-panel);
+}
+
+.coqui-call-centered {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 24px 8px;
+  text-align: center;
+}
+
+.coqui-call-summary {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px 8px;
+}
+
+.coqui-call-summary__title {
+  margin: 0;
+  color: var(--noche-text);
+}
+
+.coqui-call-summary__subtitle {
+  margin: 0;
+  color: var(--noche-lesson-label);
+}
+
+.coqui-call-summary__section {
+  margin: 16px 0 0;
+  color: var(--noche-lesson-label);
+}
+
+.coqui-voice-screen {
+  background: var(--noche-lesson-ground);
+  color: var(--noche-text);
+}
+
+.coqui-voice-shell {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  max-inline-size: 480px;
+  min-block-size: 100%;
+  margin-inline: auto;
+  padding: 16px 16px 24px;
+  gap: 16px;
+}
+
+.coqui-voice-topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.coqui-voice-dashes {
+  display: grid;
+  flex: 1 1 auto;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding-block: 8px;
+}
+
+.coqui-voice-dash {
+  block-size: 6px;
+  border-radius: 3px;
+  background: var(--noche-lesson-line);
+}
+
+.coqui-voice-dash[data-state="current"] {
+  background: var(--noche-text);
+}
+
+.coqui-voice-dash[data-state="done"] {
+  background: var(--noche-right);
+}
+
+.coqui-voice-instruction {
+  margin: 0;
+  color: var(--noche-lesson-label);
+  text-align: center;
+}
+
+.coqui-voice-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: center;
+  padding-block: 12px;
+}
+
+.coqui-voice-count {
+  margin: 0;
+  color: var(--noche-lesson-label);
+}
+
+.coqui-voice-line {
+  margin: 0;
+  color: var(--noche-text);
+}
+
+.coqui-voice-hint {
+  margin: 0;
+  color: var(--noche-lesson-label);
+}
+
+.coqui-voice-feedback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-block-size: 28px;
+  margin-block-start: 10px;
+}
+
+.coqui-voice-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.coqui-voice-mark[data-ok="true"] {
+  background: var(--noche-right);
+  color: var(--noche-on-accent);
+}
+
+.coqui-voice-mark[data-ok="false"] {
+  border: 2px solid var(--noche-lesson-border);
+  color: var(--noche-lesson-label);
+}
+
+.coqui-voice-heard {
+  color: var(--noche-text);
+}
+
+.coqui-voice-heard[data-ok="true"] {
+  color: var(--noche-right);
+}
+
+.coqui-voice-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.coqui-voice-status {
+  min-block-size: 18px;
+  color: var(--noche-lesson-label);
+}
+
+.coqui-voice-end-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.coqui-voice-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding-block: 12px;
+  border-top: 1px solid var(--noche-lesson-line);
+}
+
+.coqui-voice-row__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-inline-size: 0;
+}
+
+.coqui-voice-row__alts {
+  color: var(--noche-lesson-label);
+}
