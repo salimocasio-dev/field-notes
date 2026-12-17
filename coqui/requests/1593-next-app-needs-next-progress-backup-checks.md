@@ -27,6 +27,8 @@ not check what Flutter does at start with a word that has no `ear`.
    newest record over the stored one, or fail the export.
 4. A language or shared record of broken JSON opens empty, and the next flush writes over it.
    `@coqui/progress` should keep the raw text aside first, as the Town does.
+5. `AppProgressBackup.makeFile` reads keys and books outside the restore lock; it should take them
+   from a snapshot given to it.
 
 Flutter's `makeFile` in `coqui/app/lib/src/progress_backup.dart` has the same shape as point 3: it
 flushes, then reads the storage. I have read it; I have not run it.

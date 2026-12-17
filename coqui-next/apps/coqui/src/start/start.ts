@@ -221,10 +221,11 @@ async function assemble(
   const credentials = host.createCredentials();
   const backupSaver = host.createBackupSaver();
   const storage = await host.openStorage();
+  const journal = host.createRestoreJournal();
   const progressStorage = new ProgressStorage({
     storage,
     books,
-    journal: host.createRestoreJournal(),
+    journal,
     isNativeHost: () => !host.appInfo.isWeb,
     ...(backupSaver.staging === undefined ? {} : { backupStaging: backupSaver.staging }),
   });
@@ -330,8 +331,11 @@ async function assemble(
     build: host.appInfo.build,
     clock: host.clock,
     flush,
+    snapshot: () => progressStorage.snapshot(),
+    journal,
     unsaved: {
-      records: () => gate.unsaved(),
+      records: () => gate.newest(),
+      overtaken: (key) => gate.overtaken(key),
       // Nothing is saved before the character exists, and a run that is over has nothing newer.
       town: () =>
         gate.retired || !engine.characterCreated || !engine.saveFailed.get()

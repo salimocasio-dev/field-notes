@@ -1,14 +1,16 @@
 import {
   BackupFileError,
   type BackupSummary,
+  type BookFileStore,
   type Clock,
   type DeletableKeyValueStore,
   type KeyValueStore,
+  type ListableBookFileStore,
   type ListableKeyValueStore,
-  listKeys,
   type ProgressBackup,
   SHARED_PROGRESS_KEY,
 } from '@coqui/contracts';
+import type { RestoreJournal, StorageSnapshot } from '@coqui/platform';
 import { AppProgressBackup, type AppProgressBackupOptions, PalabrasStore } from '@coqui/progress';
 
 import { openableTownSave, TOWN_SAVE_KEY, TOWN_UNREADABLE_SAVE_KEY } from './town-engine.ts';
@@ -28,16 +30,29 @@ const leavesOutEmpty = (key: string): boolean =>
 
 /** What a run holds that the device did not take, for a file to carry. */
 export interface UnsavedProgress {
-  /** Per storage key, the newest text this run asked for and the storage is not known to hold. */
+  /**
+   * Per storage key, the newest text this run asked for and the storage is not known to hold.
+   * A key another tab has changed since is left out: what that tab saved wins.
+   */
   readonly records: () => ReadonlyMap<string, string | null>;
   /** The active Town's key and the engine's own record, when its last save failed. */
   readonly town: () => { readonly key: string; readonly text: string } | null;
+  /** Whether another tab has changed `key` since this run last knew it. Changes nothing. */
+  readonly overtaken: (key: string) => boolean;
 }
 
-const NOTHING_UNSAVED: UnsavedProgress = { records: () => new Map(), town: () => null };
+const NOTHING_UNSAVED: UnsavedProgress = {
+  records: () => new Map(),
+  town: () => null,
+  overtaken: () => false,
+};
 
 export interface GuardedProgressBackupOptions extends AppProgressBackupOptions {
   readonly unsaved?: UnsavedProgress;
+  /** Keys and books together, under the lock a restore holds: `ProgressStorage.snapshot`. */
+  readonly snapshot: () => Promise<StorageSnapshot>;
+  /** The journal `ProgressStorage` writes a restore to. */
+  readonly journal: Pick<RestoreJournal, 'read'>;
 }
 
 /** Whether every word of a language's record can be read, as a start and the word lists do. */
@@ -66,17 +81,20 @@ function keepAside(values: Map<string, string>, base: string, text: string): voi
 }
 
 /** What goes into a file: a Town save the app cannot open goes beside its key, not under it. */
-function exportValues(stored: KeyValueStore, unsaved: UnsavedProgress): Map<string, string> {
+function exportValues(
+  stored: Readonly<Record<string, string>>,
+  unsaved: UnsavedProgress,
+): Map<string, string> {
   const values = new Map<string, string>();
-  for (const key of listKeys(stored)) {
-    const value = stored.read(key);
+  for (const [key, value] of Object.entries(stored)) {
     // Any other empty key is a marker a feature reads, and goes into the file as it is.
-    if (value !== null && (value !== '' || !leavesOutEmpty(key))) values.set(key, value);
+    if (value !== '' || !leavesOutEmpty(key)) values.set(key, value);
   }
   // The device may not have taken the last saves, for example when it is full. A feature is told
-  // when its own write fails and owns that: only the records of the app's progress are laid over.
+  // when its own write fails and owns that: only the app's own records, its progress and its
+  // Town saves, are laid over.
   for (const [key, text] of unsaved.records()) {
-    if (!wordRecordKey.test(key) && key !== SHARED_PROGRESS_KEY) continue;
+    if (!leavesOutEmpty(key)) continue;
     if (text === null || text === '') values.delete(key);
     else values.set(key, text);
   }
@@ -87,40 +105,54 @@ function exportValues(stored: KeyValueStore, unsaved: UnsavedProgress): Map<stri
     keepAside(values, beside, value);
   }
   const town = unsaved.town();
-  if (town !== null) values.set(town.key, town.text);
+  if (town !== null && !unsaved.overtaken(town.key)) values.set(town.key, town.text);
   return values;
-}
-
-/** The storage as the export sees it, taken when its keys are listed. Nothing is changed. */
-function exportView(stored: KeyValueStore, unsaved: UnsavedProgress): KeyValueStore {
-  let values = new Map<string, string>();
-  const refuse = () => Promise.reject(new Error('an export writes nothing'));
-  const view: KeyValueStore & DeletableKeyValueStore & ListableKeyValueStore = {
-    read: (key) => values.get(key) ?? null,
-    write: refuse,
-    delete: refuse,
-    keys: () => {
-      values = exportValues(stored, unsaved);
-      return values.keys();
-    },
-  };
-  return view;
 }
 
 /** `AppProgressBackup` that neither takes nor makes a file this app could not start from. */
 export class GuardedProgressBackup implements ProgressBackup {
   private readonly stored: AppProgressBackup;
-  private readonly exporter: AppProgressBackup;
   private readonly clock: Clock;
 
-  constructor(options: GuardedProgressBackupOptions) {
+  constructor(private readonly options: GuardedProgressBackupOptions) {
     this.clock = options.clock;
     this.stored = new AppProgressBackup(options);
-    this.exporter = new AppProgressBackup({ ...options, keys: exportView(options.keys, options.unsaved ?? NOTHING_UNSAVED) });
   }
 
   async makeFile(): Promise<string> {
-    const text = await this.exporter.makeFile();
+    const { options } = this;
+    const unsaved = options.unsaved ?? NOTHING_UNSAVED;
+    let values = new Map<string, string>();
+    let books: Readonly<Record<string, string>> = {};
+    const refuse = () => Promise.reject(new Error('an export writes nothing'));
+    const keys: KeyValueStore & DeletableKeyValueStore & ListableKeyValueStore = {
+      read: (key) => values.get(key) ?? null,
+      keys: () => values.keys(),
+      write: refuse,
+      delete: refuse,
+    };
+    const bookFiles: BookFileStore & ListableBookFileStore = {
+      readBook: (id) => Promise.resolve(books[id] ?? null),
+      bookIds: () => Promise.resolve(Object.keys(books)),
+      writeBook: refuse,
+      deleteBook: refuse,
+    };
+    const exporter = new AppProgressBackup({
+      ...options,
+      keys,
+      books: bookFiles,
+      flush: async () => {
+        await options.flush();
+        const snapshot = await options.snapshot();
+        // Before any other await: this run's newer saves are not replaced by older ones.
+        values = exportValues(snapshot.keys, unsaved);
+        books = snapshot.books;
+        if ((await options.journal.read()) !== null) {
+          throw new Error('no file was made: another restore is, or was, under way');
+        }
+      },
+    });
+    const text = await exporter.makeFile();
     try {
       this.inspect(text);
     } catch (error) {

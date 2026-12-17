@@ -40,9 +40,17 @@ export interface WriteGate {
   /**
    * Per storage key, the newest text (null for a delete) this run asked for that the storage is
    * not known to hold: refused, dropped by a full storage, held or still under way. Empty once
-   * the gate is retired.
+   * the gate is retired. A key another tab has changed since is left out: that tab's text wins.
    */
   unsaved(): ReadonlyMap<string, string | null>;
+  /**
+   * What an export lays over what `ProgressStorage.snapshot` read. In a browser that is
+   * `unsaved()`. A phone's snapshot is read again from the device, which may not hold what its
+   * plugin said it took: there it is the newest text asked for per key, taken or not.
+   */
+  newest(): ReadonlyMap<string, string | null>;
+  /** Whether another tab has changed `key` since this run last knew it. Writes nothing. */
+  overtaken(key: string): boolean;
 }
 
 export interface WriteGateOptions {
@@ -67,6 +75,14 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
   const known = new Map<string, string | null>();
   // Per storage key, the newest request that is not confirmed in storage.
   const unsaved = new Map<string, { readonly text: string | null }>();
+  // A phone only: per storage key, the newest text this run asked for. Empty once retired.
+  const asked = new Map<string, string | null>();
+  // Per storage key, how to read what is stored now.
+  const readers = new Map<string, () => string | null>();
+  const overtaken = (key: string): boolean =>
+    sharedWithOtherTabs &&
+    known.has(key) &&
+    known.get(key) !== (readers.get(key)?.() ?? known.get(key));
 
   const release = (): void => {
     const writes = held;
@@ -84,6 +100,7 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
   const end = (): void => {
     retired = true;
     unsaved.clear();
+    asked.clear();
   };
 
   const retire = (): void => {
@@ -101,7 +118,9 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
     read: () => string | null,
     request: Promise<void>,
   ): Promise<void> => {
+    readers.set(key, read);
     if (retired) return request;
+    if (!sharedWithOtherTabs) asked.set(key, text);
     const entry = { text };
     unsaved.set(key, entry);
     const settle = (): void => {
@@ -162,11 +181,15 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
     return done;
   };
 
+  const unsavedNow = (): ReadonlyMap<string, string | null> =>
+    new Map([...unsaved].filter(([key]) => !overtaken(key)).map(([key, { text }]) => [key, text]));
+
   return {
     wrap: (store) => ({
       read(key) {
         const value = store.read(key);
         const full = `${store.prefix}${key}`;
+        readers.set(full, () => store.read(key));
         if (sharedWithOtherTabs && !known.has(full)) known.set(full, value);
         return value;
       },
@@ -226,6 +249,8 @@ export function createWriteGate({ sharedWithOtherTabs, onStale }: WriteGateOptio
     changedElsewhere: (key) => {
       if (sharedWithOtherTabs && (key === null || known.has(key))) goStale();
     },
-    unsaved: () => new Map([...unsaved].map(([key, { text }]) => [key, text])),
+    unsaved: unsavedNow,
+    newest: () => (sharedWithOtherTabs ? unsavedNow() : new Map(asked)),
+    overtaken,
   };
 }
