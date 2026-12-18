@@ -47,6 +47,8 @@ export interface RoomHudProps {
   readonly isItemUnlocked: (itemId: string) => boolean;
   readonly npcIdsInRoom: readonly string[];
   readonly extraRoomTargets?: readonly FamilyHouseRoomTarget[];
+  /** The doors the task sends the learner to right now. */
+  readonly guidedDoorIds?: ReadonlySet<string> | undefined;
   readonly onOpenMap: () => void;
   readonly onOpenRoomSwitcher: () => void;
   readonly onOpenQuests: () => void;
@@ -85,6 +87,7 @@ export function RoomHud({
   isItemUnlocked,
   npcIdsInRoom,
   extraRoomTargets = [],
+  guidedDoorIds,
   onOpenMap,
   onOpenRoomSwitcher,
   onOpenQuests,
@@ -243,6 +246,7 @@ export function RoomHud({
         roomLayout={roomLayout}
         npcIdsInRoom={npcIdsInRoom}
         extraRoomTargets={extraRoomTargets}
+        guidedDoorIds={guidedDoorIds}
         onClose={() => {
           onToggleRoomTargets(false);
         }}

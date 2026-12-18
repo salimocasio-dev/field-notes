@@ -286,8 +286,15 @@ describe('The person at the window can be tapped, and so can the window', () => 
     const abuelaAtDoor = at('abuela_door_a2');
     // Outside the house wall (the pack's own point for this key is behind it).
     expect(person.z).toBeGreaterThan(scene.walkBounds.minZ);
-    for (const other of [mama, mamaAtDoor, abuelaAtDoor]) {
+    for (const other of [mama, mamaAtDoor]) {
       expect(Math.hypot(person.x - other.x, person.z - other.z)).toBeGreaterThanOrEqual(0.6);
+    }
+    // Abuela's two places (at the window, then out on the porch) are both hers: she is never at
+    // both, so they may be close. Her place on the porch keeps clear of everyone else's.
+    for (const other of [mama, mamaAtDoor, at('mama_table_m2')]) {
+      expect(
+        Math.hypot(abuelaAtDoor.x - other.x, abuelaAtDoor.z - other.z),
+      ).toBeGreaterThanOrEqual(0.6);
     }
     // The pack's point for the key stays where it was: only the porch staging moved.
     expect(worldPointToLayout(scene.floorSpace, person)).not.toEqual({ x: 54, y: 206 });

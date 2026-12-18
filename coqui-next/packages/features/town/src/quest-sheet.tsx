@@ -33,6 +33,7 @@ import {
   normalizedDisplayWord,
   resolveWordClipId,
 } from './word-lookup.ts';
+import { useWordMeaningWatch } from './word-meaning-watch.ts';
 import { TOWN_WORDING } from './wording.ts';
 
 export interface GoalRingButtonProps {
@@ -67,7 +68,7 @@ export function GoalRingButton({
   const strokeDashoffset = circumference * (1 - clamped);
   const label = done
     ? TOWN_WORDING.goalRingDoneSemantic(sentence)
-    : TOWN_WORDING.goalRingSemantic(sentence);
+    : TOWN_WORDING.goalRingSemantic(sentence, stepNumber, stepCount);
 
   return (
     <button
@@ -332,6 +333,9 @@ export function TownQuestSheet({
   onToggleTips,
 }: TownQuestSheetProps) {
   const [showInstructions, setShowInstructions] = useState(false);
+  // The task lines are tappable too: a tapped word's meaning shows the bare word, as in the room.
+  const [sheetBox, setSheetBox] = useState<HTMLElement | null>(null);
+  useWordMeaningWatch(sheetBox);
 
   const course: CourseLanguage = useMemo(
     () => ({
@@ -381,7 +385,7 @@ export function TownQuestSheet({
         onClose();
       }}
     >
-      <div className="town-quest-sheet">
+      <div className="town-quest-sheet" ref={setSheetBox}>
         {showInstructions ? (
           <div className="town-quest-sheet__back">
             <NocheOutlineButton

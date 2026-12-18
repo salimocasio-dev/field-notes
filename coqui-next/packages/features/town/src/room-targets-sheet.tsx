@@ -1,7 +1,8 @@
 import type { TownPack, TownRoomLayout, TownSnapshot } from '@coqui/contracts';
 import { CourseText, NocheSheet, type CourseLanguage, typeClass } from '@coqui/ui';
 import type { FamilyHouseRoomTarget } from './engine-bridge.ts';
-import { resolveItemLabel, resolveNpcName, resolveRoomLabel } from './labels.ts';
+import { resolveNpcName, resolveRoomLabel } from './labels.ts';
+import { resolveRoomTargetRows } from './room-target-rows.ts';
 import { TOWN_WORDING } from './wording.ts';
 
 export interface RoomTargetsSheetProps {
@@ -12,6 +13,8 @@ export interface RoomTargetsSheetProps {
   readonly roomLayout: TownRoomLayout | undefined;
   readonly npcIdsInRoom: readonly string[];
   readonly extraRoomTargets: readonly FamilyHouseRoomTarget[];
+  /** The doors the task sends the learner to right now. Only these rows stand out. */
+  readonly guidedDoorIds?: ReadonlySet<string> | undefined;
   readonly onClose: () => void;
   readonly onTapNpc: (npcId: string) => void;
   readonly onTapObject: (touchAreaId: string, itemId: string | null) => void;
@@ -21,6 +24,7 @@ export interface RoomTargetsSheetProps {
 /**
  * Everything tappable in the room as a list: people, things and doors. It replaces the old strip of
  * chips over the scene. Choosing a row closes the sheet, then does what tapping that thing does.
+ * Every row looks the same, except a door the task is sending the learner to right now.
  */
 export function RoomTargetsSheet({
   open,
@@ -30,11 +34,13 @@ export function RoomTargetsSheet({
   roomLayout,
   npcIdsInRoom,
   extraRoomTargets,
+  guidedDoorIds,
   onClose,
   onTapNpc,
   onTapObject,
   onTapDoorway,
 }: RoomTargetsSheetProps) {
+  const targetRows = resolveRoomTargetRows(pack, roomLayout, extraRoomTargets);
   const choose = (action: () => void): void => {
     onClose();
     action();
@@ -70,55 +76,24 @@ export function RoomTargetsSheet({
           );
         })}
 
-        {(roomLayout?.touchAreas ?? []).map((area) => {
-          const label =
-            area.itemId !== null
-              ? resolveItemLabel(pack, area.itemId)
-              : TOWN_WORDING.itemFallbackLabel(area.id);
-          return (
-            <li key={`area-${area.id}`}>
-              <button
-                type="button"
-                className="noche-pressable town-target-row"
-                aria-label={TOWN_WORDING.tapObjectSemantic(label)}
-                onClick={() => {
-                  choose(() => {
-                    onTapObject(area.id, area.itemId);
-                  });
-                }}
-              >
-                <CourseText course={course} type="rowTitle">
-                  {label}
-                </CourseText>
-              </button>
-            </li>
-          );
-        })}
-
-        {extraRoomTargets.map((target) => {
-          const label =
-            target.itemId !== null
-              ? resolveItemLabel(pack, target.itemId)
-              : TOWN_WORDING.itemFallbackLabel(target.id);
-          return (
-            <li key={`extra-${target.id}`}>
-              <button
-                type="button"
-                className="noche-pressable town-target-row"
-                aria-label={TOWN_WORDING.tapObjectSemantic(label)}
-                onClick={() => {
-                  choose(() => {
-                    onTapObject(target.id, target.itemId);
-                  });
-                }}
-              >
-                <CourseText course={course} type="rowTitle">
-                  {label}
-                </CourseText>
-              </button>
-            </li>
-          );
-        })}
+        {targetRows.map((row) => (
+          <li key={`${row.source}-${row.id}`}>
+            <button
+              type="button"
+              className="noche-pressable town-target-row"
+              aria-label={TOWN_WORDING.tapObjectSemantic(row.label)}
+              onClick={() => {
+                choose(() => {
+                  onTapObject(row.id, row.itemId);
+                });
+              }}
+            >
+              <CourseText course={course} type="rowTitle">
+                {row.label}
+              </CourseText>
+            </button>
+          </li>
+        ))}
 
         {(roomLayout?.doorways ?? []).map((door) => {
           const destLabel =
@@ -130,6 +105,7 @@ export function RoomTargetsSheet({
               <button
                 type="button"
                 className="noche-pressable town-target-row town-target-row--door"
+                data-guided={guidedDoorIds?.has(door.id) === true ? 'true' : 'false'}
                 aria-label={TOWN_WORDING.returnDoorwaySemantic(destLabel)}
                 onClick={() => {
                   choose(() => {

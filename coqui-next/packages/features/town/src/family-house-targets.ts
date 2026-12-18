@@ -86,13 +86,21 @@ export interface ScriptedFamilyHouseNpc {
  * Mamá's window place is one step further along, so the person, Mamá and the window never cover
  * one another on a phone. `test/porch-greeting-picks.test.tsx` taps all three through the real
  * stage picker.
+ *
+ * `abuela_door_a2` is where Abuela stands once she has come out (Quest 2 to Quest 7): she is handed
+ * the water and the juice there, and tapped again in Quest 6. Right beside the door frame she stood
+ * behind the left porch column and against the door's own hit box, so a finger on her missed or
+ * opened the door. She stands a step out and to the side instead: in front of the wall between the
+ * door and the window, clear of the column, the door and the place the learner knocks from.
+ * `test/porch-abuela-door-picks.test.tsx` taps her and the door through the real stage picker on a
+ * phone and on a desktop.
  */
 const FRONT_PORCH_STAND_POINTS: Readonly<Record<string, { readonly x: number; readonly z: number }>> = {
   mama_door_m1: { x: 0.8, z: -1.2 },
   mama_window_mw: { x: -0.8, z: -0.95 },
   mama_table_m2: { x: 0.85, z: -0.8 },
   abuela_window_a1: { x: -1.45, z: -1.22 },
-  abuela_door_a2: { x: -0.7, z: -1.2 },
+  abuela_door_a2: { x: -1.45, z: -0.95 },
 };
 
 /** Spot keys with an authored standing place on the front porch. */
@@ -262,8 +270,9 @@ function edgeMakesProgress(edge: HouseEdge): boolean {
  * the edge's `from` (default `task`), `requireHeld` is unset or equals the held item, `draws`
  * contains the saved `q12Draw`, and every `when` field equals the saved script field. Wrong
  * (distractor) props never glow. A door that is the right input glows through
- * `familyHouseHighlightDoorIds`; a person has no glow of their own. `fields` is the saved script
- * state (the engine persists all house fields).
+ * `familyHouseHighlightDoorIds`, and a person who is the right input through
+ * `familyHouseHighlightNpcIds`. `fields` is the saved script state (the engine persists all house
+ * fields).
  */
 export function familyHouseHighlightStageIds(
   roomId: string | null,
@@ -300,6 +309,43 @@ export function familyHouseHighlightDoorIds(
   const ids = new Set<string>();
   for (const edge of correctEdgesNow(roomId, step, phase, heldItemId, fields)) {
     if (edge.on.kind !== 'door') continue;
+    for (const id of edge.on.ids) ids.add(id);
+  }
+  return ids;
+}
+
+/** What a guide item for a person is called on the stage: `guide:actor:<npcId>`. */
+export const GUIDE_ACTOR_ITEM_PREFIX = 'guide:actor:';
+
+/** The stage item that puts the guide over a person. It is never a thing of the room. */
+export function guideActorItemId(npcId: string): string {
+  return `${GUIDE_ACTOR_ITEM_PREFIX}${npcId}`;
+}
+
+/** The person a guide item stands for, or null when the id is an ordinary stage item. */
+export function guideActorNpcId(stageItemId: string): string | null {
+  if (!stageItemId.startsWith(GUIDE_ACTOR_ITEM_PREFIX)) return null;
+  const npcId = stageItemId.slice(GUIDE_ACTOR_ITEM_PREFIX.length);
+  return npcId === '' ? null : npcId;
+}
+
+/**
+ * The people who must be marked at a Family House step because tapping the PERSON is the correct
+ * input right now ("say hello to Mamá", "give Abuela the water", "say goodbye"), under the same
+ * gates as `familyHouseHighlightStageIds`: the step's room, the phase, what is held, the draw and
+ * the saved script fields. Without it nothing on screen says who to tap, and the learner is left
+ * to guess. A person only ever named by a hint (`wrong`) is not marked.
+ */
+export function familyHouseHighlightNpcIds(
+  roomId: string | null,
+  step: FamilyHouseStep,
+  phase: string,
+  heldItemId: string | null,
+  fields: Readonly<Record<string, unknown>>,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const edge of correctEdgesNow(roomId, step, phase, heldItemId, fields)) {
+    if (edge.on.kind !== 'npc') continue;
     for (const id of edge.on.ids) ids.add(id);
   }
   return ids;

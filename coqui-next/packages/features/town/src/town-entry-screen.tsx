@@ -30,7 +30,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CharacterCreatorScreen } from './character-creator.tsx';
 import {
-  defaultAppearanceForLevel,
+  firstCreatorAppearance,
   normalizePlayerAppearance,
   transitionKidToAdultAppearance,
 } from './creator-catalog.ts';
@@ -388,7 +388,7 @@ export function TownEntryScreen({
 
   if (mode === 'firstCreator') {
     const initial = normalizePlayerAppearance(
-      latestSave?.appearance ?? defaultAppearanceForLevel(effectiveCreatorLevel),
+      firstCreatorAppearance(latestSave?.appearance, effectiveCreatorLevel),
     );
     return (
       <CharacterCreatorScreen
@@ -472,7 +472,14 @@ export function TownEntryScreen({
           const event = engine.dispatch({ type: 'travelTo', buildingId, roomId: null });
           if (event.type === 'townTravelledEvent') {
             openRoom();
+            return true;
           }
+          // Already there (the story keeps the learner in its room): back to the room, not a "no".
+          if (buildingId === snapshot.currentBuildingId) {
+            openRoom();
+            return true;
+          }
+          return false;
         }}
         onSleep={() => {
           engine.dispatch({ type: 'sleepAtHome' });

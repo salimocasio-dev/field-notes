@@ -30,9 +30,22 @@
   color: var(--noche-text);
 }
 
-/* The creator's footer carries the tab bar's room itself. */
+/* The map's list ends well above the tab bar: room for the bar, the home indicator, and the line
+   that answers a tap on a closed place, so the last row is never under any of them. */
+.town-map-screen {
+  padding-block-end: calc(var(--noche-size-above-tab-bar) + env(safe-area-inset-bottom, 0px) + 72px);
+}
+
+/* The creator is one column that fills the screen: the title, the preview, the choices, Start.
+   Only the choices scroll, in their own box between the preview and Start. So no choice slides
+   under the preview card, and none hides behind Start and the tab bar. The footer carries the
+   tab bar's room itself. */
 .town-creator-screen {
+  box-sizing: border-box;
+  block-size: 100%;
+  min-block-size: 0;
   padding-block-end: 0;
+  overflow: hidden;
 }
 
 .town-creator-header {
@@ -48,32 +61,24 @@
 
 .town-creator-body {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 16px;
+  min-block-size: 0;
 }
 
 .town-creator-preview {
-  position: sticky;
-  inset-block-start: 8px;
-  z-index: 2;
   display: flex;
+  flex: none;
   flex-direction: column;
   align-items: center;
   gap: 8px;
   box-sizing: border-box;
-  block-size: min(42vh, 420px);
-  min-block-size: 260px;
+  block-size: clamp(190px, 34vh, 340px);
   padding: 8px;
   border: 1px solid var(--noche-line);
   border-radius: var(--noche-size-card-radius);
   background: var(--noche-panel);
-}
-
-@media (max-height: 700px) {
-  .town-creator-preview {
-    block-size: 34vh;
-    min-block-size: 220px;
-  }
 }
 
 @media (min-width: 900px) {
@@ -84,13 +89,51 @@
   .town-creator-body {
     display: grid;
     grid-template-columns: minmax(340px, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     align-items: start;
     gap: 24px;
   }
 
   .town-creator-preview {
-    block-size: min(68vh, 560px);
-    min-block-size: 380px;
+    block-size: 100%;
+    max-block-size: 560px;
+  }
+
+  .town-creator-options {
+    max-block-size: 100%;
+  }
+}
+
+/* A screen too short for that column (a phone on its side): the whole page scrolls instead, and
+   Start stays at the bottom edge. */
+@media (max-height: 599px) {
+  .town-creator-screen {
+    block-size: auto;
+    overflow: visible;
+  }
+
+  .town-creator-body {
+    display: flex;
+    flex: none;
+  }
+
+  .town-creator-preview {
+    block-size: 220px;
+    max-block-size: none;
+  }
+
+  .town-creator-options {
+    max-block-size: none;
+    overflow: visible;
+  }
+
+  .town-creator-options::after {
+    content: none;
+  }
+
+  .town-creator-footer {
+    position: sticky;
+    inset-block-end: 0;
   }
 }
 
@@ -154,10 +197,37 @@
   transform: scaleX(-1);
 }
 
+/* The choices scroll here. The padding keeps a focus ring from being cut at the box's edge, and
+   leaves air under the last row. */
 .town-creator-options {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 16px;
+  min-block-size: 0;
+  margin: -4px;
+  padding: 4px 4px 28px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The box's bottom edge fades out, so a cut-off row reads as "there is more below". At the end
+   of the list the fade lies over the box's own padding, never over a choice. */
+.town-creator-options::after {
+  content: "";
+  position: sticky;
+  /* The sticky edge is the box's content edge; the fade belongs at the edge of what is drawn. */
+  inset-block-end: -28px;
+  flex: none;
+  block-size: 28px;
+  /* Takes no room of its own: it cancels the gap before it and lies in the padding. */
+  margin-block: -16px -28px;
+  background: linear-gradient(to bottom, transparent, var(--noche-ground));
+  pointer-events: none;
+}
+
+.town-creator-section {
+  flex: none;
 }
 
 .town-creator-section {
@@ -231,6 +301,7 @@
 
 .town-creator-error,
 .town-exam-status {
+  flex: none;
   margin: 0;
   padding: 12px 16px;
   border-radius: var(--noche-size-tile-radius);
@@ -239,10 +310,9 @@
   color: var(--noche-text);
 }
 
-/* Pinned to the bottom edge; its own end padding keeps the button above the floating tab bar. */
+/* The last thing in the column; its own end padding keeps the button above the floating tab bar. */
 .town-creator-footer {
-  position: sticky;
-  inset-block-end: 0;
+  flex: none;
   z-index: 3;
   padding-block: 8px calc(var(--noche-size-above-tab-bar) + env(safe-area-inset-bottom, 0px));
   background: var(--noche-ground);
@@ -497,9 +567,13 @@
   background: color-mix(in srgb, var(--noche-panel) 92%, transparent);
 }
 
-/* Kept for the keyboard and screen readers: off screen until focus reaches it. */
+/* Kept for the keyboard and screen readers: not drawn until focus reaches it. It is pinned to the
+   bar's own corner, so the hidden button never sits past the edge of the screen (where it made
+   the page wider than the phone). */
 .town-hud-chip--quiet:not(:focus-within) {
   position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
   inline-size: 1px;
   block-size: 1px;
   overflow: hidden;
@@ -634,7 +708,9 @@
   cursor: pointer;
 }
 
-.town-target-row--door {
+/* A door row looks like every other row. Only the door the task sends the learner to stands out,
+   so the blue never points at a door that will not open. */
+.town-target-row--door[data-guided="true"] {
   border-color: var(--noche-listening);
 }
 
@@ -763,8 +839,9 @@
   background: var(--noche-chip);
 }
 
-/* With room to spare the name sits before the words on the same line. */
-@media (min-width: 640px) {
+/* With room to spare the name sits before the words on the same line. A wide screen puts the
+   dock in a narrow side column (below), where the name goes back above the words. */
+@media (min-width: 640px) and (max-width: 899.98px) {
   .town-caption-card {
     padding-inline-start: 20px;
     border-radius: var(--noche-size-pill-radius);
@@ -883,6 +960,36 @@
   cursor: pointer;
 }
 
+/* --- Wide screens: the middle of the scene stays clear --- */
+
+/* On a desktop the player stands in the middle of the picture, and a line, the mic and a tip
+   stacked along the bottom centre lie right over them and whoever they talk to. So the tip and
+   the dock form one narrow column in the bottom corner at the start side instead. */
+@media (min-width: 900px) {
+  .town-dock,
+  .town-tip-banner {
+    align-self: flex-start;
+    margin-inline-start: 12px;
+  }
+
+  .town-dock {
+    align-items: stretch;
+    box-sizing: border-box;
+    inline-size: min(400px, 32vw);
+  }
+
+  .town-tip-banner {
+    max-inline-size: calc(min(400px, 32vw) - 24px);
+    margin-inline-start: 24px;
+  }
+
+  /* Things that keep their own width stay at the start of the column. */
+  .town-dock > .town-locked-notice,
+  .town-dock > .town-mic-unavailable {
+    align-self: flex-start;
+  }
+}
+
 /* --- Quest Sheet & Room Switcher & Items Drawer --- */
 
 .town-quest-sheet,
@@ -903,12 +1010,30 @@
   gap: 8px;
 }
 
-/* Under the tasks: the tips switch, then the way to the instructions. */
+/* Under the tasks: the tips switch, then the way to the instructions. They stay at the bottom
+   edge of the sheet while the tasks scroll behind them, so a long list of tasks (four or more)
+   never pushes "How it works" out of sight. */
 .town-quest-sheet__controls {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
+  padding-block-start: 12px;
+  background: var(--noche-panel);
+  box-shadow: 0 -10px 8px -2px var(--noche-panel);
+}
+
+/* The sheet pads its own end; this covers that strip, so no task shows under the controls. */
+.town-quest-sheet__controls::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 100%;
+  block-size: calc(24px + env(safe-area-inset-bottom, 0px));
+  background: var(--noche-panel);
 }
 
 .town-room-switcher__more {
@@ -1100,9 +1225,26 @@
   color: var(--noche-text);
 }
 
+/* The answer to a tap on a closed place: after the list, stuck just above the tab bar, so it is
+   seen wherever the list is scrolled to. It takes no room and no taps while it is empty. */
+.town-map-status-slot {
+  position: sticky;
+  inset-block-end: calc(var(--noche-size-above-tab-bar) + env(safe-area-inset-bottom, 0px) + 8px);
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  min-block-size: 0;
+  pointer-events: none;
+}
+
 .town-map-status {
   margin: 0;
-  color: var(--noche-listening);
+  padding: 10px 16px;
+  border-radius: var(--noche-size-chip-radius);
+  border: 1px solid var(--noche-line);
+  background: var(--noche-panel);
+  color: var(--noche-text);
+  text-align: center;
 }
 
 .town-map-grid {

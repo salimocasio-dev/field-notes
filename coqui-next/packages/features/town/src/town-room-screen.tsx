@@ -63,9 +63,12 @@ import {
   resolveActiveQuestInfo,
   resolveBeatLine,
   resolveNpcShortName,
+  resolveRoomLabel,
 } from './labels.ts';
 import { FirstQuestTipBanner, TownQuestSheet } from './quest-sheet.tsx';
 import { hasRoomCues, RoomCues, type RoomCuesProps } from './hud-parts.tsx';
+import { guideActorNpcId } from './family-house-targets.ts';
+import { silentLineHoldMs } from './line-pacing.ts';
 import { RoomHud } from './room-hud.tsx';
 import { RoomSwitcherDrawer } from './room-switcher.tsx';
 import {
@@ -82,6 +85,9 @@ import type { HouseActionInput, HouseActionStateView } from './house-actions.ts'
 import { useHouseActionController } from './use-house-action-controller.ts';
 import { usePageVisible } from './use-page-visible.ts';
 import { TOWN_WORDING } from './wording.ts';
+
+/** How long a "not open yet" notice stays, in ms. Long enough to read twice. */
+const LOCKED_NOTICE_MS = 5000;
 
 export interface TownRoomScreenProps {
   readonly pack: TownPack;
@@ -192,6 +198,8 @@ export function TownRoomScreen({
   const [roomTargetsOpen, setRoomTargetsOpen] = useState(false);
   const [shopFeedback, setShopFeedback] = useState<string | null>(null);
   const [lockedNotice, setLockedNotice] = useState<string | null>(null);
+  // A word's meaning is open over the line: the tip steps aside so the two never share the spot.
+  const [wordMeaningOpen, setWordMeaningOpen] = useState(false);
   const [speechUnavailableMessage, setSpeechUnavailableMessage] = useState<string | null>(null);
   const [micFeedbackState, setMicFeedbackState] = useState<'right' | 'notYet' | null>(null);
   const [isListeningSpeech, setIsListeningSpeech] = useState(false);
@@ -331,7 +339,10 @@ export function TownRoomScreen({
       });
       const availableActorIds = new Set(postRoomSnapshot.actors.map((actor) => actor.id));
       const availableItemIds = new Set(
-        postRoomSnapshot.items.filter((item) => item.state !== 'hidden').map((item) => item.id),
+        postRoomSnapshot.items
+          // The guide over a person is a mark, not a thing an action could pick up or use.
+          .filter((item) => item.state !== 'hidden' && guideActorNpcId(item.id) === null)
+          .map((item) => item.id),
       );
       recordAcceptedTransition({
         before,
@@ -534,6 +545,8 @@ export function TownRoomScreen({
       return undefined;
     }
     let cancelled = false;
+    let holdTimer: ReturnType<typeof setTimeout> | null = null;
+    const shownAtMs = clock.nowMs();
     const lineText = resolveBeatLine(pack, playbackLineKey, snapshot.appearance.sex);
     if (lineText !== null) {
       setLockedNotice(null);
@@ -549,12 +562,7 @@ export function TownRoomScreen({
             },
       );
     }
-    const finishPlayback = async (): Promise<void> => {
-      try {
-        await clipPlayer.play(playbackClipId);
-      } catch {
-        // Proceed cleanly even if playback fails or rejects.
-      }
+    const finishLine = (): void => {
       if (cancelled) return;
       dispatchFamilyHouseInput(playbackCue, {
         kind: 'played',
@@ -562,9 +570,36 @@ export function TownRoomScreen({
         clipId: playbackClipId,
       });
     };
+    const finishPlayback = async (): Promise<void> => {
+      // The player answers `false` when the recording is missing, would not load, or the sound is
+      // off, and may reject. Either way nothing was heard.
+      let heard: boolean;
+      try {
+        heard = await clipPlayer.play(playbackClipId);
+      } catch {
+        heard = false;
+      }
+      if (cancelled) return;
+      if (heard) {
+        finishLine();
+        return;
+      }
+      // Nothing held the line on screen, so it is held for a readable time before the next one.
+      const holdMs = silentLineHoldMs(lineText, clock.nowMs() - shownAtMs, reducedMotion);
+      if (holdMs <= 0) {
+        finishLine();
+        return;
+      }
+      holdTimer = setTimeout(() => {
+        holdTimer = null;
+        finishLine();
+      }, holdMs);
+    };
     void finishPlayback();
     return () => {
+      // Leaving the room, a new line, a pause or the learner's own tap ends the wait.
       cancelled = true;
+      if (holdTimer !== null) clearTimeout(holdTimer);
     };
   }, [
     playbackCue,
@@ -575,6 +610,8 @@ export function TownRoomScreen({
     pack,
     snapshot.appearance.sex,
     clipPlayer,
+    clock,
+    reducedMotion,
     running,
     blockPlaybackForAction,
   ]);
@@ -645,6 +682,17 @@ export function TownRoomScreen({
       cancelled = true;
     };
   }, [activePrompt, clipPlayer, running]);
+
+  // A notice about a closed door or room is said once, then goes: it never sits over the scene.
+  useEffect(() => {
+    if (lockedNotice === null) return undefined;
+    const timer = setTimeout(() => {
+      setLockedNotice(null);
+    }, LOCKED_NOTICE_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [lockedNotice]);
 
   const handlePlayClip = useCallback(
     (clipId: string) => {
@@ -744,6 +792,26 @@ export function TownRoomScreen({
     ],
   );
 
+  // A row of the list of what is in the room does what a tap on that person or thing in the scene
+  // does: the player walks over first, so a drink is handed over from beside the person, not from
+  // across the room while an earlier line or action is still going.
+  const tapFromList = useCallback(
+    (target: TownStageTarget): void => {
+      const stage = stageHandleRef.current;
+      if (stage === null) {
+        handleTargetTap(target);
+        return;
+      }
+      stage.tapTarget(target);
+    },
+    [handleTargetTap],
+  );
+
+  const guidedDoorIds = useMemo(
+    () => new Set(stageSnapshot.doorways.filter((door) => door.highlighted).map((door) => door.id)),
+    [stageSnapshot.doorways],
+  );
+
   const handleOpenMap = useCallback(() => {
     cancelHouseActions();
     onOpenMap();
@@ -753,6 +821,16 @@ export function TownRoomScreen({
     cancelHouseActions();
     onOpenCloset();
   }, [cancelHouseActions, onOpenCloset]);
+
+  /** A calm line under the scene: this room cannot be gone to yet. */
+  const showRoomOpensLater = useCallback(
+    (roomId: string): void => {
+      setLockedNotice(
+        TOWN_WORDING.roomOpensLaterHint(resolveRoomLabel(pack, roomId, snapshot.currentBuildingId)),
+      );
+    },
+    [pack, snapshot.currentBuildingId],
+  );
 
   const handleDoorwayArrive = useCallback(
     (doorwayId: string) => {
@@ -774,12 +852,14 @@ export function TownRoomScreen({
         }
       }
       if (doorway.targetRoomId !== null) {
-        engine.dispatch({
+        const event = engine.dispatch({
           type: 'travelTo',
           buildingId: snapshot.currentBuildingId,
           roomId: doorway.targetRoomId,
         });
         resetPlayerIfRoomChanged(activeRoomId);
+        // The door did not open (the task is not there yet): say so, never just nothing.
+        if (event.type === 'townNoOpEvent') showRoomOpensLater(doorway.targetRoomId);
       }
     },
     [
@@ -791,6 +871,7 @@ export function TownRoomScreen({
       handleOpenMap,
       resetPlayerIfRoomChanged,
       roomLayout?.doorways,
+      showRoomOpensLater,
       snapshot.currentBuildingId,
     ],
   );
@@ -798,6 +879,7 @@ export function TownRoomScreen({
   const handleDoorwayTap = useCallback(
     (doorwayId: string) => {
       haptics.tick();
+      setLockedNotice(null);
       if (stageHandleRef.current !== null) {
         stageHandleRef.current.walkToDoorway(doorwayId);
       } else {
@@ -828,14 +910,17 @@ export function TownRoomScreen({
           movedAny = true;
         }
         if (movedAny) resetPlayerIfRoomChanged(activeRoomId);
+        // The story does not lead there yet: the learner is told, and stays where they are.
+        if (resolveActiveRoomId(pack, engine.state) !== roomId) showRoomOpensLater(roomId);
         return;
       }
-      engine.dispatch({
+      const event = engine.dispatch({
         type: 'travelTo',
         buildingId: snapshot.currentBuildingId,
         roomId,
       });
       resetPlayerIfRoomChanged(activeRoomId);
+      if (event.type === 'townNoOpEvent') showRoomOpensLater(roomId);
     },
     [
       activeRoomId,
@@ -848,6 +933,7 @@ export function TownRoomScreen({
       nativeFamilyHouse,
       pack,
       resetPlayerIfRoomChanged,
+      showRoomOpensLater,
       snapshot.currentBuildingId,
     ],
   );
@@ -1127,18 +1213,17 @@ export function TownRoomScreen({
         onStartA1ExtraIntro={handleStartA1ExtraIntro}
         onStartStageExam={onStartStageExam}
         onStartGrowUp={onStartGrowUp}
+        guidedDoorIds={guidedDoorIds}
         onTapNpc={(npcId) => {
-          stageHandleRef.current?.dropPendingTap();
-          handleTargetTap({ kind: 'actor', id: npcId });
+          tapFromList({ kind: 'actor', id: npcId });
         }}
         onTapObject={(touchAreaId) => {
-          stageHandleRef.current?.dropPendingTap();
-          handleTargetTap({ kind: 'item', id: touchAreaId });
+          tapFromList({ kind: 'item', id: touchAreaId });
         }}
         onTapDoorway={handleDoorwayTap}
       />
 
-      {familyHouse !== null && familyHouse.step !== 'q15Done' ? (
+      {familyHouse !== null && familyHouse.step !== 'q15Done' && !wordMeaningOpen ? (
         <FirstQuestTipBanner
           step={familyHouse.step}
           tipsState={tipsState}
@@ -1223,6 +1308,7 @@ export function TownRoomScreen({
           }
         }}
         onReturnToMap={handleOpenMap}
+        onWordMeaningOpenChange={setWordMeaningOpen}
       />
 
       <RoomSwitcherDrawer
