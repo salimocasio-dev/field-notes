@@ -272,6 +272,24 @@ const HELD_PROP_SOURCE_PROP: Readonly<Record<string, string>> = {
 };
 
 /**
+ * The stage ids of the glass on the table that a held drink was picked up from. Empty for nothing
+ * held and for anything that is not a drink from the porch table. This glass is the one thing the
+ * stage can put in the learner's hand, so it may only leave the table once it is in the hand.
+ */
+export function familyHouseHeldSourceStageIds(
+  roomId: string | null,
+  heldPropId: string | null | undefined,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  if (heldPropId == null || heldPropId === '') return ids;
+  const sourceProp = HELD_PROP_SOURCE_PROP[heldPropId];
+  if (sourceProp !== undefined) {
+    for (const stageId of familyHouseStageIdsForProp(roomId, sourceProp)) ids.add(stageId);
+  }
+  return ids;
+}
+
+/**
  * The stage ids to hide while the learner holds something: the held id itself, and every stage id
  * of the thing it was picked up from, so the glass in the hand is not also still on the table.
  * Holding the water hides the water on the table and never the juice, and the other way round.
@@ -283,10 +301,7 @@ export function familyHouseHeldHiddenStageIds(
   const ids = new Set<string>();
   if (heldPropId == null || heldPropId === '') return ids;
   ids.add(heldPropId);
-  const sourceProp = HELD_PROP_SOURCE_PROP[heldPropId];
-  if (sourceProp !== undefined) {
-    for (const stageId of familyHouseStageIdsForProp(roomId, sourceProp)) ids.add(stageId);
-  }
+  for (const stageId of familyHouseHeldSourceStageIds(roomId, heldPropId)) ids.add(stageId);
   return ids;
 }
 

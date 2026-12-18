@@ -21,6 +21,11 @@ export interface UseTownStageSessionProps {
   readonly active: boolean;
   readonly onEvent: (event: TownStageEvent) => void;
   readonly onActionEvent?: ((event: TownActionEvent) => void) | undefined;
+  /**
+   * A stage is up and takes commands, with the scene `sceneId` drawn (the one it was made with).
+   * Called again for every stage made after it.
+   */
+  readonly onAttached?: ((sceneId: string) => void) | undefined;
   readonly onError: (error: unknown) => void;
 }
 
@@ -173,6 +178,7 @@ export function useTownStageSession(props: UseTownStageSessionProps): TownStageS
 
         attachment.current = { stage, actions, ledger, update };
         update();
+        if (!isClosed()) latest.current.onAttached?.(initial.initial.sceneId);
       } catch (error) {
         fail(error);
       }

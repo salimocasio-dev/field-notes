@@ -2,6 +2,7 @@ import type { TownActionEvent } from '@coqui/contracts';
 import type { FamilyHouseStep } from '@coqui/world';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
+  planCarriedDrinkRestore,
   planFamilyHouseActions,
   type FamilyHouseActionName,
   type HouseActionDirective,
@@ -13,6 +14,11 @@ export interface UseHouseActionControllerOptions {
   readonly stageHandleRef: RefObject<StageViewHandle | null>;
   readonly activeRoomId: string | null;
   readonly running: boolean;
+  /**
+   * The stage took a carried drink back into the learner's hand (see `restoreCarriedDrink`): the
+   * glass named is no longer on the table.
+   */
+  readonly onCarriedDrinkRestored?: ((tableItemId: string) => void) | undefined;
 }
 
 export interface HouseActionController {
@@ -22,6 +28,12 @@ export interface HouseActionController {
   readonly recordAcceptedTransition: (context: HouseActionTransitionContext) => void;
   readonly handleActionEvent: (event: TownActionEvent) => void;
   readonly cancelAll: () => void;
+  /**
+   * Asks the stage to show, in the learner's hand, the drink they already carry. `tableItemId` is
+   * the glass on the table it was picked up from, which must still be drawn there. Answers through
+   * `onCarriedDrinkRestored` once the stage holds it; a stage that will not leaves it on the table.
+   */
+  readonly restoreCarriedDrink: (roomId: string, tableItemId: string) => void;
 }
 
 interface PendingActionBatch {
@@ -66,8 +78,11 @@ export function useHouseActionController({
   stageHandleRef,
   activeRoomId,
   running,
+  onCarriedDrinkRestored,
 }: UseHouseActionControllerOptions): HouseActionController {
   const mountedRef = useRef(true);
+  const onCarriedDrinkRestoredRef = useRef(onCarriedDrinkRestored);
+  onCarriedDrinkRestoredRef.current = onCarriedDrinkRestored;
   const activeRoomIdRef = useRef(activeRoomId);
   activeRoomIdRef.current = activeRoomId;
   const prevRoomRef = useRef(activeRoomId);
@@ -77,6 +92,8 @@ export function useHouseActionController({
   const activeItemsByActionRef = useRef(new Map<string, TrackedActionItems>());
   const sustainedByActorRef = useRef(new Map<string, string>());
   const blockingActionIdRef = useRef<string | null>(null);
+  /** Restores the stage has not answered yet, by action id: the glass each is to put in the hand. */
+  const restoresRef = useRef(new Map<string, string>());
 
   const [queueTick, setQueueTick] = useState(0);
   const [blockingActionId, setBlockingActionId] = useState<string | null>(null);
@@ -117,6 +134,7 @@ export function useHouseActionController({
     pendingQueueRef.current = [];
     activeItemsByActionRef.current.clear();
     sustainedByActorRef.current.clear();
+    restoresRef.current.clear();
     blockingActionIdRef.current = null;
     if (mountedRef.current) {
       setBlockingActionId((prev) => (prev === null ? prev : null));
@@ -196,9 +214,42 @@ export function useHouseActionController({
     [nextActionId, stageHandleRef, syncItemSets],
   );
 
+  const restoreCarriedDrink = useCallback(
+    (roomId: string, tableItemId: string): void => {
+      if ((stageHandleRef.current?.actionSupport() ?? null) === null) return;
+      actionSeqRef.current += 1;
+      const actionId = `fh-carry-${String(actionSeqRef.current)}`;
+      const directive = planCarriedDrinkRestore(roomId, tableItemId, actionId);
+      if (directive === null) return;
+      pendingQueueRef.current.push({ releaseSustainedKeys: [], directives: [directive] });
+      // Until the stage has it in the hand, the glass stays drawn on the table.
+      activeItemsByActionRef.current.set(actionId, {
+        requiredItemIds: directive.requiredItemIds,
+        transientItemIds: directive.transientItemIds,
+      });
+      restoresRef.current.set(actionId, tableItemId);
+      syncItemSets();
+      setQueueTick((tick) => tick + 1);
+    },
+    [stageHandleRef, syncItemSets],
+  );
+
   const handleActionEvent = useCallback(
     (event: TownActionEvent): void => {
+      if (event.type === 'accepted') {
+        // The vessel is in the hand from the moment the action is accepted. The table glass is let
+        // go of here, not when the action ends: once it is hidden the stage ends the action and
+        // keeps the glass in the hand, so no reach is played for a drink already picked up.
+        const tableItemId = restoresRef.current.get(event.actionId);
+        if (tableItemId === undefined) return;
+        restoresRef.current.delete(event.actionId);
+        activeItemsByActionRef.current.delete(event.actionId);
+        syncItemSets();
+        onCarriedDrinkRestoredRef.current?.(tableItemId);
+        return;
+      }
       if (event.type !== 'ended' && event.type !== 'rejected') return;
+      restoresRef.current.delete(event.actionId);
       activeItemsByActionRef.current.delete(event.actionId);
       for (const [key, trackedId] of sustainedByActorRef.current) {
         if (trackedId === event.actionId) {
@@ -218,6 +269,7 @@ export function useHouseActionController({
     if (handle === null || handle.actionSupport() === null) {
       pendingQueueRef.current = [];
       activeItemsByActionRef.current.clear();
+      restoresRef.current.clear();
       clearBlocking();
       syncItemSets();
       return;
@@ -237,12 +289,14 @@ export function useHouseActionController({
         const { actionId, roomId } = directive.request;
         if (roomId !== activeRoomIdRef.current) {
           activeItemsByActionRef.current.delete(actionId);
+          restoresRef.current.delete(actionId);
           clearBlocking(actionId);
           continue;
         }
         const started = handle.startAction(directive.request);
         if (!started) {
           activeItemsByActionRef.current.delete(actionId);
+          restoresRef.current.delete(actionId);
           clearBlocking(actionId);
         } else if (
           directive.sustainedKey !== null &&
@@ -263,6 +317,7 @@ export function useHouseActionController({
       recordAcceptedTransition,
       handleActionEvent,
       cancelAll,
+      restoreCarriedDrink,
     }),
     [
       blockingActionId,
@@ -271,6 +326,7 @@ export function useHouseActionController({
       recordAcceptedTransition,
       handleActionEvent,
       cancelAll,
+      restoreCarriedDrink,
     ],
   );
 }

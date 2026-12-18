@@ -60,15 +60,18 @@ import {
   type LocalFamilyHouseDeps,
 } from './engine-bridge.ts';
 import {
+  recallHouseLine,
   resolveActiveQuestInfo,
   resolveBeatLine,
   resolveHouseRestingCaption,
   resolveNpcShortName,
   resolveRoomLabel,
+  type BeatCaption,
+  type HouseLineMemory,
 } from './labels.ts';
 import { FirstQuestTipBanner, ringTipKey, TownQuestSheet } from './quest-sheet.tsx';
 import { hasRoomCues, RoomCues, type RoomCuesProps } from './hud-parts.tsx';
-import { familyHouseHeldHiddenStageIds, guideActorNpcId } from './family-house-targets.ts';
+import { guideActorNpcId } from './family-house-targets.ts';
 import { silentLineHoldMs } from './line-pacing.ts';
 import { RoomHud } from './room-hud.tsx';
 import { RoomSwitcherDrawer } from './room-switcher.tsx';
@@ -83,6 +86,7 @@ import {
 import { buildTownStageSnapshot, resolveActiveRoomId } from './stage-snapshot.ts';
 import { StageView, type StageViewHandle } from './stage-view.tsx';
 import type { HouseActionInput, HouseActionStateView } from './house-actions.ts';
+import { useCarriedDrink, useCarriedDrinkRestore } from './use-carried-drink.ts';
 import { useHouseActionController } from './use-house-action-controller.ts';
 import { usePageVisible } from './use-page-visible.ts';
 import { TOWN_WORDING } from './wording.ts';
@@ -99,6 +103,13 @@ export interface TownRoomScreenProps {
   readonly onOpenCloset: () => void;
   readonly onStartStageExam: (handoff: A1StageExamHandoff) => void;
   readonly onStartGrowUp: () => void;
+  /**
+   * Where the story line on the caption is kept while this screen is away (the town map, the
+   * closet). Whoever shows the room and those screens by turns owns the box; the room writes the
+   * line it shows into it and reads it back when it is shown again. Without it the room looks the
+   * step's line up afresh every time.
+   */
+  readonly lineMemory?: { current: HouseLineMemory | null } | undefined;
 }
 
 // Reads the engine save whenever `localHouseRevision` ticks (feature-only writes emit no snapshot).
@@ -116,6 +127,7 @@ export function TownRoomScreen({
   onOpenCloset,
   onStartStageExam,
   onStartGrowUp,
+  lineMemory,
 }: TownRoomScreenProps) {
   const engine = useTownEngine();
   const caps = worldCapabilitiesOf(engine);
@@ -286,6 +298,23 @@ export function TownRoomScreen({
   const activeRoomId = resolveActiveRoomId(pack, snapshot);
   const roomLayout = activeRoomId !== null ? pack.rooms[activeRoomId] : undefined;
 
+  // The story line last on the caption. It outlives the caption's own state: a trip to the town
+  // map takes this screen down, so the line is kept in `lineMemory` with the room and step it
+  // stands at, and read back when the screen is up again at that same room and step. Left at
+  // another step, it is dropped: the story moved on.
+  const houseStep = familyHouse?.step ?? null;
+  const [houseLine, setHouseLine] = useState<BeatCaption | null>(() =>
+    recallHouseLine(lineMemory?.current, activeRoomId, houseStep),
+  );
+  useEffect(() => {
+    if (lineMemory === undefined || houseStep === null) return;
+    lineMemory.current =
+      houseLine === null ? null : { roomId: activeRoomId, step: houseStep, line: houseLine };
+  }, [activeRoomId, houseLine, houseStep, lineMemory]);
+
+  // The drink the learner carries: in the hand on the stage, or still on the table (never neither).
+  const carried = useCarriedDrink(activeRoomId, familyHouse?.heldPropId ?? null);
+
   const {
     recordAcceptedTransition,
     cancelAll: cancelHouseActions,
@@ -293,10 +322,12 @@ export function TownRoomScreen({
     isFollowUpGated,
     activeActionItemIds,
     transientVesselIds,
+    restoreCarriedDrink,
   } = useHouseActionController({
     stageHandleRef,
     activeRoomId,
     running,
+    onCarriedDrinkRestored: carried.onCarriedDrinkRestored,
   });
 
   const readHouseActionSnapshot = useCallback((): {
@@ -486,11 +517,7 @@ export function TownRoomScreen({
     return ids;
   }, [snapshot.activePrompt, familyHouse, worldFlags, activeRoomId]);
 
-  // What is in the learner's hand is not also drawn where it was picked up from.
-  const hiddenItemIds = useMemo(
-    () => familyHouseHeldHiddenStageIds(activeRoomId, familyHouse?.heldPropId),
-    [activeRoomId, familyHouse?.heldPropId],
-  );
+  const hiddenItemIds = carried.hiddenItemIds;
 
   const activeSpeakerId =
     familyHouse?.playback?.speakerId ??
@@ -525,6 +552,8 @@ export function TownRoomScreen({
     ],
   );
 
+  useCarriedDrinkRestore(carried, activeRoomId, running, stageSnapshot, restoreCarriedDrink);
+
   // Sync Family House beat playback to ClipPlayer + dispatch 'played'.
   // Quiet mode only disables the microphone; audio always plays (docs 28, 32, 34).
   const playbackCue = familyHouse?.cue ?? null;
@@ -549,17 +578,17 @@ export function TownRoomScreen({
     const lineText = resolveBeatLine(pack, playbackLineKey, snapshot.appearance.sex);
     if (lineText !== null) {
       setLockedNotice(null);
-      setCaptionOverride((prev) =>
+      const sameLine = (prev: BeatCaption | null): boolean =>
         prev?.text === lineText &&
         prev.speakerId === playbackSpeakerId &&
-        prev.clipId === playbackClipId
-          ? prev
-          : {
-              text: lineText,
-              speakerId: playbackSpeakerId,
-              clipId: playbackClipId,
-            },
-      );
+        prev.clipId === playbackClipId;
+      const line: BeatCaption = {
+        text: lineText,
+        speakerId: playbackSpeakerId,
+        clipId: playbackClipId,
+      };
+      setCaptionOverride((prev) => (prev !== null && sameLine(prev) ? prev : line));
+      setHouseLine((prev) => (sameLine(prev) ? prev : line));
     }
     const finishLine = (): void => {
       if (cancelled) return;
@@ -704,9 +733,15 @@ export function TownRoomScreen({
   // line was said before the room was left and nothing is left to play, so the caption would be
   // empty. The step's own task line stands in until the next line is said. It is a line to read
   // again, not someone talking: nobody is animated for it and "Tap her" is not taken as answered.
+  //
+  // Straight back from the town map at the same step, it is the very line that was on the caption
+  // when the room was left, with who said it and its recording: a step that says nothing itself
+  // (handing the glass over) is still about the last thing asked, not the quest's opening line.
   const restingCaption = useMemo(() => {
     if (familyHouse === null || captionOverride !== null || activePrompt !== null) return null;
     if (familyHouse.playback !== null) return null;
+    if (familyHouse.step === 'q15Done' || familyHouse.needsSleep) return null;
+    if (houseLine !== null) return houseLine;
     const phase = readHouseScriptState(worldFlags)['headlessPhase'];
     return resolveHouseRestingCaption(
       pack,
@@ -714,7 +749,15 @@ export function TownRoomScreen({
       typeof phase === 'string' ? phase : 'task',
       snapshot.appearance.sex,
     );
-  }, [activePrompt, captionOverride, familyHouse, pack, snapshot.appearance.sex, worldFlags]);
+  }, [
+    activePrompt,
+    captionOverride,
+    familyHouse,
+    houseLine,
+    pack,
+    snapshot.appearance.sex,
+    worldFlags,
+  ]);
   const shownCaption = captionOverride ?? restingCaption;
 
   const handleReplayLine = useCallback(() => {
@@ -1195,6 +1238,7 @@ export function TownRoomScreen({
         onTargetTap={handleTargetTap}
         onDoorwayArrive={handleDoorwayArrive}
         onActionEvent={handleActionEvent}
+        onStageHands={carried.onStageHands}
         transientItemIds={transientVesselIds}
       />
 

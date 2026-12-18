@@ -10,6 +10,7 @@ import type {
 import {
   FAMILY_HOUSE_GRAPH,
   houseQuestNumber,
+  type FamilyHouseStep,
   type FamilyHouseView,
 } from '@coqui/world';
 import { TOWN_WORDING } from './wording.ts';
@@ -209,12 +210,78 @@ export function resolveBeatCaption(
   };
 }
 
+/** The one beat every list ends on, or null when there is none or they end on different ones. */
+function onlyLastBeat(lists: readonly (readonly string[] | undefined)[]): string | null {
+  const last = new Set<string>();
+  for (const beats of lists) {
+    const beat = beats?.at(-1);
+    if (beat !== undefined) last.add(beat);
+  }
+  const [only] = last;
+  return last.size === 1 && only !== undefined ? only : null;
+}
+
+/**
+ * The last line said on the way into a step that says nothing itself, read from the story's own
+ * table. A step is come into by the edges of other steps: an edge with lines ends on the line that
+ * was said last; an edge without lines, taken while the step before still waited on its own task,
+ * leaves that step's task line standing (picking the water up says nothing: "now I want water" is
+ * still what is asked); an edge without lines that closes a spoken turn leaves the turn's last
+ * answer. Every way in must end on the same line; where they differ, or where the table does not
+ * say what came last, nothing is known and null is the answer.
+ */
+function lastBeatOnTheWayIn(
+  step: FamilyHouseStep,
+  seen: ReadonlySet<FamilyHouseStep> = new Set(),
+): string | null {
+  if (seen.has(step)) return null;
+  const visited = new Set(seen).add(step);
+  const found = new Set<string>();
+  const steps = Object.keys(FAMILY_HOUSE_GRAPH) as FamilyHouseStep[];
+  for (const from of steps) {
+    const spec = FAMILY_HOUSE_GRAPH[from];
+    for (const edge of spec.edges) {
+      if (edge.next !== step) continue;
+      let beat = edge.beats?.at(-1) ?? null;
+      if (beat === null && edge.from === 'resolve') {
+        // The step before ended on a spoken turn: what was said after it was said last.
+        beat = spec.turn?.after?.at(-1) ?? null;
+      } else if (beat === null) {
+        const quiet = (edge.from ?? 'task') === 'task' && (spec.startIn ?? 'task') === 'task';
+        if (quiet) beat = spec.prompt?.at(-1) ?? lastBeatOnTheWayIn(from, visited);
+      }
+      if (beat === null) return null;
+      found.add(beat);
+    }
+  }
+  const [only] = found;
+  return found.size === 1 && only !== undefined ? only : null;
+}
+
+/**
+ * The beat that says what a house step asks for right now. A step with a prompt is known by its
+ * prompt's last line. A step without one (handing the glass over, drinking, eating) says nothing
+ * when it starts, so the line in force is the one that was said last on the way in; once such a
+ * step has moved on from where it starts, it is the last line the step itself said. Never the line
+ * the whole quest opens with: by a later step that is someone else's request ("now I want juice"
+ * from Abuela while Mamá waits for water).
+ */
+export function houseRestingBeat(step: FamilyHouseStep, phase: string): string | null {
+  const spec = FAMILY_HOUSE_GRAPH[step];
+  const own = spec.prompt?.at(-1);
+  if (own !== undefined) return own;
+  if (phase !== (spec.startIn ?? 'task')) {
+    return onlyLastBeat(spec.edges.filter((edge) => edge.next === undefined).map((edge) => edge.beats));
+  }
+  return lastBeatOnTheWayIn(step);
+}
+
 /**
  * The line that says what a house step is about, for when nothing else is on the caption: the
  * room has just been come back to (from the town map, or the app was opened again) and the line
- * that set the task was said before. It is the last line of the step's own prompt, or the line the
- * quest is known by when the step has none. Null before the story's very first tap (nobody has
- * said anything yet) and once the story is over.
+ * that set the task was said before. See `houseRestingBeat` for which line that is. Null when the
+ * story's table does not settle it or the pack has no such line, before the story's very first tap
+ * (nobody has said anything yet), and once the story is over.
  */
 export function resolveHouseRestingCaption(
   pack: TownPack,
@@ -225,13 +292,32 @@ export function resolveHouseRestingCaption(
   const step = familyHouse.step;
   if (step === 'q15Done' || familyHouse.needsSleep) return null;
   if (step === 'q0SayMami' && phase === 'task') return null;
-  const taskBeat = FAMILY_HOUSE_GRAPH[step].prompt?.at(-1);
-  if (taskBeat !== undefined) {
-    const line = resolveBeatCaption(pack, taskBeat, learnerSex);
-    if (line !== null) return line;
-  }
-  const def = FAMILY_HOUSE_QUEST_DEFS.find((item) => item.questNumber === familyHouse.quest);
-  return def === undefined ? null : resolveBeatCaption(pack, def.labelKey, learnerSex);
+  const beat = houseRestingBeat(step, phase);
+  return beat === null ? null : resolveBeatCaption(pack, beat, learnerSex);
+}
+
+/**
+ * The story line that was on the caption when the room was left, with the room and step it was
+ * left at. The screen that shows the room and the town map by turns keeps one of these, so the
+ * room can show the same line again when the learner comes straight back.
+ */
+export interface HouseLineMemory {
+  readonly roomId: string | null;
+  readonly step: FamilyHouseStep;
+  readonly line: BeatCaption;
+}
+
+/**
+ * The remembered line, when it was left at this very room and step. A line left at another step
+ * says nothing about this one: the story moved on, and its own line is looked up afresh.
+ */
+export function recallHouseLine(
+  memory: HouseLineMemory | null | undefined,
+  roomId: string | null,
+  step: FamilyHouseStep | null,
+): BeatCaption | null {
+  if (memory == null || step === null) return null;
+  return memory.roomId === roomId && memory.step === step ? memory.line : null;
 }
 
 export function activeNeedsForRoom(snapshot: TownSnapshot): readonly NeedArea[] {
