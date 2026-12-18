@@ -106,31 +106,57 @@ function reach(element: Element, axis: "h" | "v"): number {
 const meets = (one: DOMRect, two: DOMRect): boolean =>
   one.left < two.right - 0.01 && two.left < one.right - 0.01 && one.top < two.bottom - 0.01 && two.top < one.bottom - 0.01;
 
-interface Scan { words: number; minH: number; minV: number; intersect: boolean; textInside: boolean }
+export interface Scan {
+  words: { text: string; width: number; textWidth: number }[];
+  gaps: number[];
+  minV: number;
+  intersect: boolean;
+  textInside: boolean;
+}
 
-// Every word of a caption: 48 contiguous px along both centre lines, no meeting boxes, text inside its box.
+// Measure just the letters, excluding the highlight's padding.
+function textRect(text: Element): DOMRect {
+  const range = document.createRange();
+  range.selectNodeContents(text);
+  return range.getBoundingClientRect();
+}
+
 function scanWords(holder: Element | null): Scan {
   const words = [...(holder?.querySelectorAll<HTMLElement>("button[data-word]") ?? [])];
+  const widths: Scan["words"] = [];
+  const gaps: number[] = [];
+  let previous: DOMRect | undefined;
   let intersect = false;
   let textInside = true;
   for (const word of words) {
-    word.scrollIntoView({ block: "center", behavior: "instant" });
     const box = word.getBoundingClientRect();
-    const text = word.querySelector(".noche-caption__text")?.getBoundingClientRect();
-    if (text && (text.top < box.top - 0.5 || text.bottom > box.bottom + 0.5)) textInside = false;
+    const label = word.querySelector(".noche-caption__text");
+    if (!label) throw new Error("missing caption text");
+    const letters = textRect(label);
+    widths.push({ text: word.textContent, width: box.width, textWidth: letters.width });
+    if (previous && Math.abs(previous.top - letters.top) < 0.5) {
+      // In reading order the next word can be on either side.
+      gaps.push(Math.max(letters.left - previous.right, previous.left - letters.right));
+    }
+    previous = letters;
+    const text = label.getBoundingClientRect();
+    if (text.top < box.top - 0.5 || text.bottom > box.bottom + 0.5 ||
+        text.left < box.left - 0.5 || text.right > box.right + 0.5) textInside = false;
     for (const other of words) if (other !== word && meets(box, other.getBoundingClientRect())) intersect = true;
   }
   return {
-    words: words.length,
-    minH: Math.min(...words.map((word) => reach(word, "h"))),
-    minV: Math.min(...words.map((word) => reach(word, "v"))),
+    words: widths,
+    gaps,
+    minV: Math.min(...words.map((word) => {
+      word.scrollIntoView({ block: "center", behavior: "instant" });
+      return reach(word, "v");
+    })),
     intersect,
     textInside,
   };
 }
 
-// Every control of the gallery or an open sheet: 48 contiguous px along both centre lines hit it (counted
-// in whole px from the centre, so a box at a fractional position counts 46 or more).
+// Count whole pixels through the centre, allowing for fractional edges. Inline words can be narrower.
 function scanControls(scope: ParentNode, exempt: DOMRect | undefined): { looked: number; failures: string[] } {
   const failures: string[] = [];
   let looked = 0;
@@ -142,7 +168,8 @@ function scanControls(scope: ParentNode, exempt: DOMRect | undefined): { looked:
     looked += 1;
     const horizontal = reach(control, "h");
     const vertical = reach(control, "v");
-    if (horizontal < 46 || vertical < 46) {
+    const minWidth = control.matches("button[data-word]") ? Math.min(48, box.width) : 48;
+    if (horizontal < minWidth - 2 || vertical < 46) {
       failures.push(`${control.getAttribute("aria-label") ?? control.textContent} h${String(horizontal)} v${String(vertical)} (${String(Math.round(box.width))}x${String(Math.round(box.height))})`);
     }
   }
@@ -172,7 +199,7 @@ function measureDir(dir: Dir) {
       if (holder) captions[`${kind}-${size}`] = { ...rows(holder), fit: holder.querySelector<HTMLElement>(".noche-caption")?.dataset["fit"] };
     }
   }
-  // hit areas: the centre and the points 23 px away must reach the word or its box
+  // The centre must hit the word even with its popover open.
   const hits: { word: string; centre: boolean }[] = [];
   const popoverHolder = scope.querySelector('[data-case="popover"]');
   for (const word of popoverHolder?.querySelectorAll<HTMLElement>("button[data-word]") ?? []) {
@@ -185,14 +212,7 @@ function measureDir(dir: Dir) {
     scans[name] = scanWords(scope.querySelector(`[data-case="${name}"]`));
   }
   // The text of words with and without a meaning sits at the same height.
-  const tops = [...scope.querySelectorAll('[data-case="mixed"] [data-word]')].map((word) => {
-    const walker = document.createTreeWalker(word, NodeFilter.SHOW_TEXT);
-    const node = walker.nextNode();
-    if (!node) return -1;
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    return range.getBoundingClientRect().top;
-  });
+  const tops = [...scope.querySelectorAll('[data-case="mixed"] .noche-caption__text')].map((label) => textRect(label).top);
   const icon = (label: string) => {
     const button = scope.querySelector(`button[aria-label="${label}"]`);
     const svg = button?.querySelector("svg");

@@ -6,13 +6,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildProbe, findChrome, onCi, serveSite } from "./helpers.ts";
+import type { Scan } from "./probe/probe.tsx";
 import { registerSheetKeys } from "./sheetKeys.ts";
 
 interface Box { x: number; y: number; w: number; h: number; r: number; b: number }
 interface Captioned { rows: number; overflow: string | undefined; clientH: number; scrollH: number; fit: string | undefined }
 interface DirResult {
   wordHeights: number[];
-  scans: Record<string, { words: number; minH: number; minV: number; intersect: boolean; textInside: boolean }>;
+  scans: Record<string, Scan>;
   textTops: number[];
   buttons: ({ name: string } & Box)[];
   captions: Record<string, Captioned>;
@@ -149,7 +150,7 @@ suite("layout in headless Chrome at 360 px", () => {
 
   for (const direction of ["ltr", "rtl"] as const) {
     describe(direction, () => {
-      it("every control is at least 48 by 48", () => {
+      it("every control outside inline words is at least 48 by 48", () => {
         const found = result[direction].buttons;
         expect(found.length).toBeGreaterThan(4);
         for (const button of found) {
@@ -193,15 +194,20 @@ suite("layout in headless Chrome at 360 px", () => {
         for (const hit of result[direction].hits) expect(hit.centre, hit.word).toBe(true);
       });
 
-      it("every word of the wrapped captions owns 48 contiguous px on both centre lines, no boxes meet, and its text is inside its box", () => {
+      it("wrapped words have natural widths, 7 px gaps and separate 48 px tall hit areas", () => {
         const names = ["adjacent-line", "adjacent-body", "reviewer-line", "twelve-line", "twelve-prompt", "twelve-body", "seven-line"];
         for (const name of names) {
           const scan = result[direction].scans[name];
-          expect(scan?.words, name).toBeGreaterThanOrEqual(4);
-          expect(scan?.minH ?? 0, `${name} horizontal`).toBeGreaterThanOrEqual(47);
-          expect(scan?.minV ?? 0, `${name} vertical`).toBeGreaterThanOrEqual(47);
-          expect(scan?.intersect, `${name} boxes meet`).toBe(false);
-          expect(scan?.textInside, `${name} text outside its box`).toBe(true);
+          if (!scan) throw new Error(`missing scan for ${name}`);
+          expect(scan.words.length, name).toBeGreaterThanOrEqual(4);
+          for (const word of scan.words) {
+            expect(word.width, `${name} ${word.text}`).toBeCloseTo(word.textWidth + 7, 0);
+          }
+          expect(scan.gaps.length, name).toBeGreaterThan(0);
+          for (const gap of scan.gaps) expect(gap, name).toBeCloseTo(7, 0);
+          expect(scan.minV, `${name} vertical`).toBeGreaterThanOrEqual(47);
+          expect(scan.intersect, `${name} boxes overlap`).toBe(false);
+          expect(scan.textInside, `${name} text outside its box`).toBe(true);
         }
       });
 
@@ -289,6 +295,11 @@ suite("layout in headless Chrome at 360 px", () => {
       });
     });
   }
+
+  it.each([["la", "adjacent-line"], ["de", "twelve-body"]] as const)("keeps ‘%s’ narrower than 48 px", (text, name) => {
+    const word = result.ltr.scans[name]?.words.find((item) => item.text === text);
+    expect(word?.width, text).toBeLessThan(48);
+  });
 
   it("directional icons mirror in rtl and not in ltr", () => {
     expect(result.ltr.backTransform).toBe("none");

@@ -33,11 +33,13 @@ screen in `NocheScreen`. Import only from the package root (`src/index.ts`).
   Each `NocheScreen` and each `NocheSheet` is its own scope. A `highlight` `NocheCard` is an outline,
   not an action: it makes no claim on the next action and takes no orange from a next button. A
   `next` progress bar is the same, so a screen must not put both beside its one orange button.
-- **Touch.** Every control is at least 48 by 48 CSS px. Each tappable caption word is a real 48 by 48 box of its own, so no two hit areas overlap.
+- **Touch.** Standalone controls are at least 48 by 48 CSS px. Inline caption words have separate,
+  non-overlapping hit areas at least 48 px tall.
 - **Course text** (the language being learned) always carries `lang`, `dir` and `translate="no"`.
   Use `CourseText` or `courseAttributes`. Words from the course never live in `src/`.
-- **Captions** are a centred, wrapping row. Words keep their natural width (at least 48), the real spaces stay in the text for copying, and the gap is each word's 3.5 px padding. A caption never takes a third row (the type steps
-  down 28, 22, 18, 16, 14 and then scrolls inside two rows), and open a popover with the meaning.
+- **Captions** are centred and wrap at word boundaries. Each word keeps its natural width with
+  3.5 px of padding on each side. Real spaces stay in the text for copying. The type steps down
+  through 28, 22, 18, 16 and 14 px, then scrolls within two rows. Tapping a word opens its meaning.
   The replay button comes right after its word in the Tab order and nowhere else, and in a sheet Tab
   stays in the sheet.
 - **Direction.** CSS uses logical properties only. The popover is placed with physical
