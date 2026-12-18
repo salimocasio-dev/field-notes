@@ -274,7 +274,8 @@ describe('A tap on something closed gets an answer', () => {
     const m = await mountHouse('q3PickWater1', 3, { abuelaAt: 'porch' });
     expect(lockedNotices()).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: /^House map, currently in / }));
-    fireEvent.click(screen.getByRole('listitem', { name: /^Walk to La sala/ }));
+    // The map already marks it closed; picking it anyway gets the answer.
+    fireEvent.click(screen.getByRole('button', { name: /^La sala\b.*, opens later$/ }));
     await flush();
     expect(m.engine.state.currentRoomId).toBe(FRONT);
     const notices = lockedNotices();

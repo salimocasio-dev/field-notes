@@ -67,6 +67,32 @@ export function shortestFamilyHouseDoorPath(
   return [];
 }
 
+/**
+ * The Family House rooms the learner can walk to right now, the one they are in among them. While
+ * a quest is on, the story opens one way only: toward the room the step is set in. In that room no
+ * other room is open (a door the step asks for there is knocked on, opened or closed, not walked
+ * through). `doorTargetId` is the door the story accepts now (the one that glows). Every other
+ * room answers a pick with "opens later".
+ */
+export function familyHouseOpenRoomIds(
+  pack: TownPack,
+  currentRoomId: string,
+  stepRoomId: string,
+  doorTargetId: string | null,
+): ReadonlySet<string> {
+  const open = new Set<string>([currentRoomId]);
+  if (currentRoomId === stepRoomId || doorTargetId === null) return open;
+  const door = pack.rooms[currentRoomId]?.doorways.find((d) => d.id === doorTargetId);
+  if (door === undefined || door.targetKind !== 'room' || door.targetRoomId === null) return open;
+  // Every room from the open door on to the step's room can be picked: a pick walks the doors in
+  // turn.
+  open.add(door.targetRoomId);
+  for (const hop of shortestFamilyHouseDoorPath(pack, door.targetRoomId, stepRoomId)) {
+    open.add(hop.nextRoomId);
+  }
+  return open;
+}
+
 export interface ScriptedFamilyHouseNpc {
   readonly npcId: string;
   readonly spotKey: string;
@@ -76,16 +102,18 @@ export interface ScriptedFamilyHouseNpc {
  * Where a person stands on the front porch for a spot key, in scene metres. The pack's flat points
  * for these keys sit in the house wall of the 3D porch, and the scene's own points for them are
  * the very places the learner walks to (in front of the door, the window, the table). So each is
- * the scene's place moved one step to the side: next to the door, next to the window, next to the
- * table, never on the learner's way. `test/town-movement.test.tsx` checks each one is on the
- * walkable floor and clear of every place the learner is sent to.
+ * a place of its own beside what the step is about, never on the learner's way.
+ * `test/town-movement.test.tsx` checks each one is on the walkable floor and clear of every place
+ * the learner is sent to.
  *
  * `abuela_window_a1` is where Abuela (Quest 1) and Papi (Quest 8) come to be greeted. The pack and
  * the scene both put it behind the shutters, where a tap on the person lands on the window instead
  * and the greeting can never be given. It is on the porch beside the window, on the door side, and
- * Mamá's window place is one step further along, so the person, Mamá and the window never cover
- * one another on a phone. `test/porch-greeting-picks.test.tsx` taps all three through the real
- * stage picker.
+ * Mamá's window place is past the column in the middle bay, so the person, Mamá and the window
+ * never cover one another on a phone. It is a step out from the wall: right against it (z -1.22)
+ * one shoulder was behind the left inner column on a desktop when the learner stood at the right
+ * end of the porch. `test/porch-greeting-picks.test.tsx` taps all three through the real stage
+ * picker.
  *
  * `abuela_door_a2` is where Abuela stands once she has come out (Quest 2 to Quest 7): she is handed
  * the water and the juice there, and tapped again in Quest 6. Right beside the door frame she stood
@@ -94,12 +122,23 @@ export interface ScriptedFamilyHouseNpc {
  * door and the window, clear of the column, the door and the place the learner knocks from.
  * `test/porch-abuela-door-picks.test.tsx` taps her and the door through the real stage picker on a
  * phone and on a desktop.
+ *
+ * Mamá's three places are all in the middle bay of the porch, between the two inner columns (the
+ * four columns stand at x -3.44, -0.92, 0.92 and 3.44, z 0.04). The camera looks from the street
+ * and follows the learner from side to side, so a place further back or nearer a column than these
+ * is drawn behind a column from somewhere the learner can stand: at x 0.8 and 0.85 she was inside
+ * the right column in almost every picture, and at x -0.8 inside the left one. Her door place is
+ * right of the door, her window place left of it (the side the window is on), and her table place
+ * at the front of the bay on the table's side. The table's own bay has no free floor: every spot
+ * there is a chair, the table, or within a step of where the learner stands to reach them.
+ * `test/blind-playtest-r2-fixes.test.tsx` looks at every place here from the real stage camera, on
+ * a phone and on a desktop, with the learner in each place the quests send them.
  */
 const FRONT_PORCH_STAND_POINTS: Readonly<Record<string, { readonly x: number; readonly z: number }>> = {
-  mama_door_m1: { x: 0.8, z: -1.2 },
-  mama_window_mw: { x: -0.8, z: -0.95 },
-  mama_table_m2: { x: 0.85, z: -0.8 },
-  abuela_window_a1: { x: -1.45, z: -1.22 },
+  mama_door_m1: { x: 0.4, z: -0.62 },
+  mama_window_mw: { x: -0.4, z: -0.62 },
+  mama_table_m2: { x: 0.48, z: -0.4 },
+  abuela_window_a1: { x: -1.5, z: -1 },
   abuela_door_a2: { x: -1.45, z: -0.95 },
 };
 
@@ -245,6 +284,51 @@ export function familyHouseStageIdsForProp(
     if (anchor?.touchAreaId != null) ids.add(anchor.touchAreaId);
   }
   return [...ids];
+}
+
+/**
+ * What the learner holds, by the id the house gives the held thing, and the porch table prop it
+ * was picked up from. The house calls a held drink `porch_water_glass_full` or
+ * `porch_juice_glass_full`; the glass on the table is another id (`porch_table_water`, drawn as
+ * `ta_fh_front_water`).
+ */
+const HELD_PROP_SOURCE_PROP: Readonly<Record<string, string>> = {
+  porch_water_glass_full: 'porch_table_water',
+  porch_juice_glass_full: 'porch_table_juice',
+};
+
+/**
+ * The stage ids of the glass on the table that a held drink was picked up from. Empty for nothing
+ * held and for anything that is not a drink from the porch table. This glass is the one thing the
+ * stage can put in the learner's hand, so it may only leave the table once it is in the hand.
+ */
+export function familyHouseHeldSourceStageIds(
+  roomId: string | null,
+  heldPropId: string | null | undefined,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  if (heldPropId == null || heldPropId === '') return ids;
+  const sourceProp = HELD_PROP_SOURCE_PROP[heldPropId];
+  if (sourceProp !== undefined) {
+    for (const stageId of familyHouseStageIdsForProp(roomId, sourceProp)) ids.add(stageId);
+  }
+  return ids;
+}
+
+/**
+ * The stage ids to hide while the learner holds something: the held id itself, and every stage id
+ * of the thing it was picked up from, so the glass in the hand is not also still on the table.
+ * Holding the water hides the water on the table and never the juice, and the other way round.
+ */
+export function familyHouseHeldHiddenStageIds(
+  roomId: string | null,
+  heldPropId: string | null | undefined,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  if (heldPropId == null || heldPropId === '') return ids;
+  ids.add(heldPropId);
+  for (const stageId of familyHouseHeldSourceStageIds(roomId, heldPropId)) ids.add(stageId);
+  return ids;
 }
 
 type HouseEdge = (typeof FAMILY_HOUSE_GRAPH)[FamilyHouseStep]['edges'][number];

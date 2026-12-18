@@ -1,7 +1,9 @@
-import type { TownActionEvent } from '@coqui/contracts';
+import type { TownActionActorRef, TownActionEvent } from '@coqui/contracts';
 import type { FamilyHouseStep } from '@coqui/world';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
+  itemsTakenInPlayerHand,
+  planCarriedDrinkRestore,
   planFamilyHouseActions,
   type FamilyHouseActionName,
   type HouseActionDirective,
@@ -13,6 +15,17 @@ export interface UseHouseActionControllerOptions {
   readonly stageHandleRef: RefObject<StageViewHandle | null>;
   readonly activeRoomId: string | null;
   readonly running: boolean;
+  /**
+   * The stage put the thing named in the learner's hand: they grabbed it, it was handed to them,
+   * or the stage took a carried drink back there (see `restoreCarriedDrink`). It is no longer where
+   * it was picked up from.
+   */
+  readonly onTakenInHand?: ((itemId: string) => void) | undefined;
+  /**
+   * An action that was to put these things in the learner's hand ended before it was done. The
+   * stage puts a drink it held for such an action back on the table.
+   */
+  readonly onHandTransferCutShort?: ((itemIds: readonly string[]) => void) | undefined;
 }
 
 export interface HouseActionController {
@@ -22,6 +35,20 @@ export interface HouseActionController {
   readonly recordAcceptedTransition: (context: HouseActionTransitionContext) => void;
   readonly handleActionEvent: (event: TownActionEvent) => void;
   readonly cancelAll: () => void;
+  /**
+   * Asks the stage to show, in the learner's hand, the drink they already carry. `tableItemId` is
+   * the glass on the table it was picked up from, which must still be drawn there. Answers through
+   * `onTakenInHand` once the stage holds it; a stage that will not leaves it on the table.
+   */
+  readonly restoreCarriedDrink: (roomId: string, tableItemId: string) => void;
+  /**
+   * Whether an action waiting or playing is still to put one of these things in the learner's
+   * hand (a pick-up before its grab, a hand-over to them). Read when asked: it is true from the
+   * moment the story step is taken, before the screen is drawn again.
+   */
+  readonly hasPendingHandTransfer: (itemIds: ReadonlySet<string>) => boolean;
+  /** Goes up whenever such an action is over, whichever way it ended. */
+  readonly handTransfersSettled: number;
 }
 
 interface PendingActionBatch {
@@ -32,7 +59,11 @@ interface PendingActionBatch {
 interface TrackedActionItems {
   readonly requiredItemIds: readonly string[];
   readonly transientItemIds: readonly string[];
+  /** What the action is to put in the learner's hand (see `itemsTakenInPlayerHand`). */
+  readonly handItemIds: readonly string[];
 }
+
+const NO_ITEM_IDS: readonly string[] = [];
 
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set<string>();
 const HOUSE_ACTION_GATE_TIMEOUT_MS = 4500;
@@ -47,6 +78,10 @@ function buildSetFromTracked(
     for (const id of pick(entry)) next.add(id);
   }
   return next.size === 0 ? EMPTY_STRING_SET : next;
+}
+
+function isPlayerRef(ref: TownActionActorRef | null): boolean {
+  return ref !== null && ref.kind === 'actor' && ref.id === 'player';
 }
 
 function setsEqual(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
@@ -66,8 +101,14 @@ export function useHouseActionController({
   stageHandleRef,
   activeRoomId,
   running,
+  onTakenInHand,
+  onHandTransferCutShort,
 }: UseHouseActionControllerOptions): HouseActionController {
   const mountedRef = useRef(true);
+  const onTakenInHandRef = useRef(onTakenInHand);
+  onTakenInHandRef.current = onTakenInHand;
+  const onHandTransferCutShortRef = useRef(onHandTransferCutShort);
+  onHandTransferCutShortRef.current = onHandTransferCutShort;
   const activeRoomIdRef = useRef(activeRoomId);
   activeRoomIdRef.current = activeRoomId;
   const prevRoomRef = useRef(activeRoomId);
@@ -77,8 +118,11 @@ export function useHouseActionController({
   const activeItemsByActionRef = useRef(new Map<string, TrackedActionItems>());
   const sustainedByActorRef = useRef(new Map<string, string>());
   const blockingActionIdRef = useRef<string | null>(null);
+  /** Restores the stage has not answered yet, by action id: the glass each is to put in the hand. */
+  const restoresRef = useRef(new Map<string, string>());
 
   const [queueTick, setQueueTick] = useState(0);
+  const [handTransfersSettled, setHandTransfersSettled] = useState(0);
   const [blockingActionId, setBlockingActionId] = useState<string | null>(null);
   const [activeActionItemIds, setActiveActionItemIds] =
     useState<ReadonlySet<string>>(EMPTY_STRING_SET);
@@ -99,6 +143,27 @@ export function useHouseActionController({
     setTransientVesselIds((prev) => (setsEqual(prev, nextTransient) ? prev : nextTransient));
   }, []);
 
+  /**
+   * Stops keeping track of an action that is over or was never started. `cutShort` says it did not
+   * run to its end: what it was to put in the learner's hand is not there (the stage puts a drink
+   * back on the table when the action that held it is cut short).
+   */
+  const forgetAction = useCallback((actionId: string, cutShort: boolean): void => {
+    const tracked = activeItemsByActionRef.current.get(actionId);
+    activeItemsByActionRef.current.delete(actionId);
+    restoresRef.current.delete(actionId);
+    if (tracked === undefined || tracked.handItemIds.length === 0 || !mountedRef.current) return;
+    if (cutShort) onHandTransferCutShortRef.current?.(tracked.handItemIds);
+    setHandTransfersSettled((count) => count + 1);
+  }, []);
+
+  const hasPendingHandTransfer = useCallback((itemIds: ReadonlySet<string>): boolean => {
+    for (const tracked of activeItemsByActionRef.current.values()) {
+      if (tracked.handItemIds.some((id) => itemIds.has(id))) return true;
+    }
+    return false;
+  }, []);
+
   const clearBlocking = useCallback((onlyIfActionId?: string) => {
     if (
       onlyIfActionId !== undefined &&
@@ -115,8 +180,9 @@ export function useHouseActionController({
 
   const cancelAll = useCallback(() => {
     pendingQueueRef.current = [];
-    activeItemsByActionRef.current.clear();
+    for (const actionId of [...activeItemsByActionRef.current.keys()]) forgetAction(actionId, true);
     sustainedByActorRef.current.clear();
+    restoresRef.current.clear();
     blockingActionIdRef.current = null;
     if (mountedRef.current) {
       setBlockingActionId((prev) => (prev === null ? prev : null));
@@ -124,7 +190,7 @@ export function useHouseActionController({
       setTransientVesselIds((prev) => (prev.size === 0 ? prev : EMPTY_STRING_SET));
     }
     stageHandleRef.current?.cancelAllActions();
-  }, [stageHandleRef]);
+  }, [forgetAction, stageHandleRef]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -184,6 +250,7 @@ export function useHouseActionController({
         activeItemsByActionRef.current.set(actionId, {
           requiredItemIds: directive.requiredItemIds,
           transientItemIds: directive.transientItemIds,
+          handItemIds: itemsTakenInPlayerHand(directive.request),
         });
         if (directive.gateFollowUp) {
           blockingActionIdRef.current = actionId;
@@ -196,10 +263,52 @@ export function useHouseActionController({
     [nextActionId, stageHandleRef, syncItemSets],
   );
 
+  const restoreCarriedDrink = useCallback(
+    (roomId: string, tableItemId: string): void => {
+      if ((stageHandleRef.current?.actionSupport() ?? null) === null) return;
+      actionSeqRef.current += 1;
+      const actionId = `fh-carry-${String(actionSeqRef.current)}`;
+      const directive = planCarriedDrinkRestore(roomId, tableItemId, actionId);
+      if (directive === null) return;
+      pendingQueueRef.current.push({ releaseSustainedKeys: [], directives: [directive] });
+      // Until the stage has it in the hand, the glass stays drawn on the table.
+      activeItemsByActionRef.current.set(actionId, {
+        requiredItemIds: directive.requiredItemIds,
+        transientItemIds: directive.transientItemIds,
+        handItemIds: NO_ITEM_IDS,
+      });
+      restoresRef.current.set(actionId, tableItemId);
+      syncItemSets();
+      setQueueTick((tick) => tick + 1);
+    },
+    [stageHandleRef, syncItemSets],
+  );
+
   const handleActionEvent = useCallback(
     (event: TownActionEvent): void => {
+      if (event.type === 'accepted') {
+        // The vessel is in the hand from the moment the action is accepted. The table glass is let
+        // go of here, not when the action ends: once it is hidden the stage ends the action and
+        // keeps the glass in the hand, so no reach is played for a drink already picked up.
+        const tableItemId = restoresRef.current.get(event.actionId);
+        if (tableItemId === undefined) return;
+        forgetAction(event.actionId, false);
+        syncItemSets();
+        onTakenInHandRef.current?.(tableItemId);
+        return;
+      }
+      if (event.type === 'contact') {
+        // The hand closed on it: a grab of the learner's own, or someone's hand-over to them. This
+        // and nothing earlier is when the thing leaves where it was.
+        const taken =
+          event.prop !== null &&
+          ((event.effect === 'grab' && isPlayerRef(event.from)) ||
+            (event.effect === 'handOff' && isPlayerRef(event.to)));
+        if (taken) onTakenInHandRef.current?.(event.prop.id);
+        return;
+      }
       if (event.type !== 'ended' && event.type !== 'rejected') return;
-      activeItemsByActionRef.current.delete(event.actionId);
+      forgetAction(event.actionId, event.type === 'rejected' || event.outcome !== 'finished');
       for (const [key, trackedId] of sustainedByActorRef.current) {
         if (trackedId === event.actionId) {
           sustainedByActorRef.current.delete(key);
@@ -208,7 +317,7 @@ export function useHouseActionController({
       syncItemSets();
       clearBlocking(event.actionId);
     },
-    [clearBlocking, syncItemSets],
+    [clearBlocking, forgetAction, syncItemSets],
   );
 
   // Runs after StageView's useLayoutEffect has called stage.apply(stageSnapshot).
@@ -217,7 +326,8 @@ export function useHouseActionController({
     const handle = stageHandleRef.current;
     if (handle === null || handle.actionSupport() === null) {
       pendingQueueRef.current = [];
-      activeItemsByActionRef.current.clear();
+      for (const id of [...activeItemsByActionRef.current.keys()]) forgetAction(id, true);
+      restoresRef.current.clear();
       clearBlocking();
       syncItemSets();
       return;
@@ -236,13 +346,13 @@ export function useHouseActionController({
       for (const directive of batch.directives) {
         const { actionId, roomId } = directive.request;
         if (roomId !== activeRoomIdRef.current) {
-          activeItemsByActionRef.current.delete(actionId);
+          forgetAction(actionId, true);
           clearBlocking(actionId);
           continue;
         }
         const started = handle.startAction(directive.request);
         if (!started) {
-          activeItemsByActionRef.current.delete(actionId);
+          forgetAction(actionId, true);
           clearBlocking(actionId);
         } else if (
           directive.sustainedKey !== null &&
@@ -253,7 +363,7 @@ export function useHouseActionController({
       }
     }
     syncItemSets();
-  }, [queueTick, activeRoomId, running, stageHandleRef, clearBlocking, syncItemSets]);
+  }, [queueTick, activeRoomId, running, stageHandleRef, clearBlocking, forgetAction, syncItemSets]);
 
   return useMemo(
     () => ({
@@ -263,6 +373,9 @@ export function useHouseActionController({
       recordAcceptedTransition,
       handleActionEvent,
       cancelAll,
+      restoreCarriedDrink,
+      hasPendingHandTransfer,
+      handTransfersSettled,
     }),
     [
       blockingActionId,
@@ -271,6 +384,9 @@ export function useHouseActionController({
       recordAcceptedTransition,
       handleActionEvent,
       cancelAll,
+      restoreCarriedDrink,
+      hasPendingHandTransfer,
+      handTransfersSettled,
     ],
   );
 }

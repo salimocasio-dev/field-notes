@@ -50,7 +50,13 @@ function must<T>(value: T | null | undefined, label = 'value'): T {
 class ActionFakeTownStage implements TownStage, TownStageActions {
   readonly inner: FakeTownStage;
   readonly ledger = createTownActionLedger();
+  /** The actions the story asked for. */
   readonly requests: TownActionRequest[] = [];
+  /**
+   * The drink the save already holds, put back in the hand of a stage that does not show it: the
+   * glass as the action's vessel, with no target to reach for and no contact. Never part of a quest.
+   */
+  readonly carryRestores: TownActionRequest[] = [];
   readonly emittedEvents: TownActionEvent[] = [];
   readonly cancelledActionIds: string[] = [];
   readonly releasedActionIds: string[] = [];
@@ -173,7 +179,12 @@ class ActionFakeTownStage implements TownStage, TownStageActions {
   }
 
   startAction(request: TownActionRequest): void {
-    this.requests.push(request);
+    const isCarryRestore =
+      request.action === 'pickUp' &&
+      request.vessel !== null &&
+      request.target === null &&
+      request.contacts.length === 0;
+    (isCarryRestore ? this.carryRestores : this.requests).push(request);
     if (this.isDisposed) {
       this.emitAction({ type: 'rejected', actionId: request.actionId, reason: 'disposed' });
       return;
@@ -391,7 +402,9 @@ describe('Family House actions integration', () => {
     await flush();
 
     const stage = must(factory.stages[0], 'stage');
+    // Nothing of the quest plays on mount. The water the save holds is put back in the hand.
     expect(stage.requests).toEqual([]);
+    expect(stage.carryRestores.map((r) => r.vessel?.id)).toEqual(['ta_fh_front_water']);
 
     fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.drinkActionSemantic }));
     await flush();
@@ -1023,8 +1036,10 @@ describe('Family House actions integration', () => {
       fireEvent.click(screen.getByRole('button', { name: switcherLabel }));
       const switcher = screen.getByRole('dialog', { name: TOWN_WORDING.housePlanTitle });
       const livingLabel = resolveRoomLabel(pack, FAMILY_HOUSE_ROOMS.living, 'family_house');
-      const roomBtn = within(switcher).getByRole('listitem', {
-        name: TOWN_WORDING.housePlanRoomSemantic(livingLabel, { isCurrent: false }),
+      const roomBtn = within(switcher).getByRole('button', {
+        // Mid-drink on the porch the living room is closed: the pick is turned down, and the sip
+        // is still put away first.
+        name: TOWN_WORDING.housePlanRoomSemantic(livingLabel, { isCurrent: false, isLocked: true }),
       });
       fireEvent.click(roomBtn);
       await flush();
@@ -1402,4 +1417,158 @@ describe('Family House actions integration', () => {
     await flush();
     expect(screen.getByTestId('town-house-choices')).toBeInTheDocument();
   }, 20_000);
+  describe('a drink carried from before this stage (pull request #1872)', () => {
+    const tableState = (stage: ActionFakeTownStage, id: string) =>
+      stage.snapshot.items.find((item) => item.id === id)?.state;
+    const stepOf = (env: ReturnType<typeof createTownTestEnv>): unknown => {
+      const quest = env.townEngine.exportSave().worldFlags['quest.family_house'];
+      return (quest as { scriptState?: { step?: unknown } } | undefined)?.scriptState?.step;
+    };
+
+    it('back from the town map the water goes back in the hand once, and the hand-off plays as ever', async () => {
+      const pack = await loadActiveSpanishTownPack();
+      const factory = new ActionFakeTownStageFactory({ autoComplete: true });
+      const env = createTownTestEnv({
+        pack,
+        initialSave: makeHouseSave({
+          step: 'q4GiveMamaWater',
+          roomId: FAMILY_HOUSE_ROOMS.front,
+          heldItemId: 'item_water',
+          heldPropId: 'porch_water_glass_full',
+          heldLiquidId: 'water',
+          scriptState: { abuelaAt: 'porch' },
+        }),
+        withFamilyHouse: true,
+      });
+      renderWithCoqui(
+        { ...env.services, townStageFactory: factory },
+        <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+      );
+      await flush();
+      const first = must(factory.stages[0], 'first stage');
+      // The stage is made with the glass on the table, and only then asked to hold it.
+      expect(first.inner.commands).toEqual([]);
+      expect(first.carryRestores.map((r) => r.vessel?.id)).toEqual(['ta_fh_front_water']);
+      expect(tableState(first, 'ta_fh_front_water')).toBe('hidden');
+
+      act(() => {
+        first.emitTap({ kind: 'doorway', id: 'exit_to_town_map' }, { x: 0.5, y: 0.95 });
+      });
+      await flush();
+      fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.backToRoomButton }));
+      await flush();
+
+      const second = must(factory.stages[1], 'second stage');
+      expect(second.carryRestores.map((r) => r.vessel?.id)).toEqual(['ta_fh_front_water']);
+      expect(second.requests).toEqual([]);
+      expect(second.emittedEvents.some((e) => e.type === 'rejected')).toBe(false);
+      expect(tableState(second, 'ta_fh_front_water')).toBe('hidden');
+      expect(tableState(second, 'ta_fh_front_juice')).not.toBe('hidden');
+      expect(stepOf(env)).toBe('q4GiveMamaWater');
+      // Putting it back says nothing and makes no sound.
+      expect(env.host.clipPlayer.calls.filter((c) => c.kind !== 'preload' && c.kind !== 'unlock')).toEqual([]);
+
+      // Carried on: the water goes to Mamá exactly as it does without the trip.
+      act(() => {
+        second.emitTap({ kind: 'actor', id: 'mama' });
+      });
+      await flush();
+      expect(second.requests[0]).toMatchObject({
+        action: 'handOff',
+        actor: { kind: 'actor', id: 'player' },
+        partner: { kind: 'actor', id: 'mama' },
+        vessel: { kind: 'item', id: 'ta_fh_front_water' },
+      });
+      expect(second.emittedEvents.some((e) => e.type === 'rejected')).toBe(false);
+      expect(second.carryRestores).toHaveLength(1);
+      expect(stepOf(env)).toBe('q5PickWater1');
+      // Nothing is held any more: the glass is on the table to be picked up again.
+      expect(tableState(second, 'ta_fh_front_water')).not.toBe('hidden');
+    });
+
+    it('a stage that will not take it leaves the glass on the table, and is asked only once', async () => {
+      const pack = await loadActiveSpanishTownPack();
+      // This stage plays no pick-up at all.
+      const factory = new ActionFakeTownStageFactory({
+        actions: FAMILY_HOUSE_ACTION_NAMES.filter((name) => name !== 'pickUp'),
+      });
+      const env = createTownTestEnv({
+        pack,
+        initialSave: makeHouseSave({
+          step: 'q4GiveMamaJuice',
+          roomId: FAMILY_HOUSE_ROOMS.front,
+          heldItemId: 'item_juice',
+          heldPropId: 'porch_juice_glass_full',
+          heldLiquidId: 'juice',
+          scriptState: { abuelaAt: 'porch' },
+        }),
+        withFamilyHouse: true,
+      });
+      renderWithCoqui(
+        { ...env.services, townStageFactory: factory },
+        <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+      );
+      await flush();
+      await flush();
+      const stage = must(factory.stages[0], 'stage');
+      expect(stage.carryRestores.map((r) => r.vessel?.id)).toEqual(['ta_fh_front_juice']);
+      expect(stage.emittedEvents.filter((e) => e.type === 'rejected')).toHaveLength(1);
+      // Not in the hand, so still on the table: never gone from both.
+      expect(tableState(stage, 'ta_fh_front_juice')).not.toBe('hidden');
+      expect(stepOf(env)).toBe('q4GiveMamaJuice');
+    });
+
+    it('walking into the room with it waits for the stage to have drawn the room', async () => {
+      const pack = await loadActiveSpanishTownPack();
+      const factory = new ActionFakeTownStageFactory({ autoComplete: true });
+      // Not a place the story leaves the learner in (a drink carried in from another room to the
+      // porch it came from), set up to show the rule: one stage, hands emptied by the room change.
+      const env = createTownTestEnv({
+        pack,
+        initialSave: makeHouseSave({
+          step: 'q10GoFrontJuice',
+          roomId: FAMILY_HOUSE_ROOMS.living,
+          heldItemId: 'item_water',
+          heldPropId: 'porch_water_glass_full',
+          heldLiquidId: 'water',
+          scriptState: { papaAt: 'inside', porchDoor: 'open' },
+        }),
+        withFamilyHouse: true,
+      });
+      renderWithCoqui(
+        { ...env.services, townStageFactory: factory },
+        <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+      );
+      await flush();
+      const stage = must(factory.stages[0], 'stage');
+      // The living room has no table glass to take the water from: nothing is asked there.
+      expect(stage.snapshot.roomId).toBe(FAMILY_HOUSE_ROOMS.living);
+      expect(stage.carryRestores).toEqual([]);
+
+      const toThePorch = must(
+        pack.rooms[FAMILY_HOUSE_ROOMS.living]?.doorways.find(
+          (door) => door.targetRoomId === FAMILY_HOUSE_ROOMS.front,
+        ),
+        'the door to the porch',
+      );
+      act(() => {
+        stage.emitTap({ kind: 'doorway', id: toThePorch.id });
+      });
+      await flush();
+      expect(stage.snapshot.roomId).toBe(FAMILY_HOUSE_ROOMS.front);
+      // The porch is still being drawn: the glass is on the table, and nothing is asked yet.
+      expect(stage.carryRestores).toEqual([]);
+      expect(tableState(stage, 'ta_fh_front_water')).not.toBe('hidden');
+
+      // Drawn: now it is put in the hand, and only then taken off the table.
+      act(() => {
+        stage.inner.emitReady();
+      });
+      await flush();
+      expect(stage.carryRestores.map((r) => r.vessel?.id)).toEqual(['ta_fh_front_water']);
+      expect(tableState(stage, 'ta_fh_front_water')).toBe('hidden');
+      expect(stage.requests).toEqual([]);
+      expect(stepOf(env)).toBe('q10GoFrontJuice');
+    });
+  });
 });

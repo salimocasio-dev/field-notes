@@ -60,14 +60,18 @@ import {
   type LocalFamilyHouseDeps,
 } from './engine-bridge.ts';
 import {
+  recallHouseLine,
   resolveActiveQuestInfo,
   resolveBeatLine,
+  resolveHouseRestingCaption,
   resolveNpcShortName,
   resolveRoomLabel,
+  type BeatCaption,
+  type HouseLineMemory,
 } from './labels.ts';
-import { FirstQuestTipBanner, TownQuestSheet } from './quest-sheet.tsx';
+import { FirstQuestTipBanner, ringTipKey, TownQuestSheet } from './quest-sheet.tsx';
 import { hasRoomCues, RoomCues, type RoomCuesProps } from './hud-parts.tsx';
-import { guideActorNpcId } from './family-house-targets.ts';
+import { familyHouseOpenRoomIds, guideActorNpcId } from './family-house-targets.ts';
 import { silentLineHoldMs } from './line-pacing.ts';
 import { RoomHud } from './room-hud.tsx';
 import { RoomSwitcherDrawer } from './room-switcher.tsx';
@@ -82,6 +86,7 @@ import {
 import { buildTownStageSnapshot, resolveActiveRoomId } from './stage-snapshot.ts';
 import { StageView, type StageViewHandle } from './stage-view.tsx';
 import type { HouseActionInput, HouseActionStateView } from './house-actions.ts';
+import { useCarriedDrink, useCarriedDrinkRestore } from './use-carried-drink.ts';
 import { useHouseActionController } from './use-house-action-controller.ts';
 import { usePageVisible } from './use-page-visible.ts';
 import { TOWN_WORDING } from './wording.ts';
@@ -98,6 +103,13 @@ export interface TownRoomScreenProps {
   readonly onOpenCloset: () => void;
   readonly onStartStageExam: (handoff: A1StageExamHandoff) => void;
   readonly onStartGrowUp: () => void;
+  /**
+   * Where the story line on the caption is kept while this screen is away (the town map, the
+   * closet). Whoever shows the room and those screens by turns owns the box; the room writes the
+   * line it shows into it and reads it back when it is shown again. Without it the room looks the
+   * step's line up afresh every time.
+   */
+  readonly lineMemory?: { current: HouseLineMemory | null } | undefined;
 }
 
 // Reads the engine save whenever `localHouseRevision` ticks (feature-only writes emit no snapshot).
@@ -115,6 +127,7 @@ export function TownRoomScreen({
   onOpenCloset,
   onStartStageExam,
   onStartGrowUp,
+  lineMemory,
 }: TownRoomScreenProps) {
   const engine = useTownEngine();
   const caps = worldCapabilitiesOf(engine);
@@ -285,6 +298,23 @@ export function TownRoomScreen({
   const activeRoomId = resolveActiveRoomId(pack, snapshot);
   const roomLayout = activeRoomId !== null ? pack.rooms[activeRoomId] : undefined;
 
+  // The story line last on the caption. It outlives the caption's own state: a trip to the town
+  // map takes this screen down, so the line is kept in `lineMemory` with the room and step it
+  // stands at, and read back when the screen is up again at that same room and step. Left at
+  // another step, it is dropped: the story moved on.
+  const houseStep = familyHouse?.step ?? null;
+  const [houseLine, setHouseLine] = useState<BeatCaption | null>(() =>
+    recallHouseLine(lineMemory?.current, activeRoomId, houseStep),
+  );
+  useEffect(() => {
+    if (lineMemory === undefined || houseStep === null) return;
+    lineMemory.current =
+      houseLine === null ? null : { roomId: activeRoomId, step: houseStep, line: houseLine };
+  }, [activeRoomId, houseLine, houseStep, lineMemory]);
+
+  // The drink the learner carries: in the hand on the stage, or still on the table (never neither).
+  const carried = useCarriedDrink(activeRoomId, familyHouse?.heldPropId ?? null);
+
   const {
     recordAcceptedTransition,
     cancelAll: cancelHouseActions,
@@ -292,10 +322,15 @@ export function TownRoomScreen({
     isFollowUpGated,
     activeActionItemIds,
     transientVesselIds,
+    restoreCarriedDrink,
+    hasPendingHandTransfer,
+    handTransfersSettled,
   } = useHouseActionController({
     stageHandleRef,
     activeRoomId,
     running,
+    onTakenInHand: carried.onTakenInHand,
+    onHandTransferCutShort: carried.onHandTransferCutShort,
   });
 
   const readHouseActionSnapshot = useCallback((): {
@@ -485,13 +520,7 @@ export function TownRoomScreen({
     return ids;
   }, [snapshot.activePrompt, familyHouse, worldFlags, activeRoomId]);
 
-  const hiddenItemIds = useMemo(() => {
-    const ids = new Set<string>();
-    if (familyHouse?.heldPropId != null) {
-      ids.add(familyHouse.heldPropId);
-    }
-    return ids;
-  }, [familyHouse?.heldPropId]);
+  const hiddenItemIds = carried.hiddenItemIds;
 
   const activeSpeakerId =
     familyHouse?.playback?.speakerId ??
@@ -526,6 +555,16 @@ export function TownRoomScreen({
     ],
   );
 
+  const isPlayerWalking = useCallback(
+    (): boolean => stageHandleRef.current?.isPlayerWalking() ?? false,
+    [],
+  );
+  const carriedDrinkGate = useMemo(
+    () => ({ restoreCarriedDrink, hasPendingHandTransfer, handTransfersSettled, isPlayerWalking }),
+    [restoreCarriedDrink, hasPendingHandTransfer, handTransfersSettled, isPlayerWalking],
+  );
+  useCarriedDrinkRestore(carried, activeRoomId, running, stageSnapshot, carriedDrinkGate);
+
   // Sync Family House beat playback to ClipPlayer + dispatch 'played'.
   // Quiet mode only disables the microphone; audio always plays (docs 28, 32, 34).
   const playbackCue = familyHouse?.cue ?? null;
@@ -550,17 +589,17 @@ export function TownRoomScreen({
     const lineText = resolveBeatLine(pack, playbackLineKey, snapshot.appearance.sex);
     if (lineText !== null) {
       setLockedNotice(null);
-      setCaptionOverride((prev) =>
+      const sameLine = (prev: BeatCaption | null): boolean =>
         prev?.text === lineText &&
         prev.speakerId === playbackSpeakerId &&
-        prev.clipId === playbackClipId
-          ? prev
-          : {
-              text: lineText,
-              speakerId: playbackSpeakerId,
-              clipId: playbackClipId,
-            },
-      );
+        prev.clipId === playbackClipId;
+      const line: BeatCaption = {
+        text: lineText,
+        speakerId: playbackSpeakerId,
+        clipId: playbackClipId,
+      };
+      setCaptionOverride((prev) => (prev !== null && sameLine(prev) ? prev : line));
+      setHouseLine((prev) => (sameLine(prev) ? prev : line));
     }
     const finishLine = (): void => {
       if (cancelled) return;
@@ -701,8 +740,39 @@ export function TownRoomScreen({
     [clipPlayer],
   );
 
+  // Back in the room (from the town map, or the app opened again) with the task already set: its
+  // line was said before the room was left and nothing is left to play, so the caption would be
+  // empty. The step's own task line stands in until the next line is said. It is a line to read
+  // again, not someone talking: nobody is animated for it and "Tap her" is not taken as answered.
+  //
+  // Straight back from the town map at the same step, it is the very line that was on the caption
+  // when the room was left, with who said it and its recording: a step that says nothing itself
+  // (handing the glass over) is still about the last thing asked, not the quest's opening line.
+  const restingCaption = useMemo(() => {
+    if (familyHouse === null || captionOverride !== null || activePrompt !== null) return null;
+    if (familyHouse.playback !== null) return null;
+    if (familyHouse.step === 'q15Done' || familyHouse.needsSleep) return null;
+    if (houseLine !== null) return houseLine;
+    const phase = readHouseScriptState(worldFlags)['headlessPhase'];
+    return resolveHouseRestingCaption(
+      pack,
+      familyHouse,
+      typeof phase === 'string' ? phase : 'task',
+      snapshot.appearance.sex,
+    );
+  }, [
+    activePrompt,
+    captionOverride,
+    familyHouse,
+    houseLine,
+    pack,
+    snapshot.appearance.sex,
+    worldFlags,
+  ]);
+  const shownCaption = captionOverride ?? restingCaption;
+
   const handleReplayLine = useCallback(() => {
-    const clipId = activePrompt?.clipId ?? captionOverride?.clipId ?? null;
+    const clipId = activePrompt?.clipId ?? shownCaption?.clipId ?? null;
     if (clipId !== null) {
       handlePlayClip(clipId);
       return;
@@ -713,7 +783,7 @@ export function TownRoomScreen({
         handlePlayClip(event.clipId);
       }
     }
-  }, [activePrompt, captionOverride?.clipId, engine, handlePlayClip]);
+  }, [activePrompt, shownCaption?.clipId, engine, handlePlayClip]);
 
   const handleTargetTap = useCallback(
     (target: TownStageTarget) => {
@@ -889,10 +959,37 @@ export function TownRoomScreen({
     [handleDoorwayArrive, haptics],
   );
 
+  // The house map marks the rooms the story does not lead to yet, and a pick of one is turned down
+  // there and then. Once the quests are done (and anywhere that is not the Family House) every
+  // room is open to walk to.
+  const lockedRoomIds = useMemo((): ReadonlySet<string> | undefined => {
+    if (familyHouse === null || familyHouse.step === 'q15Done' || activeRoomId === null) {
+      return undefined;
+    }
+    const open = familyHouseOpenRoomIds(
+      pack,
+      activeRoomId,
+      FAMILY_HOUSE_GRAPH[familyHouse.step].room,
+      familyHouse.doorTarget,
+    );
+    const building = snapshot.currentBuildingId;
+    return new Set(
+      Object.values(pack.rooms)
+        .filter((room) => room.buildingId === building && !open.has(room.id))
+        .map((room) => room.id),
+    );
+  }, [activeRoomId, familyHouse, pack, snapshot.currentBuildingId]);
+
   const handleSelectRoomFromSwitcher = useCallback(
     (roomId: string) => {
       if (roomId === activeRoomId) return;
       cancelHouseActions();
+      // A room the map marks closed: the learner is told, and stays. Its doors are not tried, so a
+      // pick can never stand in for a knock on a door the step asks for.
+      if (lockedRoomIds?.has(roomId) === true) {
+        showRoomOpensLater(roomId);
+        return;
+      }
       if (familyHouse !== null && familyHouse.step !== 'q15Done' && activeRoomId !== null) {
         const hops = shortestFamilyHouseDoorPath(pack, activeRoomId, roomId);
         let movedAny = false;
@@ -930,6 +1027,7 @@ export function TownRoomScreen({
       familyHouse,
       localHouseDeps,
       localHouseRunner,
+      lockedRoomIds,
       nativeFamilyHouse,
       pack,
       resetPlayerIfRoomChanged,
@@ -1079,6 +1177,15 @@ export function TownRoomScreen({
     [tipsState, townStore],
   );
 
+  // The ring tip says "Tap it for tasks": opening the tasks is doing just that, so it is done with.
+  const ringTipStep = familyHouse === null ? null : ringTipKey(familyHouse.step);
+  const handleOpenQuests = useCallback(() => {
+    setQuestSheetOpen(true);
+    if (ringTipStep !== null && !tipsState.seenSteps.includes(ringTipStep)) {
+      handleDismissTip(ringTipStep);
+    }
+  }, [handleDismissTip, ringTipStep, tipsState.seenSteps]);
+
   const handleBuyItem = useCallback(
     (itemId: string) => {
       const event = engine.dispatch({ type: 'buyItem', itemId, count: 1 });
@@ -1170,6 +1277,8 @@ export function TownRoomScreen({
         onTargetTap={handleTargetTap}
         onDoorwayArrive={handleDoorwayArrive}
         onActionEvent={handleActionEvent}
+        onStageHands={carried.onStageHands}
+        onPlayerWalkEnd={carried.onPlayerWalkEnd}
         transientItemIds={transientVesselIds}
       />
 
@@ -1199,9 +1308,7 @@ export function TownRoomScreen({
         onOpenRoomSwitcher={() => {
           setRoomSwitcherOpen(true);
         }}
-        onOpenQuests={() => {
-          setQuestSheetOpen(true);
-        }}
+        onOpenQuests={handleOpenQuests}
         onOpenCloset={handleOpenCloset}
         onToggleItemsDrawer={(open) => {
           setShopFeedback(null);
@@ -1250,9 +1357,9 @@ export function TownRoomScreen({
         roomId={activeRoomId}
         quietMode={snapshot.quietMode}
         activePrompt={activePrompt}
-        activeCaptionText={captionOverride?.text ?? null}
-        activeSpeakerId={captionOverride?.speakerId ?? null}
-        activeClipId={captionOverride?.clipId ?? null}
+        activeCaptionText={shownCaption?.text ?? null}
+        activeSpeakerId={shownCaption?.speakerId ?? null}
+        activeClipId={shownCaption?.clipId ?? null}
         lockedNotice={lockedNotice}
         familyHouse={dockedFamilyHouse}
         speechListener={speechListener}
@@ -1317,6 +1424,7 @@ export function TownRoomScreen({
         buildingId={snapshot.currentBuildingId}
         currentRoomId={activeRoomId}
         questTargetRoomId={questInfo?.targetRoomId ?? null}
+        lockedRoomIds={lockedRoomIds}
         onSelectRoom={handleSelectRoomFromSwitcher}
         onOpenRoomTargets={() => {
           setRoomSwitcherOpen(false);

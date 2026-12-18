@@ -140,6 +140,12 @@ describe('Character Creator preview draws the real Meshy model', () => {
     expect(args?.[1]).not.toBeNull();
     expect(args?.[2]).toBe('hair_wavy_mid');
     expect(args?.[3]).toBeInstanceOf(THREE.Color);
+    // The look goes with it, as in the room, so the stage gives the top its picked colour: the
+    // preview's shirt is the colour of the ticked swatch, not the one the model was drawn with.
+    expect(args?.[6]).toMatchObject({
+      bodyId: KID_LONG_HAIR.bodyId,
+      primaryColorId: KID_LONG_HAIR.primaryColorId,
+    });
     expect(buildFallbackCharacter).not.toHaveBeenCalled();
     expect(drawnScene(render)?.getObjectByName('Hips')).toBeDefined();
     scene.setPose('walk');

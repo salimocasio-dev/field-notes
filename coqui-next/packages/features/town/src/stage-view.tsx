@@ -58,7 +58,22 @@ export interface StageViewHandle {
    * scene. With no stage to walk on, the tap acts at once.
    */
   tapTarget(target: TownStageTarget): void;
+  /** The learner is on their way somewhere: a walk the stage was asked for has not ended yet. */
+  isPlayerWalking(): boolean;
 }
+
+/**
+ * What the room is told about the stage's hands and what it has drawn.
+ *
+ * - `emptied`: nobody on the stage holds anything any more. A stage was just made (`sceneId` is the
+ *   scene it has drawn), the one there got its drawing surface back, or it gave up and the room is
+ *   shown as a list (`sceneId` null: what is drawn did not change). `canHold` says whether what is
+ *   there now can put a thing in a hand at all (a stage that plays actions).
+ * - `drawn`: the stage finished drawing another scene (the learner went to another room).
+ */
+export type StageHandsChange =
+  | { readonly kind: 'emptied'; readonly canHold: boolean; readonly sceneId: string | null }
+  | { readonly kind: 'drawn'; readonly sceneId: string };
 
 export interface StageViewProps {
   readonly snapshot: TownStageSnapshot;
@@ -70,6 +85,9 @@ export interface StageViewProps {
   readonly onTargetTap: (target: TownStageTarget) => void;
   readonly onDoorwayArrive: (doorwayId: string) => void;
   readonly onActionEvent?: ((event: TownActionEvent) => void) | undefined;
+  readonly onStageHands?: ((change: StageHandsChange) => void) | undefined;
+  /** A walk of the learner's is over: they got there, or the stage called it off. */
+  readonly onPlayerWalkEnd?: (() => void) | undefined;
   readonly transientItemIds?: ReadonlySet<string> | undefined;
 }
 
@@ -315,6 +333,8 @@ interface MountedStageProps {
   readonly onTargetTap: (target: TownStageTarget) => void;
   readonly onDoorwayArrive: (doorwayId: string) => void;
   readonly onActionEvent?: ((event: TownActionEvent) => void) | undefined;
+  readonly onStageHands?: ((change: StageHandsChange) => void) | undefined;
+  readonly onPlayerWalkEnd?: (() => void) | undefined;
   readonly onContextLostChange: (lost: boolean) => void;
   readonly onFatalError: () => void;
   readonly handleOutRef: React.RefObject<TownStageSessionHandle | null>;
@@ -333,6 +353,8 @@ function MountedStage({
   onTargetTap,
   onDoorwayArrive,
   onActionEvent,
+  onStageHands,
+  onPlayerWalkEnd,
   onContextLostChange,
   onFatalError,
   handleOutRef,
@@ -371,6 +393,11 @@ function MountedStage({
     options,
     active,
     onActionEvent,
+    onAttached: (sceneId) => {
+      // Walks asked of a stage that is gone are never answered: nobody is walking on this one.
+      walksRef.current.clear();
+      onStageHands?.({ kind: 'emptied', canHold: stage.actionSupport() !== null, sceneId });
+    },
     onEvent: (event: TownStageEvent) => {
       const ctx: TapContext = {
         snapshot,
@@ -446,6 +473,7 @@ function MountedStage({
         const pending = walksRef.current.get(event.requestId);
         walksRef.current.delete(event.requestId);
         if (pending === undefined) return;
+        onPlayerWalkEnd?.();
         // A walk asked for in another room (the room changed under it) no longer means anything.
         if (pending.roomId !== snapshot.roomId) return;
         // Still what the learner last asked for? A later tap of any kind takes that away.
@@ -482,6 +510,12 @@ function MountedStage({
       }
       if (event.type === 'contextRestored') {
         onContextLostChange(false);
+        // The stage put everything it held down when the surface went.
+        onStageHands?.({
+          kind: 'emptied',
+          canHold: stage.actionSupport() !== null,
+          sceneId: null,
+        });
         return;
       }
       if (event.type === 'error') {
@@ -489,7 +523,10 @@ function MountedStage({
           return;
         }
         onFatalError();
+        return;
       }
+      // What is left is the stage saying it has drawn a scene.
+      onStageHands?.({ kind: 'drawn', sceneId: event.sceneId });
     },
     onError: () => {
       onFatalError();
@@ -574,6 +611,8 @@ export function StageView({
   onTargetTap,
   onDoorwayArrive,
   onActionEvent,
+  onStageHands,
+  onPlayerWalkEnd,
   transientItemIds,
 }: StageViewProps) {
   const [mount, setMount] = useState<HTMLElement | null>(null);
@@ -682,6 +721,9 @@ export function StageView({
           target,
         );
       },
+      isPlayerWalking(): boolean {
+        return walksRef.current.size > 0;
+      },
     }),
     [fatalError, onDoorwayArrive, onTargetTap, snapshot],
   );
@@ -718,9 +760,12 @@ export function StageView({
           onTargetTap={onTargetTap}
           onDoorwayArrive={onDoorwayArrive}
           onActionEvent={onActionEvent}
+          onStageHands={onStageHands}
+          onPlayerWalkEnd={onPlayerWalkEnd}
           onContextLostChange={setContextLost}
           onFatalError={() => {
             setFatalError(true);
+            onStageHands?.({ kind: 'emptied', canHold: false, sceneId: null });
           }}
           handleOutRef={stageHandle}
           walksRef={walksRef}

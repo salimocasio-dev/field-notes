@@ -54,6 +54,7 @@ import {
   supportsExternalSaveWrite,
   TOWN_STORAGE_SPACE,
 } from './save-store.ts';
+import type { HouseLineMemory } from './labels.ts';
 import { TownMapScreen } from './town-map.tsx';
 import { TownRoomScreen } from './town-room-screen.tsx';
 import { TOWN_WORDING } from './wording.ts';
@@ -189,6 +190,8 @@ export function TownEntryScreen({
     return readTownSave(townStore);
   }, [engine, engineOwnsSave, townStore]);
   const initializedRef = useRef(false);
+  // The story line the room showed last, kept here while the map or the closet is up instead.
+  const houseLineMemoryRef = useRef<HouseLineMemory | null>(null);
 
   useLayoutEffect(() => {
     if (initializedRef.current) return;
@@ -517,6 +520,7 @@ export function TownEntryScreen({
           setGrowUpErrorText(null);
           setMode('growUpSendOff');
         }}
+        lineMemory={houseLineMemoryRef}
       />
     </div>
   );

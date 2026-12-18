@@ -326,6 +326,63 @@ function createPlanBuilder(
 }
 
 /**
+ * The things an action puts in the learner's hand at one of its contacts: what the learner grabs,
+ * and what someone hands to them. Until that contact the thing is where it was; an action cut short
+ * before it never moved it.
+ */
+export function itemsTakenInPlayerHand(request: TownActionRequest): readonly string[] {
+  const isPlayer = (ref: TownActionTarget | null): boolean =>
+    ref !== null && ref.kind === 'actor' && ref.id === PLAYER_ACTOR.id;
+  const ids = new Set<string>();
+  for (const contact of request.contacts) {
+    if (contact.prop === null) continue;
+    if (
+      (contact.effect === 'grab' && isPlayer(request.actor)) ||
+      (contact.effect === 'handOff' && isPlayer(request.partner))
+    ) {
+      ids.add(contact.prop.id);
+    }
+  }
+  return [...ids];
+}
+
+/**
+ * Puts a drink the learner already carries back in their hand on a stage that does not show it
+ * there: a new stage (back from the town map, the app opened again), one that got its drawing
+ * surface back, or the porch come into again. The stage has no memory of what was in a hand, and
+ * the save does. It is not the pick-up over again: the glass is bound to the learner as the
+ * action's vessel, so it is in the hand from the first frame, with no reach for the table and no
+ * contact to grab at. Nothing in the story is asked or answered by it.
+ */
+export function planCarriedDrinkRestore(
+  roomId: string,
+  tableItemId: string,
+  actionId: string,
+): HouseActionDirective | null {
+  const request: TownActionRequest = {
+    version: TOWN_ACTION_CONTRACT_VERSION,
+    actionId,
+    action: 'pickUp',
+    mode: 'oneShot',
+    roomId,
+    actor: PLAYER_ACTOR,
+    target: null,
+    vessel: itemRef(tableItemId),
+    gear: [],
+    partner: null,
+    contacts: [],
+  };
+  if (validateTownActionRequest(request).length > 0) return null;
+  return {
+    request,
+    gateFollowUp: false,
+    sustainedKey: null,
+    requiredItemIds: [tableItemId],
+    transientItemIds: [],
+  };
+}
+
+/**
  * Pure planner translating accepted Family House transitions (post-guard, post-reduce) into
  * contract-valid `TownActionRequest` directives. Returns an empty plan for wrong taps,
  * hint-only beats, replays, choices declined, and non-physical inputs.

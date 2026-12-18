@@ -142,6 +142,17 @@ export function micTipKey(step: string): string {
   return `${step}:mic`;
 }
 
+/** The steps that show the tip pointing at the goal ring ("Tap it for tasks"). */
+const RING_TIP_STEPS: ReadonlySet<string> = new Set(['q3PickWater1']);
+
+/**
+ * What the ring tip of `step` is remembered by once closed, or null when the step has no ring tip.
+ * Opening the task list closes it: the learner has just done what it says.
+ */
+export function ringTipKey(step: string): string | null {
+  return RING_TIP_STEPS.has(step) ? step : null;
+}
+
 /**
  * The tip texts a step can show, in no particular order. Each is a single short line; see
  * `FIRST_QUEST_TIP_MAX_WORDS`. Which one shows, if any, is `firstQuestTip`.
@@ -151,7 +162,7 @@ export function tipTextForStep(step: string, companionName: string): string | nu
   if (step === 'q1TapDoor') return TOWN_WORDING.instructions[0] ?? null;
   if (step === 'q1MeetAbuela') return TOWN_WORDING.instructions[2] ?? null;
   if (step === 'q2HowAreYou') return TOWN_WORDING.micTip;
-  if (step === 'q3PickWater1') return TOWN_WORDING.instructions[6] ?? null;
+  if (RING_TIP_STEPS.has(step)) return TOWN_WORDING.ringTip;
   if (step === 'q6DrinkWater' || step === 'q6DrinkJuice') {
     return TOWN_WORDING.instructions[5] ?? null;
   }
