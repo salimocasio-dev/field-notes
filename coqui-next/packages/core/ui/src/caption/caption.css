@@ -73,7 +73,12 @@
   margin-inline: -3.5px;
   padding-block: 2px;
   padding-inline: 3.5px;
-  overflow: hidden;
+  /* Keep the ellipsis, but let stacked Arabic vowel marks paint beyond the line box.
+     Unlike hidden, clip leaves the other axis visible. */
+  overflow-x: clip;
+  overflow-y: visible;
+  /* The word owns the tap, even where a neighbouring label paints over its edge. */
+  pointer-events: none;
   text-overflow: ellipsis;
   white-space: nowrap;
   border-block-end: 2px solid transparent;

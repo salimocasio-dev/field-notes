@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import type { Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { chromium } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildProbe, findChrome, onCi, serveSite } from "./helpers.ts";
 import type { Scan } from "./probe/probe.tsx";
@@ -343,6 +344,31 @@ suite("layout in headless Chrome at 360 px", () => {
   it("the fonts load", () => {
     expect(result.fonts.loaded).toBeGreaterThan(0);
   });
+
+  it("keeps wrapped Arabic vowel marks visible and taps in their own row at each size", async () => {
+    const browser = await chromium.launch({ executablePath: chrome ?? "", args: onCi ? ["--no-sandbox"] : [] });
+    try {
+      const page = await browser.newPage({ viewport: { width: 360, height: 400 } });
+      await page.goto(`http://127.0.0.1:${String(port)}/?vowels`);
+      await page.evaluate(async () => { await document.fonts.ready; });
+      for (const size of ["line", "prompt", "body"]) {
+        const caption = page.locator(`.noche-caption[data-size="${size}"]`);
+        expect(await caption.locator('[data-caption-row="second"]').count(), size).toBeGreaterThan(0);
+        // A DOM range measures the font box, not the ink of a fatha above a shadda.
+        const painted = await caption.screenshot();
+        const unclipped = await caption.screenshot({ style: ".noche-caption__text { overflow: visible }" });
+        expect(painted.equals(unclipped), `${size} clips Arabic vowel marks`).toBe(true);
+        const misses = await caption.locator("button[data-word]").evaluateAll((words) => words.filter((word) => {
+          const box = word.getBoundingClientRect();
+          const x = box.left + box.width / 2;
+          return [box.top + 1, box.bottom - 1].some((y) => !word.contains(document.elementFromPoint(x, y)));
+        }).map((word) => word.textContent));
+        expect(misses, `${size} taps inside row edges`).toEqual([]);
+      }
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
 
   // After everything above, in this file: one probe build and server, and Chrome never runs twice at once.
   registerSheetKeys(chrome ?? "", () => port);
