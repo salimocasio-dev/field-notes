@@ -129,6 +129,7 @@ export function planHouseVisual(candidate: HouseCandidate, spatial: HouseSpatial
     cases.push(entry);
     for (const binding of bindings) planned.add(worldBindingId(binding));
   }
+  const arrivals: { index: number; state: QuestSnapshot }[] = [];
   for (const [index, checkpoint] of checkpoints.entries()) {
     const state = runtime.restore(checkpoint.state);
     const view = runtime.view(state);
@@ -150,6 +151,21 @@ export function planHouseVisual(candidate: HouseCandidate, spatial: HouseSpatial
       if (missing) fail(candidate.source, 'quest.visual.spawn', `Required ${worldBindingId(missing)} is absent at ${checkpoint.stepId}.`);
     }
     add(scene, checkpoint.position, checkpoint.stepId, state.context.fields, targets, index);
+    const action = checkpoint.event.type === 'qaDraws' ? checkpoint.event.event : checkpoint.event;
+    if (action.type === 'useDoor') {
+      const arrival = runtime.replay([checkpoint.event], state);
+      if (arrival.context.roomId !== checkpoint.roomId) arrivals.push({ index, state: arrival });
+    }
+  }
+  const shown = new Set(cases.map(({ snapshot }) => snapshot.sceneId));
+  for (const { index, state } of arrivals) {
+    const view = runtime.view(state);
+    if (shown.has(view.roomId)) continue;
+    const scene = spatial.scenes.get(view.roomId);
+    if (!scene) return fail(candidate.source, 'quest.visual.room', `No scene for restored arrival in ${view.roomId}.`);
+    const objective = view.quests.find(({ status }) => status === 'active');
+    add(scene, view.spawn.position, objective?.stepId ?? '', state.context.fields, [], index);
+    shown.add(view.roomId);
   }
   for (const [key, binding] of needed) {
     if (planned.has(key)) continue;
