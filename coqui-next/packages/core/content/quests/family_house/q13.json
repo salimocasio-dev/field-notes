@@ -1,0 +1,313 @@
+{
+  "questId": "quest_house_13",
+  "startRoomId": "family_house_patio",
+  "prerequisites": [
+    "quest_house_12"
+  ],
+  "steps": [
+    {
+      "stepId": "q13GoBath_viaLiving",
+      "hudPrompt": "Ve a la sala camino al baño",
+      "targetRoomId": "family_house_living",
+      "targetEntityId": "door_to_living",
+      "preconditions": [],
+      "trigger": {
+        "kind": "enterRoom",
+        "roomId": "family_house_living"
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "Mira. El baño.",
+          "audioClipId": "a1_house_v3_q13_mira_el_bano",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q13GoBath_viaLiving_entry",
+      "doorway": "guided"
+    },
+    {
+      "stepId": "q13GoBath",
+      "hudPrompt": "Entra al baño",
+      "targetRoomId": "family_house_bathroom",
+      "targetEntityId": "door_to_bathroom",
+      "preconditions": [],
+      "trigger": {
+        "kind": "enterRoom",
+        "roomId": "family_house_bathroom"
+      },
+      "effects": [
+        {
+          "kind": "proveNeed",
+          "need": "messy_self"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "doorway": "guided"
+    },
+    {
+      "stepId": "q13WashHands",
+      "hudPrompt": "Lávate las manos",
+      "targetRoomId": "family_house_bathroom",
+      "targetEntityId": "bathroom_sink",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "bathroom_sink"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "bathroomSink",
+          "value": "idle"
+        },
+        {
+          "kind": "setState",
+          "key": "kitchenGuineo",
+          "value": "on_table"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Manos limpias!",
+          "audioClipId": "a1_house_v3_q13_manos_limpias",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q13WashHands_entry"
+    },
+    {
+      "stepId": "q13NeedHungry",
+      "hudPrompt": "Busca la cocina",
+      "targetRoomId": "family_house_kitchen",
+      "targetEntityId": "door_to_kitchen",
+      "preconditions": [],
+      "trigger": {
+        "kind": "enterRoom",
+        "roomId": "family_house_kitchen"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "kitchenGuineo",
+          "value": "offered"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaHeldItemId",
+          "value": "item_banana"
+        },
+        {
+          "kind": "proveNeed",
+          "need": "hungry"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Manos limpias! Mira, un guineo.",
+          "audioClipId": "a1_house_v4_q13_manos_limpias_mira_banana",
+          "vocabIds": []
+        }
+      ],
+      "doorway": "unhelped",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "¿Tienes hambre? La comida está en la cocina.",
+        "audioClipId": "a1_house_v3_q13_tienes_hambre_cocina",
+        "vocabIds": []
+      },
+      "skipIf": [
+        {
+          "kind": "stateEquals",
+          "key": "kitchenGuineo",
+          "value": "eaten"
+        }
+      ]
+    },
+    {
+      "stepId": "q13NeedHungry_alreadyEaten",
+      "hudPrompt": "Busca la cocina",
+      "targetRoomId": "family_house_kitchen",
+      "targetEntityId": "door_to_kitchen",
+      "preconditions": [
+        {
+          "kind": "stateEquals",
+          "key": "kitchenGuineo",
+          "value": "eaten"
+        }
+      ],
+      "trigger": {
+        "kind": "enterRoom",
+        "roomId": "family_house_kitchen"
+      },
+      "effects": [
+        {
+          "kind": "proveNeed",
+          "need": "hungry"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "doorway": "unhelped",
+      "skipIf": [
+        {
+          "kind": "stateEquals",
+          "key": "kitchenGuineo",
+          "value": "offered"
+        }
+      ]
+    },
+    {
+      "stepId": "q13TakeEat",
+      "hudPrompt": "Toma el guineo",
+      "targetRoomId": "family_house_kitchen",
+      "targetEntityId": "kitchen_guineo",
+      "preconditions": [
+        {
+          "kind": "stateEquals",
+          "key": "kitchenGuineo",
+          "value": "offered"
+        }
+      ],
+      "trigger": {
+        "kind": "tapAny",
+        "entityIds": [
+          "kitchen_guineo",
+          "abuela"
+        ]
+      },
+      "effects": [
+        {
+          "kind": "giveProp",
+          "propId": "item_banana"
+        },
+        {
+          "kind": "setState",
+          "key": "kitchenGuineo",
+          "value": "held"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaHeldItemId",
+          "value": null
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": true
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_banana"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "skipIf": [
+        {
+          "kind": "stateEquals",
+          "key": "kitchenGuineo",
+          "value": "eaten"
+        }
+      ]
+    },
+    {
+      "stepId": "q13TakeEat_use",
+      "hudPrompt": "Cómete el guineo",
+      "targetRoomId": "family_house_kitchen",
+      "targetEntityId": "item_banana",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "item_banana"
+        }
+      ],
+      "trigger": {
+        "kind": "useHeld",
+        "propId": "item_banana"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "item_banana"
+        },
+        {
+          "kind": "setState",
+          "key": "kitchenGuineo",
+          "value": "eaten"
+        },
+        {
+          "kind": "setState",
+          "key": "q13PostEatLinesPending",
+          "value": true
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "skipIf": [
+        {
+          "kind": "stateEquals",
+          "key": "kitchenGuineo",
+          "value": "eaten"
+        }
+      ]
+    },
+    {
+      "stepId": "q13TakeEat_speech",
+      "hudPrompt": "Dale las gracias a Abuela",
+      "targetRoomId": "family_house_kitchen",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "speech",
+        "turnSlotId": "S13",
+        "turnKind": "plain"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "abuelaKitchenSeated",
+          "value": true
+        },
+        {
+          "kind": "setState",
+          "key": "guineoBunch",
+          "value": 0
+        },
+        {
+          "kind": "setState",
+          "key": "q13PostEatLinesPending",
+          "value": false
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "De nada.",
+          "audioClipId": "a1_house_v3_q09_abuela_de_nada",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "Mira. Abuela se sienta.",
+          "audioClipId": "a1_house_v4_q13_mira_abuela_se_sienta",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q13TakeEat_speech_entry"
+    }
+  ]
+}

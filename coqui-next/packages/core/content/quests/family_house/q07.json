@@ -1,0 +1,315 @@
+{
+  "questId": "quest_house_07",
+  "startRoomId": "family_house_front",
+  "prerequisites": [
+    "quest_house_06"
+  ],
+  "steps": [
+    {
+      "stepId": "q7PickGlass",
+      "hudPrompt": "Recoge el vaso de Abuela",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_chair_empty_glass",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_chair_empty_glass"
+      },
+      "effects": [
+        {
+          "kind": "giveProp",
+          "propId": "item_drinking_glass"
+        },
+        {
+          "kind": "setState",
+          "key": "porchChairEmptyGlass",
+          "value": "held"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_drinking_glass"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q7PickGlass_entry"
+    },
+    {
+      "stepId": "q7PutGlass",
+      "hudPrompt": "Pon el vaso en la mesa",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_side_table",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "item_drinking_glass"
+        }
+      ],
+      "trigger": {
+        "kind": "tapAny",
+        "entityIds": [
+          "porch_side_table",
+          "porch_table_water",
+          "porch_table_juice"
+        ]
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "item_drinking_glass"
+        },
+        {
+          "kind": "setState",
+          "key": "porchChairEmptyGlass",
+          "value": "on_table"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Qué limpio! Gracias.",
+          "audioClipId": "a1_house_v3_q07_que_limpio_gracias",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q7PutGlass_entry"
+    },
+    {
+      "stepId": "q7Goodbye",
+      "hudPrompt": "Toca a Abuela",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "talkTo",
+        "npcId": "abuela"
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "Voy a la cocina. Voy a cocinar.",
+          "audioClipId": "a1_house_v3_q07_voy_a_la_cocina",
+          "vocabIds": []
+        }
+      ]
+    },
+    {
+      "stepId": "q7Goodbye_speech",
+      "hudPrompt": "Despídete de Abuela",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "speech",
+        "turnSlotId": "S06",
+        "turnKind": "plain"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "abuelaAt",
+          "value": "inside"
+        },
+        {
+          "kind": "setState",
+          "key": "porchShutters",
+          "value": "closed"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Adiós!",
+          "audioClipId": "a1_house_v4_abuela_adios",
+          "vocabIds": []
+        }
+      ]
+    },
+    {
+      "stepId": "q7CheckVentana",
+      "hudPrompt": "Abre la ventana",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_shutters",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_shutters"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchShutters",
+          "value": "open"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaAt",
+          "value": "at_window"
+        },
+        {
+          "kind": "recordCheck",
+          "itemId": "item_window"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_window"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Hola!",
+          "audioClipId": "a1_house_v3_q07_abuela_hola_ventana",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q7CheckVentana_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "Mira, la ventana.",
+        "audioClipId": "a1_house_v3_q07_mira_la_ventana",
+        "vocabIds": []
+      },
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "useDoor",
+            "doorId": "door_to_living"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "No, no. Esa es la puerta. Mira, la ventana.",
+            "audioClipId": "a1_house_v3_q07_no_puerta_mira_ventana",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q7CloseWindow",
+      "hudPrompt": "Cierra la ventana",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_shutters",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_shutters"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchShutters",
+          "value": "closed"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaAt",
+          "value": "inside"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "verb_close"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¿Dónde está Abuela? ¡No está!",
+          "audioClipId": "a1_house_v4_q01_donde_esta_abuela_no_esta",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q7CloseWindow_entry"
+    },
+    {
+      "stepId": "q7OpenWindow",
+      "hudPrompt": "Abre la ventana",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_shutters",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_shutters"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchShutters",
+          "value": "open"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaAt",
+          "value": "at_window"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "verb_open"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Aquí estoy otra vez!",
+          "audioClipId": "a1_house_v3_q07_aqui_estoy_otra_vez",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q7OpenWindow_entry"
+    },
+    {
+      "stepId": "q7CloseWindowFinal",
+      "hudPrompt": "Cierra la ventana",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_shutters",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_shutters"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchShutters",
+          "value": "closed"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaAt",
+          "value": "inside"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "verb_close"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Muy bien!",
+          "audioClipId": "a1_house_v3_q07_muy_bien",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q7CloseWindowFinal_entry"
+    }
+  ]
+}

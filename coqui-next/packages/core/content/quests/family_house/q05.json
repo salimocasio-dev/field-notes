@@ -1,0 +1,290 @@
+{
+  "questId": "quest_house_05",
+  "startRoomId": "family_house_front",
+  "prerequisites": [
+    "quest_house_04"
+  ],
+  "steps": [
+    {
+      "stepId": "q5PickWater1",
+      "hudPrompt": "Recoge el agua para las matas",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_table_water",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_table_water"
+      },
+      "effects": [
+        {
+          "kind": "giveProp",
+          "propId": "porch_water_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "hidden"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_water"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q5PickWater1_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_table_juice"
+          },
+          "line": {
+            "speakerId": "abuela",
+            "text": "No, no. Jugo no. Las matas quieren agua.",
+            "audioClipId": "a1_house_v3_q05_no_jugo_matas_agua",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q5WaterBig",
+      "hudPrompt": "Riega la mata grande",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "plant_big_planter",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "porch_water_glass_full"
+        }
+      ],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "plant_big_planter"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "porch_water_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "plantBig",
+          "value": "watered"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "shown"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "adj_big"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Sí! Grande. Agua para la mata grande.",
+          "audioClipId": "a1_house_v3_q05_si_grande_agua",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q5WaterBig_entry"
+    },
+    {
+      "stepId": "q5TapSmall",
+      "hudPrompt": "Toca una mata pequeña",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "plant_small_pot_1",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tapAny",
+        "entityIds": [
+          "plant_small_pot_1",
+          "plant_small_pot_2"
+        ]
+      },
+      "effects": [
+        {
+          "kind": "teachVocab",
+          "vocabId": "adj_small"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Sí! Pequeña.",
+          "audioClipId": "a1_house_v3_q05_si_pequena",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q5TapSmall_entry"
+    },
+    {
+      "stepId": "q5PickWater2",
+      "hudPrompt": "Recoge más agua",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_table_water",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_table_water"
+      },
+      "effects": [
+        {
+          "kind": "giveProp",
+          "propId": "porch_water_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "hidden"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_water"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q5PickWater2_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_table_juice"
+          },
+          "line": {
+            "speakerId": "abuela",
+            "text": "No, no. Jugo no. Las matas quieren agua.",
+            "audioClipId": "a1_house_v3_q05_no_jugo_matas_agua",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q5WaterSmall",
+      "hudPrompt": "Riega una mata pequeña",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "plant_small_pot_1",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "porch_water_glass_full"
+        }
+      ],
+      "trigger": {
+        "kind": "choice",
+        "options": [
+          {
+            "optionId": "pot1",
+            "entityIds": [
+              "plant_small_pot_1"
+            ],
+            "effects": [
+              {
+                "kind": "takeProp",
+                "propId": "porch_water_glass_full"
+              },
+              {
+                "kind": "setState",
+                "key": "plantSmall1",
+                "value": "watered"
+              },
+              {
+                "kind": "setState",
+                "key": "porchTableWater",
+                "value": "shown"
+              },
+              {
+                "kind": "setState",
+                "key": "heldCanDrink",
+                "value": false
+              }
+            ],
+            "lines": []
+          },
+          {
+            "optionId": "pot2",
+            "entityIds": [
+              "plant_small_pot_2"
+            ],
+            "effects": [
+              {
+                "kind": "takeProp",
+                "propId": "porch_water_glass_full"
+              },
+              {
+                "kind": "setState",
+                "key": "plantSmall2",
+                "value": "watered"
+              },
+              {
+                "kind": "setState",
+                "key": "porchTableWater",
+                "value": "shown"
+              },
+              {
+                "kind": "setState",
+                "key": "heldCanDrink",
+                "value": false
+              }
+            ],
+            "lines": []
+          }
+        ],
+        "speech": null,
+        "buttons": false
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": []
+    },
+    {
+      "stepId": "q5WaterSmall_speech",
+      "hudPrompt": "Di «De nada»",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "plant_small_pot_1",
+      "preconditions": [],
+      "trigger": {
+        "kind": "speech",
+        "turnSlotId": "S03",
+        "turnKind": "plain"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "abuelaHeldItemId",
+          "value": "item_water"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "hidden"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": []
+    }
+  ]
+}

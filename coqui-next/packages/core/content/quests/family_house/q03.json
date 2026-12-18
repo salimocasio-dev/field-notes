@@ -1,0 +1,196 @@
+{
+  "questId": "quest_house_03",
+  "startRoomId": "family_house_front",
+  "prerequisites": [
+    "quest_house_02"
+  ],
+  "steps": [
+    {
+      "stepId": "q3PickWater1",
+      "hudPrompt": "Recoge el agua",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_table_water",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_table_water"
+      },
+      "effects": [
+        {
+          "kind": "giveProp",
+          "propId": "porch_water_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "hidden"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_water"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q3PickWater1_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_table_juice"
+          },
+          "line": {
+            "speakerId": "abuela",
+            "text": "No, no. Eso es jugo. Quiero agua.",
+            "audioClipId": "a1_house_v3_q03_no_jugo_quiero_agua",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q3GiveAbuela1",
+      "hudPrompt": "Dale el agua a Abuela",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "abuela",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "porch_water_glass_full"
+        }
+      ],
+      "trigger": {
+        "kind": "giveProp",
+        "npcId": "abuela",
+        "propId": "porch_water_glass_full"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "porch_water_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "shown"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "proveNeed",
+          "need": "thirst_water"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "verb_drink_take"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Gracias! ¡Qué rica el agua!",
+          "audioClipId": "a1_house_v3_q03_gracias_rica_agua",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "De nada.",
+          "audioClipId": "a1_house_v3_q06_de_nada",
+          "vocabIds": []
+        }
+      ]
+    },
+    {
+      "stepId": "q3PickWater2",
+      "hudPrompt": "Recoge más agua",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_table_water",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_table_water"
+      },
+      "effects": [
+        {
+          "kind": "giveProp",
+          "propId": "porch_water_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "hidden"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_water"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q3PickWater2_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_table_juice"
+          },
+          "line": {
+            "speakerId": "abuela",
+            "text": "No, no. Eso es jugo. Quiero agua.",
+            "audioClipId": "a1_house_v3_q03_no_jugo_quiero_agua",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q3GiveAbuela2",
+      "hudPrompt": "Dale más agua a Abuela",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "abuela",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "porch_water_glass_full"
+        }
+      ],
+      "trigger": {
+        "kind": "giveProp",
+        "npcId": "abuela",
+        "propId": "porch_water_glass_full"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "porch_water_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "shown"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": []
+    }
+  ]
+}

@@ -1,0 +1,865 @@
+{
+  "questId": "quest_house_12",
+  "startRoomId": "family_house_living",
+  "prerequisites": [
+    "quest_house_11"
+  ],
+  "steps": [
+    {
+      "stepId": "q12GoFrontWater",
+      "hudPrompt": "Busca agua para las flores",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_table_water",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_table_water"
+      },
+      "effects": [
+        {
+          "kind": "giveProp",
+          "propId": "porch_water_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "hidden"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "recordCheck",
+          "itemId": "item_water"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_water"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q12GoFrontWater_entry",
+      "doorway": "unhelped",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "Mira, el agua.",
+        "audioClipId": "a1_house_v3_q12_mira_el_agua",
+        "vocabIds": []
+      },
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_table_juice"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "No, no. Eso es jugo. Las flores quieren agua.",
+            "audioClipId": "a1_house_v3_q12_no_jugo_flores_agua",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q12GoPatio",
+      "hudPrompt": "Ve al patio",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "door_to_patio",
+      "preconditions": [],
+      "trigger": {
+        "kind": "enterRoom",
+        "roomId": "family_house_patio"
+      },
+      "effects": [
+        {
+          "kind": "drawVariant",
+          "key": "q12Draw",
+          "choices": [
+            "GG",
+            "GP",
+            "PG",
+            "PP"
+          ]
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q12GoPatio_entry",
+      "doorway": "guided"
+    },
+    {
+      "stepId": "q12MeetSofia",
+      "hudPrompt": "Toca a Sofía",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "hermana",
+      "preconditions": [],
+      "trigger": {
+        "kind": "talkTo",
+        "npcId": "hermana"
+      },
+      "effects": [
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_sister"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q12MeetSofia_entry"
+    },
+    {
+      "stepId": "q12MeetSofia_speech",
+      "hudPrompt": "Saluda a Sofía",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "hermana",
+      "preconditions": [],
+      "trigger": {
+        "kind": "speech",
+        "turnSlotId": "S10",
+        "turnKind": "plain"
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Hola! Mira las flores.",
+          "audioClipId": "a1_hermana_greet_03",
+          "vocabIds": []
+        }
+      ]
+    },
+    {
+      "stepId": "q12WaterFlowers",
+      "hudPrompt": "Riega las flores",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "patio_flowers",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "porch_water_glass_full"
+        }
+      ],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "patio_flowers"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "porch_water_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "patioFlowers",
+          "value": "watered"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "shown"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_flower"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Gracias! Qué bueno.",
+          "audioClipId": "a1_hermana_context_02",
+          "vocabIds": []
+        }
+      ]
+    },
+    {
+      "stepId": "q12WantPlay",
+      "hudPrompt": "¿Quieres jugar?",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "hermana",
+      "preconditions": [],
+      "trigger": {
+        "kind": "choice",
+        "options": [
+          {
+            "optionId": "yes",
+            "entityIds": [
+              "patio_ball_big",
+              "patio_ball_small"
+            ],
+            "effects": [
+              {
+                "kind": "setState",
+                "key": "q12ChosePlay",
+                "value": true
+              },
+              {
+                "kind": "teachVocab",
+                "vocabId": "adv_yes"
+              }
+            ],
+            "lines": []
+          },
+          {
+            "optionId": "no",
+            "entityIds": [],
+            "effects": [
+              {
+                "kind": "setState",
+                "key": "q12ChosePlay",
+                "value": false
+              },
+              {
+                "kind": "setState",
+                "key": "patioBallBig",
+                "value": "bouncing"
+              },
+              {
+                "kind": "teachVocab",
+                "vocabId": "adv_no"
+              },
+              {
+                "kind": "setState",
+                "key": "q12Draw",
+                "value": "declined"
+              }
+            ],
+            "lines": [
+              {
+                "speakerId": "hermana",
+                "text": "¿No? Bueno, yo juego.",
+                "audioClipId": "a1_house_v4_q12_sofia_no_bueno_yo_juego",
+                "vocabIds": []
+              }
+            ]
+          }
+        ],
+        "speech": {
+          "turnSlotId": "S11",
+          "turnKind": "elige"
+        },
+        "buttons": true
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q12WantPlay_entry"
+    },
+    {
+      "stepId": "q12Ball1_GG",
+      "hudPrompt": "Toca la bola grande",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "patio_ball_big",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "patio_ball_big"
+      },
+      "effects": [
+        {
+          "kind": "recordCheck",
+          "itemId": "adj_big"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "adj_big"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Esa! La grande.",
+          "audioClipId": "a1_house_v3_q12_sofia_esa_grande",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q12Ball1_GG_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "patio_ball_small"
+          },
+          "line": {
+            "speakerId": "hermana",
+            "text": "No, no. Esa es la pequeña. Mira, la grande.",
+            "audioClipId": "a1_house_v3_q12_sofia_no_pequena_mira_grande",
+            "vocabIds": []
+          }
+        }
+      ],
+      "skipIf": [
+        {
+          "kind": "drawIn",
+          "key": "q12Draw",
+          "values": [
+            "GP",
+            "PG",
+            "PP",
+            "declined"
+          ]
+        }
+      ]
+    },
+    {
+      "stepId": "q12Ball1_GP",
+      "hudPrompt": "Toca la bola grande",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "patio_ball_big",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "patio_ball_big"
+      },
+      "effects": [
+        {
+          "kind": "recordCheck",
+          "itemId": "adj_big"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "adj_big"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Esa! La grande.",
+          "audioClipId": "a1_house_v3_q12_sofia_esa_grande",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q12Ball1_GP_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "patio_ball_small"
+          },
+          "line": {
+            "speakerId": "hermana",
+            "text": "No, no. Esa es la pequeña. Mira, la grande.",
+            "audioClipId": "a1_house_v3_q12_sofia_no_pequena_mira_grande",
+            "vocabIds": []
+          }
+        }
+      ],
+      "skipIf": [
+        {
+          "kind": "drawIn",
+          "key": "q12Draw",
+          "values": [
+            "GG",
+            "PG",
+            "PP",
+            "declined"
+          ]
+        }
+      ]
+    },
+    {
+      "stepId": "q12Ball1_PG",
+      "hudPrompt": "Toca la bola pequeña",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "patio_ball_small",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "patio_ball_small"
+      },
+      "effects": [
+        {
+          "kind": "recordCheck",
+          "itemId": "adj_small"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "adj_small"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Sí! La pequeña.",
+          "audioClipId": "a1_house_v3_q12_sofia_si_pequena",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q12Ball1_PG_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "patio_ball_big"
+          },
+          "line": {
+            "speakerId": "hermana",
+            "text": "No, no. Esa es la grande. Mira, la pequeña.",
+            "audioClipId": "a1_house_v3_q12_sofia_no_grande_mira_pequena",
+            "vocabIds": []
+          }
+        }
+      ],
+      "skipIf": [
+        {
+          "kind": "drawIn",
+          "key": "q12Draw",
+          "values": [
+            "GG",
+            "GP",
+            "PP",
+            "declined"
+          ]
+        }
+      ]
+    },
+    {
+      "stepId": "q12Ball1_PP",
+      "hudPrompt": "Toca la bola pequeña",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "patio_ball_small",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "patio_ball_small"
+      },
+      "effects": [
+        {
+          "kind": "recordCheck",
+          "itemId": "adj_small"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "adj_small"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Sí! La pequeña.",
+          "audioClipId": "a1_house_v3_q12_sofia_si_pequena",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q12Ball1_PP_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "patio_ball_big"
+          },
+          "line": {
+            "speakerId": "hermana",
+            "text": "No, no. Esa es la grande. Mira, la pequeña.",
+            "audioClipId": "a1_house_v3_q12_sofia_no_grande_mira_pequena",
+            "vocabIds": []
+          }
+        }
+      ],
+      "skipIf": [
+        {
+          "kind": "drawIn",
+          "key": "q12Draw",
+          "values": [
+            "GG",
+            "GP",
+            "PG",
+            "declined"
+          ]
+        }
+      ]
+    },
+    {
+      "stepId": "q12Ball2_GG",
+      "hudPrompt": "Toca la bola grande",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "patio_ball_big",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "patio_ball_big"
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Esa! La grande.",
+          "audioClipId": "a1_house_v3_q12_sofia_esa_grande",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q12Ball2_GG_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "patio_ball_small"
+          },
+          "line": {
+            "speakerId": "hermana",
+            "text": "No, no. Esa es la pequeña. Mira, la grande.",
+            "audioClipId": "a1_house_v3_q12_sofia_no_pequena_mira_grande",
+            "vocabIds": []
+          }
+        }
+      ],
+      "skipIf": [
+        {
+          "kind": "drawIn",
+          "key": "q12Draw",
+          "values": [
+            "GP",
+            "PG",
+            "PP",
+            "declined"
+          ]
+        }
+      ]
+    },
+    {
+      "stepId": "q12Ball2_PG",
+      "hudPrompt": "Toca la bola grande",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "patio_ball_big",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "patio_ball_big"
+      },
+      "effects": [
+        {
+          "kind": "recordCheck",
+          "itemId": "adj_big"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "adj_big"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Esa! La grande.",
+          "audioClipId": "a1_house_v3_q12_sofia_esa_grande",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q12Ball2_PG_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "patio_ball_small"
+          },
+          "line": {
+            "speakerId": "hermana",
+            "text": "No, no. Esa es la pequeña. Mira, la grande.",
+            "audioClipId": "a1_house_v3_q12_sofia_no_pequena_mira_grande",
+            "vocabIds": []
+          }
+        }
+      ],
+      "skipIf": [
+        {
+          "kind": "drawIn",
+          "key": "q12Draw",
+          "values": [
+            "GG",
+            "GP",
+            "PP",
+            "declined"
+          ]
+        }
+      ]
+    },
+    {
+      "stepId": "q12Ball2_PP",
+      "hudPrompt": "Toca la bola pequeña",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "patio_ball_small",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "patio_ball_small"
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Sí! La pequeña.",
+          "audioClipId": "a1_house_v3_q12_sofia_si_pequena",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q12Ball2_PP_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "patio_ball_big"
+          },
+          "line": {
+            "speakerId": "hermana",
+            "text": "No, no. Esa es la grande. Mira, la pequeña.",
+            "audioClipId": "a1_house_v3_q12_sofia_no_grande_mira_pequena",
+            "vocabIds": []
+          }
+        }
+      ],
+      "skipIf": [
+        {
+          "kind": "drawIn",
+          "key": "q12Draw",
+          "values": [
+            "GG",
+            "GP",
+            "PG",
+            "declined"
+          ]
+        }
+      ]
+    },
+    {
+      "stepId": "q12Ball2_GP",
+      "hudPrompt": "Toca la bola pequeña",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "patio_ball_small",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "patio_ball_small"
+      },
+      "effects": [
+        {
+          "kind": "recordCheck",
+          "itemId": "adj_small"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "adj_small"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Sí! La pequeña.",
+          "audioClipId": "a1_house_v3_q12_sofia_si_pequena",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q12Ball2_GP_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "patio_ball_big"
+          },
+          "line": {
+            "speakerId": "hermana",
+            "text": "No, no. Esa es la grande. Mira, la pequeña.",
+            "audioClipId": "a1_house_v3_q12_sofia_no_grande_mira_pequena",
+            "vocabIds": []
+          }
+        }
+      ],
+      "skipIf": [
+        {
+          "kind": "drawIn",
+          "key": "q12Draw",
+          "values": [
+            "GG",
+            "PG",
+            "PP",
+            "declined"
+          ]
+        }
+      ]
+    },
+    {
+      "stepId": "q12Ball3_GG",
+      "hudPrompt": "Toca la bola pequeña",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "patio_ball_small",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "patio_ball_small"
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Sí! La pequeña.",
+          "audioClipId": "a1_house_v3_q12_sofia_si_pequena",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q12Ball3_GG_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "patio_ball_big"
+          },
+          "line": {
+            "speakerId": "hermana",
+            "text": "No, no. Esa es la grande. Mira, la pequeña.",
+            "audioClipId": "a1_house_v3_q12_sofia_no_grande_mira_pequena",
+            "vocabIds": []
+          }
+        }
+      ],
+      "skipIf": [
+        {
+          "kind": "drawIn",
+          "key": "q12Draw",
+          "values": [
+            "GP",
+            "PG",
+            "PP",
+            "declined"
+          ]
+        }
+      ]
+    },
+    {
+      "stepId": "q12Ball3_PP",
+      "hudPrompt": "Toca la bola grande",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "patio_ball_big",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "patio_ball_big"
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Esa! La grande.",
+          "audioClipId": "a1_house_v3_q12_sofia_esa_grande",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q12Ball3_PP_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "patio_ball_small"
+          },
+          "line": {
+            "speakerId": "hermana",
+            "text": "No, no. Esa es la pequeña. Mira, la grande.",
+            "audioClipId": "a1_house_v3_q12_sofia_no_pequena_mira_grande",
+            "vocabIds": []
+          }
+        }
+      ],
+      "skipIf": [
+        {
+          "kind": "drawIn",
+          "key": "q12Draw",
+          "values": [
+            "GG",
+            "GP",
+            "PG",
+            "declined"
+          ]
+        }
+      ]
+    },
+    {
+      "stepId": "q12SofiaPlays",
+      "hudPrompt": "Mira jugar a Sofía",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "hermana",
+      "preconditions": [],
+      "trigger": {
+        "kind": "wait",
+        "milliseconds": 1200
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "patioBallBig",
+          "value": "idle"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q12SofiaPlays_entry",
+      "skipIf": [
+        {
+          "kind": "stateEquals",
+          "key": "q12ChosePlay",
+          "value": true
+        }
+      ]
+    },
+    {
+      "stepId": "q12Goodbye",
+      "hudPrompt": "Toca a Sofía",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "hermana",
+      "preconditions": [],
+      "trigger": {
+        "kind": "talkTo",
+        "npcId": "hermana"
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "hermana",
+          "text": "Me voy con Papi.",
+          "audioClipId": "a1_house_v4_q12_sofia_me_voy_con_papi",
+          "vocabIds": []
+        }
+      ]
+    },
+    {
+      "stepId": "q12Goodbye_speech",
+      "hudPrompt": "Despídete de Sofía",
+      "targetRoomId": "family_house_patio",
+      "targetEntityId": "hermana",
+      "preconditions": [],
+      "trigger": {
+        "kind": "speech",
+        "turnSlotId": "S12",
+        "turnKind": "plain"
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Adiós! ¡Nos vemos!",
+          "audioClipId": "a1_house_v4_q12_sofia_adios_nos_vemos",
+          "vocabIds": []
+        }
+      ]
+    }
+  ]
+}

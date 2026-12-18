@@ -1,0 +1,201 @@
+{
+  "questId": "quest_house_01",
+  "startRoomId": "family_house_front",
+  "prerequisites": [
+    "quest_house_00"
+  ],
+  "steps": [
+    {
+      "stepId": "q1TapDoor",
+      "hudPrompt": "Toca la puerta",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "door_to_living",
+      "preconditions": [],
+      "trigger": {
+        "kind": "useDoor",
+        "doorId": "door_to_living"
+      },
+      "effects": [
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_door"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "verb_knock"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Muy bien! Tocaste la puerta.",
+          "audioClipId": "a1_house_v3_q01_muy_bien_tocaste_puerta",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q1TapDoor_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "Mira, la puerta. Toca.",
+        "audioClipId": "a1_house_v3_q08_mira_puerta_toca",
+        "vocabIds": []
+      },
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "ta_fh_front_house"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "Ven. Mira, la puerta. Toca la puerta.",
+            "audioClipId": "a1_house_v3_q01_ven_mira_puerta",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q1TapWindow",
+      "hudPrompt": "Toca la ventana",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_shutters",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_shutters"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchShutters",
+          "value": "open"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaAt",
+          "value": "at_window"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_window"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Muy bien! Tocaste la ventana.",
+          "audioClipId": "a1_house_v3_q01_muy_bien_tocaste_ventana",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q1TapWindow_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "Mira, la ventana.",
+        "audioClipId": "a1_house_v3_q07_mira_la_ventana",
+        "vocabIds": []
+      }
+    },
+    {
+      "stepId": "q1MeetAbuela",
+      "hudPrompt": "Toca a Abuela",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "talkTo",
+        "npcId": "abuela"
+      },
+      "effects": [
+        {
+          "kind": "proveNeed",
+          "need": "talk"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_grandmother"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "¡Mira! ¡Es Abuela!",
+        "audioClipId": "a1_house_v4_q01_mira_es_abuela",
+        "vocabIds": []
+      }
+    },
+    {
+      "stepId": "q1MeetAbuela_speech",
+      "hudPrompt": "Saluda a Abuela",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "speech",
+        "turnSlotId": "S01",
+        "turnKind": "plain"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchShutters",
+          "value": "closed"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaAt",
+          "value": "inside"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": []
+    },
+    {
+      "stepId": "q1TapWindowAgain",
+      "hudPrompt": "Toca la ventana otra vez",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_shutters",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_shutters"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchShutters",
+          "value": "open"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaAt",
+          "value": "at_window"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_grandmother"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Aquí estoy!",
+          "audioClipId": "a1_house_v3_abuela_aqui_estoy",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q1TapWindowAgain_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "Mira, la ventana.",
+        "audioClipId": "a1_house_v3_q07_mira_la_ventana",
+        "vocabIds": []
+      }
+    }
+  ]
+}

@@ -1,0 +1,291 @@
+{
+  "questId": "quest_house_04",
+  "startRoomId": "family_house_front",
+  "prerequisites": [
+    "quest_house_03"
+  ],
+  "steps": [
+    {
+      "stepId": "q4PickJuice",
+      "hudPrompt": "Recoge el jugo",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_table_juice",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_table_juice"
+      },
+      "effects": [
+        {
+          "kind": "giveProp",
+          "propId": "porch_juice_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableJuice",
+          "value": "hidden"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_juice"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q4PickJuice_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_table_water"
+          },
+          "line": {
+            "speakerId": "abuela",
+            "text": "No, no. Eso es agua. Quiero jugo.",
+            "audioClipId": "a1_house_v3_q04_no_agua_quiero_jugo",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q4GiveAbuela",
+      "hudPrompt": "Dale el jugo a Abuela",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "abuela",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "porch_juice_glass_full"
+        }
+      ],
+      "trigger": {
+        "kind": "giveProp",
+        "npcId": "abuela",
+        "propId": "porch_juice_glass_full"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "porch_juice_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableJuice",
+          "value": "shown"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Gracias! ¡Qué rico el jugo!",
+          "audioClipId": "a1_house_v3_q04_gracias_rico_jugo",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "abuela",
+          "text": "¿Y tú? ¿Quieres jugo?",
+          "audioClipId": "a1_house_v4_q04_y_tu_quieres_jugo",
+          "vocabIds": []
+        }
+      ]
+    },
+    {
+      "stepId": "q4PickJuiceMama",
+      "hudPrompt": "Recoge el jugo para Mami",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_table_juice",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_table_juice"
+      },
+      "effects": [
+        {
+          "kind": "giveProp",
+          "propId": "porch_juice_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableJuice",
+          "value": "hidden"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_juice"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q4PickJuiceMama_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_table_water"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "Mira. Un vaso de jugo.",
+            "audioClipId": "a1_house_v3_q04_mira_vaso_jugo",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q4GiveMamaJuice",
+      "hudPrompt": "Dale el jugo a Mami",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "mama",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "porch_juice_glass_full"
+        }
+      ],
+      "trigger": {
+        "kind": "giveProp",
+        "npcId": "mama",
+        "propId": "porch_juice_glass_full"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "porch_juice_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableJuice",
+          "value": "shown"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Gracias!",
+          "audioClipId": "a1_house_v3_q04_gracias",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "Mmm. Mami toma jugo.",
+          "audioClipId": "a1_house_v4_q04_mmm_mami_toma_jugo",
+          "vocabIds": []
+        }
+      ]
+    },
+    {
+      "stepId": "q4PickWaterMama",
+      "hudPrompt": "Recoge el agua para Mami",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_table_water",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_table_water"
+      },
+      "effects": [
+        {
+          "kind": "giveProp",
+          "propId": "porch_water_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "hidden"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_water"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q4PickWaterMama_entry",
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_table_juice"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "Mira. Un vaso de agua.",
+            "audioClipId": "a1_house_v3_q03_mira_vaso_agua",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q4GiveMamaWater",
+      "hudPrompt": "Dale el agua a Mami",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "mama",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "porch_water_glass_full"
+        }
+      ],
+      "trigger": {
+        "kind": "giveProp",
+        "npcId": "mama",
+        "propId": "porch_water_glass_full"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "porch_water_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "shown"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Gracias por el agua!",
+          "audioClipId": "a1_mama_thirst_resolve_01",
+          "vocabIds": []
+        }
+      ]
+    }
+  ]
+}

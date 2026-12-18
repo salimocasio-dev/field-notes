@@ -13,3 +13,6 @@ export {
   type InkCheckInput, type InkCheckResult, type InkChoiceStep, type InkCoverage, type InkDiagnostic,
   type InkExplorationLimits, type InkLocation, type InkWorldHost, type ValidatedInkJson,
 } from './ink';
+export {
+  loadFamilyHouseQuests, type FamilyHouseGender, type LoadedFamilyHouseQuests,
+} from './family-house-quests';
