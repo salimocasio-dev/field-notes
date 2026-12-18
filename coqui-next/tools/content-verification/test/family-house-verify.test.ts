@@ -37,7 +37,7 @@ describe('Family House verification', () => {
     expect(spatial.stepBindings.get('q6DrinkWater')).toEqual([]);
     const choice = candidate.quests[12]?.steps.find(({ stepId }) => stepId === 'q12WantPlay');
     if (!choice) throw new Error('Missing patio choice.');
-    expect(houseStepTargets(choice, candidate.house.world.npcs)).toEqual(['patio_ball_big', 'patio_ball_small', 'hermana']);
+    expect(houseStepTargets(choice)).toEqual(['patio_ball_big', 'patio_ball_small', 'hermana']);
   });
 
   it('fails closed on a missing real Town scene approach', () => {

@@ -6,7 +6,7 @@ import {
   compileQuest, solveQuest, type CompiledQuest, type QuestAction, type QuestSnapshot, type QuestTraceEvent,
 } from '@coqui/world';
 import type { HouseCandidate } from './family-house-content.ts';
-import type { HouseSpatial } from './family-house-spatial.ts';
+import { houseNpcApproach, type HouseSpatial } from './family-house-spatial.ts';
 import { fail, GateFailure } from './report.ts';
 
 const seed = 1862;
@@ -129,6 +129,37 @@ function compatibleSuffix(runtime: CompiledQuest, start: QuestSnapshot, from: Qu
   return matches(cursor) && state.outcome === 'completed' ? [] : undefined;
 }
 
+function continueBranch(runtime: CompiledQuest, start: QuestSnapshot, candidate: HouseCandidate): readonly QuestTraceEvent[] {
+  const queue: { snapshot: QuestSnapshot; trace: readonly QuestTraceEvent[]; rank: number }[] = [
+    { snapshot: start, trace: [], rank: 0 },
+  ];
+  const seen = new Set([runtime.serialize(start)]);
+  // The exhaustive proof has already checked all these edges. For a committed
+  // option, find one concrete continuation by preferring later quest steps.
+  for (let expanded = 0; queue.length > 0 && expanded < 2048; expanded += 1) {
+    const current = queue.pop();
+    if (!current) break;
+    const view = runtime.view(current.snapshot);
+    if (view.outcome === 'completed') return current.trace;
+    if (view.outcome !== 'active' || current.trace.length >= maxActions) continue;
+    for (const event of runtime.enabledEvents(current.snapshot)) {
+      const snapshot = runtime.step(current.snapshot, event);
+      const key = runtime.serialize(snapshot);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const next = runtime.view(snapshot);
+      const index = next.quests.findIndex(({ status }) => status === 'active');
+      const progress = snapshot.context.quests[index]?.stepIndex ?? 0;
+      const playback = next.playback;
+      const rank = next.outcome === 'completed' ? Infinity :
+        index * 1000 + progress * 20 + (playback?.kind === 'response' ? 10 + playback.lineIndex : 0);
+      queue.push({ snapshot, trace: [...current.trace, event], rank });
+    }
+    queue.sort((a, b) => a.rank - b.rank || b.trace.length - a.trace.length);
+  }
+  return prove(runtime, candidate.source, start).witness;
+}
+
 function branchEvents(step: ExtendedQuestStep, action: QuestAction, actions: readonly QuestAction[], draws: boolean) {
   const alternatives: { key: string; event: QuestTraceEvent }[] = [];
   if (step.trigger.kind === 'choice') {
@@ -154,6 +185,7 @@ export function playHouse(candidate: HouseCandidate, spatial: HouseSpatial, proo
   const pending: { start: QuestSnapshot; prefix: readonly QuestTraceEvent[]; witness: readonly QuestTraceEvent[]; position: Vec3 }[] = [];
   pending.push({ start: runtime.initial(), prefix: [], witness, position: runtime.view(runtime.initial()).spawn.position });
   const checkpoints: HouseCheckpoint[] = [];
+  const traces: QuestTraceEvent[][] = [];
   const visited = new Set<string>();
   const skipped = new Set<string>();
   const branches = new Set<string>();
@@ -178,11 +210,16 @@ export function playHouse(candidate: HouseCandidate, spatial: HouseSpatial, proo
         const action = actionFor(runtime, snapshot, event);
         const movementAnchor = action.anchors.find(({ roomId }) => roomId === view.roomId);
         if (movementAnchor) {
-          const path = spatial.nav.get(view.roomId)?.findPath(position, movementAnchor.position);
-          if (!path?.reachable) throw new Error(`Cannot reach ${view.roomId}/${movementAnchor.entityId} from current pose.`);
+          const nav = spatial.nav.get(view.roomId);
+          const scene = spatial.scenes.get(view.roomId);
+          if (!nav || !scene) throw new Error(`No navmesh for ${view.roomId}.`);
+          const approach = movementAnchor.kind === 'npc' && step ? houseNpcApproach(candidate, scene, nav,
+            movementAnchor.entityId, step.stepId, snapshot.context.fields, candidate.source).approach : movementAnchor.position;
+          const path = nav.findPath(position, approach);
+          if (!path.reachable) throw new Error(`Cannot reach ${view.roomId}/${movementAnchor.entityId} from current pose.`);
           movement += path.waypoints.length;
           if (movement > maxMovementWaypoints) throw new Error('Exceeded movement waypoint budget.');
-          position = movementAnchor.position;
+          position = approach;
         }
         const next = runtime.replay([event], snapshot);
         if (runtime.serialize(next) === runtime.serialize(snapshot)) throw new Error('Witness action made no progress.');
@@ -239,7 +276,7 @@ export function playHouse(candidate: HouseCandidate, spatial: HouseSpatial, proo
             }
             if (drawBranch && runtime.serialize(alternative) === runtime.serialize(next)) continue;
             const suffix = compatibleSuffix(runtime, alternative, next, run.witness.slice(actionIndex + 1))
-              ?? prove(runtime, candidate.source, alternative).witness;
+              ?? continueBranch(runtime, alternative, candidate);
             pending.push({ start: snapshot, prefix: [...trace], witness: [...forced, ...suffix], position });
           }
         }
@@ -258,6 +295,7 @@ export function playHouse(candidate: HouseCandidate, spatial: HouseSpatial, proo
         runtime.serialize(runtime.replay(trace)) !== runtime.serialize(snapshot)) {
       return fail(candidate.source, 'quest.bot.replay', 'The completed prerequisite chain differs when replayed from its initial state.');
     }
+    traces.push(trace);
     movementTotal += movement;
   }
   const covered = new Set(checkpoints.map(({ stepId }) => stepId));
@@ -277,5 +315,5 @@ export function playHouse(candidate: HouseCandidate, spatial: HouseSpatial, proo
   if (missing.length || missingBranches.length) {
     return fail(candidate.source, 'quest.bot.coverage', `Missing steps: ${missing.join(', ')}. Missing branches: ${missingBranches.join(', ')}.`);
   }
-  return checkpoints;
+  return { checkpoints, traces };
 }

@@ -31,12 +31,11 @@ export function triggerTargets(trigger: ExtendedQuestTrigger): readonly string[]
   }
 }
 
-export function houseStepTargets(step: ExtendedQuestStep, npcs: readonly string[]): readonly string[] {
+export function houseStepTargets(step: ExtendedQuestStep): readonly string[] {
   const ids = [
     ...triggerTargets(step.trigger), ...step.wrongHints.flatMap(({ trigger }) => triggerTargets(trigger)),
   ];
-  if (step.trigger.kind === 'enterRoom' || step.trigger.kind === 'useDoor' ||
-      step.trigger.kind !== 'useHeld' && (ids.includes(step.targetEntityId) || npcs.includes(step.targetEntityId))) {
+  if (step.trigger.kind !== 'useHeld') {
     ids.push(step.targetEntityId);
   }
   return [...new Set(ids)];
@@ -74,9 +73,9 @@ export function houseNpcPosition(candidate: HouseCandidate, scene: TownSceneDesc
   return spot ? layoutPointToWorld(scene.floorSpace, spot, authored?.position.y ?? 0) : authored?.position ?? null;
 }
 
-function approachNpc(candidate: HouseCandidate, scene: TownSceneDescriptor, nav: RoomNavController,
-  id: string, file: string): HouseBinding {
-  const position = houseNpcPosition(candidate, scene, id, id === 'mama' ? 'q0SayMami' : '', {});
+export function houseNpcApproach(candidate: HouseCandidate, scene: TownSceneDescriptor, nav: RoomNavController,
+  id: string, stepId: string, fields: Readonly<Record<string, unknown>>, file: string): HouseBinding {
+  const position = houseNpcPosition(candidate, scene, id, stepId, fields);
   if (!position || !Object.hasOwn(candidate.town.npcs, id)) {
     return fail(file, 'quest.spatial.npc', `Missing scripted Town placement for ${scene.id}/${id}.`);
   }
@@ -89,7 +88,7 @@ function approachNpc(candidate: HouseCandidate, scene: TownSceneDescriptor, nav:
     ...offsets.map(([x, z]) => ({ ...position, x: position.x + x, z: position.z + z })),
   ];
   const approach = approaches.find((point) => nav.findPath(scene.spawn, point).reachable);
-  if (!approach) return fail(file, 'quest.spatial.npc', `No path to an approach beside ${scene.id}/${id}.`);
+  if (!approach) return fail(file, 'quest.spatial.npc', `No path to an approach beside ${scene.id}/${id} at ${stepId}.`);
   return { roomId: scene.id, entityId: id, target: { kind: 'actor', id }, approach, position };
 }
 
@@ -150,6 +149,7 @@ export function compileHouseSpatial(candidate: HouseCandidate, metrics: Record<s
   const doors = connect(candidate, scenes);
   const bindings = new Map<string, HouseBinding>();
   const stepBindings = new Map<string, readonly HouseBinding[]>();
+  const npcApproaches = new Map<string, HouseBinding>();
   for (const scene of scenes.values()) {
     for (const door of scene.doorways) {
       const binding: HouseBinding = {
@@ -167,7 +167,7 @@ export function compileHouseSpatial(candidate: HouseCandidate, metrics: Record<s
       const navigator = nav.get(step.targetRoomId);
       if (!scene || !navigator) return fail(file, 'quest.spatial.room', `Missing scene for ${step.stepId}.`, ['steps', step.stepId]);
       if (step.trigger.kind === 'useHeld') inventory.add(step.trigger.propId);
-      const targets = houseStepTargets(step, candidate.house.world.npcs).flatMap((id) => {
+      const targets = houseStepTargets(step).flatMap((id) => {
         const local = bindings.get(bindingKey(scene.id, id));
         if (candidate.house.world.doors.includes(id)) {
           const ingress = [...scenes.values()].flatMap((source) => source.doorways
@@ -177,9 +177,19 @@ export function compileHouseSpatial(candidate: HouseCandidate, metrics: Record<s
           if (!resolved.length) return fail(file, 'quest.spatial.door', `No source doorway for ${step.stepId}/${id}.`);
           return resolved;
         }
+        if (candidate.house.world.npcs.includes(id)) {
+          const placements = scene.id === 'family_house_front' && id === 'abuela' ? [{}, { abuelaAt: 'porch' }] : [{}];
+          const variations = placements.map((fields) => houseNpcApproach(candidate, scene, navigator, id, step.stepId, fields, file));
+          for (const variation of variations) {
+            npcApproaches.set(JSON.stringify([scene.id, id, variation.approach]), variation);
+          }
+          const binding = variations[0];
+          if (!binding) return fail(file, 'quest.spatial.npc', `Missing approach to ${id}.`);
+          if (!local) bindings.set(bindingKey(scene.id, id), binding);
+          return [binding];
+        }
         if (local) return [local];
-        const binding = candidate.house.world.npcs.includes(id) ? approachNpc(candidate, scene, navigator, id, file)
-          : propBinding(scene, id, file);
+        const binding = propBinding(scene, id, file);
         bindings.set(bindingKey(scene.id, id), binding);
         return [binding];
       });
@@ -196,6 +206,8 @@ export function compileHouseSpatial(candidate: HouseCandidate, metrics: Record<s
     const { minX, maxX, minZ, maxZ } = scene.walkBounds;
     const local = [...bindings.values()].filter(({ roomId }) => roomId === scene.id);
     const checks = [...local.map(({ entityId, approach }) => ({ id: entityId, position: approach })),
+      ...[...npcApproaches.values()].filter(({ roomId }) => roomId === scene.id)
+        .map(({ entityId, approach }, index) => ({ id: `${entityId}/placement-${String(index)}`, position: approach })),
       ...part.spawnPoints.map(({ spawnId, position }) => ({ id: spawnId, position }))];
     for (const spawn of part.spawnPoints) {
       for (const { id, position } of checks) {
@@ -219,7 +231,7 @@ export function compileHouseSpatial(candidate: HouseCandidate, metrics: Record<s
     });
   }
   Object.assign(metrics, {
-    rooms: [...scenes.keys()], navmeshes: nav.size, anchors: bindings.size, completePaths: paths - findings.length,
+    rooms: [...scenes.keys()], navmeshes: nav.size, anchors: bindings.size, scriptedNpcApproaches: npcApproaches.size, completePaths: paths - findings.length,
     unreachableAnchors: new Set(findings.map(({ path }) => `${String(path[0])}/${String(path[2])}`)).size,
     inventoryControls: [...inventory].sort(),
   });

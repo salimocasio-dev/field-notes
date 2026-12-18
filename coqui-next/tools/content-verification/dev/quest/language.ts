@@ -44,7 +44,7 @@ export function validateGlossary(pack: ValidatedPack) {
 }
 
 export async function runTypecheck(root: string, directory: string, metrics: Record<string, unknown>) {
-  const tsc = node([join(root, '../../node_modules/typescript/bin/tsc'), '--noEmit', '--pretty', 'false'], root);
+  const tsc = node([join(root, '../../node_modules/typescript/bin/tsc'), '--noEmit', '--pretty', 'false'], root, 180_000);
   const tscLog = join(directory, 'typecheck.log');
   await writeFile(tscLog, tsc.stdout + tsc.stderr);
   metrics['typecheck'] = { exitCode: tsc.exitCode, log: tscLog };

@@ -25,12 +25,21 @@ export async function verifyHouse(candidate: HouseCandidate, root: string, direc
     await runTypecheck(root, directory, metrics);
     await checkHouseLanguage(candidate, metrics);
   });
-  const proof = await run('3', candidate.source, (metrics) => verifyHouseRuntime(candidate, spatial, metrics));
+  const proof = await run('3', candidate.source, async (metrics) => {
+    const result = verifyHouseRuntime(candidate, spatial, metrics);
+    const path = join(directory, 'quest-witness.json');
+    await writeFile(path, JSON.stringify(result.witness, null, 2) + '\n');
+    artifacts['solverWitness'] = path;
+    return result;
+  });
   const checkpoints = await run('4', candidate.source, async (metrics) => {
-    const played = playHouse(candidate, spatial, proof, metrics);
+    const { checkpoints: played, traces } = playHouse(candidate, spatial, proof, metrics);
     const path = join(directory, 'quest-checkpoints.json');
     await writeFile(path, JSON.stringify(played, null, 2) + '\n');
     artifacts['checkpoints'] = path;
+    const replays = join(directory, 'quest-replays.json');
+    await writeFile(replays, JSON.stringify(traces, null, 2) + '\n');
+    artifacts['replays'] = replays;
     return played;
   });
   await run('5', candidate.source, (metrics) => runHouseVisual(

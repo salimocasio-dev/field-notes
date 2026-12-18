@@ -6,7 +6,7 @@ import { getSceneInteractionAnchor, worldPointToLayout, type TownSceneDescriptor
 import type { CompiledQuest, QuestSnapshot } from '@coqui/world';
 import type { HouseCandidate } from './family-house-content.ts';
 import type { HouseCheckpoint } from './family-house-runtime.ts';
-import { houseNpcPosition, type HouseBinding, type HouseSpatial } from './family-house-spatial.ts';
+import { houseNpcPosition, triggerTargets, type HouseBinding, type HouseSpatial } from './family-house-spatial.ts';
 import { fail } from './report.ts';
 
 const appearance = makeCharacterAppearance({
@@ -75,6 +75,19 @@ function itemsFor(scene: TownSceneDescriptor, fields: QuestSnapshot['context']['
   return [...items.values()];
 }
 
+function targetPresent(binding: HouseBinding, checkpoint: HouseCheckpoint, state: QuestSnapshot): boolean {
+  const fields = state.context.fields;
+  if (binding.entityId === 'porch_umbrella') {
+    return fields['porchUmbrella'] === 'on_chair' ||
+      checkpoint.stepId === 'q14CheckVaso' && fields['porchUmbrella'] === undefined;
+  }
+  if (binding.entityId === 'living_empty_glass') {
+    return fields['livingEmptyGlass'] === 'on_sofa' || checkpoint.stepId === 'q11NeedMessy' &&
+      fields['livingEmptyGlass'] === undefined && !state.context.heldPropIds.includes('item_drinking_glass');
+  }
+  return true;
+}
+
 export function planHouseVisual(candidate: HouseCandidate, spatial: HouseSpatial, runtime: CompiledQuest,
   checkpoints: readonly HouseCheckpoint[]) {
   const cases: HouseVisualCase[] = [];
@@ -127,7 +140,15 @@ export function planHouseVisual(candidate: HouseCandidate, spatial: HouseSpatial
     const bindings = (spatial.stepBindings.get(checkpoint.stepId) ?? []).filter(({ roomId }) => roomId === checkpoint.roomId);
     // Probe on objective frames, when a target is actionable. Dialogue frames
     // still get a render, including after an item has been picked up.
-    const targets = view.playback ? [] : bindings;
+    const actionable = !view.playback || view.playback.canAdvance && view.playback.lineIndex === 0 &&
+      view.playback.stepId === checkpoint.stepId && state.context.feedback?.kind === 'prompt';
+    const targets = actionable ? bindings.filter((binding) => targetPresent(binding, checkpoint, state)) : [];
+    const active = steps.find(({ stepId }) => stepId === checkpoint.stepId);
+    if (actionable && active) {
+      const primary = new Set(triggerTargets(active.trigger));
+      const missing = bindings.find((binding) => primary.has(binding.entityId) && !targetPresent(binding, checkpoint, state));
+      if (missing) fail(candidate.source, 'quest.visual.spawn', `Required ${worldBindingId(missing)} is absent at ${checkpoint.stepId}.`);
+    }
     add(scene, checkpoint.position, checkpoint.stepId, state.context.fields, targets, index);
   }
   for (const [key, binding] of needed) {
