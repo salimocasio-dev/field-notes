@@ -104,6 +104,7 @@ export function CharacterCreatorScreen({
           pose={pose}
           assets={assets}
           active={active}
+          onDirectionChange={setDirection}
         />
 
         <div className="town-creator-preview__controls">
