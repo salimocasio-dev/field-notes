@@ -1,0 +1,224 @@
+{
+  "questId": "quest_house_11",
+  "startRoomId": "family_house_living",
+  "prerequisites": [
+    "quest_house_10"
+  ],
+  "steps": [
+    {
+      "stepId": "q11NeedMessy",
+      "hudPrompt": "Recoge el vaso de Papi",
+      "targetRoomId": "family_house_living",
+      "targetEntityId": "living_empty_glass",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "living_empty_glass"
+      },
+      "effects": [
+        {
+          "kind": "giveProp",
+          "propId": "item_drinking_glass"
+        },
+        {
+          "kind": "setState",
+          "key": "livingEmptyGlass",
+          "value": "held"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_drinking_glass"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q11NeedMessy_entry",
+      "helpLine": {
+        "speakerId": "papa",
+        "text": "Mira, el vaso. Pon el vaso en la mesa.",
+        "audioClipId": "a1_house_v3_q11_papa_mira_vaso_mesa",
+        "vocabIds": []
+      }
+    },
+    {
+      "stepId": "q11NeedMessy_put",
+      "hudPrompt": "Pon el vaso en la mesa",
+      "targetRoomId": "family_house_living",
+      "targetEntityId": "living_table",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "item_drinking_glass"
+        }
+      ],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "living_table"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "item_drinking_glass"
+        },
+        {
+          "kind": "setState",
+          "key": "livingEmptyGlass",
+          "value": "on_table"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "proveNeed",
+          "need": "messy_thing"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "papa",
+          "text": "¡Qué limpio! Gracias.",
+          "audioClipId": "a1_house_v3_q11_papa_que_limpio_gracias",
+          "vocabIds": []
+        }
+      ],
+      "helpLine": {
+        "speakerId": "papa",
+        "text": "Mira, el vaso. Pon el vaso en la mesa.",
+        "audioClipId": "a1_house_v3_q11_papa_mira_vaso_mesa",
+        "vocabIds": []
+      }
+    },
+    {
+      "stepId": "q11SitKidChair",
+      "hudPrompt": "Siéntate en la silla",
+      "targetRoomId": "family_house_living",
+      "targetEntityId": "living_chair",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "living_chair"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "playerSeatId",
+          "value": "living_chair_seat"
+        },
+        {
+          "kind": "setState",
+          "key": "playerSeatRoomId",
+          "value": "family_house_living"
+        },
+        {
+          "kind": "proveNeed",
+          "need": "tired"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_chair"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "papa",
+          "text": "¡Muy bien! Te sentaste en la silla.",
+          "audioClipId": "a1_house_v3_q11_papa_muy_bien_silla",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q11SitKidChair_entry"
+    },
+    {
+      "stepId": "q11MamaChair",
+      "hudPrompt": "Dale la silla a Mami",
+      "targetRoomId": "family_house_living",
+      "targetEntityId": "living_chair",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "living_chair"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "playerSeatId",
+          "value": null
+        },
+        {
+          "kind": "setState",
+          "key": "playerSeatRoomId",
+          "value": null
+        },
+        {
+          "kind": "setState",
+          "key": "mamaSeatId",
+          "value": "living_chair_seat"
+        },
+        {
+          "kind": "setState",
+          "key": "mamaSeatRoomId",
+          "value": "family_house_living"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "verb_sit_down"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Gracias! Mami se sienta en la silla.",
+          "audioClipId": "a1_house_v3_q11_mama_gracias_se_sienta",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q11MamaChair_entry"
+    },
+    {
+      "stepId": "q11KidSofa",
+      "hudPrompt": "Toca el sofá",
+      "targetRoomId": "family_house_living",
+      "targetEntityId": "living_sofa",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "living_sofa"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "papaLivingSeatId",
+          "value": "living_papa_sofa_seat"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "verb_sit_down"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_sofa"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "papa",
+          "text": "¡Eso!",
+          "audioClipId": "a1_house_v3_papa_eso",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q11KidSofa_entry"
+    }
+  ]
+}

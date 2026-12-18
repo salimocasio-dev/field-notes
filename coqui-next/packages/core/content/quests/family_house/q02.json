@@ -1,0 +1,112 @@
+{
+  "questId": "quest_house_02",
+  "startRoomId": "family_house_front",
+  "prerequisites": [
+    "quest_house_01"
+  ],
+  "steps": [
+    {
+      "stepId": "q2HowAreYou",
+      "hudPrompt": "Contesta a Abuela",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "speech",
+        "turnSlotId": "S02",
+        "turnKind": "plain"
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Bien! ¡Qué bueno!",
+          "audioClipId": "a1_house_v3_q02_bien_que_bueno",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q2HowAreYou_entry"
+    },
+    {
+      "stepId": "q2OpenDoor",
+      "hudPrompt": "Abre la puerta",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "door_to_living",
+      "preconditions": [],
+      "trigger": {
+        "kind": "useDoor",
+        "doorId": "door_to_living"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchDoor",
+          "value": "open"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaAt",
+          "value": "porch"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "verb_open"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Muy bien! Abriste la puerta.",
+          "audioClipId": "a1_house_v3_q02_muy_bien_abriste_puerta",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q2OpenDoor_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "Mira, la puerta. Toca.",
+        "audioClipId": "a1_house_v3_q08_mira_puerta_toca",
+        "vocabIds": []
+      }
+    },
+    {
+      "stepId": "q2CloseDoor",
+      "hudPrompt": "Cierra la puerta",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "door_to_living",
+      "preconditions": [],
+      "trigger": {
+        "kind": "useDoor",
+        "doorId": "door_to_living"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchDoor",
+          "value": "closed"
+        },
+        {
+          "kind": "setState",
+          "key": "porchShutters",
+          "value": "closed"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "verb_close"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Gracias!",
+          "audioClipId": "a1_house_v3_q04_gracias",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q2CloseDoor_entry"
+    }
+  ]
+}

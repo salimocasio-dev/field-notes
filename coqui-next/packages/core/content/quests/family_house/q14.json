@@ -1,0 +1,616 @@
+{
+  "questId": "quest_house_14",
+  "startRoomId": "family_house_kitchen",
+  "prerequisites": [
+    "quest_house_13"
+  ],
+  "steps": [
+    {
+      "stepId": "q14GoFront",
+      "hudPrompt": "Sal afuera",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "door_to_front",
+      "preconditions": [],
+      "trigger": {
+        "kind": "enterRoom",
+        "roomId": "family_house_front"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchDoor",
+          "value": "open"
+        },
+        {
+          "kind": "setState",
+          "key": "porchShutters",
+          "value": "closed"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaAt",
+          "value": "inside"
+        },
+        {
+          "kind": "setState",
+          "key": "porchChairEmptyGlass",
+          "value": "off"
+        },
+        {
+          "kind": "setState",
+          "key": "porchUmbrella",
+          "value": "off"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q14GoFront_entry",
+      "doorway": "guided"
+    },
+    {
+      "stepId": "q14NeedTired",
+      "hudPrompt": "Toca una silla para descansar",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_chair_kid",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tapAny",
+        "entityIds": [
+          "porch_chair_kid",
+          "porch_chair_mama",
+          "porch_chair_1",
+          "porch_chair_2"
+        ]
+      },
+      "effects": [
+        {
+          "kind": "proveNeed",
+          "need": "tired"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_chair"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Muy bien! A descansar.",
+          "audioClipId": "a1_house_v3_q14_muy_bien_a_descansar",
+          "vocabIds": []
+        }
+      ],
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "Ven. Descansa.",
+        "audioClipId": "a1_house_v4_q14_ven_descansa",
+        "vocabIds": []
+      }
+    },
+    {
+      "stepId": "q14CheckCasa",
+      "hudPrompt": "¿Dónde está la casa?",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "ta_fh_front_house",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tapAny",
+        "entityIds": [
+          "ta_fh_front_house",
+          "porch_shutters",
+          "door_to_living"
+        ]
+      },
+      "effects": [
+        {
+          "kind": "recordCheck",
+          "itemId": "item_house"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_house"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Sí! La casa.",
+          "audioClipId": "a1_house_v3_q08_si_la_casa",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q14CheckCasa_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "No, no. Mira, la casa.",
+        "audioClipId": "a1_house_v3_q14_no_mira_la_casa",
+        "vocabIds": []
+      },
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tapAny",
+            "entityIds": [
+              "porch_chair_kid",
+              "porch_chair_mama",
+              "porch_chair_1",
+              "porch_chair_2",
+              "porch_side_table",
+              "porch_table_water",
+              "porch_table_juice",
+              "porch_umbrella",
+              "porch_chair_empty_glass",
+              "plant_big_planter",
+              "plant_small_pot_1",
+              "plant_small_pot_2",
+              "plant_window_box"
+            ]
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "No, no. Mira, la casa.",
+            "audioClipId": "a1_house_v3_q14_no_mira_la_casa",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q14CheckCierra",
+      "hudPrompt": "Cierra la puerta",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "door_to_living",
+      "preconditions": [],
+      "trigger": {
+        "kind": "useDoor",
+        "doorId": "door_to_living"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchDoor",
+          "value": "closed"
+        },
+        {
+          "kind": "setState",
+          "key": "porchShutters",
+          "value": "open"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaAt",
+          "value": "at_window"
+        },
+        {
+          "kind": "recordCheck",
+          "itemId": "verb_close"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "verb_close"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Eso es!",
+          "audioClipId": "a1_house_v3_q14_eso_es",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q14CheckCierra_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "¡Ay, la puerta! ¡Cierra!",
+        "audioClipId": "a1_house_v3_q14_ay_la_puerta_cierra",
+        "vocabIds": []
+      },
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_shutters"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "No, no. Abriste la ventana. Cierra la puerta.",
+            "audioClipId": "a1_house_v3_q14_no_abriste_ventana_cierra_puerta",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q14HelloAbuela",
+      "hudPrompt": "Pregúntale a Abuela cómo está",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "speech",
+        "turnSlotId": "S14",
+        "turnKind": "plain"
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "Bien. Estoy bien.",
+          "audioClipId": "a1_house_v3_q02_bien_estoy_bien",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q14HelloAbuela_entry"
+    },
+    {
+      "stepId": "q14NeedThirstJuice",
+      "hudPrompt": "Toca el jugo para Abuela",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_table_juice",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_table_juice"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchTableJuice",
+          "value": "hidden"
+        },
+        {
+          "kind": "proveNeed",
+          "need": "thirst_juice"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_juice"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Gracias! ¡Qué rico!",
+          "audioClipId": "a1_house_v3_q14_abuela_gracias_rico",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "De nada.",
+          "audioClipId": "a1_house_v3_q06_de_nada",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q14NeedThirstJuice_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "Abuela quiere jugo.",
+        "audioClipId": "a1_house_v3_q14_abuela_quiere_jugo",
+        "vocabIds": []
+      },
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_table_water"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "Abuela quiere jugo.",
+            "audioClipId": "a1_house_v3_q14_abuela_quiere_jugo",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q14CheckSilla",
+      "hudPrompt": "¿Dónde está la silla?",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_chair_kid",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tapAny",
+        "entityIds": [
+          "porch_chair_kid",
+          "porch_chair_mama",
+          "porch_chair_1",
+          "porch_chair_2"
+        ]
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchChairEmptyGlass",
+          "value": "on_chair"
+        },
+        {
+          "kind": "setState",
+          "key": "porchUmbrella",
+          "value": "on_chair"
+        },
+        {
+          "kind": "recordCheck",
+          "itemId": "item_chair"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_chair"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Sí! La silla.",
+          "audioClipId": "a1_house_v3_q14_si_la_silla",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q14CheckSilla_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "No, no. Esa es la mesa. Mira, la silla.",
+        "audioClipId": "a1_house_v3_q14_no_mesa_mira_silla",
+        "vocabIds": []
+      },
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_side_table"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "No, no. Esa es la mesa. Mira, la silla.",
+            "audioClipId": "a1_house_v3_q14_no_mesa_mira_silla",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q14CheckVaso",
+      "hudPrompt": "Recoge el vaso",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_chair_empty_glass",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_chair_empty_glass"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchChairEmptyGlass",
+          "value": "on_table"
+        },
+        {
+          "kind": "setState",
+          "key": "porchUmbrella",
+          "value": "off"
+        },
+        {
+          "kind": "setState",
+          "key": "mamaSeatId",
+          "value": "porch_chair_mama"
+        },
+        {
+          "kind": "setState",
+          "key": "mamaSeatRoomId",
+          "value": "family_house_front"
+        },
+        {
+          "kind": "recordCheck",
+          "itemId": "item_drinking_glass"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_drinking_glass"
+        },
+        {
+          "kind": "giveProp",
+          "propId": "porch_water_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "hidden"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": true
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Qué limpio! Gracias.",
+          "audioClipId": "a1_house_v3_q07_que_limpio_gracias",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q14CheckVaso_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "No, no. Ese es el paraguas. Mira, el vaso.",
+        "audioClipId": "a1_house_v3_q14_no_paraguas_mira_vaso",
+        "vocabIds": []
+      },
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_umbrella"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "No, no. Ese es el paraguas. Mira, el vaso.",
+            "audioClipId": "a1_house_v3_q14_no_paraguas_mira_vaso",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q14CheckToma",
+      "hudPrompt": "Toma el agua",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_water_glass_full",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "porch_water_glass_full"
+        }
+      ],
+      "trigger": {
+        "kind": "useHeld",
+        "propId": "porch_water_glass_full"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "porch_water_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "shown"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "recordCheck",
+          "itemId": "verb_drink_take"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "verb_drink_take"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Muy bien!",
+          "audioClipId": "a1_house_v3_q07_muy_bien",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q14CheckToma_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "Mira. Agua para ti. Toma.",
+        "audioClipId": "a1_house_v4_q14_mira_agua_para_ti_toma",
+        "vocabIds": []
+      },
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_side_table"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "No, no. Tú, toma agua.",
+            "audioClipId": "a1_house_v4_q14_no_tu_toma_agua",
+            "vocabIds": []
+          }
+        },
+        {
+          "trigger": {
+            "kind": "tapAny",
+            "entityIds": [
+              "mama",
+              "abuela"
+            ]
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "No, no. Tú, toma agua.",
+            "audioClipId": "a1_house_v4_q14_no_tu_toma_agua",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q14AbuelaRests",
+      "hudPrompt": "Toca a Abuela",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "talkTo",
+        "npcId": "abuela"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "q14DuskPausePending",
+          "value": true
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaAt",
+          "value": "inside"
+        },
+        {
+          "kind": "setState",
+          "key": "eveningLight",
+          "value": true
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "Voy a descansar. ¡Adiós!",
+          "audioClipId": "a1_house_v4_q14_abuela_voy_a_descansar_adios",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q14AbuelaRests_entry"
+    },
+    {
+      "stepId": "q14AbuelaRests_settle",
+      "hudPrompt": "Espera a que anochezca",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "wait",
+        "milliseconds": 1200
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "q14DuskPausePending",
+          "value": false
+        },
+        {
+          "kind": "setState",
+          "key": "porchShutters",
+          "value": "open"
+        },
+        {
+          "kind": "setState",
+          "key": "papaAt",
+          "value": "inside"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": []
+    }
+  ]
+}

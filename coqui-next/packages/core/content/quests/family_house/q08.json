@@ -1,0 +1,239 @@
+{
+  "questId": "quest_house_08",
+  "startRoomId": "family_house_front",
+  "prerequisites": [
+    "quest_house_07"
+  ],
+  "steps": [
+    {
+      "stepId": "q8TapHouse",
+      "hudPrompt": "Toca la casa",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "ta_fh_front_house",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tapAny",
+        "entityIds": [
+          "ta_fh_front_house",
+          "door_to_living"
+        ]
+      },
+      "effects": [
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_house"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Sí! La casa.",
+          "audioClipId": "a1_house_v3_q08_si_la_casa",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q8TapHouse_entry"
+    },
+    {
+      "stepId": "q8CheckPuerta",
+      "hudPrompt": "Toca la puerta",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "door_to_living",
+      "preconditions": [],
+      "trigger": {
+        "kind": "useDoor",
+        "doorId": "door_to_living"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchShutters",
+          "value": "open"
+        },
+        {
+          "kind": "setState",
+          "key": "papaAt",
+          "value": "at_window"
+        },
+        {
+          "kind": "recordCheck",
+          "itemId": "item_door"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_door"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q8CheckPuerta_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "Mira, la puerta. Toca.",
+        "audioClipId": "a1_house_v3_q08_mira_puerta_toca",
+        "vocabIds": []
+      },
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_shutters"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "No, no. Esa es la ventana. Mira, la puerta.",
+            "audioClipId": "a1_house_v3_q08_no_ventana_mira_puerta",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q8GreetPapi",
+      "hudPrompt": "Toca a Papi",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "papa",
+      "preconditions": [],
+      "trigger": {
+        "kind": "talkTo",
+        "npcId": "papa"
+      },
+      "effects": [
+        {
+          "kind": "proveNeed",
+          "need": "talk"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_dad"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q8GreetPapi_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "¡Mira! ¡Es Papi!",
+        "audioClipId": "a1_house_v4_q08_mira_es_papi",
+        "vocabIds": []
+      }
+    },
+    {
+      "stepId": "q8GreetPapi_speech",
+      "hudPrompt": "Saluda a Papi",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "papa",
+      "preconditions": [],
+      "trigger": {
+        "kind": "speech",
+        "turnSlotId": "S07",
+        "turnKind": "plain"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "papaAt",
+          "value": "inside"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": []
+    },
+    {
+      "stepId": "q8OpenDoorPapi",
+      "hudPrompt": "Abre la puerta",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "door_to_living",
+      "preconditions": [],
+      "trigger": {
+        "kind": "useDoor",
+        "doorId": "door_to_living"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchDoor",
+          "value": "open"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "verb_open"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "papa",
+          "text": "¡Eso!",
+          "audioClipId": "a1_house_v3_papa_eso",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "¿Cómo estás, Papi?",
+          "audioClipId": "a1_house_v4_q08_como_estas_papi",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "papa",
+          "text": "Bien, gracias.",
+          "audioClipId": "a1_house_v4_q08_papa_bien_gracias",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q8OpenDoorPapi_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "No, no. Cerraste la ventana. Abre la puerta.",
+        "audioClipId": "a1_house_v3_q08_no_cerraste_ventana_abre_puerta",
+        "vocabIds": []
+      },
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_shutters"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "No, no. Cerraste la ventana. Abre la puerta.",
+            "audioClipId": "a1_house_v3_q08_no_cerraste_ventana_abre_puerta",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q8EnterLiving",
+      "hudPrompt": "Entra a la sala",
+      "targetRoomId": "family_house_living",
+      "targetEntityId": "door_to_living",
+      "preconditions": [],
+      "trigger": {
+        "kind": "enterRoom",
+        "roomId": "family_house_living"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchDoor",
+          "value": "closed"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaAt",
+          "value": "kitchen"
+        },
+        {
+          "kind": "proveNeed",
+          "need": "hungry"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q8EnterLiving_entry",
+      "doorway": "guided"
+    }
+  ]
+}

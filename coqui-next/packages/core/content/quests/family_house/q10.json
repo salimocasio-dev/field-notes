@@ -1,0 +1,221 @@
+{
+  "questId": "quest_house_10",
+  "startRoomId": "family_house_kitchen",
+  "prerequisites": [
+    "quest_house_09"
+  ],
+  "steps": [
+    {
+      "stepId": "q10PickGuineo",
+      "hudPrompt": "Recoge el guineo para Papi",
+      "targetRoomId": "family_house_kitchen",
+      "targetEntityId": "kitchen_guineo",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "kitchen_guineo"
+      },
+      "effects": [
+        {
+          "kind": "giveProp",
+          "propId": "item_banana"
+        },
+        {
+          "kind": "setState",
+          "key": "kitchenGuineo",
+          "value": "held"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_banana"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q10PickGuineo_entry"
+    },
+    {
+      "stepId": "q10GivePapaGuineo",
+      "hudPrompt": "Dale el guineo a Papi",
+      "targetRoomId": "family_house_living",
+      "targetEntityId": "papa",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "item_banana"
+        }
+      ],
+      "trigger": {
+        "kind": "giveProp",
+        "npcId": "papa",
+        "propId": "item_banana"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "item_banana"
+        },
+        {
+          "kind": "setState",
+          "key": "kitchenGuineo",
+          "value": "given"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "doorway": "guided"
+    },
+    {
+      "stepId": "q10GivePapaGuineo_speech",
+      "hudPrompt": "Di «De nada»",
+      "targetRoomId": "family_house_living",
+      "targetEntityId": "papa",
+      "preconditions": [],
+      "trigger": {
+        "kind": "speech",
+        "turnSlotId": "S09",
+        "turnKind": "plain"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchDoor",
+          "value": "open"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "papa",
+          "text": "Tengo sed. Jugo, por favor.",
+          "audioClipId": "a1_house_v4_q10_papa_tengo_sed_jugo_por_favor",
+          "vocabIds": []
+        }
+      ]
+    },
+    {
+      "stepId": "q10GoFrontJuice",
+      "hudPrompt": "Busca el jugo afuera",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_table_juice",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "porch_table_juice"
+      },
+      "effects": [
+        {
+          "kind": "giveProp",
+          "propId": "porch_juice_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableJuice",
+          "value": "hidden"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        },
+        {
+          "kind": "recordCheck",
+          "itemId": "item_juice"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_juice"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q10GoFrontJuice_entry",
+      "doorway": "unhelped",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "Mira, el jugo.",
+        "audioClipId": "a1_house_v3_q10_mira_el_jugo",
+        "vocabIds": []
+      },
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_table_water"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "No, no. Eso es agua. Papi quiere jugo.",
+            "audioClipId": "a1_house_v3_q10_no_agua_papi_jugo",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q10GivePapaJuice",
+      "hudPrompt": "Dale el jugo a Papi",
+      "targetRoomId": "family_house_living",
+      "targetEntityId": "papa",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "porch_juice_glass_full"
+        }
+      ],
+      "trigger": {
+        "kind": "giveProp",
+        "npcId": "papa",
+        "propId": "porch_juice_glass_full"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "porch_juice_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "livingEmptyGlass",
+          "value": "on_sofa"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableJuice",
+          "value": "shown"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "papa",
+          "text": "¡Gracias! ¡Qué rico el jugo!",
+          "audioClipId": "a1_house_v3_q10_papa_gracias_rico_jugo",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "Mira. Papi toma jugo.",
+          "audioClipId": "a1_house_v4_q10_mira_papi_toma_jugo",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q10GivePapaJuice_entry",
+      "doorway": "guided"
+    }
+  ]
+}

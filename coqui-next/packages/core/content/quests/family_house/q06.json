@@ -1,0 +1,345 @@
+{
+  "questId": "quest_house_06",
+  "startRoomId": "family_house_front",
+  "prerequisites": [
+    "quest_house_05"
+  ],
+  "steps": [
+    {
+      "stepId": "q6NeedThirst",
+      "hudPrompt": "Ve con Abuela",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "talkTo",
+        "npcId": "abuela"
+      },
+      "effects": [
+        {
+          "kind": "proveNeed",
+          "need": "thirst_water"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "Tú tienes sed. Toma agua.",
+        "audioClipId": "a1_house_v4_q06_tu_tienes_sed_toma_agua",
+        "vocabIds": []
+      },
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_table_juice"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "Eso es jugo. Mira, agua.",
+            "audioClipId": "a1_house_v3_q06_eso_es_jugo_mira_agua",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q6AskWater",
+      "hudPrompt": "Pídele agua a Abuela",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "speech",
+        "turnSlotId": "S04",
+        "turnKind": "plain"
+      },
+      "effects": [
+        {
+          "kind": "giveProp",
+          "propId": "porch_water_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaHeldItemId",
+          "value": null
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "hidden"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": true
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Claro! Toma agua.",
+          "audioClipId": "a1_house_v4_q06_claro_toma_agua",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q6AskWater_entry"
+    },
+    {
+      "stepId": "q6DrinkWater",
+      "hudPrompt": "Toma el agua",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_water_glass_full",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "porch_water_glass_full"
+        }
+      ],
+      "trigger": {
+        "kind": "useHeld",
+        "propId": "porch_water_glass_full"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "porch_water_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaHeldItemId",
+          "value": "item_juice"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableWater",
+          "value": "shown"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Muy bien! Tenías sed.",
+          "audioClipId": "a1_house_v3_q06_muy_bien_tenias_sed",
+          "vocabIds": []
+        }
+      ]
+    },
+    {
+      "stepId": "q6JuiceOffer",
+      "hudPrompt": "¿Quieres jugo?",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "choice",
+        "options": [
+          {
+            "optionId": "yes",
+            "entityIds": [
+              "abuela"
+            ],
+            "effects": [
+              {
+                "kind": "giveProp",
+                "propId": "porch_juice_glass_full"
+              },
+              {
+                "kind": "setState",
+                "key": "q06ChoseYes",
+                "value": true
+              },
+              {
+                "kind": "setState",
+                "key": "abuelaHeldItemId",
+                "value": null
+              },
+              {
+                "kind": "setState",
+                "key": "porchTableJuice",
+                "value": "hidden"
+              },
+              {
+                "kind": "setState",
+                "key": "heldCanDrink",
+                "value": true
+              },
+              {
+                "kind": "teachVocab",
+                "vocabId": "adv_yes"
+              }
+            ],
+            "lines": [
+              {
+                "speakerId": "abuela",
+                "text": "Toma.",
+                "audioClipId": "a1_house_v3_q09_abuela_toma",
+                "vocabIds": []
+              }
+            ]
+          },
+          {
+            "optionId": "no",
+            "entityIds": [],
+            "effects": [
+              {
+                "kind": "setState",
+                "key": "q06ChoseYes",
+                "value": false
+              },
+              {
+                "kind": "setState",
+                "key": "q06DeclineWalkPending",
+                "value": true
+              },
+              {
+                "kind": "teachVocab",
+                "vocabId": "adv_no"
+              }
+            ],
+            "lines": [
+              {
+                "speakerId": "abuela",
+                "text": "¿No? Bueno, para Mami.",
+                "audioClipId": "a1_house_v4_q06_no_bueno_para_mami",
+                "vocabIds": []
+              }
+            ]
+          }
+        ],
+        "speech": {
+          "turnSlotId": "S05",
+          "turnKind": "elige"
+        },
+        "buttons": true
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q6JuiceOffer_entry"
+    },
+    {
+      "stepId": "q6JuiceOffer_settle",
+      "hudPrompt": "Espera a Mami y a Abuela",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "wait",
+        "milliseconds": 1200
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "abuelaHeldItemId",
+          "value": null
+        },
+        {
+          "kind": "setState",
+          "key": "q06DeclineWalkPending",
+          "value": false
+        },
+        {
+          "kind": "setState",
+          "key": "porchChairEmptyGlass",
+          "value": "on_chair"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Gracias, Abuela! ¡Qué rico!",
+          "audioClipId": "a1_mama_resolve_hungry_01",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "abuela",
+          "text": "De nada.",
+          "audioClipId": "a1_house_v3_q09_abuela_de_nada",
+          "vocabIds": []
+        }
+      ],
+      "skipIf": [
+        {
+          "kind": "stateEquals",
+          "key": "q06ChoseYes",
+          "value": true
+        }
+      ]
+    },
+    {
+      "stepId": "q6DrinkJuice",
+      "hudPrompt": "Toma el jugo",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "porch_juice_glass_full",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "porch_juice_glass_full"
+        }
+      ],
+      "trigger": {
+        "kind": "useHeld",
+        "propId": "porch_juice_glass_full"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "porch_juice_glass_full"
+        },
+        {
+          "kind": "setState",
+          "key": "porchChairEmptyGlass",
+          "value": "on_chair"
+        },
+        {
+          "kind": "setState",
+          "key": "porchTableJuice",
+          "value": "shown"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Gracias, Abuela! ¡Qué rico!",
+          "audioClipId": "a1_mama_resolve_hungry_01",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "abuela",
+          "text": "De nada.",
+          "audioClipId": "a1_house_v3_q09_abuela_de_nada",
+          "vocabIds": []
+        }
+      ],
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "Mira, el jugo.",
+        "audioClipId": "a1_house_v3_q10_mira_el_jugo",
+        "vocabIds": []
+      },
+      "skipIf": [
+        {
+          "kind": "stateEquals",
+          "key": "q06ChoseYes",
+          "value": false
+        }
+      ]
+    }
+  ]
+}

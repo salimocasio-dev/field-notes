@@ -1,0 +1,486 @@
+{
+  "questId": "quest_house_09",
+  "startRoomId": "family_house_living",
+  "prerequisites": [
+    "quest_house_08"
+  ],
+  "steps": [
+    {
+      "stepId": "q9EnterKitchen",
+      "hudPrompt": "Ve a la cocina",
+      "targetRoomId": "family_house_kitchen",
+      "targetEntityId": "door_to_kitchen",
+      "preconditions": [],
+      "trigger": {
+        "kind": "enterRoom",
+        "roomId": "family_house_kitchen"
+      },
+      "effects": [
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_kitchen"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q9EnterKitchen_entry",
+      "doorway": "guided"
+    },
+    {
+      "stepId": "q9CheckAbuela",
+      "hudPrompt": "Ve con Abuela",
+      "targetRoomId": "family_house_kitchen",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "talkTo",
+        "npcId": "abuela"
+      },
+      "effects": [
+        {
+          "kind": "recordCheck",
+          "itemId": "item_grandmother"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_grandmother"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Hola, Abuela! ¡Qué rico huele!",
+          "audioClipId": "a1_mama_greet_abuela_03",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q9CheckAbuela_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "No, no. Yo soy Mami. Mira, Abuela.",
+        "audioClipId": "a1_house_v3_q09_no_soy_mami_mira_abuela",
+        "vocabIds": []
+      },
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "talkTo",
+            "npcId": "mama"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "No, no. Yo soy Mami. Mira, Abuela.",
+            "audioClipId": "a1_house_v3_q09_no_soy_mami_mira_abuela",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q9HungryChoice",
+      "hudPrompt": "¿Tienes hambre?",
+      "targetRoomId": "family_house_kitchen",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "choice",
+        "options": [
+          {
+            "optionId": "yes",
+            "entityIds": [],
+            "effects": [
+              {
+                "kind": "setState",
+                "key": "q09ChoseYes",
+                "value": true
+              },
+              {
+                "kind": "setState",
+                "key": "guineoBunch",
+                "value": 3
+              },
+              {
+                "kind": "setState",
+                "key": "kitchenGuineo",
+                "value": "offered"
+              },
+              {
+                "kind": "setState",
+                "key": "abuelaHeldItemId",
+                "value": "item_banana"
+              },
+              {
+                "kind": "teachVocab",
+                "vocabId": "adv_yes"
+              }
+            ],
+            "lines": [
+              {
+                "speakerId": "abuela",
+                "text": "¡Sí! Mira, un guineo.",
+                "audioClipId": "a1_house_v3_q09_si_mira_un_banana",
+                "vocabIds": []
+              }
+            ]
+          },
+          {
+            "optionId": "no",
+            "entityIds": [],
+            "effects": [
+              {
+                "kind": "setState",
+                "key": "q09ChoseYes",
+                "value": false
+              },
+              {
+                "kind": "setState",
+                "key": "guineoBunch",
+                "value": 4
+              },
+              {
+                "kind": "setState",
+                "key": "kitchenGuineo",
+                "value": "on_table"
+              },
+              {
+                "kind": "setState",
+                "key": "abuelaHeldItemId",
+                "value": null
+              },
+              {
+                "kind": "teachVocab",
+                "vocabId": "adv_no"
+              },
+              {
+                "kind": "setState",
+                "key": "q09ChoseAnother",
+                "value": false
+              }
+            ],
+            "lines": [
+              {
+                "speakerId": "abuela",
+                "text": "¿No? Bueno. Un guineo para Papi.",
+                "audioClipId": "a1_house_v4_q09_no_bueno_banana_para_papi",
+                "vocabIds": []
+              }
+            ]
+          }
+        ],
+        "speech": {
+          "turnSlotId": "S08",
+          "turnKind": "elige"
+        },
+        "buttons": true
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q9HungryChoice_entry"
+    },
+    {
+      "stepId": "q9TakeGuineo",
+      "hudPrompt": "Toma el guineo",
+      "targetRoomId": "family_house_kitchen",
+      "targetEntityId": "kitchen_guineo",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tapAny",
+        "entityIds": [
+          "kitchen_guineo",
+          "abuela"
+        ]
+      },
+      "effects": [
+        {
+          "kind": "giveProp",
+          "propId": "item_banana"
+        },
+        {
+          "kind": "setState",
+          "key": "kitchenGuineo",
+          "value": "held"
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaHeldItemId",
+          "value": null
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": true
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "item_banana"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "verb_drink_take"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q9TakeGuineo_entry",
+      "helpLine": {
+        "speakerId": "abuela",
+        "text": "Toma. Toma el guineo.",
+        "audioClipId": "a1_house_v3_q09_toma_el_banana",
+        "vocabIds": []
+      },
+      "skipIf": [
+        {
+          "kind": "stateEquals",
+          "key": "q09ChoseYes",
+          "value": false
+        }
+      ]
+    },
+    {
+      "stepId": "q9EatGuineo",
+      "hudPrompt": "Cómete el guineo",
+      "targetRoomId": "family_house_kitchen",
+      "targetEntityId": "item_banana",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "item_banana"
+        }
+      ],
+      "trigger": {
+        "kind": "useHeld",
+        "propId": "item_banana"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "item_banana"
+        },
+        {
+          "kind": "setState",
+          "key": "kitchenGuineo",
+          "value": "offered"
+        },
+        {
+          "kind": "setState",
+          "key": "guineoBunch",
+          "value": 2
+        },
+        {
+          "kind": "setState",
+          "key": "abuelaHeldItemId",
+          "value": "item_banana"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Buen provecho!",
+          "audioClipId": "a1_house_v3_q09_buen_provecho",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "¡Gracias, Abuela! ¡Qué rico!",
+          "audioClipId": "a1_mama_resolve_hungry_01",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "abuela",
+          "text": "De nada.",
+          "audioClipId": "a1_house_v3_q09_abuela_de_nada",
+          "vocabIds": []
+        }
+      ],
+      "skipIf": [
+        {
+          "kind": "stateEquals",
+          "key": "q09ChoseYes",
+          "value": false
+        }
+      ]
+    },
+    {
+      "stepId": "q9AnotherGuineo",
+      "hudPrompt": "¿Quieres otro guineo?",
+      "targetRoomId": "family_house_kitchen",
+      "targetEntityId": "abuela",
+      "preconditions": [],
+      "trigger": {
+        "kind": "choice",
+        "options": [
+          {
+            "optionId": "yes",
+            "entityIds": [
+              "kitchen_guineo",
+              "abuela"
+            ],
+            "effects": [
+              {
+                "kind": "giveProp",
+                "propId": "item_banana"
+              },
+              {
+                "kind": "setState",
+                "key": "q09ChoseAnother",
+                "value": true
+              },
+              {
+                "kind": "setState",
+                "key": "kitchenGuineo",
+                "value": "held"
+              },
+              {
+                "kind": "setState",
+                "key": "abuelaHeldItemId",
+                "value": null
+              },
+              {
+                "kind": "setState",
+                "key": "heldCanDrink",
+                "value": true
+              },
+              {
+                "kind": "teachVocab",
+                "vocabId": "adv_yes"
+              }
+            ],
+            "lines": [
+              {
+                "speakerId": "mama",
+                "text": "¡Sí! ¡Otro, por favor!",
+                "audioClipId": "a1_house_v4_q09_si_otro_por_favor",
+                "vocabIds": []
+              },
+              {
+                "speakerId": "abuela",
+                "text": "¡Qué hambre! Toma.",
+                "audioClipId": "a1_house_v4_q09_que_hambre_toma",
+                "vocabIds": []
+              }
+            ]
+          },
+          {
+            "optionId": "no",
+            "entityIds": [],
+            "effects": [
+              {
+                "kind": "setState",
+                "key": "q09ChoseAnother",
+                "value": false
+              },
+              {
+                "kind": "setState",
+                "key": "kitchenGuineo",
+                "value": "on_table"
+              },
+              {
+                "kind": "setState",
+                "key": "guineoBunch",
+                "value": 3
+              },
+              {
+                "kind": "setState",
+                "key": "abuelaHeldItemId",
+                "value": null
+              },
+              {
+                "kind": "teachVocab",
+                "vocabId": "adv_no"
+              }
+            ],
+            "lines": [
+              {
+                "speakerId": "mama",
+                "text": "No, gracias. Ya comí.",
+                "audioClipId": "a1_house_v4_q09_no_gracias_ya_comi",
+                "vocabIds": []
+              },
+              {
+                "speakerId": "abuela",
+                "text": "Bueno. Este es para Papi.",
+                "audioClipId": "a1_house_v4_q09_bueno_este_es_para_papi",
+                "vocabIds": []
+              }
+            ]
+          }
+        ],
+        "speech": null,
+        "buttons": true
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q9AnotherGuineo_entry",
+      "skipIf": [
+        {
+          "kind": "stateEquals",
+          "key": "q09ChoseYes",
+          "value": false
+        }
+      ]
+    },
+    {
+      "stepId": "q9EatSecondGuineo",
+      "hudPrompt": "Cómete el segundo guineo",
+      "targetRoomId": "family_house_kitchen",
+      "targetEntityId": "item_banana",
+      "preconditions": [
+        {
+          "kind": "holdingProp",
+          "propId": "item_banana"
+        }
+      ],
+      "trigger": {
+        "kind": "useHeld",
+        "propId": "item_banana"
+      },
+      "effects": [
+        {
+          "kind": "takeProp",
+          "propId": "item_banana"
+        },
+        {
+          "kind": "setState",
+          "key": "kitchenGuineo",
+          "value": "eaten"
+        },
+        {
+          "kind": "setState",
+          "key": "heldCanDrink",
+          "value": false
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Qué rico!",
+          "audioClipId": "a1_house_v3_q04_que_rico",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "abuela",
+          "text": "Papi tiene hambre. Un guineo para Papi.",
+          "audioClipId": "a1_house_v4_q10_papi_hambre_banana",
+          "vocabIds": []
+        }
+      ],
+      "skipIf": [
+        {
+          "kind": "stateEquals",
+          "key": "q09ChoseAnother",
+          "value": false
+        }
+      ]
+    }
+  ]
+}

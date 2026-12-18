@@ -1,0 +1,267 @@
+{
+  "questId": "quest_house_15",
+  "startRoomId": "family_house_front",
+  "prerequisites": [
+    "quest_house_14"
+  ],
+  "steps": [
+    {
+      "stepId": "q15CheckAbre",
+      "hudPrompt": "Abre la puerta",
+      "targetRoomId": "family_house_front",
+      "targetEntityId": "door_to_living",
+      "preconditions": [],
+      "trigger": {
+        "kind": "useDoor",
+        "doorId": "door_to_living"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "porchDoor",
+          "value": "open"
+        },
+        {
+          "kind": "recordCheck",
+          "itemId": "verb_open"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "verb_open"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "papa",
+          "text": "¡Eso!",
+          "audioClipId": "a1_house_v3_papa_eso",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q15CheckAbre_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "No, no. Cerraste la ventana. Abre la puerta.",
+        "audioClipId": "a1_house_v3_q08_no_cerraste_ventana_abre_puerta",
+        "vocabIds": []
+      },
+      "wrongHints": [
+        {
+          "trigger": {
+            "kind": "tap",
+            "entityId": "porch_shutters"
+          },
+          "line": {
+            "speakerId": "mama",
+            "text": "No, no. Cerraste la ventana. Abre la puerta.",
+            "audioClipId": "a1_house_v3_q08_no_cerraste_ventana_abre_puerta",
+            "vocabIds": []
+          }
+        }
+      ]
+    },
+    {
+      "stepId": "q15CheckSeSienta",
+      "hudPrompt": "Siéntate en la sala",
+      "targetRoomId": "family_house_living",
+      "targetEntityId": "living_chair",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tapAny",
+        "entityIds": [
+          "living_chair",
+          "living_sofa"
+        ]
+      },
+      "effects": [
+        {
+          "kind": "recordCheck",
+          "itemId": "verb_sit_down"
+        },
+        {
+          "kind": "teachVocab",
+          "vocabId": "verb_sit_down"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Muy bien!",
+          "audioClipId": "a1_house_v3_q07_muy_bien",
+          "vocabIds": []
+        }
+      ],
+      "inkKnot": "q15CheckSeSienta_entry",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "Siéntate en la silla.",
+        "audioClipId": "a1_house_v3_mama_sientate_en_la_silla",
+        "vocabIds": []
+      }
+    },
+    {
+      "stepId": "q15NeedMessySelf_find",
+      "hudPrompt": "Ve al baño",
+      "targetRoomId": "family_house_bathroom",
+      "targetEntityId": "door_to_bathroom",
+      "preconditions": [],
+      "trigger": {
+        "kind": "enterRoom",
+        "roomId": "family_house_bathroom"
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q15NeedMessySelf_find_entry",
+      "doorway": "unhelped",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "¡Las manos! Vamos al baño.",
+        "audioClipId": "a1_house_v3_q15_las_manos_vamos_bano",
+        "vocabIds": []
+      }
+    },
+    {
+      "stepId": "q15NeedMessySelf",
+      "hudPrompt": "Lávate las manos",
+      "targetRoomId": "family_house_bathroom",
+      "targetEntityId": "bathroom_sink",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "bathroom_sink"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "bathroomSink",
+          "value": "idle"
+        },
+        {
+          "kind": "proveNeed",
+          "need": "messy_self"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [
+        {
+          "speakerId": "mama",
+          "text": "¡Manos limpias! ¡Muy bien!",
+          "audioClipId": "a1_house_v3_q15_manos_limpias_muy_bien",
+          "vocabIds": []
+        }
+      ],
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "Agua y jabón. Lávate las manos.",
+        "audioClipId": "a1_house_v3_q13_agua_y_jabon",
+        "vocabIds": []
+      }
+    },
+    {
+      "stepId": "q15GoBedroom",
+      "hudPrompt": "Ve al cuarto",
+      "targetRoomId": "family_house_bedroom",
+      "targetEntityId": "door_to_bedroom",
+      "preconditions": [],
+      "trigger": {
+        "kind": "enterRoom",
+        "roomId": "family_house_bedroom"
+      },
+      "effects": [],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q15GoBedroom_entry",
+      "doorway": "guided"
+    },
+    {
+      "stepId": "q15SleepBed",
+      "hudPrompt": "Acuéstate en la cama",
+      "targetRoomId": "family_house_bedroom",
+      "targetEntityId": "bedroom_bed",
+      "preconditions": [],
+      "trigger": {
+        "kind": "tap",
+        "entityId": "bedroom_bed"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "bedroomBed",
+          "value": "tucked_in"
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": [],
+      "inkKnot": "q15SleepBed_entry",
+      "interruptibleAudio": false
+    },
+    {
+      "stepId": "q15SleepBed_sleep",
+      "hudPrompt": "Duerme hasta mañana",
+      "targetRoomId": "family_house_bedroom",
+      "targetEntityId": "bedroom_bed",
+      "preconditions": [],
+      "trigger": {
+        "kind": "sleep",
+        "entityId": "bedroom_bed"
+      },
+      "effects": [
+        {
+          "kind": "setState",
+          "key": "bedroomBed",
+          "value": "made"
+        },
+        {
+          "kind": "setState",
+          "key": "eveningLight",
+          "value": false
+        },
+        {
+          "kind": "setState",
+          "key": "dimmed",
+          "value": false
+        },
+        {
+          "kind": "setState",
+          "key": "lapRunning",
+          "value": false
+        },
+        {
+          "kind": "setState",
+          "key": "firstHouseVisitDone",
+          "value": true
+        },
+        {
+          "kind": "setState",
+          "key": "playerSeatId",
+          "value": null
+        },
+        {
+          "kind": "setState",
+          "key": "playerSeatRoomId",
+          "value": null
+        },
+        {
+          "kind": "setState",
+          "key": "mamaSeatId",
+          "value": null
+        },
+        {
+          "kind": "setState",
+          "key": "mamaSeatRoomId",
+          "value": null
+        },
+        {
+          "kind": "setState",
+          "key": "papaLivingSeatId",
+          "value": null
+        }
+      ],
+      "onExitRoomBehavior": "keepActive",
+      "lines": []
+    }
+  ]
+}
