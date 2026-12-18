@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, Ref } from "react";
 import type { CourseLanguage } from "@coqui/ui";
 import { CourseText, NocheIcon, type NocheIconName, typeClass } from "@coqui/ui";
 import type { ImportBookResult, ImportErrorItem, ImportJobState } from "../book-importer.ts";
@@ -153,13 +153,15 @@ export function SourceTile({
   icon,
   label,
   onPress,
+  buttonRef,
 }: {
   readonly icon: NocheIconName;
   readonly label: string;
   readonly onPress: () => void;
+  readonly buttonRef?: Ref<HTMLButtonElement>;
 }): ReactElement {
   return (
-    <button type="button" className="library-source-tile" onClick={onPress}>
+    <button ref={buttonRef} type="button" className="library-source-tile" onClick={onPress}>
       <NocheIcon icon={icon} size={22} />
       <span className={`library-source-tile-label ${typeClass("bodySmall")}`}>{label}</span>
     </button>

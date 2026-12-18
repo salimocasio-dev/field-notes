@@ -3,9 +3,7 @@ import { courseLanguage } from "@coqui/contracts";
 import {
   NocheIcon,
   NocheNextButton,
-  NocheOutlineButton,
   NocheScreen,
-  NocheSheet,
   typeClass,
 } from "@coqui/ui";
 import {
@@ -27,6 +25,7 @@ import {
   ReadyBookCard,
   SourceTile,
 } from "./ImportCards.tsx";
+import { PasteTextScreen, WebPageScreen } from "./ImportEntryScreens.tsx";
 import { SectionLabel } from "./LibraryPieces.tsx";
 import "./library.css";
 import "./import.css";
@@ -36,133 +35,6 @@ export interface ImportScreenProps {
   readonly isWeb?: boolean;
   readonly onOpenBook: (bookId: string) => void;
   readonly onClose: () => void;
-}
-
-function PasteTextSheet({
-  open,
-  busy,
-  onSubmit,
-  onClose,
-}: {
-  readonly open: boolean;
-  readonly busy: boolean;
-  readonly onSubmit: (title: string, rawText: string) => void;
-  readonly onClose: () => void;
-}): ReactElement {
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-
-  const handleSubmit = (): void => {
-    if (busy || body.trim().length === 0) return;
-    onSubmit(title, body);
-    setTitle("");
-    setBody("");
-  };
-
-  return (
-    <NocheSheet
-      open={open}
-      title={LibraryWording.pasteScreenTitle}
-      closeLabel={LibraryWording.importClose}
-      onClose={onClose}
-    >
-      <div className="library-stack-gap">
-        <label className="library-stack-gap">
-          <span className={typeClass("labelStrong")}>{LibraryWording.pasteTitleLabel}</span>
-          <input
-            type="text"
-            className={`library-input ${typeClass("body")}`}
-            value={title}
-            onChange={(event) => {
-              setTitle(event.target.value);
-            }}
-          />
-        </label>
-
-        <label className="library-stack-gap">
-          <span className={typeClass("labelStrong")}>{LibraryWording.pasteBodyHint}</span>
-          <textarea
-            className={`library-textarea ${typeClass("body")}`}
-            rows={6}
-            value={body}
-            placeholder={LibraryWording.pasteBodyHint}
-            onChange={(event) => {
-              setBody(event.target.value);
-            }}
-          />
-        </label>
-
-        <div className="library-row-between">
-          <NocheOutlineButton label={LibraryWording.cancel} onPress={onClose} />
-          <NocheNextButton
-            label={LibraryWording.pasteAddButton}
-            small
-            onPress={handleSubmit}
-          />
-        </div>
-      </div>
-    </NocheSheet>
-  );
-}
-
-function WebPageSheet({
-  open,
-  busy,
-  error,
-  onSubmit,
-  onClose,
-}: {
-  readonly open: boolean;
-  readonly busy: boolean;
-  readonly error: string | null;
-  readonly onSubmit: (rawAddress: string) => void;
-  readonly onClose: () => void;
-}): ReactElement {
-  const [address, setAddress] = useState("");
-
-  const handleSubmit = (): void => {
-    if (busy) return;
-    onSubmit(address);
-  };
-
-  return (
-    <NocheSheet
-      open={open}
-      title={LibraryWording.webPageScreenTitle}
-      closeLabel={LibraryWording.importClose}
-      onClose={onClose}
-    >
-      <div className="library-stack-gap">
-        <label className="library-stack-gap">
-          <span className={typeClass("labelStrong")}>{LibraryWording.webPageAddressLabel}</span>
-          <input
-            type="url"
-            className={`library-input ${typeClass("body")}`}
-            value={address}
-            placeholder={LibraryWording.webPageAddressHint}
-            onChange={(event) => {
-              setAddress(event.target.value);
-            }}
-          />
-        </label>
-
-        {error ? (
-          <p className={typeClass("bodySmall")} role="alert">
-            {error}
-          </p>
-        ) : null}
-
-        <div className="library-row-between">
-          <NocheOutlineButton label={LibraryWording.cancel} onPress={onClose} />
-          <NocheNextButton
-            label={LibraryWording.webPageAddButton}
-            small
-            onPress={handleSubmit}
-          />
-        </div>
-      </div>
-    </NocheSheet>
-  );
 }
 
 export function ImportScreen({
@@ -193,9 +65,20 @@ export function ImportScreen({
   const [ready, setReady] = useState<readonly ImportBookResult[]>([]);
   const [errors, setErrors] = useState<readonly ImportErrorItem[]>([]);
 
-  const [pasteOpen, setPasteOpen] = useState(false);
-  const [webOpen, setWebOpen] = useState(false);
+  const [subScreen, setSubScreen] = useState<"main" | "paste" | "web">("main");
   const [webAddressError, setWebAddressError] = useState<string | null>(null);
+  const pasteTileRef = useRef<HTMLButtonElement | null>(null);
+  const webTileRef = useRef<HTMLButtonElement | null>(null);
+  const returnFocusTargetRef = useRef<"paste" | "web" | null>(null);
+
+  useEffect(() => {
+    if (subScreen !== "main") return;
+    const target = returnFocusTargetRef.current;
+    if (target === null) return;
+    returnFocusTargetRef.current = null;
+    if (target === "paste") pasteTileRef.current?.focus();
+    else webTileRef.current?.focus();
+  }, [subScreen]);
 
   const jobSeqRef = useRef(0);
   const nextJobId = useCallback((): string => {
@@ -271,7 +154,8 @@ export function ImportScreen({
       }
       setWebAddressError(null);
       if (closeModalOnStart) {
-        setWebOpen(false);
+        returnFocusTargetRef.current = "web";
+        setSubScreen("main");
       }
       const jobId = nextJobId();
       try {
@@ -360,12 +244,59 @@ export function ImportScreen({
     }
   }, [filePicker, nextJobId, runPickedFile]);
 
+  const courseDir = language.direction === "rtl" ? "rtl" : "ltr";
+
+  if (subScreen === "paste") {
+    return (
+      <PasteTextScreen
+        course={uiCourse}
+        courseDir={courseDir}
+        busy={jobs.length > 0}
+        onSubmit={(title, body) => {
+          returnFocusTargetRef.current = "paste";
+          setSubScreen("main");
+          void runPasted(title, body);
+        }}
+        onClose={() => {
+          returnFocusTargetRef.current = "paste";
+          setSubScreen("main");
+        }}
+      />
+    );
+  }
+
+  if (subScreen === "web") {
+    return (
+      <WebPageScreen
+        courseDir={courseDir}
+        busy={jobs.length > 0}
+        error={webAddressError}
+        onClearError={() => {
+          setWebAddressError(null);
+        }}
+        onSubmit={(rawAddress) => {
+          const parsed = parseWebPageAddress(rawAddress);
+          if (!parsed) {
+            setWebAddressError(LibraryWording.errorWebPageAddress);
+            return;
+          }
+          void runWebPage(parsed, true);
+        }}
+        onClose={() => {
+          setWebAddressError(null);
+          returnFocusTargetRef.current = "web";
+          setSubScreen("main");
+        }}
+      />
+    );
+  }
+
   return (
     <NocheScreen>
       <div
         className="library-import library-root"
         data-testid="import-screen"
-        dir={language.direction === "rtl" ? "rtl" : "ltr"}
+        dir={courseDir}
       >
         <header className="library-import-header">
           <button
@@ -434,18 +365,20 @@ export function ImportScreen({
         <footer className="library-import-foot">
           <div className="library-import-tiles">
             <SourceTile
+              buttonRef={pasteTileRef}
               icon="clipboard"
               label={LibraryWording.pasteTextTile}
               onPress={() => {
-                setPasteOpen(true);
+                setSubScreen("paste");
               }}
             />
             <SourceTile
+              buttonRef={webTileRef}
               icon="link"
               label={LibraryWording.webPageTile}
               onPress={() => {
                 setWebAddressError(null);
-                setWebOpen(true);
+                setSubScreen("web");
               }}
             />
             <SourceTile
@@ -469,35 +402,6 @@ export function ImportScreen({
             </p>
           ) : null}
         </footer>
-
-        <PasteTextSheet
-          open={pasteOpen}
-          busy={jobs.length > 0}
-          onSubmit={(title, body) => {
-            setPasteOpen(false);
-            void runPasted(title, body);
-          }}
-          onClose={() => {
-            setPasteOpen(false);
-          }}
-        />
-
-        <WebPageSheet
-          open={webOpen}
-          busy={jobs.length > 0}
-          error={webAddressError}
-          onSubmit={(rawAddress) => {
-            const parsed = parseWebPageAddress(rawAddress);
-            if (!parsed) {
-              setWebAddressError(LibraryWording.errorWebPageAddress);
-              return;
-            }
-            void runWebPage(parsed, true);
-          }}
-          onClose={() => {
-            setWebOpen(false);
-          }}
-        />
       </div>
     </NocheScreen>
   );

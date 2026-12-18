@@ -276,6 +276,7 @@ export const ReaderTexts = {
   largerText: "A+",
   textSizeLabel: "Text size",
   fontLabel: "Font",
+  fontHelpLine: "No font is fastest for everyone. Keep the one you read most easily.",
   lineSpacingLabel: "Line spacing",
   pageThemeLabel: "Page",
   readingHelpersLabel: "Reading helpers",

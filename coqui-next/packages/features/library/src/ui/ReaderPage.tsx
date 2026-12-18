@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactElement, useMemo } from "react";
 import { type Language, type WordToken, languageTokens } from "@coqui/contracts";
-import { CourseText, type CourseLanguage, typeClass } from "@coqui/ui";
+import { courseAttributes, CourseText, type CourseLanguage, typeClass } from "@coqui/ui";
 import type {
   ReaderChapterDoc,
   ReaderDocument,
@@ -32,6 +32,7 @@ export type WordTapHandler = (
 ) => void;
 
 interface BlockContext {
+  readonly course: CourseLanguage;
   readonly chapterIndex: number;
   readonly paragraphIndex: number;
   readonly paragraph: ReaderParagraph;
@@ -88,6 +89,11 @@ function TextBlock({
     const from = Math.max(token.start, start);
     const to = Math.min(token.end, end);
     const mark = context.earIndex.markForTokenAt(tokens, index);
+    if (mark === "none") {
+      plain(from, to);
+      cursor = to;
+      return;
+    }
     const isSelected =
       selected !== null &&
       selected.chapterIndex === context.chapterIndex &&
@@ -122,7 +128,7 @@ function TextBlock({
     <p
       className={`library-reader-paragraph ${fontClass}`}
       data-indent={indent ? "true" : undefined}
-      translate="no"
+      {...courseAttributes(context.course)}
     >
       {parts}
     </p>
@@ -148,6 +154,10 @@ function Slice({
     const besideEnd = Math.min(Math.max(beside, firstEnd), slice.charEnd);
     const first = context.tokens[0];
     const word = first !== undefined && first.start === 0 ? first : { text: text.slice(0, firstEnd), start: 0, end: firstEnd };
+    const mark =
+      first !== undefined && first.start === 0
+        ? context.earIndex.markForTokenAt(context.tokens, 0)
+        : context.earIndex.markFor(word.text);
     const dropStyle = {
       "--library-drop-size": `${String(settings.dropCapFontSize)}px`,
       "--library-drop-line": `${String(settings.dropCapLineHeight)}px`,
@@ -157,27 +167,46 @@ function Slice({
       context.selected.chapterIndex === context.chapterIndex &&
       context.selected.paragraphIndex === context.paragraphIndex &&
       context.selected.offset === 0;
+    const dropClasses = [
+      "library-dropcap",
+      typeClass("dropCap"),
+      ...(mark === "none" ? ["library-dropcap--static"] : []),
+      ...(context.underlineWords && !selected && mark === "neverHeard" ? ["library-word--new"] : []),
+      ...(context.underlineWords && !selected && mark === "learning" ? ["library-word--learning"] : []),
+    ].join(" ");
     return (
       <div className="library-reader-slice">
         <div className="library-reader-dropcap-row">
-          <button
-            type="button"
-            className={`library-dropcap ${typeClass("dropCap")}`}
-            data-selected={selected ? "true" : undefined}
-            data-testid="reader-drop-cap"
-            style={dropStyle}
-            aria-label={word.text}
-            onClick={(event) => {
-              context.onTapWord(
-                word.text,
-                context.paragraph,
-                { chapterIndex: context.chapterIndex, paragraphIndex: context.paragraphIndex, offset: 0 },
-                event.currentTarget,
-              );
-            }}
-          >
-            {text.slice(0, firstEnd)}
-          </button>
+          {mark === "none" ? (
+            <span
+              className={dropClasses}
+              data-testid="reader-drop-cap"
+              style={dropStyle}
+              {...courseAttributes(context.course)}
+            >
+              {text.slice(0, firstEnd)}
+            </span>
+          ) : (
+            <button
+              type="button"
+              className={dropClasses}
+              data-selected={selected ? "true" : undefined}
+              data-testid="reader-drop-cap"
+              style={dropStyle}
+              aria-label={word.text}
+              {...courseAttributes(context.course)}
+              onClick={(event) => {
+                context.onTapWord(
+                  word.text,
+                  context.paragraph,
+                  { chapterIndex: context.chapterIndex, paragraphIndex: context.paragraphIndex, offset: 0 },
+                  event.currentTarget,
+                );
+              }}
+            >
+              {text.slice(0, firstEnd)}
+            </button>
+          )}
           <TextBlock context={context} start={firstEnd} end={besideEnd} indent={false} fontClass={fontClass} />
         </div>
         {besideEnd < slice.charEnd ? (
@@ -276,6 +305,7 @@ export function ReaderPageView({
       {paragraphs.map((entry, index) => {
         if (entry === null) return null;
         const context: BlockContext = {
+          course,
           chapterIndex: entry.slice.chapterIndex,
           paragraphIndex: entry.slice.paragraphIndex,
           paragraph: entry.paragraph,

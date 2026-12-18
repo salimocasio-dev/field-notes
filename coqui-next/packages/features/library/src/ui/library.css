@@ -337,8 +337,32 @@
   color: var(--noche-label);
 }
 
-.library-story-tile[data-fresh="true"] {
-  animation: library-fresh-in var(--noche-motion-move) var(--noche-ease-enter) both;
+.library-story-insert {
+  flex: none;
+  width: 104px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .library-story-insert {
+    overflow: hidden;
+    animation: library-story-insert-width var(--noche-motion-move) var(--noche-ease-travel) 260ms both;
+  }
+
+  .library-story-insert > .library-story-item {
+    animation: library-fresh-in var(--noche-motion-move) var(--noche-ease-enter) 420ms both;
+  }
+}
+
+@keyframes library-story-insert-width {
+  from {
+    width: 0;
+    margin-inline-start: -12px;
+  }
+
+  to {
+    width: 104px;
+    margin-inline-start: 0;
+  }
 }
 
 @keyframes library-fresh-in {
@@ -348,12 +372,6 @@
 
   to {
     opacity: 1;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .library-story-tile[data-fresh="true"] {
-    animation: none;
   }
 }
 
@@ -381,6 +399,7 @@
 
 /* The "write my story" slot: 132 x 120, dashed. */
 .library-write-slot {
+  position: relative;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -393,7 +412,7 @@
   padding: 12px;
   background: transparent;
   color: var(--noche-text);
-  border: 1px dashed var(--noche-label);
+  border: 0;
   border-start-start-radius: 12px;
   border-start-end-radius: 12px;
   border-end-start-radius: 2px;
@@ -402,9 +421,22 @@
   cursor: pointer;
 }
 
+.library-write-slot-border {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  color: var(--noche-label);
+}
+
 .library-write-slot[data-locked="true"] {
   color: var(--noche-label);
   cursor: default;
+}
+
+.library-write-slot[data-locked="true"] .library-write-slot-border {
+  color: var(--noche-line);
 }
 
 .library-write-text {
