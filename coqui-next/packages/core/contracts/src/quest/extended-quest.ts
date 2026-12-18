@@ -29,6 +29,7 @@ export const QUEST_EXTENDED_TRIGGER_KINDS = [
   'choice',
   'speech',
   'sleep',
+  'wait',
 ] as const;
 export type QuestExtendedTriggerKind = (typeof QUEST_EXTENDED_TRIGGER_KINDS)[number];
 
@@ -51,6 +52,11 @@ export type QuestExtendedEffectKind = (typeof QUEST_EXTENDED_EFFECT_KINDS)[numbe
 export const QUEST_SPEECH_TURN_KINDS = ['tutorial', 'plain', 'elige'] as const;
 export type QuestSpeechTurnKind = (typeof QUEST_SPEECH_TURN_KINDS)[number];
 
+// How the learner is helped to reach a step's targetRoomId from another room.
+export const QUEST_DOORWAY_MODES = ['guided', 'unhelped'] as const;
+export type QuestDoorwayMode = (typeof QUEST_DOORWAY_MODES)[number];
+
+export const QUEST_WAIT_MAX_MS = 60000;
 export const QUEST_TAP_ANY_MAX = 16;
 export const QUEST_CHOICE_OPTIONS_MIN = 2;
 export const QUEST_CHOICE_OPTIONS_MAX = 4;
@@ -65,6 +71,10 @@ export function createExtendedDeclarativeQuestSchema<I extends WorldIdSchemas>(w
   const ids: Pick<I, keyof WorldIdSchemas> = worldIds;
   const StateValue = z.union([WorldIdFormatSchema, z.number(), z.boolean()]);
   const Line = createQuestLineSchema(ids);
+  const SpeechTurn = z.strictObject({
+    turnSlotId: WorldIdFormatSchema,
+    turnKind: z.enum(QUEST_SPEECH_TURN_KINDS),
+  });
 
   const ExtendedCondition = z.discriminatedUnion('kind', [
     ...createCoreConditionOptions(ids),
@@ -117,13 +127,20 @@ export function createExtendedDeclarativeQuestSchema<I extends WorldIdSchemas>(w
     enterRoomTrigger,
     tapAnyTrigger,
     z.strictObject({ kind: z.literal('useHeld'), propId: ids.PropIdSchema }),
-    z.strictObject({ kind: z.literal('choice'), options: z.array(ChoiceOption) }),
+    // One turn picks one option, whether spoken (the speech slot maps its answer to an optionId),
+    // by button, or by tapping an option entity. buttons false with speech null is a taps-only
+    // choice (each option is picked by tapping its own entities).
     z.strictObject({
-      kind: z.literal('speech'),
-      turnSlotId: WorldIdFormatSchema,
-      turnKind: z.enum(QUEST_SPEECH_TURN_KINDS),
+      kind: z.literal('choice'),
+      options: z.array(ChoiceOption),
+      speech: SpeechTurn.nullable(),
+      buttons: z.boolean(),
     }),
+    z.strictObject({ kind: z.literal('speech'), ...SpeechTurn.shape }),
     z.strictObject({ kind: z.literal('sleep'), entityId: ids.EntityIdSchema }),
+    // The step advances by itself after the wait, with no input; its lines and effects run then
+    // (Family House settle timeouts: the Q6 decline, Q12 Sofía playing, the Q14 dusk pause).
+    z.strictObject({ kind: z.literal('wait'), milliseconds: z.number().int() }),
   ]);
   const WrongHint = z.strictObject({
     trigger: z.discriminatedUnion('kind', [
@@ -149,11 +166,11 @@ export function createExtendedDeclarativeQuestSchema<I extends WorldIdSchemas>(w
       .string()
       .min(1)
       .max(INK_KNOT_MAX_LENGTH)
-      .regex(
-        /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/,
-        'must be an Ink knot or knot.stitch name',
-      )
+      .regex(/^[\p{L}\p{N}_]+(\.[\p{L}\p{N}_]+)?$/u, 'must be an Ink knot or knot.stitch name')
       .optional(),
+    // How the learner is helped to reach targetRoomId from another room; absent means the
+    // engine's default.
+    doorway: z.enum(QUEST_DOORWAY_MODES).optional(),
     // The idle-timeout help beat.
     helpLine: Line.optional(),
     wrongHints: z.array(WrongHint).default(() => []),
@@ -190,6 +207,9 @@ type RuleTrigger = {
   readonly npcId?: string;
   readonly propId?: string;
   readonly doorId?: string;
+  readonly milliseconds?: number;
+  readonly speech?: unknown;
+  readonly buttons?: boolean;
   readonly options?: readonly {
     readonly optionId: string;
     readonly entityIds: readonly string[];
@@ -207,9 +227,10 @@ interface ExtendedRuleView {
   }[];
 }
 
-// What a trigger accepts, as comparable keys. enterRoom, useHeld and speech accept no entity.
+// What a trigger accepts, as comparable keys. enterRoom, useHeld, speech and wait accept no
+// entity.
 function acceptedKeys(trigger: RuleTrigger): string[] {
-  const entity = (id: string | undefined): string[] => (id === undefined ? [] : [`entity:${id}`]);
+  const entity = (id: string | undefined): string[] => (id === undefined ? [] : [JSON.stringify(['entity', id])]);
   switch (trigger.kind) {
     case 'tap':
     case 'sleep':
@@ -221,7 +242,7 @@ function acceptedKeys(trigger: RuleTrigger): string[] {
     case 'useDoor':
       return entity(trigger.doorId);
     case 'giveProp':
-      return [`give:${trigger.propId ?? ''}:${trigger.npcId ?? ''}`];
+      return [JSON.stringify(['give', trigger.propId, trigger.npcId])];
     case 'choice':
       return (trigger.options ?? []).flatMap((option) =>
         option.entityIds.flatMap((id) => entity(id)),
@@ -267,7 +288,23 @@ function checkExtendedQuestRules(quest: ExtendedRuleView, ctx: z.RefinementCtx):
     if (trigger.kind === 'tapAny') {
       checkList(trigger.entityIds ?? [], [...triggerAt, 'entityIds'], 1, QUEST_TAP_ANY_MAX);
     }
+    if (trigger.kind === 'wait') {
+      const ms = trigger.milliseconds ?? 0;
+      if (ms < 1 || ms > QUEST_WAIT_MAX_MS) {
+        fail(
+          [...triggerAt, 'milliseconds'],
+          `needs 1 to ${String(QUEST_WAIT_MAX_MS)} milliseconds`,
+        );
+      }
+    }
     if (trigger.kind === 'choice') {
+      if (trigger.speech != null && trigger.buttons === false) {
+        fail(
+          [...triggerAt, 'buttons'],
+          'a spoken choice keeps its buttons for when the mic is unavailable',
+        );
+      }
+      const tapsOnly = trigger.speech == null && trigger.buttons === false;
       const options = trigger.options ?? [];
       if (options.length < QUEST_CHOICE_OPTIONS_MIN || options.length > QUEST_CHOICE_OPTIONS_MAX) {
         fail(
@@ -280,6 +317,12 @@ function checkExtendedQuestRules(quest: ExtendedRuleView, ctx: z.RefinementCtx):
       const seenEntities = new Set<string>();
       options.forEach((option, j) => {
         const optionAt: Path = [...triggerAt, 'options', j];
+        if (tapsOnly && option.entityIds.length === 0) {
+          fail(
+            [...optionAt, 'entityIds'],
+            'a taps-only choice needs at least one entity per option',
+          );
+        }
         if (seenOptions.has(option.optionId)) {
           fail([...optionAt, 'optionId'], `duplicate optionId "${option.optionId}"`);
         }
@@ -305,6 +348,14 @@ function checkExtendedQuestRules(quest: ExtendedRuleView, ctx: z.RefinementCtx):
     }
     const accepted = new Set(acceptedKeys(trigger));
     step.wrongHints.forEach((hint, j) => {
+      if (hint.trigger.kind === 'tapAny') {
+        checkList(
+          hint.trigger.entityIds ?? [],
+          [...at, 'wrongHints', j, 'trigger', 'entityIds'],
+          1,
+          QUEST_TAP_ANY_MAX,
+        );
+      }
       if (acceptedKeys(hint.trigger).some((key) => accepted.has(key))) {
         fail([...at, 'wrongHints', j, 'trigger'], "names an entity the step's trigger accepts");
       }

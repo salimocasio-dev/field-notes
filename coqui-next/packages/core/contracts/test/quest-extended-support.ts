@@ -123,6 +123,30 @@ export function validHouseQuest(): Json {
         target: 'smallPot1',
         trigger: { kind: 'tapAny', entityIds: ['smallPot1', 'smallPot2'] },
       }),
+      // q5WaterSmall: a taps-only choice; each pot is an option with its own effect.
+      step('q5WaterSmall', {
+        room: 'patio',
+        target: 'smallPot1',
+        trigger: {
+          kind: 'choice',
+          speech: null,
+          buttons: false,
+          options: [
+            {
+              optionId: 'pot1',
+              entityIds: ['smallPot1'],
+              effects: [{ kind: 'setState', key: 'wateredPot', value: 'pot1' }],
+              lines: [],
+            },
+            {
+              optionId: 'pot2',
+              entityIds: ['smallPot2'],
+              effects: [{ kind: 'setState', key: 'wateredPot', value: 'pot2' }],
+              lines: [],
+            },
+          ],
+        },
+      }),
       // q6DrinkWater: drink the held water; the voice line must not be cut off.
       step('q6DrinkWater', {
         room: 'kitchen',
@@ -137,6 +161,8 @@ export function validHouseQuest(): Json {
         target: 'mama',
         trigger: {
           kind: 'choice',
+          speech: { turnSlotId: 'juiceAnswer', turnKind: 'elige' },
+          buttons: true,
           options: [
             {
               optionId: 'yes',
@@ -173,6 +199,16 @@ export function validHouseQuest(): Json {
         target: 'frontDoor',
         trigger: { kind: 'enterRoom', roomId: 'patio' },
         effects: [{ kind: 'drawVariant', key: 'patioDraw', choices: ['GG', 'GP', 'PG', 'PP'] }],
+        extra: { doorway: 'unhelped' },
+      }),
+      // q12SofiaPlays: the sister plays for a moment, then the step moves on by itself.
+      step('q12SofiaPlays', {
+        room: 'patio',
+        target: 'sister',
+        trigger: { kind: 'wait', milliseconds: 3000 },
+        effects: [{ kind: 'setState', key: 'sofiaDone', value: true }],
+        lines: [line('sister', 'Qué divertido.')],
+        extra: { skipIf: [{ kind: 'stateEquals', key: 'choseYes', value: false }] },
       }),
       // q12Ball1: the big ball, skipped when the draw wants the small one.
       step('q12Ball1', {

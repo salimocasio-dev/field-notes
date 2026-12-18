@@ -86,11 +86,20 @@ describe('the house quest', () => {
       collect(s['preconditions'], conditions);
       collect(s['skipIf'] ?? [], conditions);
       collect(s['effects'], effects);
-      for (const key of ['inkKnot', 'helpLine', 'wrongHints', 'interruptibleAudio', 'skipIf']) {
+      for (const key of [
+        'inkKnot',
+        'helpLine',
+        'wrongHints',
+        'interruptibleAudio',
+        'skipIf',
+        'doorway',
+      ]) {
         if (key in s) fields.add(key);
       }
       for (const option of (trigger['options'] ?? []) as Json[]) {
         collect(option['effects'], effects);
+        if (trigger['speech'] !== null) fields.add('spokenChoice');
+        if (trigger['buttons'] === false && trigger['speech'] === null) fields.add('tapsOnlyChoice');
         if ((option['entityIds'] as unknown[]).length > 0) fields.add('optionEntityIds');
         if ((option['lines'] as unknown[]).length > 0) fields.add('optionLines');
       }
@@ -103,7 +112,7 @@ describe('the house quest', () => {
     const newTriggers = added(QUEST_EXTENDED_TRIGGER_KINDS, QUEST_TRIGGER_KINDS);
     const newConditions = added(QUEST_EXTENDED_CONDITION_KINDS, QUEST_CONDITION_KINDS);
     const newEffects = added(QUEST_EXTENDED_EFFECT_KINDS, QUEST_EFFECT_KINDS);
-    expect([newTriggers.length, newConditions.length, newEffects.length]).toEqual([5, 2, 4]);
+    expect([newTriggers.length, newConditions.length, newEffects.length]).toEqual([6, 2, 4]);
     for (const kind of newTriggers) expect(triggers).toContain(kind);
     for (const kind of newConditions) expect(conditions).toContain(kind);
     for (const kind of newEffects) expect(effects).toContain(kind);
@@ -111,6 +120,9 @@ describe('the house quest', () => {
     expect(triggers).toContain('hint:tapAny');
     expect([...fields].sort()).toEqual(
       [
+        'doorway',
+        'spokenChoice',
+        'tapsOnlyChoice',
         'helpLine',
         'inkKnot',
         'interruptibleAudio',
@@ -149,7 +161,7 @@ describe('a strict superset of the core quest', () => {
     const extras = QUEST_EXTENDED_TRIGGER_KINDS.filter(
       (kind) => !(QUEST_TRIGGER_KINDS as readonly string[]).includes(kind),
     );
-    expect(extras).toHaveLength(5);
+    expect(extras).toHaveLength(6);
     const steps = stepsOf(validHouseQuest());
     for (const kind of extras) {
       const sample = steps.find((s) => (s['trigger'] as Json)['kind'] === kind);
@@ -225,6 +237,107 @@ describe('local rules of the extended quest', () => {
     }
   });
 
+  test('wait needs 1 to 60000 milliseconds', () => {
+    const i = at('q12SofiaPlays');
+    const wait = (milliseconds: number): Json =>
+      patched('q12SofiaPlays', trigger({ kind: 'wait', milliseconds }));
+    for (const bad of [0, 60001, -5]) {
+      expect(paths(wait(bad))).toEqual([['steps', i, 'trigger', 'milliseconds']]);
+    }
+    for (const good of [1, 60000]) expect(paths(wait(good))).toEqual([]);
+    expect(paths(wait(1.5))).toEqual([['steps', i, 'trigger', 'milliseconds']]);
+  });
+
+  test('a wait accepts no entity, so any wrong hint is allowed', () => {
+    const wrong = { trigger: { kind: 'tap', entityId: 'sister' }, line: line('mama', 'No.') };
+    expect(paths(patched('q12SofiaPlays', { wrongHints: [wrong] }))).toEqual([]);
+  });
+
+  describe('choice turns', () => {
+    const i = at('q6JuiceOffer');
+    const turn = { turnSlotId: 'juiceAnswer', turnKind: 'elige' };
+    const options = (entityIds: string[][]): Json[] =>
+      entityIds.map((ids, n) => ({ optionId: `o${String(n)}`, entityIds: ids, effects: [], lines: [] }));
+    const choice = (speech: Json | null, buttons: boolean, opts: Json[]): Json =>
+      patched('q6JuiceOffer', trigger({ kind: 'choice', speech, buttons, options: opts }));
+
+    test('a spoken choice needs its buttons', () => {
+      expect(paths(choice(turn, false, options([[], []])))).toEqual([
+        ['steps', i, 'trigger', 'buttons'],
+      ]);
+      expect(paths(choice(turn, true, options([[], []])))).toEqual([]);
+    });
+
+    test('a taps-only choice needs an entity on every option', () => {
+      expect(paths(choice(null, false, options([['abuela'], []])))).toEqual([
+        ['steps', i, 'trigger', 'options', 1, 'entityIds'],
+      ]);
+      expect(paths(choice(null, false, options([['abuela'], ['papa']])))).toEqual([]);
+    });
+
+    test('a choice without the speech and buttons fields fails', () => {
+      const bare = patched('q6JuiceOffer', trigger({ kind: 'choice', options: options([[], []]) }));
+      expect(extendedSchema.safeParse(bare).success).toBe(false);
+    });
+  });
+
+  test('wrong-hint tapAny has the same list limits', () => {
+    const i = at('q3PickWater1');
+    const all = [...HOUSE_MANIFEST.npcs, ...HOUSE_MANIFEST.props, ...HOUSE_MANIFEST.doors].filter(
+      (id) => id !== 'waterGlass',
+    );
+    const hintOf = (entityIds: string[]): Json => ({
+      wrongHints: [{ trigger: { kind: 'tapAny', entityIds }, line: line('mama', 'No.') }],
+    });
+    const base = (entityIds: string[]): Json => patched('q3PickWater1', hintOf(entityIds));
+    const hintPath = ['steps', i, 'wrongHints', 0, 'trigger', 'entityIds'];
+    expect(paths(base([]))).toEqual([hintPath]);
+    expect(paths(base(['banana', 'smallBall', 'banana']))).toEqual([[...hintPath, 2]]);
+    expect(paths(base(all.slice(0, QUEST_TAP_ANY_MAX)))).toEqual([]);
+    expect(paths(base([...all, 'waterGlass']))).toEqual([
+      hintPath,
+      ['steps', i, 'wrongHints', 0, 'trigger'],
+    ]);
+  });
+
+  test('gift keys with colons do not collide', () => {
+    const manifest = {
+      rooms: ['r'],
+      npcs: ['c', 'b:c'],
+      props: ['a:b', 'a'],
+      doors: [],
+      audioClips: [],
+      vocab: [],
+    } as const;
+    const schema = createExtendedDeclarativeQuestSchema(createWorldIdSchemas(manifest));
+    const quest = (hintProp: string, hintNpc: string): Json => ({
+      questId: 'q',
+      startRoomId: 'r',
+      prerequisites: [],
+      steps: [
+        {
+          stepId: 's',
+          hudPrompt: 'x',
+          targetRoomId: 'r',
+          targetEntityId: 'c',
+          preconditions: [],
+          trigger: { kind: 'giveProp', propId: 'a:b', npcId: 'c' },
+          effects: [],
+          onExitRoomBehavior: 'keepActive',
+          lines: [],
+          wrongHints: [
+            {
+              trigger: { kind: 'giveProp', propId: hintProp, npcId: hintNpc },
+              line: line(null, 'No.'),
+            },
+          ],
+        },
+      ],
+    });
+    expect(schema.safeParse(quest('a', 'b:c')).success).toBe(true);
+    expect(schema.safeParse(quest('a:b', 'c')).success).toBe(false);
+  });
+
   describe('choice', () => {
     const i = at('q6JuiceOffer');
     const option = (optionId: string, entityIds: string[] = [], lines: Json[] = []): Json => ({
@@ -233,7 +346,7 @@ describe('local rules of the extended quest', () => {
       effects: [],
       lines,
     });
-    const choice = (options: Json[]): Json => patched('q6JuiceOffer', trigger({ kind: 'choice', options }));
+    const choice = (options: Json[]): Json => patched('q6JuiceOffer', trigger({ kind: 'choice', speech: null, buttons: true, options }));
 
     test('needs 2 to 4 options', () => {
       expect(paths(choice([option('a')]))).toEqual([['steps', i, 'trigger', 'options']]);
@@ -362,7 +475,7 @@ describe('local rules of the extended quest', () => {
         { optionId: 'no', entityIds: [], effects: [], lines: [] },
       ];
       expect(
-        paths(patched('q6JuiceOffer', trigger({ kind: 'choice', options }))),
+        paths(patched('q6JuiceOffer', trigger({ kind: 'choice', speech: null, buttons: true, options }))),
       ).toEqual([['steps', j, 'trigger', 'options', 0, 'effects', 0, 'choices', 1]]);
     });
   });
@@ -396,6 +509,8 @@ describe('strictness', () => {
     ['choice', 'q6JuiceOffer', ['trigger']],
     ['speech', 'q0SayMami', ['trigger']],
     ['sleep', 'q15SleepBed', ['trigger']],
+    ['wait', 'q12SofiaPlays', ['trigger']],
+    ['a choice speech turn', 'q6JuiceOffer', ['trigger', 'speech']],
     ['a choice option', 'q6JuiceOffer', ['trigger', 'options', 0]],
     ['a wrong hint', 'q3PickWater1', ['wrongHints', 0]],
     ['a stateEquals condition', 'q6DrinkJuice', ['skipIf', 0]],
@@ -412,14 +527,26 @@ describe('strictness', () => {
 
   test('ink knot names', () => {
     const i = at('q0SayMami');
-    for (const bad of ['1bad', 'a.b.c', 'has space', '', 'a'.repeat(INK_KNOT_MAX_LENGTH + 1)]) {
+    for (const bad of [
+      'a.b.c',
+      'has space',
+      'bad-dash',
+      '',
+      'a'.repeat(INK_KNOT_MAX_LENGTH + 1),
+    ]) {
       expect(new Set(paths(patched('q0SayMami', { inkKnot: bad })).map(String))).toEqual(
         new Set([['steps', i, 'inkKnot'].map(String).join(',')]),
       );
     }
-    for (const good of ['knot', 'knot.stitch', '_x1.y_2']) {
+    for (const good of ['ñandú', '1bad', 'knot', 'knot.stitch', '_x1.y_2']) {
       expect(paths(patched('q0SayMami', { inkKnot: good }))).toEqual([]);
     }
+  });
+
+  test('an unknown doorway mode fails at doorway', () => {
+    const i = at('q12GoPatio');
+    expect(paths(patched('q12GoPatio', { doorway: 'teleport' }))).toEqual([['steps', i, 'doorway']]);
+    expect(paths(patched('q12GoPatio', { doorway: 'guided' }))).toEqual([]);
   });
 
   test('an unknown speech turn kind fails', () => {
