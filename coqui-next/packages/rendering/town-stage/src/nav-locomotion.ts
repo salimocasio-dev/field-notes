@@ -33,6 +33,7 @@ export const NAV_FLAG_DOOR_LOCKED = 0x04;
 export const NAV_POINT_TOLERANCE = 1e-3;
 
 const DEFAULT_WALK_PADDING = 0.26;
+const WALK_GOAL_RADIUS = 2.5;
 const DEFAULT_HALF_EXTENTS: [number, number, number] = [0.5, 2.0, 0.5];
 const STRICT_HALF_EXTENTS: [number, number, number] = [0.05, 2.0, 0.05];
 
@@ -523,6 +524,17 @@ export class RoomNavController {
       position: toStageVec3(nearest.position),
       nodeRef: nearest.nodeRef,
     };
+  }
+
+  // coqui-house-3d: snapPointToWalkable. The navmesh already includes avatar
+  // clearance. Pick just one goal, then let strict findPath decide connectivity.
+  snapWalkGoal(point: StageVec3, bounds: StageWalkBounds): StageVec3 | null {
+    const x = Math.max(bounds.minX, Math.min(bounds.maxX, point.x));
+    const z = Math.max(bounds.minZ, Math.min(bounds.maxZ, point.z));
+    const outside = Math.hypot(x - point.x, z - point.z);
+    if (!Number.isFinite(outside) || outside > WALK_GOAL_RADIUS) return null;
+    if (this.isPointWalkable(point)) return point;
+    return this.findNearestWalkable({ x, y: point.y, z }, WALK_GOAL_RADIUS)?.position ?? null;
   }
 
   isPointWalkable(point: StageVec3, horizontalTolerance = NAV_POINT_TOLERANCE): boolean {

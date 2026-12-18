@@ -7,6 +7,7 @@ import {
 import * as THREE from 'three';
 import {
   type StageBudgetStats,
+  type StageCameraState,
   type StageMobileGuardrails,
   type StageSceneDescriptor,
   type StageScenePropPlacement,
@@ -43,6 +44,7 @@ export interface RoomRenderResult {
 
 export interface TownStageVisualHarness {
   renderRoom(roomId: VisualRoomId, options?: RenderRoomOptions): Promise<RoomRenderResult>;
+  cameraState(): StageCameraState | undefined;
   setShuttersOpen(open: boolean): void;
   dispose(): void;
 }
@@ -969,6 +971,7 @@ async function renderRoom(
 
 window.townStageVisualHarness = {
   renderRoom,
+  cameraState: () => activeStage?.getCameraState(),
   setShuttersOpen(open: boolean): void {
     activeStage?.setShuttersOpen(open);
   },

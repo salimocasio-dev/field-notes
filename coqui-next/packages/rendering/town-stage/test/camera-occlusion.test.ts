@@ -182,7 +182,7 @@ describe('4-corner diorama camera, hysteresis, orbit lock, and active occlusion'
     stage.dispose();
   });
 
-  it('disables free orbit by default and enables bounded drag only when setFreeOrbitEnabled(true)', async () => {
+  it('orbits by default, clamps drag, resets on room change, and honors the orbit lock', async () => {
     const mock = createMockRendererHandle();
     const factory = createTownStageFactory({
       createRenderer: mock.createRenderer,
@@ -199,20 +199,33 @@ describe('4-corner diorama camera, hysteresis, orbit lock, and active occlusion'
 
     const canvas = mount.querySelector('canvas');
     expect(canvas).not.toBeNull();
-    expect(stage.getCameraState().freeOrbitEnabled).toBe(false);
+    const before = stage.getCameraState();
+    expect(before.freeOrbitEnabled).toBe(true);
+    let taps = 0;
+    stage.subscribe((event) => { if (event.type === 'tap') taps += 1; });
+    const drag = (clientX: number, clientY: number): void => {
+      canvas?.dispatchEvent(new MouseEvent('pointerdown', { clientX: 100, clientY: 100 }));
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX, clientY }));
+      window.dispatchEvent(new MouseEvent('pointerup', { clientX, clientY }));
+    };
+    drag(180, 120);
+    const after = stage.getCameraState();
+    expect(after.orbitYawOffset).toBeCloseTo(-0.36);
+    expect(after.orbitPitchOffset).toBeCloseTo(0.06);
+    expect(after.position.x).not.toBeCloseTo(before.position.x);
+    expect(after.position.y).not.toBeCloseTo(before.position.y);
+    drag(900, 900);
+    expect(stage.getCameraState()).toMatchObject({ orbitYawOffset: -0.65, orbitPitchOffset: 0.35 });
+    drag(-800, -800);
+    expect(stage.getCameraState()).toMatchObject({ orbitYawOffset: 0.65, orbitPitchOffset: -0.25 });
+    expect(taps).toBe(0);
 
-    // Drag with freeOrbitEnabled = false does not mutate orbit offsets
-    canvas?.dispatchEvent(new MouseEvent('pointerdown', { clientX: 100, clientY: 100 }));
-    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 180, clientY: 120 }));
-    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 180, clientY: 120 }));
-    expect(stage.getCameraState().orbitYawOffset).toBe(0);
-
-    // Enable free orbit and drag again
-    stage.setFreeOrbitEnabled(true);
-    canvas?.dispatchEvent(new MouseEvent('pointerdown', { clientX: 100, clientY: 100 }));
-    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 180, clientY: 120 }));
-    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 180, clientY: 120 }));
-    expect(stage.getCameraState().orbitYawOffset).not.toBe(0);
+    stage.apply(makeTestSnapshot({ sceneId: 'another', reducedMotion: true }));
+    await flushMicrotasks();
+    expect(stage.getCameraState()).toMatchObject({ orbitYawOffset: 0, orbitPitchOffset: 0 });
+    stage.setFreeOrbitEnabled(false);
+    drag(180, 120);
+    expect(stage.getCameraState()).toMatchObject({ orbitYawOffset: 0, orbitPitchOffset: 0 });
 
     stage.dispose();
   });

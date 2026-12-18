@@ -88,11 +88,58 @@ export interface CameraUpdateInputs {
   readonly reducedMotion: boolean;
 }
 
+/**
+ * Fit in camera space so the same margins work after an orbit or corner turn.
+ * At depth D, the visible half-height is D * tan(fov / 2). Shift the optical
+ * axis down in portrait to put the action above the caption dock, then solve
+ * for the minimum distance that fits both subjects at their respective depths.
+ */
+function frameSubjects(
+  camera: THREE.PerspectiveCamera,
+  look: THREE.Vector3,
+  offset: THREE.Vector3,
+  player: StageVec3,
+  target: StageVec3 | null,
+  portrait: number,
+): { pos: THREE.Vector3; look: THREE.Vector3 } {
+  const back = offset.clone().normalize();
+  const right = new THREE.Vector3().crossVectors(Y_AXIS, back).normalize();
+  const up = new THREE.Vector3().crossVectors(back, right);
+  const halfTanV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) / camera.zoom;
+  const halfTanH = halfTanV * Math.max(0.2, camera.aspect);
+  const lift = 0.24 * portrait;
+  const top = 0.82;
+  const bottom = THREE.MathUtils.lerp(0.82, 0.28, portrait);
+  let distance = offset.length();
+  const relative = new THREE.Vector3();
+  function include(point: StageVec3, y: number): void {
+    relative.set(point.x, y, point.z).sub(look);
+    const depth = relative.dot(back);
+    const vertical = relative.dot(up) / halfTanV;
+    distance = Math.max(
+      distance,
+      depth + (Math.abs(relative.dot(right)) + 0.45) / (0.78 * halfTanH),
+      (vertical + top * depth) / (top - lift),
+      (-vertical + bottom * depth) / (bottom + lift),
+    );
+  }
+
+  include(player, player.y);
+  include(player, player.y + 1.8);
+  if (target) {
+    // A guidance beacon can be above a doorway. Keep its threshold visible too.
+    include(target, Math.min(target.y, 0));
+    include(target, Math.max(target.y, 1.8));
+  }
+  look.addScaledVector(up, -lift * distance * halfTanV);
+  return { pos: offset.setLength(distance).add(look), look };
+}
+
 export class TownCameraController {
   private corner: TownRoomCorner = 'se';
   private zoomStep: TownStageZoomStep = 2;
   private turnMode: TownStageTurnMode = 'quarter_turn_fade';
-  private freeOrbitEnabled = false;
+  private freeOrbitEnabled: boolean;
   private cornerPinnedByUser = false;
   private zoomPinnedByUser = false;
 
@@ -116,9 +163,7 @@ export class TownCameraController {
     if (options?.turnMode) {
       this.turnMode = options.turnMode;
     }
-    if (options?.freeOrbitEnabled !== undefined) {
-      this.freeOrbitEnabled = options.freeOrbitEnabled;
-    }
+    this.freeOrbitEnabled = options?.freeOrbitEnabled ?? true;
   }
 
   resetForScene(sceneCamera: StageCameraConfig): void {
@@ -233,92 +278,67 @@ export class TownCameraController {
     return this.setCorner(next, false, reducedMotion);
   }
 
+  // coqui-house-3d: computeDesiredCamera. The stage contract calls its
+  // close-up mode "focus" and also allows a pinned overview via zoom step 1.
   private computeDesired(
     camera: THREE.PerspectiveCamera,
     inputs: CameraUpdateInputs,
   ): { pos: THREE.Vector3; look: THREE.Vector3 } {
-    const aspect = Math.max(0.4, camera.aspect || 1.6);
-    const isPortrait = aspect < 1;
-    const portraitBoost = isPortrait ? Math.min(1.88, Math.max(1.0, 0.92 / aspect)) : 1.0;
-    const effectiveYaw = this.currentYaw + (this.freeOrbitEnabled ? this.orbitYawOffset : 0);
-    const effectivePitch = this.freeOrbitEnabled ? this.orbitPitchOffset : 0;
+    const { playerPos: player, focusTargetPos: target, walkBounds, sceneCamera } = inputs;
+    const aspect = Math.max(0.2, camera.aspect || 1.6);
+    const portrait = THREE.MathUtils.smoothstep(1 - aspect, 0, 0.25);
+    const portraitBoost = THREE.MathUtils.clamp(0.92 / aspect, 1, 1.88);
+    const yaw = this.currentYaw + this.orbitYawOffset;
+    const pitch = this.orbitPitchOffset;
+    const close = inputs.mode === 'focus' && target !== null;
+    const overview = !close && (inputs.mode === 'overview' || this.zoomStep === 1);
+    const cx = (walkBounds.minX + walkBounds.maxX) * 0.5;
+    const cz = (walkBounds.minZ + walkBounds.maxZ) * 0.5;
+    const look = new THREE.Vector3(cx, 0.85 + portrait * 0.05, cz - 0.55);
 
-    const roomCenterX = (inputs.walkBounds.minX + inputs.walkBounds.maxX) * 0.5;
-    const roomCenterZ = (inputs.walkBounds.minZ + inputs.walkBounds.maxZ) * 0.5;
-
-    if (inputs.mode === 'focus' && inputs.focusTargetPos) {
-      const tx = inputs.focusTargetPos.x;
-      const ty = inputs.focusTargetPos.y;
-      const tz = inputs.focusTargetPos.z;
-      const focusX = inputs.playerPos.x * 0.35 + tx * 0.65;
-      const focusZ = inputs.playerPos.z * 0.35 + tz * 0.65;
-      const focusDist = 5.4 * portraitBoost;
-      const focusHeight = (4.1 + effectivePitch * 2.4) * portraitBoost;
-      const offset = new THREE.Vector3(0, focusHeight, focusDist).applyAxisAngle(Y_AXIS, effectiveYaw);
-      const look = new THREE.Vector3(focusX, Math.max(0.65, ty * 0.5 + 0.55), focusZ);
-      return {
-        pos: look.clone().add(offset),
-        look,
-      };
+    if (!overview) {
+      const followWeight = 0.52 - portrait * 0.18;
+      const weight = 0.42 + portrait * 0.06;
+      const x = target
+        ? THREE.MathUtils.lerp(player.x, target.x, weight)
+        : THREE.MathUtils.lerp(cx, player.x, followWeight);
+      const z = target
+        ? THREE.MathUtils.lerp(player.z, target.z, weight)
+        : THREE.MathUtils.lerp(cz, player.z, followWeight);
+      const southBias = target
+        ? THREE.MathUtils.lerp(-0.15, 0.28, THREE.MathUtils.smoothstep(target.z - cz, 1.7, 2.7))
+        : -0.3;
+      look.set(
+        THREE.MathUtils.clamp(
+          x, THREE.MathUtils.lerp(cx, walkBounds.minX, 0.72), THREE.MathUtils.lerp(cx, walkBounds.maxX, 0.72),
+        ),
+        close ? player.y + 0.95 : 0.96 - portrait * 0.04,
+        THREE.MathUtils.clamp(
+          z + southBias, THREE.MathUtils.lerp(cz, walkBounds.minZ, 0.75), THREE.MathUtils.lerp(cz, walkBounds.maxZ, 0.82),
+        ),
+      );
     }
 
-    const rawFocusX = inputs.focusTargetPos
-      ? inputs.playerPos.x * 0.62 + inputs.focusTargetPos.x * 0.38
-      : inputs.playerPos.x * (isPortrait ? 0.38 : 0.55) + roomCenterX * (isPortrait ? 0.62 : 0.45);
-    const rawFocusZ = inputs.focusTargetPos
-      ? inputs.playerPos.z * 0.62 + inputs.focusTargetPos.z * 0.38
-      : inputs.playerPos.z * (isPortrait ? 0.38 : 0.55) + roomCenterZ * (isPortrait ? 0.62 : 0.45);
-    const minFocusX = roomCenterX + (inputs.walkBounds.minX - roomCenterX) * 0.72;
-    const maxFocusX = roomCenterX + (inputs.walkBounds.maxX - roomCenterX) * 0.72;
-    const minFocusZ = roomCenterZ + (inputs.walkBounds.minZ - roomCenterZ) * 0.75;
-    const maxFocusZ = roomCenterZ + (inputs.walkBounds.maxZ - roomCenterZ) * 0.82;
-    const focusX = Math.max(minFocusX, Math.min(maxFocusX, rawFocusX));
-    const focusZ = Math.max(minFocusZ, Math.min(maxFocusZ, rawFocusZ));
-
-    if (!this.supportsCornerTurn) {
-      const baseOffset = new THREE.Vector3(
-        inputs.sceneCamera.position.x - inputs.sceneCamera.target.x,
-        inputs.sceneCamera.position.y - inputs.sceneCamera.target.y,
-        inputs.sceneCamera.position.z - inputs.sceneCamera.target.z,
-      );
-      const scale =
-        inputs.mode === 'overview' || this.zoomStep === 1 ? 1.12 * portraitBoost : portraitBoost;
-      baseOffset.multiplyScalar(scale);
-      if (this.freeOrbitEnabled) {
-        baseOffset.applyAxisAngle(Y_AXIS, this.orbitYawOffset);
-        baseOffset.y += this.orbitPitchOffset * 2.8 * portraitBoost;
+    const offset = new THREE.Vector3();
+    if (close) {
+      offset.set(0.4, 1.7 + pitch * 2, 4.15).multiplyScalar(Math.min(1.32, portraitBoost));
+    } else if (!this.supportsCornerTurn) {
+      // Preserve the authored facade angle in rooms without corner turns.
+      const { position, target: aim } = sceneCamera;
+      offset.set(position.x - aim.x, position.y - aim.y + pitch * 3, position.z - aim.z);
+      offset.multiplyScalar((overview ? 1.12 : 1) * portraitBoost);
+      look.y = aim.y;
+      if (!target && !overview) {
+        look.x = (look.x + aim.x) * 0.5;
+        look.z = (look.z + aim.z) * 0.5;
       }
-      const look = new THREE.Vector3(
-        inputs.focusTargetPos ? focusX : inputs.sceneCamera.target.x * 0.5 + focusX * 0.5,
-        inputs.sceneCamera.target.y,
-        inputs.focusTargetPos ? focusZ : inputs.sceneCamera.target.z * 0.5 + focusZ * 0.5,
-      );
-      return {
-        pos: look.clone().add(baseOffset),
-        look,
-      };
+    } else if (overview) {
+      offset.set(0, 7.6 + pitch * 4 - look.y, 9.75).multiplyScalar(portraitBoost);
+    } else {
+      offset.set(0, 5.55 + pitch * 3 - look.y, 7.85).multiplyScalar(portraitBoost);
     }
-
-    if (inputs.mode === 'overview' || this.zoomStep === 1) {
-      const dist = 9.4 * portraitBoost;
-      const height = (7.6 + effectivePitch * 3.8) * portraitBoost;
-      const offset = new THREE.Vector3(0, height, dist).applyAxisAngle(Y_AXIS, effectiveYaw);
-      const look = new THREE.Vector3(roomCenterX, isPortrait ? 0.9 : 0.85, roomCenterZ - 0.4);
-      return {
-        pos: look.clone().add(offset),
-        look,
-      };
-    }
-
-    const followDist = 7.35 * portraitBoost;
-    const followHeight = (5.45 + effectivePitch * 2.8) * portraitBoost;
-    const offset = new THREE.Vector3(0, followHeight, followDist).applyAxisAngle(Y_AXIS, effectiveYaw);
-    const lookZBias = inputs.focusTargetPos ? 0 : -0.22;
-    const look = new THREE.Vector3(focusX, isPortrait ? 0.92 : 0.96, focusZ + lookZBias);
-    return {
-      pos: look.clone().add(offset),
-      look,
-    };
+    offset.applyAxisAngle(Y_AXIS, yaw);
+    return frameSubjects(camera, look, offset, player, target, portrait);
   }
 
   snap(camera: THREE.PerspectiveCamera, inputs: CameraUpdateInputs): void {

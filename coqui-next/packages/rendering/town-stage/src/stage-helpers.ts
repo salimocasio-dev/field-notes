@@ -32,8 +32,8 @@ import {
   type StageNavPortal,
 } from './nav-locomotion.ts';
 import { resolveAtmosphereLighting, resolveHairColor } from './palette.ts';
-import { auditRoomLayout } from './pathfinding.ts';
-import { layoutPointToWorld } from './raycast.ts';
+import { auditRoomLayout, AVATAR_RADIUS } from './pathfinding.ts';
+import { layoutPointToWorld, layoutPointToWorldUnclamped } from './raycast.ts';
 import {
   buildFallbackCharacter,
   buildRiggedCharacter,
@@ -438,15 +438,22 @@ export function reconcileActorsState(
       };
       actors.set(view.id, actor);
     } else {
+      // Commands can move or turn an actor without changing the HUD snapshot.
+      // Only apply the components that the snapshot itself changed.
+      if (!controlled && actor.activeWalkRequestId === null) {
+        const prev = actor.snapshotPosition;
+        if (!prev || Math.hypot(worldPos.x - prev.x, worldPos.z - prev.z) > 0.01) {
+          actor.position = worldPos;
+          actor.navNodeRef = null;
+          actor.navOffMeshCrossing = null;
+        }
+        if (actor.snapshotYaw === undefined || Math.abs(shortestAngleDiff(actor.snapshotYaw, yaw)) > 0.01) {
+          actor.yaw = yaw;
+        }
+      }
       actor.snapshotPosition = worldPos;
       actor.snapshotYaw = yaw;
       actor.snapshotPoseKind = view.animation;
-      if (!controlled && actor.activeWalkRequestId === null) {
-        actor.position = worldPos;
-        actor.yaw = yaw;
-        actor.navNodeRef = null;
-        actor.navOffMeshCrossing = null;
-      }
       if (actor.rigSignature !== nextSignature) {
         scene.remove(actor.rig.root);
         actor.registry.disposeAll();
@@ -1258,7 +1265,25 @@ export function executeActorWalkCommand(params: {
 }): { readonly outcome: 'queued' | 'completed_reduced' | 'rejected'; readonly goalWorld?: StageVec3 } {
   const { requestId, actor, to, descriptor, builtScene, navController, reducedMotion, onReject } =
     params;
-  const goalXZ = layoutPointToWorld(descriptor.floorSpace, to, 0);
+  const requested = layoutPointToWorldUnclamped(descriptor.floorSpace, to);
+  // Floor taps are already snapped before dispatch. For direct commands,
+  // tolerate edges but keep deliberate destinations inside solid props invalid.
+  const insideSolid = descriptor.obstacles.some(
+    (ob) =>
+      !ob.surfaceGroup &&
+      requested.x > ob.minX + AVATAR_RADIUS &&
+      requested.x < ob.maxX - AVATAR_RADIUS &&
+      requested.z > ob.minZ + AVATAR_RADIUS &&
+      requested.z < ob.maxZ - AVATAR_RADIUS,
+  );
+  const goalXZ = navController.snapWalkGoal(
+    { ...requested, y: builtScene.getFloorY(requested.x, requested.z) },
+    descriptor.walkBounds,
+  );
+  if (!goalXZ || insideSolid) {
+    onReject(requestId, 'unreachable');
+    return { outcome: 'rejected' };
+  }
   const goalWorld: StageVec3 = {
     x: goalXZ.x,
     y: builtScene.getFloorY(goalXZ.x, goalXZ.z),
@@ -1277,7 +1302,6 @@ export function executeActorWalkCommand(params: {
       y: builtScene.getFloorY(nudged.position.x, nudged.position.z),
       z: nudged.position.z,
     };
-    actor.navNodeRef = nudged.nodeRef;
   }
 
   const path = navController.findPath(start, goalWorld);

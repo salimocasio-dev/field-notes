@@ -40,10 +40,24 @@ export function layoutPointToWorld(
   point: TownPoint,
   y = 0,
 ): StageVec3 {
+  const world = layoutPointToWorldUnclamped(floorSpace, point, y);
+  return {
+    x: THREE.MathUtils.clamp(world.x, floorSpace.minWx, floorSpace.maxWx),
+    y,
+    z: THREE.MathUtils.clamp(world.z, floorSpace.minWz, floorSpace.maxWz),
+  };
+}
+
+// Walk requests need the original distance from the room before any clamping.
+export function layoutPointToWorldUnclamped(
+  floorSpace: StageFloorSpaceMapping,
+  point: TownPoint,
+  y = 0,
+): StageVec3 {
   const spanLx = Math.max(1e-6, floorSpace.maxLx - floorSpace.minLx);
   const spanLy = Math.max(1e-6, floorSpace.maxLy - floorSpace.minLy);
-  const tx = Math.max(0, Math.min(1, (point.x - floorSpace.minLx) / spanLx));
-  const tz = Math.max(0, Math.min(1, (point.y - floorSpace.minLy) / spanLy));
+  const tx = (point.x - floorSpace.minLx) / spanLx;
+  const tz = (point.y - floorSpace.minLy) / spanLy;
   return {
     x: floorSpace.minWx + tx * (floorSpace.maxWx - floorSpace.minWx),
     y,
@@ -203,18 +217,21 @@ export function pickTargetAtScreenPos(
     }
   }
 
-  const baseY = getFloorY(0, 0);
-  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -baseY);
-  const hitPt = new THREE.Vector3();
-  if (!raycaster.ray.intersectPlane(plane, hitPt)) {
-    return null;
+  // TownStageImpl: start on the street. A raised plane is valid only if
+  // the ray still lands on that surface after reprojection.
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const street = raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+  if (!street) return null;
+  let hit = street;
+  const elevation = getFloorY(street.x, street.z);
+  if (Math.abs(elevation) > 0.02) {
+    plane.constant = -elevation;
+    const raised = raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+    if (raised && Math.abs(getFloorY(raised.x, raised.z) - elevation) < 0.001) {
+      hit = raised;
+    }
   }
-
-  const worldPoint: StageVec3 = {
-    x: hitPt.x,
-    y: getFloorY(hitPt.x, hitPt.z),
-    z: hitPt.z,
-  };
+  const worldPoint: StageVec3 = { x: hit.x, y: hit.y, z: hit.z };
   const floorPoint = worldPointToLayout(floorSpace, worldPoint);
   return {
     target: { kind: 'point', point: floorPoint },

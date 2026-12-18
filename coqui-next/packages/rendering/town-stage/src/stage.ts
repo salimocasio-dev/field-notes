@@ -30,7 +30,7 @@ import {
 } from './materials.ts';
 import type { RoomNavController } from './nav-locomotion.ts';
 import { OcclusionManager } from './occlusion.ts';
-import { pickTargetAtScreenPos } from './raycast.ts';
+import { pickTargetAtScreenPos, worldPointToLayout } from './raycast.ts';
 import { updateCharacterAnimation } from './rigging.ts';
 import {
   buildSceneFromDescriptor,
@@ -149,6 +149,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   private cameraModeOverride: 'follow' | 'focus' | 'overview' | null = null;
   private focusTargetOverride: TownStageTarget | null = null;
+  private guidedPos: StageVec3 | null = null;
 
   private active = true;
   private disposed = false;
@@ -164,7 +165,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   private currentFps = 60;
   private readonly fpsSamples: number[] = [];
 
-  private pointerDownPos: { x: number; y: number } | null = null;
+  private pointerDownPos: { x: number; y: number; id: number } | null = null;
   private pointerLastPos: { x: number; y: number } | null = null;
   private pointerDragged = false;
   private readonly raycaster = new THREE.Raycaster();
@@ -376,6 +377,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   private readonly handleContextLost = (event: Event): void => {
     event.preventDefault();
     if (this.disposed) return;
+    this.handlePointerCancel();
     this.contextLost = true;
     this.contextLostCount += 1;
     this.stopLoop();
@@ -412,8 +414,9 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   private readonly handlePointerDown = (event: PointerEvent): void => {
     if (this.disposed || this.contextLost || !this.canvas) return;
-    if (event.target !== this.canvas) return;
-    this.pointerDownPos = { x: event.clientX, y: event.clientY };
+    if (event.target !== this.canvas || this.pointerDownPos) return;
+    if (event.isTrusted) this.canvas.setPointerCapture(event.pointerId);
+    this.pointerDownPos = { x: event.clientX, y: event.clientY, id: event.pointerId };
     this.pointerLastPos = { x: event.clientX, y: event.clientY };
     this.pointerDragged = false;
     void this.sfxEngine?.unlock();
@@ -421,7 +424,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   private readonly handlePointerMove = (event: PointerEvent): void => {
     if (this.disposed || this.contextLost) return;
-    if (!this.pointerDownPos || !this.pointerLastPos) return;
+    if (!this.pointerDownPos || event.pointerId !== this.pointerDownPos.id || !this.pointerLastPos) return;
     const totalDist = Math.hypot(
       event.clientX - this.pointerDownPos.x,
       event.clientY - this.pointerDownPos.y,
@@ -430,27 +433,26 @@ export class ThreeTownStage implements ThreeTownStageController {
       const dx = event.clientX - this.pointerLastPos.x;
       const dy = event.clientY - this.pointerLastPos.y;
       this.pointerDragged = true;
-      if (this.cameraController.applyOrbitDrag(dx, dy)) {
-        this.syncCamera(this.isReducedMotion());
-        this.renderNow();
+      // The active frame loop already smooths the view using real elapsed time.
+      if (this.cameraController.applyOrbitDrag(dx, dy) && this.rafId === null) {
+        this.refreshCameraView();
       }
       this.pointerLastPos = { x: event.clientX, y: event.clientY };
     }
   };
 
-  private readonly handlePointerCancel = (): void => {
+  private readonly handlePointerCancel = (event?: PointerEvent): void => {
+    if (event && event.pointerId !== this.pointerDownPos?.id) return;
     this.pointerDownPos = null;
     this.pointerLastPos = null;
     this.pointerDragged = false;
   };
 
   private readonly handlePointerUp = (event: PointerEvent): void => {
-    if (!this.pointerDownPos) return;
+    if (!this.pointerDownPos || event.pointerId !== this.pointerDownPos.id) return;
     const start = this.pointerDownPos;
     const wasDragged = this.pointerDragged;
-    this.pointerDownPos = null;
-    this.pointerLastPos = null;
-    this.pointerDragged = false;
+    this.handlePointerCancel();
 
     if (this.disposed || this.contextLost || !this.canvas || !this.scene || !this.camera) return;
     const moveDist = Math.hypot(event.clientX - start.x, event.clientY - start.y);
@@ -460,13 +462,19 @@ export class ThreeTownStage implements ThreeTownStageController {
     const localX = rect.width > 0 ? event.clientX - rect.left : event.clientX;
     const localY = rect.height > 0 ? event.clientY - rect.top : event.clientY;
     const picked = this.pickAtScreenInternal(localX, localY);
-    if (picked) {
-      this.emit({
-        type: 'tap',
-        target: picked.target,
-        point: picked.floorPoint,
-      });
+    if (!picked) return;
+    if (picked.target.kind === 'point' && this.navController && this.currentDescriptor) {
+      // The host persists the emitted destination after completion. Give it
+      // the same point the walk command will use, not the raw off-mesh tap.
+      const { walkBounds, floorSpace } = this.currentDescriptor;
+      const goal = this.navController.snapWalkGoal(picked.worldPoint, walkBounds);
+      if (goal) {
+        const point = worldPointToLayout(floorSpace, goal);
+        this.emit({ type: 'tap', target: { kind: 'point', point }, point });
+        return;
+      }
     }
+    this.emit({ type: 'tap', target: picked.target, point: picked.floorPoint });
   };
 
   private queueStartupEvent(event: TownStageEvent): void {
@@ -657,6 +665,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
     this.camera.fov = descriptor.camera.fov || 44;
     this.camera.updateProjectionMatrix();
+    this.handlePointerCancel();
     this.cameraController.resetForScene(descriptor.camera);
     this.cameraModeOverride = null;
     this.focusTargetOverride = null;
@@ -764,8 +773,11 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.config.palette,
       this.actionRunner.getHiddenHeldPropIds(),
     );
-    this.beacon?.setTarget(guidedPos, guidedFloorY, reduced);
     reconcileDoorwaysState(this.builtScene, snapshot);
+    const door = this.builtScene.doorways.find((entry) => entry.highlighted)?.spec;
+    this.guidedPos = guidedPos ?? (door ? { ...door.position, y: door.hitBox.maxY + 0.25 } : null);
+    const floorY = !guidedPos && door ? door.position.y + 0.03 : guidedFloorY;
+    this.beacon?.setTarget(this.guidedPos, floorY, reduced);
     syncFamilyHouseAutoShutters(
       this.builtScene,
       this.currentDescriptor,
@@ -1025,12 +1037,9 @@ export class ThreeTownStage implements ThreeTownStageController {
     );
   }
 
-  private resolveCameraInputs(): {
-    mode: 'follow' | 'focus' | 'overview';
-    playerPos: StageVec3;
-    focusTargetPos: StageVec3 | null;
-  } {
-    return resolveStageCameraInputs(
+  private syncCamera(snap: boolean, dt = 0.016): void {
+    if (!this.camera || !this.currentDescriptor) return;
+    const inputs = resolveStageCameraInputs(
       this.snapshot,
       this.currentDescriptor,
       this.builtScene,
@@ -1039,15 +1048,10 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.cameraModeOverride,
       this.focusTargetOverride,
     );
-  }
-
-  private syncCamera(snap: boolean): void {
-    if (!this.camera || !this.currentDescriptor) return;
-    const inputs = this.resolveCameraInputs();
     const cameraInputs = {
       mode: inputs.mode,
       playerPos: inputs.playerPos,
-      focusTargetPos: inputs.focusTargetPos,
+      focusTargetPos: inputs.mode === 'follow' ? this.guidedPos : inputs.focusTargetPos,
       walkBounds: this.currentDescriptor.walkBounds,
       sceneCamera: this.currentDescriptor.camera,
       reducedMotion: this.isReducedMotion(),
@@ -1055,7 +1059,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (snap) {
       this.cameraController.snap(this.camera, cameraInputs);
     } else {
-      this.cameraController.update(this.camera, 0.016, cameraInputs);
+      this.cameraController.update(this.camera, dt, cameraInputs);
     }
   }
 
@@ -1193,15 +1197,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       }
     }
 
-    const inputs = this.resolveCameraInputs();
-    this.cameraController.update(this.camera, simDt, {
-      mode: inputs.mode,
-      playerPos: inputs.playerPos,
-      focusTargetPos: inputs.focusTargetPos,
-      walkBounds: this.currentDescriptor.walkBounds,
-      sceneCamera: this.currentDescriptor.camera,
-      reducedMotion: reduced,
-    });
+    this.syncCamera(reduced, simDt);
 
     this.updateOcclusion();
     this.renderNow();
