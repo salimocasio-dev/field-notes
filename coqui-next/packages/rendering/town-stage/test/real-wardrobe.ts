@@ -61,6 +61,10 @@ export async function inspectWardrobe() {
     if (!light) throw new Error(bodyId);
     const lumas = tones.map(() => 0);
     let face = 0;
+    let neck = 0;
+    let untintedNeck = 0;
+    let collar = 0;
+    let trousers = 0;
     let pants = 0;
     let bleed = 0;
     let hairPixels = 0;
@@ -86,6 +90,24 @@ export async function inspectWardrobe() {
       const dark = source > 0 && source < 95;
       const eye = Math.abs(y - eyeY) < 0.075 && x < 0.11 && dark;
       const hairPixel = y > eyeY + 0.08 && dark;
+      // Sample the exposed V below the chin and the green fabric on both sides
+      // from the original atlas, independently of the shader's skin mask.
+      if (bodyId === 'body_kid_hoodie' && y >= 0.81 && y < 0.855 && x < 0.12) {
+        const red = original[i] ?? 0;
+        const green = original[i + 1] ?? 0;
+        if (red > 135 && red > green * 1.25) {
+          neck++;
+          if (!skin) untintedNeck++;
+        }
+        if (green > red) {
+          if (upper) collar++;
+          if (skin) bleed++;
+        }
+      }
+      if (bodyId === 'body_apron' && y > 0.11 && y < 0.41) {
+        trousers++;
+        if (skin) bleed++;
+      }
       if (upper) shirt++;
       if (shoe) shoes++;
       if (hairPixel) hairPixels++;
@@ -109,7 +131,8 @@ export async function inspectWardrobe() {
     const pack = countChanges(draw('skin_light', 'accent_navy'), draw('skin_light', 'accent_navy', ['acc_backpack']));
     camera.position.set(0, 0, 4);
     camera.lookAt(0, 0, 0);
-    rows.push({ bodyId, face, pants, bleed, eyes, hairPixels, shoes, shirt, lumas, frames, cap, pack });
+    rows.push({ bodyId, face, neck, untintedNeck, collar, trousers, pants, bleed,
+      eyes, hairPixels, shoes, shirt, lumas, frames, cap, pack });
   }
   const seating = await inspectSeating(loader);
   loader.dispose();

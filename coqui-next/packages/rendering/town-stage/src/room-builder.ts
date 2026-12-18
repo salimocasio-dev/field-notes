@@ -413,6 +413,7 @@ function resolveDoorwayWallSide(
 function createDoorwayProxy(spec: StageSceneDoorway, registry: DisposableRegistry): THREE.Mesh {
   // A room return mat is offset from its authored navigation box. Cover
   // both the strip and the full pulsing halo (0.56 m × 1.26 at peak).
+  // Keep its authored height so angled rays to the player's feet pass above it.
   // The map exit retains its deliberately narrow street walk boundary.
   const box = spec.hitBox;
   const { x, y, z } = spec.position;
@@ -420,7 +421,7 @@ function createDoorwayProxy(spec: StageSceneDoorway, registry: DisposableRegistr
   return createHitProxy(
     mat ? {
       minX: Math.min(box.minX, x - 0.76), maxX: Math.max(box.maxX, x + 0.76),
-      minY: Math.min(box.minY, y), maxY: Math.max(box.maxY, y + 0.66),
+      minY: Math.min(box.minY, y), maxY: box.maxY,
       minZ: Math.min(box.minZ, z - 0.72), maxZ: Math.max(box.maxZ, z + 0.72),
     } : box,
     { kind: 'doorway', id: spec.id },

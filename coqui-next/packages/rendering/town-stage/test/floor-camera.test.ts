@@ -929,17 +929,42 @@ describe.each([[393, 992, -140], [1280, 800, 0]] as const)('live guide picks at 
     }
   });
 
+  it.each([buildFamilyHouseLivingScene(), buildFamilyHousePatioScene()])('keeps taps at spawn and on the floor before the mat inside $id', async (room) => {
+    const { stage } = await mountStage(room, true, { ...phone, width, height });
+    const { camera } = liveScene(stage);
+    const depths = width === 1280 ? [2, 2.15, 2.25, 2.3] : [2.3, 2.45];
+    for (const z of depths) {
+      const tap = pixel(new THREE.Vector3(room.spawn.x, 0, z), camera, width, height);
+      const hit = stage.pickTargetAtScreenPos(tap.clientX, tap.clientY);
+      if (width === 393 && hit?.kind === 'point') {
+        expect(layoutPointToWorld(room.floorSpace, hit.point, 0).z).toBeCloseTo(z);
+      } else {
+        expect(hit, `z=${String(z)}`).toEqual({ kind: 'actor', id: 'player' });
+      }
+    }
+  });
+
   it.each([buildFamilyHouseLivingScene(), buildFamilyHousePatioScene()])('keeps the whole mat and ring tappable under the player in $id', async (room) => {
     const { stage, actor } = await mountStage(room, true, { ...phone, width, height });
     const { camera, builtScene } = liveScene(stage);
     const door = builtScene.doorways.find((dw) => dw.spec.isFrontThreshold);
     if (!door) throw new Error('Missing threshold');
     const { x, z } = door.spec.position;
+    const check = (dx: number, offset: number, y: number) => {
+      const tap = pixel(new THREE.Vector3(x + dx, y, z + offset), camera, width, height);
+      expect(stage.pickTargetAtScreenPos(tap.clientX, tap.clientY)).toEqual({ kind: 'doorway', id: door.spec.id });
+    };
     for (const dz of [0, -0.45]) {
       actor.rig.root.position.set(x, 0, z + dz);
-      for (const [dx, offset] of [[0, 0], [0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]] as const) {
-        const tap = pixel(new THREE.Vector3(x + dx, 0.03, z + offset), camera, width, height);
-        expect(stage.pickTargetAtScreenPos(tap.clientX, tap.clientY)).toEqual({ kind: 'doorway', id: door.spec.id });
+      check(0, 0, 0.03);
+      // Center and edges of the offset 1.24 × 0.56 m mat, then the halo at peak pulse.
+      for (const dx of [-0.62, 0, 0.62]) {
+        for (const offset of [-0.54, -0.26, 0.02]) check(dx, offset, 0.019);
+      }
+      const radius = 0.56 * 1.26;
+      for (let i = 0; i < 24; i++) {
+        const angle = i * Math.PI / 12;
+        check(radius * Math.cos(angle), radius * Math.sin(angle), 0.035);
       }
     }
   });

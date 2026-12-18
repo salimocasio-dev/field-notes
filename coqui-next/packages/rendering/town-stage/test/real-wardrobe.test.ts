@@ -42,6 +42,12 @@ it.skipIf(!process.env['COQUI_QA_MODELS'] && !existsSync(models))(
       expect(result.rows).toHaveLength(8);
       for (const row of result.rows) {
         expect.soft(row.face, row.bodyId).toBeGreaterThan(100);
+        if (row.bodyId === 'body_kid_hoodie') {
+          expect.soft(row.neck, 'exposed neck below the chin').toBeGreaterThan(100);
+          expect.soft(row.untintedNeck, 'neck pixels left at the original tone').toBe(0);
+          expect.soft(row.collar, 'hoodie color around the neck').toBeGreaterThan(300);
+        }
+        if (row.bodyId === 'body_apron') expect.soft(row.trousers, 'brown trousers').toBeGreaterThan(1000);
         expect.soft(row.pants, row.bodyId).toBeGreaterThan(100);
         expect.soft(Math.min(row.eyes, row.hairPixels, row.shoes, row.shirt, row.frames, row.cap, row.pack), row.bodyId).toBeGreaterThan(10);
         expect.soft(row.bleed, row.bodyId).toBe(0);

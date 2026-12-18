@@ -20,7 +20,7 @@ const CLOTH_SAMPLES: Readonly<Record<string, readonly [number, number, number]>>
 const BOTTOMS: Readonly<Record<string, {
   rgb: readonly [number, number, number]; waist: number;
 }>> = {
-  // Apron: the lower green panel continues the bib. The brown legs are skin.
+  // The apron accent covers the lower green panel, leaving the brown trousers intact.
   body_apron_walking: { rgb: [42, 114, 73], waist: 0.89 },
   body_cardigan_walking: { rgb: [118, 109, 108], waist: 0.77 },
   body_work_shirt_walking: { rgb: [93, 92, 97], waist: 0.76 },
@@ -31,17 +31,20 @@ const BOTTOMS: Readonly<Record<string, {
   body_kid_overalls_walking: { rgb: [32, 83, 153], waist: 0.48 },
 };
 
-// Measured skin sRGB and bind-pose boundaries (neck, exposed arms,
-// exposed legs, shoe tops). Use the unskinned vertex so the masks follow
-// the body through walking and gestures, even across the torso.
-const SKIN: Readonly<Record<string, readonly [number, number, number, number, number, number, number]>> = {
+// Measured skin sRGB and bind-pose boundaries. Use the unskinned vertex so
+// the masks follow the body through walking and gestures, even across the torso.
+type SkinProfile = readonly [
+  r: number, g: number, b: number, faceBase: number, armX: number,
+  legTop: number, shoeTop: number, neckBase?: number,
+];
+const SKIN: Readonly<Record<string, SkinProfile>> = {
   body_child_walking: [216, 135, 82, 0.68, 0.19, 0.26, 0.11],
   body_kid_dress_walking: [189, 120, 68, 0.83, 0.175, 0, 0.11],
-  body_kid_hoodie_walking: [205, 130, 73, 0.86, 0.39, 0, 0.12],
+  body_kid_hoodie_walking: [205, 130, 73, 0.86, 0.39, 0, 0.12, 0.81],
   body_kid_overalls_walking: [198, 132, 79, 0.8, 0.20, 0, 0.12],
   body_casual_skirt_walking: [192, 116, 66, 1.29, 0.185, 0.56, 0.115],
   body_work_shirt_walking: [217, 126, 70, 1.36, 0.38, 0, 0.13],
-  body_apron_walking: [222, 143, 97, 1.32, 0.34, 0.41, 0.11],
+  body_apron_walking: [222, 143, 97, 1.32, 0.34, 0, 0.11],
   body_cardigan_walking: [214, 135, 92, 1.285, 0.47, 0, 0.13],
 };
 
@@ -80,7 +83,8 @@ export function tintGarment(
   // Preserve the atlas shading. Compare chromaticity so folds and shadows
   // stay part of the garment. Uniforms let all actors share the shader.
   const source = new THREE.Color().fromArray(sample).multiplyScalar(1 / 255).convertSRGBToLinear();
-  const skinSource = new THREE.Color().fromArray(profile).multiplyScalar(1 / 255).convertSRGBToLinear();
+  const [r, g, b, faceBase, armX, legTop, shoeTop, neckBase = faceBase] = profile;
+  const skinSource = new THREE.Color(r, g, b).multiplyScalar(1 / 255).convertSRGBToLinear();
   const bottom = BOTTOMS[bodyId];
   const bottomSource = bottom
     ? new THREE.Color().fromArray(bottom.rgb).multiplyScalar(1 / 255).convertSRGBToLinear()
@@ -88,7 +92,8 @@ export function tintGarment(
   tinted.onBeforeCompile = (shader) => {
     shader.uniforms['skinSource'] = { value: skinSource };
     shader.uniforms['skinTint'] = { value: skin ?? skinSource };
-    shader.uniforms['limits'] = { value: new THREE.Vector4(profile[3], profile[4], profile[5], profile[6]) };
+    shader.uniforms['limits'] = { value: new THREE.Vector4(faceBase, armX, legTop, shoeTop) };
+    shader.uniforms['neckBase'] = { value: neckBase };
     shader.uniforms['enabledTints'] = { value: new THREE.Vector3(Number(!!skin), Number(!!color), Number(!!accent)) };
     shader.uniforms['bottomSource'] = { value: bottomSource };
     shader.uniforms['bottomTint'] = { value: accent ?? bottomSource };
@@ -103,7 +108,7 @@ ${shader.vertexShader}`.replace('#include <begin_vertex>', `
     shader.uniforms['clothTint'] = { value: color ?? source };
     shader.uniforms['clothMatch'] = { value: CLOTH_MATCH[bodyId] ?? DEFAULT_CLOTH_MATCH };
     shader.fragmentShader = `varying float restHeight, restX;
-uniform float waist;
+uniform float waist, neckBase;
 uniform vec4 limits;
 uniform vec3 skinSource, skinTint, enabledTints;
 uniform vec3 bottomSource, bottomTint, clothSource, clothTint, clothMatch;
@@ -120,8 +125,11 @@ ${shader.fragmentShader}`.replace('#include <map_fragment>', `
       if (bottom && restHeight < limits.w) mask = 0.0;
       bool face = restHeight > limits.x + 0.06 || (restHeight > limits.x && abs(restX) < 0.13);
       if (face) mask = 0.0;
+      // The hoodie's V exposes skin below the chin. Keep cloth tint active
+      // here until the texel matches skin, so the collar still takes color.
+      bool neck = restHeight > neckBase && abs(restX) < 0.055;
       bool leg = restHeight > limits.w && restHeight < limits.z;
-      if (leg || face || abs(restX) > limits.y) {
+      if (leg || face || neck || abs(restX) > limits.y) {
         // Leave dark eye, brow and mouth detail intact. Feather both
         // chromaticity and luminance edges rather than flattening shadows.
         float shade = length(texel) / length(skinSource);
