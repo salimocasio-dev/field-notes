@@ -1335,6 +1335,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       (wx, wz) => built.getFloorY(wx, wz),
       this.currentDescriptor.floorSpace,
       this.raycaster,
+      this.currentDescriptor.elevationZones,
     );
   }
 

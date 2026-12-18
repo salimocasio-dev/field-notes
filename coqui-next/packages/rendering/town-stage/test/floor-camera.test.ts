@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { MOBILE_TOWN_STAGE_QUALITY, type TownStageEvent } from '@coqui/contracts';
-import { buildFamilyHouseFrontScene } from '@coqui/town-scenes';
+import { buildFamilyHouseFrontScene, buildHomeKitchenScene } from '@coqui/town-scenes';
 import * as THREE from 'three';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import {
+  buildSceneFromDescriptor,
   createTownStageFactory,
+  DisposableRegistry,
   layoutPointToWorld,
   pickTargetAtScreenPos,
   type StageSceneDescriptor,
@@ -146,6 +148,53 @@ describe('Floor taps and walk commands', () => {
     expect(actor.yaw).toBeCloseTo(Math.PI / 2 + 0.5);
   });
 
+  it('applies a host move and turn received during a walk on the next idle snapshot', async () => {
+    const { stage, initial, player, actor, events, walk } = await mountStage(front, false);
+    walk(1, 2.4);
+    stage.stepFrameForTest(16);
+    const position = worldPointToLayout(front.floorSpace, { x: -0.5, z: -0.8 });
+    const updated = { ...initial, actors: [{ ...player, position, heading: 0.5 }] };
+    stage.apply(updated);
+    expect(actor.activeWalkRequestId).toBe('walk');
+    expect(actor.position.z).toBeGreaterThan(2);
+    for (let ms = 48; ms <= 1500; ms += 32) stage.stepFrameForTest(ms);
+    expect(events).toContainEqual({ type: 'completed', requestId: 'walk' });
+    expect(actor.position.x).toBeCloseTo(1, 1);
+    stage.apply({ ...updated, timeBlock: 'afternoon' });
+    expect(actor.rig.root.position.x).toBeCloseTo(-0.5);
+    expect(actor.rig.root.position.y).toBeCloseTo(0.16);
+    expect(actor.rig.root.position.z).toBeCloseTo(-0.8);
+    expect(actor.rig.root.rotation.y).toBeCloseTo(Math.PI / 2 + 0.5);
+  });
+
+  it.each([
+    ['back edge', -3.14, 0.16, 8.2],
+    ['upper ramp', 0.2, 0.152, 8.2],
+    ['mid ramp', 0.38, 0.08, 8.2],
+    ['ramp from the north', 0.38, 0.08, -8.2],
+    ['lower ramp', 0.56, 0.008, 8.2],
+    ['street', 0.6, 0, 8.2],
+  ] as const)('round-trips a floor tap on the family house %s', (_, z, y, cameraZ) => {
+    const registry = new DisposableRegistry();
+    onTestFinished(() => { registry.disposeAll(); });
+    const built = buildSceneFromDescriptor(front, () => null, registry);
+    const getFloorY = (x: number, z: number): number => built.getFloorY(x, z);
+    const camera = new THREE.PerspectiveCamera(45, 4 / 3, 0.1, 120);
+    camera.position.set(2, 6.2, cameraZ);
+    camera.lookAt(0, 0.7, -0.4);
+    camera.updateMatrixWorld();
+    const point = new THREE.Vector3(0.4, y, z);
+    expect(getFloorY(point.x, z)).toBeCloseTo(y, 6);
+    const ndc = point.clone().project(camera);
+    const pick = pickTargetAtScreenPos(
+      (1 + ndc.x) * 400, (1 - ndc.y) * 300, 800, 600, camera, new THREE.Scene(), getFloorY, front.floorSpace,
+      undefined, front.elevationZones,
+    );
+    expect(pick?.worldPoint.x).toBeCloseTo(point.x, 4);
+    expect(pick?.worldPoint.y).toBeCloseTo(y, 4);
+    expect(pick?.worldPoint.z).toBeCloseTo(z, 4);
+  });
+
   it('round-trips oblique street and porch rays and discards reprojections off the ledge', () => {
     const camera = new THREE.PerspectiveCamera(45, 4 / 3, 0.1, 120);
     camera.position.set(2, 6.2, 8.2);
@@ -169,6 +218,48 @@ describe('Floor taps and walk commands', () => {
 });
 
 describe('Camera framing', () => {
+  it.each(['follow', 'focus'] as const)('keeps the fridge clear of the player in portrait %s', (mode) => {
+    const scene = buildHomeKitchenScene();
+    const fridge = scene.props.find((prop) => prop.id === 'ta_kitchen_fridge');
+    if (!fridge) throw new Error('Missing kitchen fridge');
+    const playerPos = { x: -0.6, y: 0, z: -1.35 };
+    const camera = new THREE.PerspectiveCamera(scene.camera.fov, phone.width / phone.height, 0.1, 120);
+    const controller = new TownCameraController();
+    controller.resetForScene(scene.camera);
+    const focusTargetPos = mode === 'focus' ? fridge.faceTarget
+      : { ...fridge.faceTarget, y: fridge.hitBox.maxY + 0.35 };
+    controller.snap(camera, {
+      mode, playerPos, focusTargetPos, sceneCamera: scene.camera,
+      walkBounds: scene.walkBounds, reducedMotion: true,
+    });
+    const { minX, maxX, minY, maxY, minZ, maxZ } = fridge.hitBox;
+    const bounds = new THREE.Box3(new THREE.Vector3(minX, minY, minZ), new THREE.Vector3(maxX, maxY, maxZ));
+    const projection = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse);
+    const fridgeScreen = bounds.applyMatrix4(projection);
+    const playerScreen = new THREE.Box3().setFromCenterAndSize(
+      new THREE.Vector3(playerPos.x, 0.75, playerPos.z), new THREE.Vector3(0.42, 1.5, 0.38),
+    ).applyMatrix4(projection);
+    expect(playerScreen.min.x).toBeGreaterThan(fridgeScreen.max.x);
+    expect(playerScreen.min.y).toBeGreaterThan(-0.3);
+  });
+
+  it('restores the selected corner when the user pins the current guided view', async () => {
+    const scene = buildHomeKitchenScene();
+    const { stage, initial, player } = await mountStage(scene);
+    const position = worldPointToLayout(scene.floorSpace, { x: -0.6, z: -1.35 });
+    stage.apply({
+      ...initial, actors: [{ ...player, position }],
+      items: [{ id: 'ta_kitchen_fridge', state: 'highlighted', position: null }],
+    });
+    const yaw = (): number => {
+      const { position: eye, target } = stage.getCameraState();
+      return Math.atan2(eye.x - target.x, eye.z - target.z);
+    };
+    expect(yaw()).toBeLessThan(Math.PI / 4);
+    stage.setCorner('se');
+    expect(yaw()).toBeCloseTo(Math.PI / 4);
+  });
+
   it('follows item and doorway guidance and clears the caption dock at the street spawn', async () => {
     const { stage, initial } = await mountStage(front);
     const before = stage.getCameraState().target;

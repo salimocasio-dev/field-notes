@@ -88,6 +88,20 @@ export interface CameraUpdateInputs {
   readonly reducedMotion: boolean;
 }
 
+// Leave room for the player's hit box and a guided prop side by side. Moving
+// the look point alone can't separate subjects that share a line of sight.
+function guidedYawOffset(yaw: number, player: StageVec3, target: StageVec3): number {
+  const dx = player.x - target.x;
+  const dz = player.z - target.z;
+  const distance = Math.hypot(dx, dz);
+  if (distance < 0.01) return 0;
+  const angle = shortestAngleDiff(yaw, Math.atan2(dx, dz));
+  // Allow 0.3 m for the player and 0.75 m for the prop and tap margin.
+  const clearance = Math.asin(Math.min(1, 1.05 / distance));
+  const turn = THREE.MathUtils.clamp(clearance - Math.abs(angle), 0, Math.PI / 6);
+  return angle < 0 ? turn : -turn;
+}
+
 /**
  * Fit in camera space so the same margins work after an orbit or corner turn.
  * At depth D, the visible half-height is D * tan(fov / 2). Shift the optical
@@ -182,6 +196,7 @@ export class TownCameraController {
   }
 
   setCorner(corner: TownRoomCorner, pin = false, reducedMotion = false): boolean {
+    const newlyPinned = pin && !this.cornerPinnedByUser;
     if (pin) {
       this.cornerPinnedByUser = true;
     }
@@ -193,7 +208,8 @@ export class TownCameraController {
       this.fadeElapsedSec = FADE_TOTAL_SEC;
       return false;
     }
-    if (this.corner === corner) return false;
+    // Pinning the current corner also clears automatic guidance framing.
+    if (this.corner === corner) return newlyPinned;
     this.corner = corner;
     this.targetYaw = CORNER_YAW[corner];
 
@@ -288,7 +304,6 @@ export class TownCameraController {
     const aspect = Math.max(0.2, camera.aspect || 1.6);
     const portrait = THREE.MathUtils.smoothstep(1 - aspect, 0, 0.25);
     const portraitBoost = THREE.MathUtils.clamp(0.92 / aspect, 1, 1.88);
-    const yaw = this.currentYaw + this.orbitYawOffset;
     const pitch = this.orbitPitchOffset;
     const close = inputs.mode === 'focus' && target !== null;
     const overview = !close && (inputs.mode === 'overview' || this.zoomStep === 1);
@@ -337,7 +352,12 @@ export class TownCameraController {
     } else {
       offset.set(0, 5.55 + pitch * 3 - look.y, 7.85).multiplyScalar(portraitBoost);
     }
-    offset.applyAxisAngle(Y_AXIS, yaw);
+    // Adjust the automatic corner before applying the user's orbit so a
+    // drag always rotates the view. Fixed facades keep their authored angle.
+    const guide = target && !overview && this.supportsCornerTurn && !this.cornerPinnedByUser
+      ? guidedYawOffset(this.currentYaw + Math.atan2(offset.x, offset.z), player, target)
+      : 0;
+    offset.applyAxisAngle(Y_AXIS, this.currentYaw + guide + this.orbitYawOffset);
     return frameSubjects(camera, look, offset, player, target, portrait);
   }
 

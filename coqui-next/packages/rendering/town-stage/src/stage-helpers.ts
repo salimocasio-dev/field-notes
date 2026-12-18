@@ -451,8 +451,12 @@ export function reconcileActorsState(
           actor.yaw = yaw;
         }
       }
-      actor.snapshotPosition = worldPos;
-      actor.snapshotYaw = yaw;
+      // A walk defers host changes until the next idle apply. Actions
+      // restore their standing pose directly from the latest snapshot.
+      if (actor.activeWalkRequestId === null || controlled) {
+        actor.snapshotPosition = worldPos;
+        actor.snapshotYaw = yaw;
+      }
       actor.snapshotPoseKind = view.animation;
       if (actor.rigSignature !== nextSignature) {
         scene.remove(actor.rig.root);
