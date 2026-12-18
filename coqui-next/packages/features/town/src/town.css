@@ -298,9 +298,15 @@
   block-size: 100%;
 }
 
+/* The scene is drawn taller than the screen and hung from the bottom edge, so its middle (where
+   the camera keeps the player) sits above the caption and the mic instead of under them. What is
+   cut off at the top is sky. */
 .town-stage-canvas {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: 0;
   inline-size: 100%;
-  block-size: 100%;
+  block-size: calc(100% + var(--town-stage-lift, 140px));
 }
 
 .town-stage-status {
@@ -367,19 +373,21 @@
 
 /* --- Room Top HUD --- */
 
+/* Two quiet things over the scene: where you are (start) and the goal ring (end). Nothing here
+   has a border; the bar itself never takes a tap, only its controls do. */
 .town-hud-top {
   position: relative;
   z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 16px 0;
+  gap: 4px;
+  padding: calc(4px + env(safe-area-inset-top, 0px)) 8px 0;
   pointer-events: none;
 }
 
 .town-hud-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
@@ -387,11 +395,8 @@
 .town-hud-start {
   display: flex;
   flex: 1 1 0;
-  flex-wrap: wrap;
   align-items: center;
   min-inline-size: 0;
-  gap: 8px;
-  pointer-events: auto;
 }
 
 .town-hud-actions {
@@ -401,94 +406,105 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+  padding-inline-end: 8px;
   pointer-events: auto;
 }
 
-.town-hud-cues {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  pointer-events: auto;
-}
-
+.town-hud-cues,
 .town-hud-quest-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-start;
   gap: 8px;
+  padding-inline: 8px;
   pointer-events: none;
 }
 
-.town-hud-quest-row > .noche-outline-button {
-  background: var(--noche-panel);
-  box-shadow: 0 4px 16px var(--noche-scrim);
-}
-
+.town-hud-cues > *,
 .town-hud-quest-row > * {
   pointer-events: auto;
 }
 
-.town-room-pill {
+.town-hud-quest-row > .noche-outline-button {
+  background: color-mix(in srgb, var(--noche-panel) 92%, transparent);
+}
+
+/* The room's name: a 32 px chip in a 48 px touch box, like every other place name. */
+.town-room-plate {
+  box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  min-inline-size: 48px;
+  max-inline-size: 100%;
   min-block-size: var(--noche-size-touch);
-  padding-inline: 14px;
-  border-radius: var(--noche-size-pill-radius);
-  border: 1px solid var(--noche-line);
-  background: var(--noche-panel);
+  padding: 8px;
+  border: 0;
+  background: none;
   color: var(--noche-text);
-  box-shadow: 0 4px 16px var(--noche-scrim);
   cursor: pointer;
+  pointer-events: auto;
 }
 
-.town-room-pill {
+.town-room-plate--static {
+  cursor: default;
+}
+
+.town-room-plate__chip {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   min-inline-size: 0;
   max-inline-size: 100%;
+  block-size: var(--noche-size-chip-height);
+  padding-inline: 12px 10px;
+  border-radius: var(--noche-size-chip-radius);
+  background: color-mix(in srgb, var(--noche-panel) 92%, transparent);
 }
 
-/* A long room name shortens with an ellipsis; it never pushes the action cluster. */
-.town-room-pill > :not(.town-room-pill__dot):not(svg) {
+.town-room-plate--static .town-room-plate__chip {
+  padding-inline-end: 14px;
+}
+
+.town-room-plate__chip > svg {
+  flex: none;
+  color: var(--noche-label);
+}
+
+.town-room-plate__dot {
+  flex: none;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: var(--noche-sepia-lit);
+}
+
+/* A very long name ends in an ellipsis; the plate has the whole row but for the ring. */
+.town-room-plate__name {
   min-inline-size: 0;
+  padding-block: 0.25em;
+  margin-block: -0.25em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.town-room-pill--static {
-  cursor: default;
-}
-
-.town-room-pill__dot {
-  flex: none;
-  inline-size: 10px;
-  block-size: 10px;
-  border-radius: 50%;
-  background: var(--noche-sepia-lit);
-}
-
-.town-clock-pill,
-.town-coins-pill {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: var(--noche-size-chip-height);
-  padding-inline: 12px;
-  border-radius: var(--noche-size-chip-radius);
-  border: 1px solid var(--noche-line);
-  background: var(--noche-panel);
-  color: var(--noche-label);
-  box-shadow: 0 4px 16px var(--noche-scrim);
-}
-
 /* A plain icon button floating over the scene needs its own round backing. */
 .town-hud-chip {
   display: inline-flex;
-  border: 1px solid var(--noche-line);
   border-radius: 50%;
-  background: var(--noche-panel);
-  box-shadow: 0 4px 16px var(--noche-scrim);
+  background: color-mix(in srgb, var(--noche-panel) 92%, transparent);
+}
+
+/* Kept for the keyboard and screen readers: off screen until focus reaches it. */
+.town-hud-chip--quiet:not(:focus-within) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* One ring for all needs: fills with the share that is met, the count in the middle is what is open. */
@@ -505,7 +521,6 @@
     var(--noche-right) calc(var(--town-ring-fill) * 1%),
     var(--noche-line) 0
   );
-  box-shadow: 0 4px 16px var(--noche-scrim);
   color: var(--noche-text);
 }
 
@@ -516,88 +531,32 @@
 .town-needs-ring__core {
   display: inline-grid;
   place-items: center;
-  inline-size: 38px;
-  block-size: 38px;
+  inline-size: 40px;
+  block-size: 40px;
   border-radius: 50%;
   background: var(--noche-panel);
 }
 
-/* The goal as a pill under the room pill: step badge, sentence, thin progress bar. */
-.town-quest-prompt {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  max-inline-size: 100%;
-  min-block-size: var(--noche-size-touch);
-  padding-inline: 8px 16px;
-  border-radius: var(--noche-size-pill-radius);
-  border: 1px solid var(--noche-line);
-  background: var(--noche-panel);
-  color: var(--noche-text);
-  box-shadow: 0 4px 16px var(--noche-scrim);
-  cursor: pointer;
-}
-
-.town-quest-prompt__badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  min-inline-size: 36px;
-  block-size: 28px;
-  padding-inline: 8px;
-  border-radius: var(--noche-size-chip-radius);
-  background: var(--noche-call-halo);
-  color: var(--noche-sepia-lit);
-}
-
-.town-quest-prompt[data-done="true"] .town-quest-prompt__badge {
-  color: var(--noche-right);
-}
-
-.town-quest-prompt__text {
-  min-inline-size: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.town-quest-prompt__track {
-  --town-quest-progress: 0;
-  flex: none;
-  inline-size: 48px;
-  block-size: 4px;
-  border-radius: 2px;
-  background: var(--noche-line);
-  overflow: hidden;
-}
-
-.town-quest-prompt__fill {
-  display: block;
-  inline-size: calc(var(--town-quest-progress) * 1%);
-  block-size: 100%;
-  border-radius: 2px;
-  background: var(--noche-right);
-}
-
+/* The goal: a round ring that fills as the quest goes, the step count small inside it. */
 .town-goal-ring {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
   inline-size: var(--noche-size-touch);
   block-size: var(--noche-size-touch);
   padding: 0;
-  border: none;
+  border: 0;
   border-radius: 50%;
-  background: var(--noche-panel);
-  color: var(--noche-text);
+  background: color-mix(in srgb, var(--noche-panel) 92%, transparent);
+  color: var(--noche-label);
   cursor: pointer;
 }
 
 .town-goal-ring__svg {
-  inline-size: 40px;
-  block-size: 40px;
+  grid-area: 1 / 1;
+  inline-size: 44px;
+  block-size: 44px;
 }
 
 .town-goal-ring__track {
@@ -625,11 +584,29 @@
 }
 
 .town-goal-ring__center {
-  position: absolute;
+  grid-area: 1 / 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.town-goal-ring[data-done="true"] .town-goal-ring__center {
   color: var(--noche-right);
+}
+
+/* Something else waits behind the ring. */
+.town-goal-ring[data-waiting="true"]::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  inline-size: 10px;
+  block-size: 10px;
+  box-sizing: border-box;
+  border: 2px solid var(--noche-panel);
+  border-radius: 50%;
+  background: var(--noche-sepia-lit);
 }
 
 /* --- Room Targets Sheet --- */
@@ -667,15 +644,23 @@
   padding-block-end: 0;
 }
 
-/* The dock pads its own end for the floating tab bar; the room pads it when there is no dock. */
+/* The dock pads its own end for the floating tab bar; the room pads it when there is no dock.
+   The dock is a column of small things over the scene: the gaps between and beside them let a
+   tap through to the room. */
 .town-dock {
   position: relative;
   z-index: 2;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  gap: 8px;
   margin-block-start: auto;
-  padding: 12px 16px calc(var(--noche-size-above-tab-bar) + 12px + env(safe-area-inset-bottom, 0px));
+  padding: 8px 12px calc(var(--noche-size-above-tab-bar) + 8px + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+}
+
+.town-dock > * {
+  pointer-events: auto;
 }
 
 .town-tip-banner ~ .town-dock {
@@ -691,102 +676,127 @@
   align-items: center;
   align-self: flex-start;
   gap: 10px;
-  padding: 6px 12px;
+  min-block-size: var(--noche-size-chip-height);
+  padding: 4px 4px 4px 14px;
   border-radius: var(--noche-size-pill-radius);
-  border: 1px solid var(--noche-listening);
-  background: var(--noche-panel);
+  background: color-mix(in srgb, var(--noche-panel) 92%, transparent);
+  color: var(--noche-text);
+}
+
+.town-held-pill:not(:has(.noche-pill)) {
+  padding-inline-end: 14px;
 }
 
 .town-sleep-card,
 .town-turn-options {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: 8px;
+  box-sizing: border-box;
+  max-inline-size: min(720px, 100%);
+  padding: 8px;
   border-radius: var(--noche-size-card-radius);
-  border: 1px solid var(--noche-line);
-  background: color-mix(in srgb, var(--noche-panel) 94%, var(--noche-ground) 6%);
+  background: color-mix(in srgb, var(--noche-panel) 92%, transparent);
 }
 
-/* The line being said: speaker tag, tappable words, round replay button. On a narrow screen the tag
-   and the button share the first row and the words take the full width under them. */
+.town-sleep-card {
+  inline-size: 100%;
+  padding: 16px;
+}
+
+/* The line being said, as one low bar: who speaks (small, above the words), the tappable words at
+   the start, the round replay at the end. It never grows past the words' two rows. */
 .town-caption-card {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 4px;
   box-sizing: border-box;
   inline-size: 100%;
   max-inline-size: 720px;
-  margin-inline: auto;
-  padding: 8px 8px 12px 12px;
+  padding: 4px 6px 4px 14px;
   border-radius: var(--noche-size-card-radius);
-  border: 1px solid var(--noche-line);
-  background: var(--noche-panel);
-  box-shadow: 0 8px 24px var(--noche-scrim);
+  background: color-mix(in srgb, var(--noche-panel) 92%, transparent);
+  box-shadow: 0 4px 16px var(--noche-scrim);
 }
 
-.town-caption-card__words {
-  order: 3;
-  flex: 1 1 100%;
+.town-caption-card__line {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
   min-inline-size: 0;
 }
 
-.town-caption-card[data-speaker="false"] .town-caption-card__words {
-  order: 1;
-  flex: 1 1 0;
-}
-
-.town-caption-card__actions {
-  order: 2;
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  margin-inline-start: auto;
-}
-
 .town-caption-speaker {
-  order: 1;
-  flex: none;
-  padding: 6px 12px;
-  border-radius: var(--noche-size-chip-radius);
-  background: var(--noche-call-halo);
+  padding-block-start: 4px;
   color: var(--noche-sepia-lit);
 }
 
-@media (min-width: 640px) {
-  .town-caption-card {
-    flex-wrap: nowrap;
-    padding-block: 8px;
-    border-radius: var(--noche-size-pill-radius);
-  }
+/* Each word is a 48 px touch box around a much shorter line of type, so the words sit close
+   under the speaker's name and flush with it at the start. */
+.town-caption-card__words {
+  min-inline-size: 0;
+  margin-inline-start: -3.5px;
+}
 
-  .town-caption-card[data-speaker="true"] .town-caption-card__words {
-    order: 2;
-    flex: 1 1 0;
-  }
+.town-caption-card[data-speaker="true"] .town-caption-card__words {
+  margin-block-start: -10px;
+}
 
-  .town-caption-card__actions {
-    order: 3;
-  }
+.town-caption-card__words > .noche-caption {
+  justify-content: flex-start;
+}
+
+.town-caption-card__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.town-caption-card__actions:empty {
+  display: none;
 }
 
 .town-caption-replay {
   display: inline-flex;
-  border: 1px solid var(--noche-line);
   border-radius: 50%;
   background: var(--noche-chip);
 }
 
+/* With room to spare the name sits before the words on the same line. */
+@media (min-width: 640px) {
+  .town-caption-card {
+    padding-inline-start: 20px;
+    border-radius: var(--noche-size-pill-radius);
+  }
+
+  .town-caption-card__line {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .town-caption-speaker {
+    flex: none;
+    padding-block-start: 0;
+  }
+
+  .town-caption-card[data-speaker="true"] .town-caption-card__words {
+    flex: 1 1 0;
+    margin-block-start: 0;
+  }
+}
+
 .town-turn-options__prompt {
   margin: 0;
+  padding: 4px 8px 0;
   color: var(--noche-label);
 }
 
 .town-turn-options__row {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
 }
 
@@ -801,21 +811,14 @@
   gap: 12px;
 }
 
-.town-locked-notice {
-  margin: 0;
-  padding-block: 8px;
-  padding-inline: 12px;
-  border: 1px solid var(--noche-line);
-  border-radius: var(--noche-size-tile-radius, 16px);
-  background: var(--noche-panel);
-  color: var(--noche-label);
-  text-align: center;
-}
-
+.town-locked-notice,
 .town-mic-unavailable {
   margin: 0;
-  text-align: center;
+  padding: 6px 14px;
+  border-radius: var(--noche-size-chip-radius);
+  background: color-mix(in srgb, var(--noche-panel) 92%, transparent);
   color: var(--noche-label);
+  text-align: center;
 }
 
 .town-sleep-card__title {
@@ -836,33 +839,48 @@
 
 /* --- First-Quest Tip Banner --- */
 
+/* One short line and two small buttons. The banner lets every tap through to the room; only its
+   buttons take taps. */
 .town-tip-banner {
   position: relative;
   z-index: 2;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  align-self: center;
+  gap: 4px;
   box-sizing: border-box;
-  inline-size: calc(100% - 32px);
-  max-inline-size: 720px;
-  margin-inline: auto;
+  max-inline-size: min(720px, calc(100% - 24px));
+  min-block-size: var(--noche-size-touch);
   margin-block-start: auto;
-  padding: 8px 12px;
-  border-radius: var(--noche-size-tile-radius);
-  border: 1px solid var(--noche-listening);
-  background: var(--noche-listening-soft);
+  padding-inline: 16px 4px;
+  border-radius: var(--noche-size-pill-radius);
+  background: color-mix(in srgb, var(--noche-panel) 92%, transparent);
+  pointer-events: none;
 }
 
 .town-tip-banner__text {
+  flex: 1 1 auto;
+  min-inline-size: 0;
   margin: 0;
   color: var(--noche-text);
 }
 
 .town-tip-banner__actions {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 4px;
+}
+
+.town-tip-banner__actions > * {
+  pointer-events: auto;
+}
+
+.town-tip-banner__skip {
+  padding-inline: 12px;
+  border: 0;
+  background: none;
+  color: var(--noche-label);
+  cursor: pointer;
 }
 
 /* --- Quest Sheet & Room Switcher & Items Drawer --- */
@@ -874,10 +892,34 @@
   gap: 12px;
 }
 
-.town-quest-sheet__toolbar {
+.town-quest-sheet__back {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.town-quest-sheet__cues {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* Under the tasks: the tips switch, then the way to the instructions. */
+.town-quest-sheet__controls {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.town-room-switcher__more {
+  display: flex;
+  justify-content: center;
+  padding-block-start: 4px;
+}
+
+.town-items-coins {
+  margin: 0;
+  color: var(--noche-label);
 }
 
 .town-quest-list,
@@ -956,6 +998,13 @@
 .town-quest-card__caption[data-done="true"] {
   text-decoration: line-through;
   color: var(--noche-label);
+}
+
+/* A task starts at the card's edge, like the caption bar. Its words keep the kit's full 48 px
+   boxes: the sheet has the room for them. */
+.town-quest-card__caption .noche-caption {
+  justify-content: flex-start;
+  margin-inline-start: -3.5px;
 }
 
 .town-quest-card__plan {

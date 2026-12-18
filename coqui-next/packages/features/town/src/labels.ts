@@ -111,6 +111,17 @@ export function resolveNpcName(pack: TownPack, npcId: string | null): string | n
   return pack.npcs[npcId]?.name ?? TOWN_WORDING.itemFallbackLabel(npcId);
 }
 
+/**
+ * The name a person goes by on screen: the pack's name without its bracketed note
+ * ("Mami (Elena)" is "Mami").
+ */
+export function resolveNpcShortName(pack: TownPack, npcId: string | null): string | null {
+  const name = resolveNpcName(pack, npcId);
+  if (name === null) return null;
+  const short = name.replace(/\s*\([^)]*\)\s*$/u, '').trim();
+  return short === '' ? name : short;
+}
+
 export function resolveBeatLine(
   pack: TownPack,
   beatKey: string,

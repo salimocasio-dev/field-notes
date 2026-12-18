@@ -1191,8 +1191,9 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
       });
 
       // q5TapSmall: the small planter is asked for. A floor tap on its footprint is the interim path
-      // (only while the scene's prop is not interactive); once it is interactive the stage reports
-      // the prop itself and the floor tap is just a walk.
+      // (only while the scene's prop is not interactive): the child walks to the planter and then
+      // acts. Once the prop is interactive the stage reports the prop itself and the floor tap is
+      // just a walk.
       const planter = scene.props.find((prop) => prop.id === smallPlanter.anchorId);
       expect(planter).toBeDefined();
       if (planter === undefined) return;
@@ -1205,7 +1206,7 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
         await waitFor(() => {
           expect(readHouseScript(wrapped)['step']).toBe('q5PickWater2');
         });
-        expect(walks(), 'the interim floor tap acts without walking').toBe(walksBefore);
+        expect(walks(), 'the interim floor tap walks to the planter, then acts').toBe(walksBefore + 1);
       } else {
         expect(walks(), 'a floor tap on an interactive prop is only a walk').toBe(walksBefore + 1);
         expect(readHouseScript(wrapped)['step']).toBe('q5TapSmall');

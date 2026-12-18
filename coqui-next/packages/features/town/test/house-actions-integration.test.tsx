@@ -937,7 +937,12 @@ describe('Family House actions integration', () => {
       await flush();
       const stageA = must(factory.stages[0], 'stageA');
       const actionId = must(stageA.requests[0], 'reqA').actionId;
-      fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.townMapButton }));
+      // While a story quest is on, the room has no map button: the way out is the porch's own
+      // doorway to the town map.
+      expect(screen.queryByRole('button', { name: TOWN_WORDING.townMapButton })).toBeNull();
+      act(() => {
+        stageA.emitTap({ kind: 'doorway', id: 'exit_to_town_map' }, { x: 108, y: 360 });
+      });
       await flush();
       expect(onOpenMap).toHaveBeenCalledTimes(1);
       expect(stageA.cancelledActionIds).toContain(actionId);
@@ -1016,7 +1021,7 @@ describe('Family House actions integration', () => {
       const frontLabel = resolveRoomLabel(pack, FAMILY_HOUSE_ROOMS.front, 'family_house');
       const switcherLabel = TOWN_WORDING.housePlanToggleSemantic(frontLabel);
       fireEvent.click(screen.getByRole('button', { name: switcherLabel }));
-      const switcher = screen.getByRole('dialog', { name: switcherLabel });
+      const switcher = screen.getByRole('dialog', { name: TOWN_WORDING.housePlanTitle });
       const livingLabel = resolveRoomLabel(pack, FAMILY_HOUSE_ROOMS.living, 'family_house');
       const roomBtn = within(switcher).getByRole('listitem', {
         name: TOWN_WORDING.housePlanRoomSemantic(livingLabel, { isCurrent: false }),

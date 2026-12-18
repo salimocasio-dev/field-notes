@@ -25,6 +25,8 @@ import { roomCast, type FamilyHouseView } from '@coqui/world';
 import { toStageAppearance } from './creator-catalog.ts';
 import {
   extraFamilyHouseRoomTargets,
+  familyHouseHighlightDoorIds,
+  familyHouseStandPoint,
   porchEmptyGlassAnchorId,
   readHouseScriptState,
   scriptedFamilyHouseNpcs,
@@ -112,9 +114,12 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       if (seenActors.has(npcId) || pack.npcs[npcId] === undefined) return;
       seenActors.add(npcId);
       const roomSpot = spotKey !== undefined ? roomSpots?.[spotKey] : undefined;
+      const standPoint = spotKey !== undefined ? familyHouseStandPoint(roomId, spotKey) : null;
       const anchor = scene.npcs.find((candidate) => candidate.npcId === npcId);
       const position =
-        roomSpot !== undefined
+        standPoint !== null
+          ? standPoint
+          : roomSpot !== undefined
           ? { x: roomSpot.x, y: roomSpot.y }
           : anchor === undefined
             ? worldPointToLayout(scene.floorSpace, {
@@ -269,6 +274,19 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       }
     }
 
+    // A door glows when it leads toward the step's room, and when the door itself is what the
+    // step asks for (knock, open, close).
+    const housePhase = houseScript['headlessPhase'];
+    const askedDoorIds =
+      familyHouse === null
+        ? null
+        : familyHouseHighlightDoorIds(
+            roomId,
+            familyHouse.step,
+            typeof housePhase === 'string' ? housePhase : 'task',
+            familyHouse.heldItemId,
+            houseScript,
+          );
     const seenDoorways = new Set<string>();
     for (const doorway of scene.doorways) {
       if (seenDoorways.has(doorway.id)) continue;
@@ -279,7 +297,8 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       doorways.push({
         id: doorway.id,
         open: isOpen,
-        highlighted: doorway.id === familyHouse?.doorTarget,
+        highlighted:
+          doorway.id === familyHouse?.doorTarget || askedDoorIds?.has(doorway.id) === true,
       });
     }
   }

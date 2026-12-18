@@ -1,6 +1,13 @@
 import type { TownPack, TownRoomLayout } from '@coqui/contracts';
 import { filterActiveTownRooms } from '@coqui/town-overlays';
-import { CourseText, NocheIcon, NocheSheet, type CourseLanguage, typeClass } from '@coqui/ui';
+import {
+  CourseText,
+  NocheIcon,
+  NocheSheet,
+  NocheOutlineButton,
+  type CourseLanguage,
+  typeClass,
+} from '@coqui/ui';
 import { useMemo } from 'react';
 import { resolveRoomLabel } from './labels.ts';
 import { TOWN_WORDING } from './wording.ts';
@@ -12,6 +19,8 @@ export interface RoomSwitcherDrawerProps {
   readonly currentRoomId: string | null;
   readonly questTargetRoomId: string | null;
   readonly onSelectRoom: (roomId: string) => void;
+  /** Opens the list of people, things and doors of the room the learner is in. */
+  readonly onOpenRoomTargets?: (() => void) | undefined;
   readonly onClose: () => void;
 }
 
@@ -22,6 +31,7 @@ export function RoomSwitcherDrawer({
   currentRoomId,
   questTargetRoomId,
   onSelectRoom,
+  onOpenRoomTargets,
   onClose,
 }: RoomSwitcherDrawerProps) {
   const course: CourseLanguage = useMemo(
@@ -40,12 +50,11 @@ export function RoomSwitcherDrawer({
       .sort((a, b) => a.id.localeCompare(b.id));
   }, [buildingId, pack.rooms]);
 
-  const currentRoomName = resolveRoomLabel(pack, currentRoomId, buildingId);
 
   return (
     <NocheSheet
       open={open}
-      title={TOWN_WORDING.housePlanToggleSemantic(currentRoomName)}
+      title={TOWN_WORDING.housePlanTitle}
       closeLabel={TOWN_WORDING.housePlanCloseSemantic}
       onClose={onClose}
     >
@@ -85,6 +94,11 @@ export function RoomSwitcherDrawer({
           );
         })}
       </div>
+      {onOpenRoomTargets !== undefined ? (
+        <div className="town-room-switcher__more">
+          <NocheOutlineButton label={TOWN_WORDING.roomTargetsOpenButton} onPress={onOpenRoomTargets} />
+        </div>
+      ) : null}
     </NocheSheet>
   );
 }

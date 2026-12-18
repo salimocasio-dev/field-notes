@@ -2,6 +2,7 @@ import {
   slotForStep,
   supportsHouseTurns,
   type TownPack,
+  type TownPoint,
   type TownSave,
 } from '@coqui/contracts';
 import {
@@ -11,7 +12,7 @@ import {
   type FamilyHouseStep,
   type FamilyHouseView,
 } from '@coqui/world';
-import { getTownScene, type ScenePropPlacement } from '@coqui/town-scenes';
+import { getTownScene, worldPointToLayout, type ScenePropPlacement } from '@coqui/town-scenes';
 import {
   FAMILY_HOUSE_FRONT_PORCH_BINDINGS,
   type FamilyHouseRoomTarget,
@@ -69,6 +70,75 @@ export function shortestFamilyHouseDoorPath(
 export interface ScriptedFamilyHouseNpc {
   readonly npcId: string;
   readonly spotKey: string;
+}
+
+/**
+ * Where a person stands on the front porch for a spot key, in scene metres. The pack's flat points
+ * for these keys sit in the house wall of the 3D porch, and the scene's own points for them are
+ * the very places the learner walks to (in front of the door, the window, the table). So each is
+ * the scene's place moved one step to the side: next to the door, next to the window, next to the
+ * table, never on the learner's way. `test/town-movement.test.tsx` checks each one is on the
+ * walkable floor and clear of every place the learner is sent to.
+ */
+const FRONT_PORCH_STAND_POINTS: Readonly<Record<string, { readonly x: number; readonly z: number }>> = {
+  mama_door_m1: { x: 0.8, z: -1.2 },
+  mama_window_mw: { x: -1.35, z: -0.95 },
+  mama_table_m2: { x: 0.85, z: -0.8 },
+  abuela_door_a2: { x: -0.7, z: -1.2 },
+};
+
+/** Spot keys with an authored standing place on the front porch. */
+export const FRONT_PORCH_STAND_SPOT_KEYS: readonly string[] = Object.keys(FRONT_PORCH_STAND_POINTS);
+
+/**
+ * The floor point (layout units) a scripted person stands on for `spotKey`, when the feature
+ * stages that spot itself; null means the pack's own point for the key applies.
+ */
+export function familyHouseStandPoint(roomId: string | null, spotKey: string): TownPoint | null {
+  if (roomId !== FAMILY_HOUSE_ROOMS.front) return null;
+  const stand = FRONT_PORCH_STAND_POINTS[spotKey];
+  const scene = getTownScene(roomId);
+  if (stand === undefined || scene === null) return null;
+  return worldPointToLayout(scene.floorSpace, stand);
+}
+
+const MAMA_PORCH_DOOR_STEPS: ReadonlySet<FamilyHouseStep> = new Set<FamilyHouseStep>([
+  'q1TapDoor',
+  'q2OpenDoor',
+  'q2CloseDoor',
+  'q7CloseWindowFinal',
+  'q8TapHouse',
+  'q8CheckPuerta',
+  'q8GreetPapi',
+  'q8OpenDoorPapi',
+  'q14CheckCasa',
+  'q14CheckCierra',
+  'q15CheckAbre',
+]);
+
+const MAMA_PORCH_WINDOW_STEPS: ReadonlySet<FamilyHouseStep> = new Set<FamilyHouseStep>([
+  'q1TapWindow',
+  'q1MeetAbuela',
+  'q1TapWindowAgain',
+  'q2HowAreYou',
+  'q7CheckVentana',
+  'q7CloseWindow',
+  'q7OpenWindow',
+  'q14HelloAbuela',
+]);
+
+/**
+ * Where Mamá stands on the front porch for a step: she leads, so she is next to what the step is
+ * about. The greeting is at the foot of the steps; door and window steps by the door and the
+ * window; serving, watering and resting steps by the table. When the step is in another room she
+ * waits by the door, the way in.
+ */
+export function mamaFrontPorchSpot(step: FamilyHouseStep): string {
+  if (step === 'q0SayMami') return 'mama_spot';
+  if (FAMILY_HOUSE_GRAPH[step].room !== FAMILY_HOUSE_ROOMS.front) return 'mama_door_m1';
+  if (MAMA_PORCH_DOOR_STEPS.has(step)) return 'mama_door_m1';
+  if (MAMA_PORCH_WINDOW_STEPS.has(step)) return 'mama_window_mw';
+  return 'mama_table_m2';
 }
 
 const TARGET_TO_FAMILY_HOUSE_PROP: Readonly<Record<string, string>> = {
@@ -183,8 +253,9 @@ function edgeMakesProgress(edge: HouseEdge): boolean {
  * gates mirror `allowedEdge` in `@coqui/world`: the player is in the step's room, the phase equals
  * the edge's `from` (default `task`), `requireHeld` is unset or equals the held item, `draws`
  * contains the saved `q12Draw`, and every `when` field equals the saved script field. Wrong
- * (distractor) props never glow. When the right input is a person or a door there is no prop edge,
- * so nothing glows. `fields` is the saved script state (the engine persists all house fields).
+ * (distractor) props never glow. A door that is the right input glows through
+ * `familyHouseHighlightDoorIds`; a person has no glow of their own. `fields` is the saved script
+ * state (the engine persists all house fields).
  */
 export function familyHouseHighlightStageIds(
   roomId: string | null,
@@ -194,21 +265,57 @@ export function familyHouseHighlightStageIds(
   fields: Readonly<Record<string, unknown>>,
 ): ReadonlySet<string> {
   const ids = new Set<string>();
-  const node = FAMILY_HOUSE_GRAPH[step];
-  if (roomId !== node.room) return ids;
   const propIds = new Set<string>();
-  for (const edge of node.edges) {
-    if (edge.on.kind !== 'prop' || !edgeMakesProgress(edge)) continue;
-    if (phase !== (edge.from ?? 'task')) continue;
-    if (edge.requireHeld !== undefined && edge.requireHeld !== heldItemId) continue;
-    if (edge.draws !== undefined && !edge.draws.some((draw) => draw === fields['q12Draw'])) continue;
-    if (!Object.entries(edge.when ?? {}).every(([key, value]) => fields[key] === value)) continue;
+  for (const edge of correctEdgesNow(roomId, step, phase, heldItemId, fields)) {
+    if (edge.on.kind !== 'prop') continue;
     for (const id of edge.on.ids) propIds.add(id);
   }
   for (const propId of propIds) {
     for (const stageId of familyHouseStageIdsForProp(roomId, propId)) ids.add(stageId);
   }
   return ids;
+}
+
+/**
+ * The doorways that must glow at a Family House step because the door itself is the correct
+ * input right now ("knock on the door", "open the door", "close the door"), under the same gates
+ * as `familyHouseHighlightStageIds`. The door that leads toward another room's step is marked
+ * separately (the view's `doorTarget`).
+ */
+export function familyHouseHighlightDoorIds(
+  roomId: string | null,
+  step: FamilyHouseStep,
+  phase: string,
+  heldItemId: string | null,
+  fields: Readonly<Record<string, unknown>>,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const edge of correctEdgesNow(roomId, step, phase, heldItemId, fields)) {
+    if (edge.on.kind !== 'door') continue;
+    for (const id of edge.on.ids) ids.add(id);
+  }
+  return ids;
+}
+
+/** The step's edges the reducer would accept in this exact state and that change something. */
+function correctEdgesNow(
+  roomId: string | null,
+  step: FamilyHouseStep,
+  phase: string,
+  heldItemId: string | null,
+  fields: Readonly<Record<string, unknown>>,
+): readonly HouseEdge[] {
+  const node = FAMILY_HOUSE_GRAPH[step];
+  if (roomId !== node.room) return [];
+  return node.edges.filter((edge) => {
+    if (!edgeMakesProgress(edge)) return false;
+    if (phase !== (edge.from ?? 'task')) return false;
+    if (edge.requireHeld !== undefined && edge.requireHeld !== heldItemId) return false;
+    if (edge.draws !== undefined && !edge.draws.some((draw) => draw === fields['q12Draw'])) {
+      return false;
+    }
+    return Object.entries(edge.when ?? {}).every(([key, value]) => fields[key] === value);
+  });
 }
 
 /**
@@ -342,7 +449,7 @@ export function scriptedFamilyHouseNpcs(
   const step = familyHouse.step;
 
   if (roomId === FAMILY_HOUSE_ROOMS.front) {
-    npcs.push({ npcId: 'mama', spotKey: 'mama_spot' });
+    npcs.push({ npcId: 'mama', spotKey: mamaFrontPorchSpot(step) });
     const abuelaAt = script['abuelaAt'];
     if (abuelaAt === 'at_window') {
       npcs.push({ npcId: 'abuela', spotKey: 'abuela_window_a1' });

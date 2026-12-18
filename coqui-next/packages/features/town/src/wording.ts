@@ -120,6 +120,7 @@ export const TOWN_WORDING = {
   growUpSaveError: 'Could not save your move-out yet. Please try again.',
 
   // Quests & First-Quest Tips
+  questSheetTitle: 'Tasks',
   questSheetEmpty: 'Nothing to do right now.',
   questCardDoneLabel: 'Done',
   questCardActiveLabel: 'Active',
@@ -138,6 +139,10 @@ export const TOWN_WORDING = {
   bedtimeDoneSubtitle: 'See you tomorrow!',
   returnToMapButton: 'Back to map',
   skipTips: 'Skip tips',
+  skipTipsShort: 'Skip',
+  tipTalkTo(name: string): string {
+    return `${name} wants to talk. Tap her.`;
+  },
   closeTip: 'Close this tip',
   tipsOff: 'Tips off. Ring → How it works.',
   howItWorks: 'How it works',
@@ -158,7 +163,12 @@ export const TOWN_WORDING = {
   ] as readonly string[],
 
   // Room switcher / House floor plan
+  housePlanTitle: 'House map',
   housePlanCloseSemantic: 'Close house map',
+  roomTargetsOpenButton: 'What is in this room',
+  coinsLabel(amount: number): string {
+    return `Coins: ${String(amount)}`;
+  },
 
   // Word lookup & PR vocative glosses
   prVocativePapaMeaning: 'sweetie / kiddo (PR; lit. dad)',
@@ -349,6 +359,10 @@ export const TOWN_WORDING = {
 
   housePlanToggleSemantic(roomName: string): string {
     return `House map, currently in ${roomName}`;
+  },
+
+  roomPlateTargetsSemantic(roomName: string): string {
+    return `${roomName}. What is in this room`;
   },
 
   housePlanRoomSemantic(roomName: string, options: { readonly isCurrent: boolean }): string {

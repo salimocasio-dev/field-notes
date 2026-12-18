@@ -1,5 +1,13 @@
 import { NEED_AREAS, type NeedArea } from '@coqui/contracts';
-import { CourseText, NocheIcon, type CourseLanguage, typeClass } from '@coqui/ui';
+import {
+  CourseText,
+  NocheIcon,
+  NocheOutlineButton,
+  NochePill,
+  type CourseLanguage,
+  typeClass,
+} from '@coqui/ui';
+import type { A1StageExamHandoff } from '@coqui/world';
 import type { CSSProperties } from 'react';
 import { TOWN_WORDING } from './wording.ts';
 
@@ -36,45 +44,116 @@ export function NeedsRing({ activeNeeds }: NeedsRingProps) {
   );
 }
 
-export interface QuestPromptProps {
+export interface RoomPlateProps {
   readonly course: CourseLanguage;
-  readonly sentence: string;
-  readonly stepNumber: number;
-  readonly stepCount: number;
-  readonly progressFraction: number;
-  readonly done: boolean;
-  readonly onPress: () => void;
+  readonly roomName: string;
+  /** What a press opens. Absent: the plate is only a name. */
+  readonly onPress?: (() => void) | undefined;
+  /**
+   * `rooms` (the default): the press opens the list of rooms. `targets`: the place has one room,
+   * so the press opens the list of what is in it.
+   */
+  readonly opens?: 'rooms' | 'targets' | undefined;
 }
 
-/** The current goal as a pill: step badge, the sentence in the course language, a thin progress bar. */
-export function QuestPrompt({
-  course,
-  sentence,
-  stepNumber,
-  stepCount,
-  progressFraction,
-  done,
-  onPress,
-}: QuestPromptProps) {
-  const clamped = Math.max(0, Math.min(1, progressFraction));
-  const style = { '--town-quest-progress': String(Math.round(clamped * 100)) } as CSSProperties;
+/**
+ * Where you are: one quiet, borderless name chip at the top start of the room. It is the button
+ * that opens the list of rooms, or, in a place with one room, the list of what is in the room.
+ */
+export function RoomPlate({ course, roomName, onPress, opens = 'rooms' }: RoomPlateProps) {
+  const chip = (
+    <span className="town-room-plate__chip">
+      <span className="town-room-plate__dot" aria-hidden="true" />
+      <CourseText course={course} type="buttonStrong" className="town-room-plate__name">
+        {roomName}
+      </CourseText>
+      {onPress !== undefined ? <NocheIcon icon="chevronDown" size={16} /> : null}
+    </span>
+  );
+  if (onPress === undefined) {
+    return <span className="town-room-plate town-room-plate--static">{chip}</span>;
+  }
   return (
     <button
       type="button"
-      className="noche-pressable town-quest-prompt"
-      data-done={done ? 'true' : 'false'}
-      aria-label={done ? TOWN_WORDING.goalRingDoneSemantic(sentence) : TOWN_WORDING.goalRingSemantic(sentence)}
+      className="noche-pressable town-room-plate"
+      aria-label={
+        opens === 'rooms'
+          ? TOWN_WORDING.housePlanToggleSemantic(roomName)
+          : TOWN_WORDING.roomPlateTargetsSemantic(roomName)
+      }
       onClick={onPress}
     >
-      <span className={`${typeClass('labelStrong')} town-quest-prompt__badge`} aria-hidden="true">
-        {done ? <NocheIcon icon="check" size={14} /> : TOWN_WORDING.questStepBadge(stepNumber, stepCount)}
-      </span>
-      <CourseText course={course} type="buttonStrong" className="town-quest-prompt__text">
-        {sentence}
-      </CourseText>
-      <span className="town-quest-prompt__track" aria-hidden="true" style={style}>
-        <span className="town-quest-prompt__fill" />
-      </span>
+      {chip}
     </button>
+  );
+}
+
+export interface RoomCuesProps {
+  readonly hasA1DueReview: boolean;
+  readonly hasA1ExtraIntro: boolean;
+  /** The stage exam on offer, or null. */
+  readonly examHandoff: A1StageExamHandoff | null;
+  readonly showGrowUp: boolean;
+  readonly onStartA1DueReview: () => void;
+  readonly onStartA1ExtraIntro: () => void;
+  readonly onStartStageExam: (handoff: A1StageExamHandoff) => void;
+  readonly onStartGrowUp: () => void;
+}
+
+/** True when `RoomCues` has anything to offer. */
+export function hasRoomCues(props: Pick<RoomCuesProps, 'hasA1DueReview' | 'hasA1ExtraIntro' | 'examHandoff' | 'showGrowUp'>): boolean {
+  return (
+    props.hasA1DueReview || props.hasA1ExtraIntro || props.examHandoff !== null || props.showGrowUp
+  );
+}
+
+/**
+ * The things waiting for the learner beside the story: a review, more words, the stage exam,
+ * growing up. In free roam they sit under the room plate; while a story quest is on they wait in
+ * the task list behind the goal ring.
+ */
+export function RoomCues({
+  hasA1DueReview,
+  hasA1ExtraIntro,
+  examHandoff,
+  showGrowUp,
+  onStartA1DueReview,
+  onStartA1ExtraIntro,
+  onStartStageExam,
+  onStartGrowUp,
+}: RoomCuesProps) {
+  return (
+    <>
+      {hasA1DueReview ? (
+        <NochePill
+          label={TOWN_WORDING.a1DueReviewButton}
+          ariaLabel={TOWN_WORDING.a1DueReviewSemantic()}
+          onPress={onStartA1DueReview}
+        />
+      ) : null}
+      {hasA1ExtraIntro ? (
+        <NochePill
+          label={TOWN_WORDING.a1ExtraIntroButton}
+          ariaLabel={TOWN_WORDING.a1ExtraIntroSemantic()}
+          onPress={onStartA1ExtraIntro}
+        />
+      ) : null}
+      {examHandoff !== null ? (
+        <NocheOutlineButton
+          label={TOWN_WORDING.takeA1DeleExamButton}
+          onPress={() => {
+            onStartStageExam(examHandoff);
+          }}
+        />
+      ) : null}
+      {showGrowUp ? (
+        <NocheOutlineButton
+          label={TOWN_WORDING.a1GrowUpButton}
+          ariaLabel={TOWN_WORDING.a1GrowUpSemantic()}
+          onPress={onStartGrowUp}
+        />
+      ) : null}
+    </>
   );
 }

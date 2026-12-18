@@ -11,15 +11,14 @@ import {
   NocheIcon,
   NocheIconButton,
   NocheOutlineButton,
-  NochePill,
   NocheSheet,
-  NocheTextButton,
+  NocheSwitchRow,
   type CaptionWord,
   type CourseLanguage,
   typeClass,
 } from '@coqui/ui';
 import type { FamilyHouseView } from '@coqui/world';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   FAMILY_HOUSE_QUEST_DEFS,
   resolveBeatLine,
@@ -37,19 +36,32 @@ import { TOWN_WORDING } from './wording.ts';
 
 export interface GoalRingButtonProps {
   readonly progressFraction: number;
+  /** The goal in the course language: read out, never drawn (the caption shows the line). */
   readonly sentence: string;
+  /** 1-based step in the quest and how many it has, drawn small inside the ring. */
+  readonly stepNumber: number;
+  readonly stepCount: number;
   readonly done?: boolean;
+  /** Something else waits in the task list (a review, the exam): a small dot on the ring. */
+  readonly waiting?: boolean;
   readonly onPress: () => void;
 }
 
+/**
+ * The one goal control of a scripted room: a round progress ring with the step count inside.
+ * One tap opens the task list.
+ */
 export function GoalRingButton({
   progressFraction,
   sentence,
+  stepNumber,
+  stepCount,
   done = false,
+  waiting = false,
   onPress,
 }: GoalRingButtonProps) {
   const clamped = Math.max(0, Math.min(1, progressFraction));
-  const radius = 16;
+  const radius = 19;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference * (1 - clamped);
   const label = done
@@ -61,23 +73,28 @@ export function GoalRingButton({
       type="button"
       className="noche-pressable town-goal-ring"
       data-done={done ? 'true' : 'false'}
+      data-waiting={waiting ? 'true' : 'false'}
       aria-label={label}
       onClick={onPress}
     >
-      <svg viewBox="0 0 40 40" className="town-goal-ring__svg" aria-hidden="true">
-        <circle cx={20} cy={20} r={radius} className="town-goal-ring__track" />
+      <svg viewBox="0 0 44 44" className="town-goal-ring__svg" aria-hidden="true">
+        <circle cx={22} cy={22} r={radius} className="town-goal-ring__track" />
         <circle
-          cx={20}
-          cy={20}
+          cx={22}
+          cy={22}
           r={radius}
           className="town-goal-ring__progress"
           strokeDasharray={circumference}
           strokeDashoffset={strokeDashoffset}
-          transform="rotate(-90 20 20)"
+          transform="rotate(-90 22 22)"
         />
       </svg>
-      <span className="town-goal-ring__center" aria-hidden="true">
-        {done ? <NocheIcon icon="check" size={14} /> : null}
+      <span className={`${typeClass('labelStrong')} town-goal-ring__center`} aria-hidden="true">
+        {done ? (
+          <NocheIcon icon="check" size={16} />
+        ) : (
+          TOWN_WORDING.questStepBadge(stepNumber, stepCount)
+        )}
       </span>
     </button>
   );
@@ -91,12 +108,16 @@ export interface FirstQuestTipBannerProps {
   readonly onSkipAllTips: () => void;
 }
 
-function tipTextForStep(step: string, companionName: string): string | null {
-  if (step === 'q0SayMami') return `${companionName} wants to talk. Tap her.`;
-  if (step === 'q1TapDoor' || step === 'q1TapWindow') return TOWN_WORDING.instructions[0] ?? null;
-  if (step === 'q1MeetAbuela' || step === 'q2HowAreYou') {
-    return `${TOWN_WORDING.instructions[1] ?? ''} ${TOWN_WORDING.instructions[2] ?? ''}`.trim();
-  }
+/** The most words a first-quest tip may have. */
+export const FIRST_QUEST_TIP_MAX_WORDS = 12;
+
+/** The one tip a step shows, or null. Each is a single short line; see `FIRST_QUEST_TIP_MAX_WORDS`. */
+export function tipTextForStep(step: string, companionName: string): string | null {
+  if (step === 'q0SayMami') return TOWN_WORDING.tipTalkTo(companionName);
+  if (step === 'q1TapDoor') return TOWN_WORDING.instructions[0] ?? null;
+  if (step === 'q1MeetAbuela') return TOWN_WORDING.instructions[2] ?? null;
+  if (step === 'q2HowAreYou') return TOWN_WORDING.instructions[1] ?? null;
+  if (step === 'q3PickWater1') return TOWN_WORDING.instructions[6] ?? null;
   if (step === 'q6DrinkWater' || step === 'q6DrinkJuice') {
     return TOWN_WORDING.instructions[5] ?? null;
   }
@@ -105,6 +126,10 @@ function tipTextForStep(step: string, companionName: string): string | null {
   return null;
 }
 
+/**
+ * One short tip at a time, floating over the scene. The banner itself lets every tap through to
+ * the room behind it; only its two buttons take taps.
+ */
 export function FirstQuestTipBanner({
   step,
   tipsState,
@@ -120,7 +145,14 @@ export function FirstQuestTipBanner({
     <div className="town-tip-banner" role="status" data-testid="town-first-quest-tip">
       <p className={`${typeClass('bodySmall')} town-tip-banner__text`}>{tip}</p>
       <div className="town-tip-banner__actions">
-        <NocheTextButton label={TOWN_WORDING.skipTips} onPress={onSkipAllTips} />
+        <button
+          type="button"
+          className={`noche-pressable ${typeClass('buttonStrong')} town-tip-banner__skip`}
+          aria-label={TOWN_WORDING.skipTips}
+          onClick={onSkipAllTips}
+        >
+          {TOWN_WORDING.skipTipsShort}
+        </button>
         <NocheIconButton icon="close" label={TOWN_WORDING.closeTip} onPress={onDismissTip} />
       </div>
     </div>
@@ -209,6 +241,8 @@ export interface TownQuestSheetProps {
   readonly familyHouse: FamilyHouseView | null;
   readonly activePlans: readonly TownPlan[];
   readonly tipsState: FirstQuestTipsState;
+  /** What waits beside the story (review, exam): shown above the tasks while a quest is on. */
+  readonly cues?: ReactNode;
   readonly onClose: () => void;
   readonly onPlayClip: (clipId: string) => void;
   readonly onToggleTips: (enabled: boolean) => void;
@@ -223,6 +257,7 @@ export function TownQuestSheet({
   familyHouse,
   activePlans,
   tipsState,
+  cues,
   onClose,
   onPlayClip,
   onToggleTips,
@@ -238,24 +273,33 @@ export function TownQuestSheet({
     [pack.language.code, pack.language.direction, pack.language.script],
   );
 
+  // Only what the learner has reached: the finished quests and the one in play. Later quests stay
+  // out of sight until the story gets to them.
   const questItems = useMemo(() => {
     if (familyHouse === null) return [];
     const activeQuestNumber = familyHouse.quest;
-    return FAMILY_HOUSE_QUEST_DEFS.map((def) => {
-      const sentence = resolveBeatLine(pack, def.labelKey, learnerSex);
-      if (sentence === null) return null;
-      const done = familyHouse.completedQuests.includes(def.id);
-      const active = def.questNumber === activeQuestNumber && !done;
-      return {
-        ...def,
-        sentence,
-        done,
-        active,
-      };
-    }).filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+    const allDone = familyHouse.step === 'q15Done';
+    return FAMILY_HOUSE_QUEST_DEFS.filter((def) => def.questNumber <= activeQuestNumber)
+      .map((def) => {
+        const sentence = resolveBeatLine(pack, def.labelKey, learnerSex);
+        if (sentence === null) return null;
+        const done =
+          allDone ||
+          def.questNumber < activeQuestNumber ||
+          familyHouse.completedQuests.includes(def.id);
+        const active = def.questNumber === activeQuestNumber && !done;
+        return {
+          ...def,
+          sentence,
+          done,
+          active,
+        };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+      .sort((a, b) => Number(a.done) - Number(b.done) || b.questNumber - a.questNumber);
   }, [familyHouse, learnerSex, pack]);
 
-  const title = showInstructions ? TOWN_WORDING.howItWorks : TOWN_WORDING.questCardActiveLabel;
+  const title = showInstructions ? TOWN_WORDING.howItWorks : TOWN_WORDING.questSheetTitle;
 
   return (
     <NocheSheet
@@ -268,21 +312,21 @@ export function TownQuestSheet({
       }}
     >
       <div className="town-quest-sheet">
-        <div className="town-quest-sheet__toolbar">
-          <NocheOutlineButton
-            label={showInstructions ? TOWN_WORDING.backToTasks : TOWN_WORDING.howItWorks}
-            onPress={() => {
-              setShowInstructions((prev) => !prev);
-            }}
-          />
-          <NochePill
-            label={tipsState.disabled ? TOWN_WORDING.showAgain : TOWN_WORDING.tipsWhilePlaying}
-            selected={!tipsState.disabled}
-            onPress={() => {
-              onToggleTips(tipsState.disabled);
-            }}
-          />
-        </div>
+        {showInstructions ? (
+          <div className="town-quest-sheet__back">
+            <NocheOutlineButton
+              label={TOWN_WORDING.backToTasks}
+              expand={false}
+              onPress={() => {
+                setShowInstructions(false);
+              }}
+            />
+          </div>
+        ) : null}
+
+        {!showInstructions && cues != null ? (
+          <div className="town-quest-sheet__cues">{cues}</div>
+        ) : null}
 
         {showInstructions ? (
           <ol className="town-quest-instructions">
@@ -367,6 +411,22 @@ export function TownQuestSheet({
                 </article>
               );
             })}
+          </div>
+        )}
+
+        {showInstructions ? null : (
+          <div className="town-quest-sheet__controls">
+            <NocheSwitchRow
+              label={TOWN_WORDING.tipsWhilePlaying}
+              checked={!tipsState.disabled}
+              onChange={onToggleTips}
+            />
+            <NocheOutlineButton
+              label={TOWN_WORDING.howItWorks}
+              onPress={() => {
+                setShowInstructions(true);
+              }}
+            />
           </div>
         )}
       </div>

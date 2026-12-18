@@ -62,9 +62,10 @@ import {
 import {
   resolveActiveQuestInfo,
   resolveBeatLine,
-  resolveNpcName,
+  resolveNpcShortName,
 } from './labels.ts';
 import { FirstQuestTipBanner, TownQuestSheet } from './quest-sheet.tsx';
+import { hasRoomCues, RoomCues, type RoomCuesProps } from './hud-parts.tsx';
 import { RoomHud } from './room-hud.tsx';
 import { RoomSwitcherDrawer } from './room-switcher.tsx';
 import {
@@ -188,6 +189,7 @@ export function TownRoomScreen({
   const [questSheetOpen, setQuestSheetOpen] = useState(false);
   const [roomSwitcherOpen, setRoomSwitcherOpen] = useState(false);
   const [itemsDrawerOpen, setItemsDrawerOpen] = useState(false);
+  const [roomTargetsOpen, setRoomTargetsOpen] = useState(false);
   const [shopFeedback, setShopFeedback] = useState<string | null>(null);
   const [lockedNotice, setLockedNotice] = useState<string | null>(null);
   const [speechUnavailableMessage, setSpeechUnavailableMessage] = useState<string | null>(null);
@@ -251,13 +253,24 @@ export function TownRoomScreen({
     [engine, snapshot, localHouseRevision],
   );
   const worldFlags = saved.worldFlags;
+  // Ticks when the mic check below changes what the house may ask for: the engine swaps its cue
+  // without a change event, so the view is read again.
+  const [houseSpeechRevision, setHouseSpeechRevision] = useState(0);
   const familyHouse = useMemo<FamilyHouseView | null>(() => {
+    if (houseSpeechRevision < 0) return null;
     if (nativeFamilyHouse !== null) {
       return nativeFamilyHouse.familyHouse;
     }
     if (localHouseRevision < 0) return null;
     return localHouseRunner.view(localHouseDeps);
-  }, [nativeFamilyHouse, localHouseRunner, localHouseDeps, localHouseRevision, snapshot]);
+  }, [
+    nativeFamilyHouse,
+    localHouseRunner,
+    localHouseDeps,
+    localHouseRevision,
+    houseSpeechRevision,
+    snapshot,
+  ]);
 
   const activeRoomId = resolveActiveRoomId(pack, snapshot);
   const roomLayout = activeRoomId !== null ? pack.rooms[activeRoomId] : undefined;
@@ -365,6 +378,38 @@ export function TownRoomScreen({
       }
     },
     [nativeFamilyHouse, localHouseRunner, localHouseDeps],
+  );
+
+  // The house starts out assuming no microphone. Ask the device once the house is on screen (a
+  // passive check: no permission prompt), so the speaking turns are offered where it can listen.
+  const hasFamilyHouse = familyHouse !== null;
+  useEffect(() => {
+    if (!hasFamilyHouse) return undefined;
+    const check = { live: true };
+    void (async () => {
+      let available: boolean;
+      try {
+        available = await speechListener.available();
+      } catch {
+        available = false;
+      }
+      if (!check.live) return;
+      setFamilyHouseSpeech(available);
+      setHouseSpeechRevision((revision) => revision + 1);
+    })();
+    return () => {
+      check.live = false;
+    };
+  }, [hasFamilyHouse, setFamilyHouseSpeech, speechListener]);
+
+  /** The player goes back to a room's entry spot only when the room really changed. */
+  const resetPlayerIfRoomChanged = useCallback(
+    (beforeRoomId: string | null): void => {
+      if (resolveActiveRoomId(pack, engine.state) !== beforeRoomId) {
+        stageHandleRef.current?.resetPlayerPosition();
+      }
+    },
+    [engine, pack],
   );
 
   const commitFamilyHouseBedtime = useCallback(
@@ -654,9 +699,8 @@ export function TownRoomScreen({
           );
           const handled = dispatchFamilyHouseInput(familyHouse.cue, action);
           if (handled) {
-            if (action.kind === 'door') {
-              stageHandleRef.current?.resetPlayerPosition();
-            }
+            // A door named or opened inside the room leaves the player where they stand.
+            if (action.kind === 'door') resetPlayerIfRoomChanged(activeRoomId);
             return;
           }
         }
@@ -693,6 +737,7 @@ export function TownRoomScreen({
       familyHouse,
       handlePlayClip,
       haptics,
+      resetPlayerIfRoomChanged,
       roomLayout?.touchAreas,
     ],
   );
@@ -722,7 +767,7 @@ export function TownRoomScreen({
           id: doorwayId,
         });
         if (handled) {
-          stageHandleRef.current?.resetPlayerPosition();
+          resetPlayerIfRoomChanged(activeRoomId);
           return;
         }
       }
@@ -732,15 +777,17 @@ export function TownRoomScreen({
           buildingId: snapshot.currentBuildingId,
           roomId: doorway.targetRoomId,
         });
-        stageHandleRef.current?.resetPlayerPosition();
+        resetPlayerIfRoomChanged(activeRoomId);
       }
     },
     [
+      activeRoomId,
       cancelHouseActions,
       dispatchFamilyHouseInput,
       engine,
       familyHouse,
       handleOpenMap,
+      resetPlayerIfRoomChanged,
       roomLayout?.doorways,
       snapshot.currentBuildingId,
     ],
@@ -778,9 +825,7 @@ export function TownRoomScreen({
           if (!handled) break;
           movedAny = true;
         }
-        if (movedAny) {
-          stageHandleRef.current?.resetPlayerPosition();
-        }
+        if (movedAny) resetPlayerIfRoomChanged(activeRoomId);
         return;
       }
       engine.dispatch({
@@ -788,7 +833,7 @@ export function TownRoomScreen({
         buildingId: snapshot.currentBuildingId,
         roomId,
       });
-      stageHandleRef.current?.resetPlayerPosition();
+      resetPlayerIfRoomChanged(activeRoomId);
     },
     [
       activeRoomId,
@@ -800,6 +845,7 @@ export function TownRoomScreen({
       localHouseRunner,
       nativeFamilyHouse,
       pack,
+      resetPlayerIfRoomChanged,
       snapshot.currentBuildingId,
     ],
   );
@@ -979,7 +1025,31 @@ export function TownRoomScreen({
   const questInfo = resolveActiveQuestInfo(pack, familyHouse, snapshot.appearance.sex);
   const companion = resolveCompanionNpc(engine, pack);
   const companionName =
-    resolveNpcName(pack, companion?.id ?? 'mama') ?? TOWN_WORDING.companionFallbackName;
+    resolveNpcShortName(pack, companion?.id ?? 'mama') ?? TOWN_WORDING.companionFallbackName;
+
+  const handleStartA1DueReview = (): void => {
+    setQuestSheetOpen(false);
+    const prompt = caps.startA1DuePrompt?.();
+    if (prompt?.clipId != null) handlePlayClip(prompt.clipId);
+  };
+  const handleStartA1ExtraIntro = (): void => {
+    setQuestSheetOpen(false);
+    const prompt = caps.startA1ExtraIntroPrompt?.();
+    if (prompt?.clipId != null) handlePlayClip(prompt.clipId);
+  };
+  // While a story quest is on, the everyday things that wait beside it (a review, more words)
+  // live in the task list, not over the scene.
+  const scriptedHouse = familyHouse !== null && familyHouse.step !== 'q15Done';
+  const sheetCues: RoomCuesProps = {
+    hasA1DueReview,
+    hasA1ExtraIntro,
+    examHandoff: null,
+    showGrowUp: false,
+    onStartA1DueReview: handleStartA1DueReview,
+    onStartA1ExtraIntro: handleStartA1ExtraIntro,
+    onStartStageExam,
+    onStartGrowUp,
+  };
 
   const dockedFamilyHouse = useMemo(
     () =>
@@ -1018,6 +1088,8 @@ export function TownRoomScreen({
         hasA1DueReview={hasA1DueReview}
         hasA1ExtraIntro={hasA1ExtraIntro}
         itemsDrawerOpen={itemsDrawerOpen}
+        roomTargetsOpen={roomTargetsOpen}
+        onToggleRoomTargets={setRoomTargetsOpen}
         shopFeedback={shopFeedback}
         shopCatalogIds={shopCatalogIds}
         priceOf={(id) => resolveItemPrice(engine, id)}
@@ -1038,14 +1110,8 @@ export function TownRoomScreen({
         }}
         onBuyItem={handleBuyItem}
         onPlaceItem={handlePlaceItem}
-        onStartA1DueReview={() => {
-          const prompt = caps.startA1DuePrompt?.();
-          if (prompt?.clipId != null) handlePlayClip(prompt.clipId);
-        }}
-        onStartA1ExtraIntro={() => {
-          const prompt = caps.startA1ExtraIntroPrompt?.();
-          if (prompt?.clipId != null) handlePlayClip(prompt.clipId);
-        }}
+        onStartA1DueReview={handleStartA1DueReview}
+        onStartA1ExtraIntro={handleStartA1ExtraIntro}
         onStartStageExam={onStartStageExam}
         onStartGrowUp={onStartGrowUp}
         onTapNpc={(npcId) => {
@@ -1057,7 +1123,10 @@ export function TownRoomScreen({
         onTapDoorway={handleDoorwayTap}
       />
 
-      {familyHouse !== null && familyHouse.step !== 'q15Done' ? (
+      {familyHouse !== null &&
+      familyHouse.step !== 'q15Done' &&
+      // "Tap her" has done its job once Mamá is talking.
+      !(familyHouse.step === 'q0SayMami' && (captionOverride !== null || familyHouse.canSpeak)) ? (
         <FirstQuestTipBanner
           step={familyHouse.step}
           tipsState={tipsState}
@@ -1143,6 +1212,10 @@ export function TownRoomScreen({
         currentRoomId={activeRoomId}
         questTargetRoomId={questInfo?.targetRoomId ?? null}
         onSelectRoom={handleSelectRoomFromSwitcher}
+        onOpenRoomTargets={() => {
+          setRoomSwitcherOpen(false);
+          setRoomTargetsOpen(true);
+        }}
         onClose={() => {
           setRoomSwitcherOpen(false);
         }}
@@ -1157,6 +1230,7 @@ export function TownRoomScreen({
         familyHouse={familyHouse}
         activePlans={snapshot.activePlans}
         tipsState={tipsState}
+        cues={scriptedHouse && hasRoomCues(sheetCues) ? <RoomCues {...sheetCues} /> : null}
         onClose={() => {
           setQuestSheetOpen(false);
         }}

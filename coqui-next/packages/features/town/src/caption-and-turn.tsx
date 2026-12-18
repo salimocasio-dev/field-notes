@@ -21,7 +21,7 @@ import {
 } from '@coqui/ui';
 import type { FamilyHouseView, HouseChoice } from '@coqui/world';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { resolveItemLabel, resolveNpcName } from './labels.ts';
+import { resolveItemLabel, resolveNpcShortName } from './labels.ts';
 import {
   buildCaptionWords,
   buildPackCaptionWords,
@@ -109,7 +109,7 @@ export function CaptionAndTurnDock({
 
   const captionText = activeCaptionText ?? activePrompt?.text ?? null;
   const speakerId = activeSpeakerId ?? activePrompt?.speakerId ?? null;
-  const speakerName = resolveNpcName(pack, speakerId);
+  const speakerName = resolveNpcShortName(pack, speakerId);
   const canReplay = activeClipId !== null || activePrompt?.clipId != null;
 
   const initialWords = useMemo<readonly CaptionWord[]>(() => {
@@ -267,44 +267,47 @@ export function CaptionAndTurnDock({
           data-speaker={speakerName !== null ? 'true' : 'false'}
           data-testid="town-caption-card"
         >
-          {speakerName !== null ? (
-            <CourseText course={course} type="labelStrong" className="town-caption-speaker">
-              {speakerName}
-            </CourseText>
-          ) : null}
+          <div className="town-caption-card__line">
+            {speakerName !== null ? (
+              <CourseText course={course} type="labelStrong" className="town-caption-speaker">
+                {speakerName}
+              </CourseText>
+            ) : null}
 
-          <div className="town-caption-card__words">
-            <NocheCaption
-              course={course}
-              words={captionWords}
-              size="prompt"
-              replayLabel={TOWN_WORDING.wordBubbleReplaySemantic}
-              onReplayWord={
-                canReplayCaptionWords
-                  ? (index, word) => {
-                      const clipId = resolveWordClipId(
-                        pack,
-                        word.text,
-                        captionText ?? undefined,
-                        index,
-                      );
-                      if (clipId !== null) {
-                        onPlayClip(clipId);
-                      } else if (phoneVoiceReady) {
-                        const clean = normalizedDisplayWord(word.text);
-                        if (clean !== '') {
-                          void phoneVoice.speak(clean, pack.language.recognitionLocale).catch(() => {});
+            <div className="town-caption-card__words">
+              <NocheCaption
+                course={course}
+                words={captionWords}
+                size="prompt"
+                replayLabel={TOWN_WORDING.wordBubbleReplaySemantic}
+                onReplayWord={
+                  canReplayCaptionWords
+                    ? (index, word) => {
+                        const clipId = resolveWordClipId(
+                          pack,
+                          word.text,
+                          captionText ?? undefined,
+                          index,
+                        );
+                        if (clipId !== null) {
+                          onPlayClip(clipId);
+                        } else if (phoneVoiceReady) {
+                          const clean = normalizedDisplayWord(word.text);
+                          if (clean !== '') {
+                            void phoneVoice.speak(clean, pack.language.recognitionLocale).catch(() => {});
+                          }
                         }
                       }
-                    }
-                  : undefined
-              }
-            />
+                    : undefined
+                }
+              />
+            </div>
           </div>
 
           <div className="town-caption-card__actions">
             {activePrompt !== null ? (
-              <NocheOutlineButton
+              <NocheIconButton
+                icon="close"
                 label={TOWN_WORDING.walkAwayButton}
                 onPress={onWalkAway}
               />

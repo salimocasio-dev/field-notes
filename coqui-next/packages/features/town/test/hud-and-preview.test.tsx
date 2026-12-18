@@ -146,7 +146,7 @@ describe('HUD parts', () => {
     );
   });
 
-  it('opens the quest sheet from the quest prompt under the room pill', async () => {
+  it('opens the quest sheet from the goal ring', async () => {
     const pack = await loadActiveSpanishTownPack();
     const save = makeKidTownSave();
     const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
@@ -157,9 +157,9 @@ describe('HUD parts', () => {
     );
 
     const prompt = await screen.findByRole('button', { name: /^Goal:/ });
-    expect(prompt).toHaveClass('town-quest-prompt');
-    expect(prompt.querySelector('[translate="no"]')).not.toBeNull();
-    expect(prompt.textContent).toMatch(/\d+\/\d+/);
+    expect(prompt).toHaveClass('town-goal-ring');
+    // The ring draws the step count only; the goal's sentence is read out, never drawn.
+    expect(prompt.textContent).toMatch(/^\d+\/\d+$/);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(prompt);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
@@ -829,4 +829,127 @@ describe('Active prop', () => {
     });
     expect(listener.calls).toHaveLength(0);
   });
+});
+
+function houseQuestSave(step: string, questNumber: number) {
+  return makeKidTownSave({
+    worldFlags: {
+      characterCreated: true,
+      lifeStage: 'a1_kid',
+      movedOut: false,
+      a1Stage: 'a1_1',
+      'quest.family_house': {
+        questNumber,
+        scriptState: { scriptVersion: 4, step, headlessPhase: 'task', headlessBeats: [] },
+      },
+    },
+  });
+}
+
+describe('Calm room HUD', () => {
+  it('shows only the room plate and the goal ring while a house quest is played (Day 1)', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const save = makeKidTownSave();
+    const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+    await writeSaveToStore(env.townSpaceStore, save);
+    const view = renderWithCoqui(
+      env.services,
+      <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+    );
+    const ring = await screen.findByRole('button', { name: /^Goal:/ });
+    const top = view.container.querySelector('.town-hud-top');
+    if (!(top instanceof HTMLElement)) throw new Error('no top bar');
+    expect(top).toHaveAttribute('data-mode', 'scripted');
+
+    // Where you are, and how far along the goal is.
+    const plate = within(top).getByRole('button', { name: /^House map, currently in / });
+    expect(plate).toHaveClass('town-room-plate');
+    expect(plate.textContent.length).toBeGreaterThan(3);
+    expect(ring.textContent).toMatch(/^\d+\/\d+$/);
+
+    // No clock, no needs ring, no map button, no coins, no wide goal sentence, no second row.
+    expect(top.textContent).not.toContain(TOWN_WORDING.dayLabel(save.townDay));
+    expect(top.textContent).not.toMatch(/Morning/);
+    expect(top.querySelector('.town-needs-ring')).toBeNull();
+    expect(within(top).queryByRole('button', { name: TOWN_WORDING.townMapButton })).toBeNull();
+    expect(top.querySelector('.town-hud-quest-row')).toBeNull();
+    expect(top.querySelector('.town-quest-prompt')).toBeNull();
+    // The goal's sentence is read out by the ring, never drawn in the bar.
+    const sentence = (ring.getAttribute('aria-label') ?? '').replace(/^Goal:\s*/, '');
+    expect(sentence.length).toBeGreaterThan(3);
+    expect(top.textContent).not.toContain(sentence);
+
+    // The list of what is in the room is still there for the keyboard, drawn off screen.
+    const search = within(top).getByRole('button', { name: TOWN_WORDING.roomTargetsLabel });
+    expect(search.closest('.town-hud-chip--quiet')).not.toBeNull();
+    // Only the two things draw: every other control in the bar is in the off-screen chip.
+    const drawn = within(top)
+      .getAllByRole('button')
+      .filter((button) => button.closest('.town-hud-chip--quiet') === null);
+    expect(drawn).toEqual([plate, ring]);
+  });
+
+  it('reaches the list of what is in the room by touch through the list of rooms', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const save = makeKidTownSave();
+    const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+    await writeSaveToStore(env.townSpaceStore, save);
+    renderWithCoqui(env.services, <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: /^House map, currently in / }));
+    fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.roomTargetsOpenButton }));
+    const sheet = screen.getByRole('dialog', { name: TOWN_WORDING.roomTargetsLabel });
+    expect(within(sheet).getAllByRole('button', { name: /^Tap / }).length).toBeGreaterThan(0);
+  });
+
+  it('shows the free-roam chrome once no house quest is being played', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const save = makeAdultTownSave({ ownedHomeItems: ['item_water'] });
+    const env = createTownTestEnv({ pack, initialSave: save });
+    await writeSaveToStore(env.townSpaceStore, save);
+    const view = renderWithCoqui(
+      env.services,
+      <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+    );
+    await screen.findByRole('button', { name: TOWN_WORDING.townMapButton });
+    const top = view.container.querySelector('.town-hud-top');
+    if (!(top instanceof HTMLElement)) throw new Error('no top bar');
+    expect(top).toHaveAttribute('data-mode', 'free');
+    expect(top.querySelector('.town-room-plate')).not.toBeNull();
+    expect(top.querySelector('.town-needs-ring')).not.toBeNull();
+    expect(within(top).getByRole('button', { name: TOWN_WORDING.closetButton })).toBeInTheDocument();
+    expect(within(top).getByRole('button', { name: TOWN_WORDING.homeItemsButton })).toBeInTheDocument();
+    // The clock pill is gone here too, and nothing in the bar is the orange map disc.
+    expect(top.querySelector('.town-clock-pill')).toBeNull();
+    expect(top.querySelector('.noche-map-disc')).toBeNull();
+  });
+});
+
+describe('Progressive quest sheet', () => {
+  for (const { step, quest } of [
+    { step: 'q0SayMami', quest: 0 },
+    { step: 'q5WaterBig', quest: 5 },
+  ]) {
+    it(`lists only quests 0 to ${String(quest)} at quest ${String(quest)}`, async () => {
+      const pack = await loadActiveSpanishTownPack();
+      const save = houseQuestSave(step, quest);
+      const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+      await writeSaveToStore(env.townSpaceStore, save);
+      renderWithCoqui(env.services, <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />);
+      fireEvent.click(await screen.findByRole('button', { name: /^Goal:/ }));
+      const sheet = screen.getByRole('dialog');
+      const cards = [...sheet.querySelectorAll('.town-quest-card')];
+      expect(cards).toHaveLength(quest + 1);
+      // The one in play comes first and is the only one marked as the current task.
+      expect(cards[0]).toHaveAttribute('data-active', 'true');
+      expect(cards.filter((card) => card.getAttribute('data-active') === 'true')).toHaveLength(1);
+      expect(cards.filter((card) => card.getAttribute('data-done') === 'true')).toHaveLength(quest);
+      expect(within(sheet).getAllByText(TOWN_WORDING.questCardActiveLabel)).toHaveLength(1);
+      expect(within(sheet).queryAllByText(TOWN_WORDING.questCardDoneLabel)).toHaveLength(quest);
+      // The two controls: tips on or off, and how the room works.
+      expect(within(sheet).getByRole('switch', { name: TOWN_WORDING.tipsWhilePlaying })).toBeChecked();
+      fireEvent.click(within(sheet).getByRole('button', { name: TOWN_WORDING.howItWorks }));
+      expect(sheet.querySelectorAll('.town-quest-instructions li').length).toBeGreaterThan(3);
+      expect(sheet.querySelector('.town-quest-card')).toBeNull();
+    });
+  }
 });

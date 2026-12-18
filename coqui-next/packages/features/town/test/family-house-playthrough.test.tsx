@@ -30,7 +30,12 @@ import {
   FAMILY_HOUSE_FRONT_PORCH_BINDINGS,
   resolveFamilyHouseTargetInput,
 } from '../src/family-house-targets.ts';
-import { resolveBeatLine, resolveItemLabel, resolveNpcName } from '../src/labels.ts';
+import {
+  resolveBeatLine,
+  resolveItemLabel,
+  resolveNpcName,
+  resolveNpcShortName,
+} from '../src/labels.ts';
 import { TOWN_WORDING, TownEntryScreen } from '../src/index.ts';
 import {
   createFamilyHouseOptions,
@@ -214,6 +219,9 @@ class Session {
           }
         : {}),
     });
+    // The room asks the device whether it can listen. The `app-default` run is a device that
+    // cannot, so the house keeps its no-microphone path (no mic offered, Q0 passes by waiting).
+    if (this.plan.speech === 'app-default') env.host.speechListener.isAvailable = false;
     // Audio never finishes by itself: the driver ends each line, so every caption is observable.
     env.host.clipPlayer.outcomes.shift = () => 'pending';
     const wrapped: TownEngine = native
@@ -568,8 +576,8 @@ async function playBeat(s: Session, h: HouseNow, beat: string, failures: string[
     normalizeCaption(expectedLine ?? ''),
   );
 
-  const speakerName = resolveNpcName(s.pack, playback.speakerId);
-  expect(within(caption).queryByText(speakerName ?? '__none__')).not.toBeNull();
+  const speakerName = resolveNpcShortName(s.pack, playback.speakerId);
+  expect(caption.querySelector('.town-caption-speaker')?.textContent).toBe(speakerName ?? '__none__');
   const stage = s.stage();
   if (!stage.snapshot.actors.some((actor) => actor.id === playback.speakerId)) {
     s.offstage.add(`${h.step} ${beat} ${playback.speakerId} in ${h.room ?? 'null'}`);
@@ -631,7 +639,7 @@ async function answerTurn(s: Session, h: HouseNow): Promise<void> {
     return;
   }
   if (h.step === 'q0SayMami' && s.plan.q0 === 'timeout') {
-    expect(screen.queryByTestId('town-mic-wrap'), 'no mic is offered without speechAvailable').toBeNull();
+    expect(screen.queryByTestId('town-mic-wrap'), 'no mic is offered on a device that cannot listen').toBeNull();
   }
   if (h.step === 'q0SayMami' && s.plan.q0 === 'quiet' && screen.queryByTestId('town-mic-wrap') !== null) {
     s.lastInput = 'quiet mode';
@@ -855,7 +863,7 @@ const COVERAGE_PLANS: readonly RunPlan[] = [
     checkpoints: { q5PickWater1: 'fresh', q10PickGuineo: 'same', q14GoFront: 'same' },
   },
   {
-    name: 'native engine with the app default house options (speechAvailable omitted), pinned draw GG',
+    name: 'native engine with the app default house options on a device that cannot listen, pinned draw GG',
     seed: seedForDraw('GG'),
     q0: 'timeout',
     q6: { yes: true, mode: 'chip' },
