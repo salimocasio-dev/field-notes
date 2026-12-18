@@ -297,32 +297,15 @@ const STAGE_HAIR_COLOR_MAP: Readonly<Record<string, string>> = {
   hair_chestnut: 'hair_brown',
 };
 
-const STAGE_PRIMARY_COLOR_MAP: Readonly<Record<string, string>> = {
-  shirt_indigo: 'shirt_navy',
-  shirt_gold: 'shirt_amber',
-  shirt_coral: 'shirt_plum',
-  shirt_sage: 'shirt_emerald',
-};
-
-const STAGE_ACCENT_COLOR_MAP: Readonly<Record<string, string>> = {
-  accent_navy: 'accent_sky',
-  accent_khaki: 'accent_gold',
-  accent_olive: 'accent_sky',
-  accent_charcoal: 'accent_plum',
-};
-
 /**
- * Maps canonical Flutter swatch IDs to `@coqui/town-stage` palette IDs while keeping canonical
- * IDs untouched in `TownSave`.
+ * Maps canonical Flutter skin/hair swatch IDs to `@coqui/town-stage` aliases while passing
+ * canonical creator garment colour IDs (`primaryColorId`, `accentColorId`) straight through
+ * and keeping canonical IDs untouched in `TownSave`.
  */
 export function toStageAppearance(appearance: CharacterAppearance): CharacterAppearance {
   return {
     ...appearance,
     skinToneId: STAGE_SKIN_TONE_MAP[appearance.skinToneId] ?? appearance.skinToneId,
     hairColorId: STAGE_HAIR_COLOR_MAP[appearance.hairColorId] ?? appearance.hairColorId,
-    primaryColorId:
-      STAGE_PRIMARY_COLOR_MAP[appearance.primaryColorId] ?? appearance.primaryColorId,
-    accentColorId:
-      STAGE_ACCENT_COLOR_MAP[appearance.accentColorId] ?? appearance.accentColorId,
   };
 }

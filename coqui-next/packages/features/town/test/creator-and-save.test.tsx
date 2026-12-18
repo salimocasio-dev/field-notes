@@ -3,14 +3,16 @@ import { FakeKeyValueStore } from '@coqui/testing';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  ACCENT_COLOR_SWATCHES,
+  ADULT_BODIES,
   CharacterCreatorScreen,
   createTownModule,
   DEFAULT_KID_APPEARANCE,
   HAIR_STYLES,
   KID_BODIES,
-  ADULT_BODIES,
   normalizePlayerAppearance,
   persistAppearance,
+  PRIMARY_COLOR_SWATCHES,
   readTownSave,
   resolveTownStore,
   toStageAppearance,
@@ -143,8 +145,74 @@ describe('Character Creator & Town Save Store', () => {
     const staged = toStageAppearance(normalized);
     expect(staged.skinToneId).toBe('skin_caramel');
     expect(staged.hairColorId).toBe('hair_dark_brown');
-    expect(staged.primaryColorId).toBe('shirt_navy');
-    expect(staged.accentColorId).toBe('accent_sky');
+    expect(staged.primaryColorId).toBe('shirt_indigo');
+    expect(staged.accentColorId).toBe('accent_navy');
+  });
+
+  it('preserves every creator garment colour ID verbatim in toStageAppearance without collapsing', () => {
+    const primaryIds = PRIMARY_COLOR_SWATCHES.map((swatch) => {
+      const staged = toStageAppearance({
+        ...DEFAULT_KID_APPEARANCE,
+        primaryColorId: swatch.id,
+      });
+      expect(staged.primaryColorId).toBe(swatch.id);
+      return staged.primaryColorId;
+    });
+    expect(new Set(primaryIds).size).toBe(PRIMARY_COLOR_SWATCHES.length);
+    expect(primaryIds).toEqual([
+      'shirt_teal',
+      'shirt_coral',
+      'shirt_gold',
+      'shirt_indigo',
+      'shirt_sage',
+    ]);
+
+    const accentIds = ACCENT_COLOR_SWATCHES.map((swatch) => {
+      const staged = toStageAppearance({
+        ...DEFAULT_KID_APPEARANCE,
+        accentColorId: swatch.id,
+      });
+      expect(staged.accentColorId).toBe(swatch.id);
+      return staged.accentColorId;
+    });
+    expect(new Set(accentIds).size).toBe(ACCENT_COLOR_SWATCHES.length);
+    expect(accentIds).toEqual([
+      'accent_navy',
+      'accent_charcoal',
+      'accent_khaki',
+      'accent_plum',
+      'accent_olive',
+    ]);
+
+    const navy = toStageAppearance({
+      ...DEFAULT_KID_APPEARANCE,
+      accentColorId: 'accent_navy',
+    });
+    const olive = toStageAppearance({
+      ...DEFAULT_KID_APPEARANCE,
+      accentColorId: 'accent_olive',
+    });
+    expect(navy.accentColorId).toBe('accent_navy');
+    expect(olive.accentColorId).toBe('accent_olive');
+    expect(navy.accentColorId).not.toBe(olive.accentColorId);
+
+    const charcoal = toStageAppearance({
+      ...DEFAULT_KID_APPEARANCE,
+      accentColorId: 'accent_charcoal',
+    });
+    const plum = toStageAppearance({
+      ...DEFAULT_KID_APPEARANCE,
+      accentColorId: 'accent_plum',
+    });
+    expect(charcoal.accentColorId).toBe('accent_charcoal');
+    expect(plum.accentColorId).toBe('accent_plum');
+    expect(charcoal.accentColorId).not.toBe(plum.accentColorId);
+
+    const indigo = toStageAppearance({
+      ...DEFAULT_KID_APPEARANCE,
+      primaryColorId: 'shirt_indigo',
+    });
+    expect(indigo.primaryColorId).toBe('shirt_indigo');
   });
 
   it('persists saves via prefixed fallback adapter and migrates legacy retired room IDs', async () => {
