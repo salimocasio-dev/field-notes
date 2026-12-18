@@ -906,6 +906,7 @@ export class TownActionRunner {
     if ((act.kind === 'sit' || act.kind === 'bedtime') && progress > 0) {
       this.seatedActors.set(actor.id, {
         seatKind: act.kind,
+        pivotY: actor.rig.seatPivot?.position.y ?? 0,
         position: { ...actor.position },
         yaw: actor.yaw,
         contactPos: { ...act.targetInfo.contactPos },

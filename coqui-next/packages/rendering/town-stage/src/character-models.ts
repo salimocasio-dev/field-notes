@@ -6,8 +6,11 @@
 // Default wardrobe for scripted visits. A local anchor (e.g. Abuela's
 // kitchen apron) or an explicit appearance takes precedence.
 export const FAMILY_HOUSE_CAST: Readonly<Record<string, {
-  bodyModelId: string; hairModelId: string; hairColorId: string;
+  bodyModelId: string; hairModelId: string | null; hairColorId: string | null;
 }>> = {
+  coqui_mascota: { bodyModelId: 'ani_coqui', hairModelId: null, hairColorId: null },
+  spouse_f: { bodyModelId: 'body_casual_skirt_walking', hairModelId: 'hair_wavy_mid', hairColorId: 'hair_espresso' },
+  spouse_m: { bodyModelId: 'body_work_shirt_walking', hairModelId: 'hair_wavy_mid', hairColorId: 'hair_chestnut' },
   mama: { bodyModelId: 'body_casual_skirt_walking', hairModelId: 'hair_wavy_mid', hairColorId: 'hair_espresso' },
   papa: { bodyModelId: 'body_work_shirt_walking', hairModelId: 'hair_side_part', hairColorId: 'hair_black' },
   abuela: { bodyModelId: 'body_cardigan_walking', hairModelId: 'hair_bun', hairColorId: 'hair_silver' },
@@ -16,6 +19,7 @@ export const FAMILY_HOUSE_CAST: Readonly<Record<string, {
 };
 
 export const CHARACTER_BODY_MODEL_MAP: Readonly<Record<string, string>> = {
+  ani_coqui: 'ani_coqui',
   body_child: 'body_child_walking',
   body_kid_overalls: 'body_kid_overalls_walking',
   body_kid_dress: 'body_kid_dress_walking',
@@ -50,7 +54,7 @@ export function resolveCharacterBodyModelId(bodyId: string | null | undefined): 
 
 /** Resolve a saved appearance hair ID or NPC hair model ID to a shipped GLB asset ID. */
 export function resolveCharacterHairModelId(hairId: string | null | undefined): string | null {
-  if (!hairId) return null;
+  if (!hairId || hairId === 'none') return null;
   const trimmed = hairId.trim();
   if (trimmed.length === 0) return null;
   return CHARACTER_HAIR_MODEL_MAP[trimmed] ?? trimmed;

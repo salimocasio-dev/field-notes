@@ -2,6 +2,8 @@ import type { CharacterAppearance, TownStageAnimation } from '@coqui/contracts';
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { attachGear, buildVisitorPlaceholder, fitFrog } from './character-accessories.ts';
+import { tintGarment } from './character-tints.ts';
 import { resolveCharacterBodyModelId } from './character-models.ts';
 import { createContactShadowMaterial, type DisposableRegistry } from './materials.ts';
 import { resolveGarmentColor, resolveHairColor, resolveSkinToneColor } from './palette.ts';
@@ -126,6 +128,7 @@ export interface FallbackLimbRefs {
 }
 
 export interface RiggedCharacter {
+  readonly seatPivot?: THREE.Group;
   readonly root: THREE.Group;
   readonly isFallback: boolean;
   readonly mixer: THREE.AnimationMixer | null;
@@ -449,6 +452,7 @@ function attachHairToHead(
   shadowsEnabled = false,
 ): THREE.Group {
   const fit = HAIR_FIT_TABLE[hairId] ?? DEFAULT_HAIR_FIT;
+  const capped = headBone?.getObjectByName('gear:acc_cap') !== undefined;
   const hairGroup = new THREE.Group();
   hairGroup.name = `hair_${hairId}`;
 
@@ -497,7 +501,7 @@ function attachHairToHead(
     const skullLocalBox = new THREE.Box3();
     const vtx = new THREE.Vector3();
     bodyClone.traverse((obj) => {
-      if (isMesh(obj) && obj.visible) {
+      if (isMesh(obj) && obj.visible && !getUserData(obj)['hitDisabled']) {
         if (!obj.geometry.hasAttribute('position')) return;
         const pos = obj.geometry.getAttribute('position');
         for (let i = 0; i < pos.count; i += 1) {
@@ -543,7 +547,8 @@ function attachHairToHead(
       actualSkullTopOffset * fit.widthRatio,
       actualSkullWidth * fit.minSkullWidthFactor,
     );
-    const scaleX = targetHairWidth / Math.max(0.05, hairSize.x);
+    // Tuck the hair under the cap, retaining its side and back silhouette.
+    const scaleX = (capped ? actualSkullWidth * 1.04 : targetHairWidth) / Math.max(0.05, hairSize.x);
     let scaleY = scaleX * fit.yStretch;
     if (fit.maxHeightOverSkull !== undefined) {
       const maxWorldH = actualSkullTopOffset * fit.maxHeightOverSkull;
@@ -556,10 +561,10 @@ function attachHairToHead(
     if (fit.maxDepthOverSkull !== undefined) {
       targetHairDepth = Math.min(targetHairDepth, actualSkullDepth * fit.maxDepthOverSkull);
     }
-    const scaleZ = targetHairDepth / Math.max(0.05, hairSize.z);
+    const scaleZ = (capped ? actualSkullDepth * 1.04 : targetHairDepth) / Math.max(0.05, hairSize.z);
 
-    const crownClearance = actualSkullTopOffset * fit.crownClearanceRatio;
-    const zShift = actualSkullTopOffset * fit.zShiftRatio;
+    const crownClearance = capped ? 0 : actualSkullTopOffset * fit.crownClearanceRatio;
+    const zShift = capped ? -0.02 : actualSkullTopOffset * fit.zShiftRatio;
 
     // Normalize hairGroup to world meters inside headBone's local coordinate frame.
     hairGroup.scale.set(
@@ -590,109 +595,21 @@ function attachHairToHead(
   return hairGroup;
 }
 
-// Source cloth samples (sRGB bytes) from the walking GLBs. Each has one
-// diffuse atlas shared by face, hands and outfit. Key only the garment texels;
-// multiplying the entire material by the swatch also recolors the child's skin.
-const CLOTH_SAMPLES: Readonly<Record<string, readonly [number, number, number]>> = {
-  body_child_walking: [234, 189, 28],
-  body_kid_dress_walking: [204, 66, 62],
-  body_kid_hoodie_walking: [94, 116, 91],
-  body_kid_overalls_walking: [30, 83, 153],
-  body_casual_skirt_walking: [238, 90, 81],
-  body_work_shirt_walking: [13, 29, 64],
-  body_apron_walking: [42, 114, 73],
-  body_cardigan_walking: [213, 141, 34],
-};
-
-// Bind-pose metres on the 1.2 m child rigs. The denim bib and legs share
-// a colour, and the charcoal pants are close to neutral shoe highlights.
-const CHILD_BOTTOMS: Readonly<Record<string, {
-  rgb: readonly [number, number, number]; waist: number;
-}>> = {
-  body_child_walking: { rgb: [40, 95, 195], waist: 0.40 },
-  body_kid_dress_walking: { rgb: [35, 50, 98], waist: 0.42 },
-  body_kid_hoodie_walking: { rgb: [62, 62, 66], waist: 0.48 },
-  body_kid_overalls_walking: { rgb: [32, 83, 153], waist: 0.48 },
-};
-
-// Full tint, zero tint (linear chromaticity distance), minimum relative brightness.
-// Some dark brown hair/shoe texels share the cardigan hue even inside its narrow band.
-const CLOTH_MATCH: Readonly<Record<string, THREE.Vector3>> = {
-  body_child_walking: new THREE.Vector3(0.04, 0.065, 0),
-  body_kid_dress_walking: new THREE.Vector3(0.06, 0.10, 0),
-  body_cardigan_walking: new THREE.Vector3(0.03, 0.06, 0.32),
-  body_casual_skirt_walking: new THREE.Vector3(0.09, 0.16, 0),
-};
-const DEFAULT_CLOTH_MATCH = new THREE.Vector3(0.09, 0.20, 0);
-
-function tintGarment(
-  material: THREE.Material,
-  meshName: string,
-  bodyId: string,
-  color: THREE.Color,
-  accent: THREE.Color | null,
-): THREE.Material {
-  if (!(material instanceof THREE.MeshStandardMaterial)) return material;
-  const separate = /shirt|hoodie|dress|cardigan|apron|overalls|garment/i.test(meshName + ' ' + material.name);
-  const sample = CLOTH_SAMPLES[bodyId];
-  if (!separate && (!sample || !material.map)) return material;
-
-  const tinted = material.clone();
-  getUserData(tinted)['isSharedGlbAsset'] = false;
-  if (!material.map || !sample) {
-    tinted.color.copy(color);
-    return tinted;
-  }
-
-  // Preserve the atlas shading. Compare chromaticity so folds and shadows
-  // stay part of the garment. Uniforms let all actors share the shader.
-  const source = new THREE.Color().fromArray(sample).multiplyScalar(1 / 255).convertSRGBToLinear();
-  const bottom = CHILD_BOTTOMS[bodyId];
-  const bottomSource = bottom
-    ? new THREE.Color().fromArray(bottom.rgb).multiplyScalar(1 / 255).convertSRGBToLinear()
-    : source;
-  tinted.onBeforeCompile = (shader) => {
-    shader.uniforms['bottomSource'] = { value: bottomSource };
-    shader.uniforms['bottomTint'] = { value: accent ?? color };
-    shader.uniforms['waist'] = { value: bottom && accent ? bottom.waist : 0 };
-    shader.vertexShader = `varying float restHeight;
-${shader.vertexShader}`.replace('#include <begin_vertex>', `
-      #include <begin_vertex>
-      restHeight = position.y;
-    `);
-    shader.uniforms['clothSource'] = { value: source };
-    shader.uniforms['clothTint'] = { value: color };
-    shader.uniforms['clothMatch'] = { value: CLOTH_MATCH[bodyId] ?? DEFAULT_CLOTH_MATCH };
-    shader.fragmentShader = `varying float restHeight;
-uniform float waist;
-uniform vec3 bottomSource, bottomTint, clothSource, clothTint, clothMatch;
-${shader.fragmentShader}`.replace('#include <map_fragment>', `
-      #include <map_fragment>
-      vec3 texel = diffuseColor.rgb;
-      bool bottom = waist > 0.0 && restHeight < waist;
-      vec3 source = bottom ? bottomSource : clothSource;
-      float strength = length(texel) / length(source);
-      float error = distance(texel / max(length(texel), 0.001), normalize(source));
-      float mask = (1.0 - smoothstep(clothMatch.x, clothMatch.y, error)) * step(clothMatch.z, strength);
-      if (waist > 0.0 && (restHeight < 0.11 || restHeight > 0.91)) mask = 0.0;
-      diffuseColor.rgb = mix(texel, (bottom ? bottomTint : clothTint) * min(strength, 1.3), mask);
-    `);
-  };
-  return tinted;
-}
-
 export function buildRiggedCharacter(
-  bodyGltf: GLTF,
+  bodyGltf: GLTF | null,
   hairGltf: GLTF | null,
   hairId: string,
   hairColor: THREE.Color | null,
   registry: DisposableRegistry,
   shadowsEnabled = false,
   appearance?: CharacterAppearance | null,
+  bodyId = resolveCharacterBodyModelId(appearance?.bodyId),
 ): RiggedCharacter {
   const root = new THREE.Group();
-  const cloned = SkeletonUtils.clone(bodyGltf.scene);
-  const bodyId = resolveCharacterBodyModelId(appearance?.bodyId);
+  const frog = bodyId === 'ani_coqui';
+  const cloned = bodyGltf ? SkeletonUtils.clone(bodyGltf.scene) : buildVisitorPlaceholder(frog);
+  if (frog) fitFrog(cloned);
+  const skin = appearance?.skinToneId ? resolveSkinToneColor(appearance.skinToneId) : null;
   const pants = appearance?.accentColorId ? resolveGarmentColor(appearance.accentColorId) : null;
   const shirt = appearance?.primaryColorId ? resolveGarmentColor(appearance.primaryColorId) : null;
 
@@ -707,17 +624,19 @@ export function buildRiggedCharacter(
       }
       obj.castShadow = shadowsEnabled;
       obj.receiveShadow = shadowsEnabled;
-      if (shirt && bodyId) {
-        const tint = (mat: THREE.Material): THREE.Material => tintGarment(mat, obj.name, bodyId, shirt, pants);
+      if (!frog && bodyId && (shirt || pants || skin)) {
+        const tint = (mat: THREE.Material): THREE.Material => tintGarment(mat, obj.name, bodyId, shirt, pants, skin);
         obj.material = Array.isArray(obj.material) ? obj.material.map(tint) : tint(obj.material);
       }
     }
   });
 
   registry.trackObjectTree(cloned);
-  root.add(cloned);
+  const seatPivot = new THREE.Group();
+  seatPivot.add(cloned);
+  root.add(seatPivot);
 
-  const shadowGeo = registry.trackGeometry(new THREE.CircleGeometry(0.28, 20));
+  const shadowGeo = registry.trackGeometry(new THREE.CircleGeometry(frog ? 0.19 : 0.28, 20));
   shadowGeo.rotateX(-Math.PI / 2);
   const shadowMat = createContactShadowMaterial(registry, 0.62, -2);
   const shadowDisc = new THREE.Mesh(shadowGeo, shadowMat);
@@ -776,6 +695,11 @@ export function buildRiggedCharacter(
 
   // Solve natural standing-idle relaxed-arm pose for BOTH left and right arms before building idleClip.
   const hipHalfWidth = measureRestHipHalfWidth(cloned, hipsBone, headBone);
+  if (!frog && appearance?.gearIds.length) {
+    attachGear(cloned, headBone, findBone(cloned, ['Spine', 'Spine02', 'Spine01']),
+      rightArmBone, appearance.gearIds, pants ?? shirt, registry, bodyId);
+  }
+
   const solveRelaxedArm = (
     armBone: THREE.Bone | null,
     foreArmBone: THREE.Bone | null,
@@ -856,7 +780,7 @@ export function buildRiggedCharacter(
     relaxedArmQuats.set(rightForeArmBone.name, baseRightForeArmQuat);
   }
 
-  const { idleClip: authoredIdleClip, walkClip } = selectBodyClips(bodyGltf.animations);
+  const { idleClip: authoredIdleClip, walkClip } = selectBodyClips(bodyGltf?.animations ?? []);
   const idleClip =
     authoredIdleClip ??
     (walkClip
@@ -917,7 +841,7 @@ export function buildRiggedCharacter(
     root.add(handSocket);
   }
 
-  if (hairGltf) {
+  if (bodyGltf && !frog && hairGltf) {
     attachHairToHead(
       cloned,
       headBone,
@@ -932,7 +856,8 @@ export function buildRiggedCharacter(
 
   return {
     root,
-    isFallback: false,
+    seatPivot,
+    isFallback: !bodyGltf,
     mixer,
     idleAction,
     walkAction,
@@ -957,7 +882,7 @@ export function buildRiggedCharacter(
     restLeftArmQuat,
     restLeftForeArmQuat,
     idleRestQuats,
-    sourceClips: [...bodyGltf.animations],
+    sourceClips: [...(bodyGltf?.animations ?? [])],
     baseHeadQuat,
     headYawAxisInParent,
     headPitchAxisInParent,
@@ -1137,6 +1062,7 @@ export function buildFallbackCharacter(
 }
 
 export function resetCharacterToIdle(char: RiggedCharacter): void {
+  if (char.seatPivot) char.seatPivot.position.y = 0;
   char.walkWeight = 0;
   char.wasWalking = false;
   char.headLookYaw = 0;

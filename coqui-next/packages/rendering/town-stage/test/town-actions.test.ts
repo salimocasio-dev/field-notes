@@ -7,6 +7,8 @@ import {
   type TownActionRequest,
   type TownStageSnapshot,
 } from '@coqui/contracts';
+import { buildFamilyHouseLivingScene } from '@coqui/town-scenes';
+import type { ActorState } from '../src/stage-helpers.ts';
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
@@ -1222,9 +1224,10 @@ describe('TownStageActions & house action runner (#1735)', () => {
     }
     const playerProj = stage.projectTargetToScreen({ kind: 'actor', id: 'player' });
     if (!playerProj) throw new Error('Expected player screen projection');
+    // This line of sight overlaps Mama. The closer player must not hide her.
     expect(stage.pickTargetAtScreenPos(playerProj.x, playerProj.y)).toEqual({
       kind: 'actor',
-      id: 'player',
+      id: 'mama',
     });
     stage.dispose();
   });
@@ -1913,5 +1916,55 @@ describe('TownStageActions & house action runner (#1735)', () => {
     expect(internals.dynamicItems.get('living_empty_glass')?.hitProxy.userData['hitDisabled']).toBe(false);
     internals.canvas?.dispatchEvent(new Event('webglcontextrestored'));
     stage.dispose();
+  });
+});
+
+describe.each([0.95, 1.4])('seated contact on a rig scaled by %f', (heightScale) => {
+  it.each(['living_sofa', 'living_papa_sofa_seat', 'living_chair_seat'])('fits the authored %s', async (id) => {
+    const room = buildFamilyHouseLivingScene();
+    const anchor = room.interactionAnchors?.[id];
+    if (!anchor) throw new Error(id);
+    const stage = new ThreeTownStage(document.createElement('div'), {
+      initial: makeTestSnapshot({
+        sceneId: room.id, roomId: room.id, reducedMotion: true, items: [], doorways: [],
+        actors: [{
+          kind: 'player', id: 'player', heading: 0, animation: 'idle', position: { x: 110, y: 240 },
+          appearance: { ...DEFAULT_APPEARANCE, hairId: 'none' },
+        }],
+      }),
+      viewport: DEFAULT_VIEWPORT, assets: (key) => key,
+      quality: { maxPixelRatio: 1, shadows: false, floatEnvironmentMaps: false },
+    }, {
+      sceneResolver: () => room, createRenderer: createMockRendererHandle().createRenderer,
+      loadGltf: (key) => key === DEFAULT_APPEARANCE.bodyId
+        ? Promise.resolve(makeRichRigGltf({ heightScale })) : Promise.reject(new Error(key)),
+    });
+    try {
+      await stage.initialize();
+      await flushMicrotasks();
+      const actor = (stage as unknown as { actors: Map<string, ActorState> }).actors.get('player');
+      if (!actor?.rig.hipsBone || actor.rig.isFallback) throw new Error('No walking model');
+      stage.startAction(makeActionRequest({
+        action: 'sit', mode: 'sustained', roomId: room.id, target: { kind: 'spot', id },
+      }));
+      const hip = actor.rig.hipsBone.getWorldPosition(new THREE.Vector3());
+      expect(actor.rig.root.position.y).toBeGreaterThanOrEqual(0);
+      expect(hip.x).toBeCloseTo(anchor.contact.x);
+      if (id === 'living_chair_seat') {
+        expect(hip.z).toBeCloseTo(anchor.contact.z);
+        expect(hip.y - anchor.contact.y).toBeGreaterThan(0.08);
+        expect(hip.y - anchor.contact.y).toBeLessThan(0.22);
+      } else {
+        expect(hip.y).toBeGreaterThan(0.64);
+        expect(hip.y).toBeLessThan(0.8);
+        expect(hip.z).toBeLessThan(-1.64);
+        for (const bone of ['LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot']) {
+          const joint = actor.rig.root.getObjectByName(bone)?.getWorldPosition(new THREE.Vector3());
+          expect(joint?.z).toBeGreaterThan(-1.64);
+        }
+      }
+    } finally {
+      stage.dispose();
+    }
   });
 });

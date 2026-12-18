@@ -262,7 +262,7 @@ const SKIN_TONES: Readonly<Record<string, () => THREE.Color>> = {
   skin_light: () => blendToken(nocheColors.sepiaPage, nocheColors.sepiaLit, 0.4),
   skin_warm: () => blendToken(nocheColors.sepiaLit, nocheColors.next, 0.22),
   skin_tan: () => blendToken(nocheColors.sepiaRule, nocheColors.next, 0.26),
-  skin_brown: () => blendToken(nocheColors.sepiaLabel, nocheColors.next, 0.28),
+  skin_brown: () => blendToken(nocheColors.sepiaLabel, nocheColors.next, 0.08),
   skin_caramel: () => blendToken(nocheColors.sepiaLabel, nocheColors.next, 0.28),
   skin_deep: () => blendToken(nocheColors.sepiaText, nocheColors.callHalo, 0.42),
 };

@@ -20,7 +20,6 @@ import {
   type StageSceneNpcAnchor,
   type StageScenePropPlacement,
   type StageSceneShell,
-  type StageWorldBox3,
   type ThreeTownStagePaletteOverrides,
 } from '../types.ts';
 import { buildFamilyHouseBathroom } from './bathroom.ts';
@@ -50,12 +49,7 @@ export interface FamilyHouseLightingSpec extends StageAtmosphereLighting {
 }
 
 export interface RoomBuilderSharedOps {
-  createHitProxy(
-    box: StageWorldBox3,
-    target: { readonly kind: 'item' | 'doorway'; readonly id: string },
-    priority: number,
-    registry: DisposableRegistry,
-  ): THREE.Mesh;
+  createDoorwayProxy(spec: StageSceneDoorway, registry: DisposableRegistry): THREE.Mesh;
   buildFloorYFn(zones: readonly StageElevationZone[]): (x: number, z: number) => number;
   configureInteractiveVisualGroup(
     obj: THREE.Object3D,
@@ -330,12 +324,7 @@ export function buildFamilyHouseScene(
     portalGroup.name = `doorway_${doorwaySpec.id}`;
     portalGroup.add(portal.visualGroup);
 
-    const hitProxy = ops.createHitProxy(
-      doorwaySpec.hitBox,
-      { kind: 'doorway', id: doorwaySpec.id },
-      2,
-      registry,
-    );
+    const hitProxy = ops.createDoorwayProxy(doorwaySpec, registry);
     portalGroup.add(hitProxy);
     group.add(portalGroup);
 

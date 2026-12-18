@@ -1,4 +1,4 @@
-import type { TownPoint, TownStageTarget } from '@coqui/contracts';
+import type { TownPoint, TownStageTarget, TownStageViewport } from '@coqui/contracts';
 import * as THREE from 'three';
 import { installMeshBvhExtensions } from './bvh-raycast.ts';
 import {
@@ -16,6 +16,8 @@ export interface RaycastPickResult {
   readonly worldPoint: StageVec3;
   readonly floorPoint: TownPoint;
 }
+
+const PLAYER_REACH = 2.35;
 
 const TARGET_PRIORITY: Readonly<Record<'actor' | 'item' | 'doorway', number>> = {
   actor: 4,
@@ -119,6 +121,14 @@ function intersectFloor(
   return street;
 }
 
+export function canvasPoint(event: PointerEvent, canvas: HTMLCanvasElement, viewport: TownStageViewport) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: rect.width > 0 ? (event.clientX - rect.left) * viewport.width / rect.width : event.clientX,
+    y: rect.height > 0 ? (event.clientY - rect.top) * viewport.height / rect.height : event.clientY,
+  };
+}
+
 export function pickTargetAtScreenPos(
   x: number,
   y: number,
@@ -154,6 +164,7 @@ export function pickTargetAtScreenPos(
     readonly priority: number;
     readonly isProxy: boolean;
     readonly isPlayerActor: boolean;
+    readonly floorMarker: boolean;
     readonly point: THREE.Vector3;
   }
   const hitByKey = new Map<string, CandidateHit>();
@@ -162,7 +173,6 @@ export function pickTargetAtScreenPos(
   let bistroDistance = Infinity;
   let centeredDoor: CandidateHit | undefined;
   let doorCenterDistance = Infinity;
-  let playerCenterDistance = Infinity;
 
   for (const hit of hits) {
     let ptr: THREE.Object3D | null = hit.object;
@@ -218,6 +228,7 @@ export function pickTargetAtScreenPos(
       priority,
       isProxy,
       isPlayerActor: isPlayerActor || (existing?.isPlayerActor ?? false),
+      floorMarker: getUserData(hit.object)['floorMarker'] === true,
       point: hit.point,
     };
     if (shouldReplace) hitByKey.set(key, candidate);
@@ -232,13 +243,11 @@ export function pickTargetAtScreenPos(
         bistroHit = candidate;
       }
     }
-    if (isProxy && (resolvedTarget.kind === 'doorway' || isPlayerActor)) {
+    if (isProxy && resolvedTarget.kind === 'doorway') {
       // A cutaway wall can leave two invisible door boxes under one tap.
       const center = hit.object.getWorldPosition(new THREE.Vector3());
       const distance = raycaster.ray.distanceSqToPoint(center);
-      if (isPlayerActor) {
-        playerCenterDistance = distance;
-      } else if (distance < doorCenterDistance) {
+      if (distance < doorCenterDistance) {
         doorCenterDistance = distance;
         centeredDoor = candidate;
       }
@@ -246,11 +255,14 @@ export function pickTargetAtScreenPos(
   }
 
   if (hitByKey.size > 0) {
-    const candidates = Array.from(hitByKey.values());
-    let minDist = Infinity;
-    for (const c of candidates) {
-      if (c.distance < minDist) minDist = c.distance;
-    }
+    // Look past the player's collider first, then apply the ordinary
+    // overlap policy among nearby interactives. A distant wall across
+    // the room must not steal an otherwise unambiguous player tap.
+    const all = Array.from(hitByKey.values());
+    const player = all.find((c) => c.isPlayerActor);
+    const nearby = player ? all.filter((c) => !c.isPlayerActor && !c.floorMarker && c.distance <= player.distance + PLAYER_REACH) : [];
+    const candidates = nearby.length ? nearby : player ? [player] : all;
+    const minDist = Math.min(...candidates.map((c) => c.distance));
     const eligible = candidates.filter((c) => c.distance <= minDist + 0.85);
     eligible.sort((a, b) => {
       if (b.priority !== a.priority) return b.priority - a.priority;
@@ -258,37 +270,14 @@ export function pickTargetAtScreenPos(
     });
 
     let winner = eligible[0];
-    if (winner && winner.isPlayerActor) {
-      const currentWinner = winner;
-      const closerItem = eligible.find(
-        (c) => c.target.kind === 'item' && c.distance <= minDist + 1e-6 && c.distance < currentWinner.distance,
-      );
-      if (closerItem) {
-        winner = closerItem;
-      } else if (currentWinner.isProxy) {
-        const nearbyRealItem = eligible.find(
-          (c) =>
-            c.priority === currentWinner.priority &&
-            c.target.kind === 'item' &&
-            !c.isProxy &&
-            c.distance <= currentWinner.distance + 0.12,
-        );
-        if (nearbyRealItem) {
-          winner = nearbyRealItem;
-        }
-      }
-    }
-    // A visible diamond owns its pixels. Break proxy ties by proximity
-    // to the ray, including a threshold in front of the player's feet.
+    // Match depthTest:false even with nearer actors and overlapping glasses.
     if (guide) {
       winner = guide;
     } else if (bistroHit && bistroHit.distance <= minDist + 0.85 && winner?.target.kind === 'item') {
       winner = bistroHit;
-    } else if (centeredDoor && winner?.isProxy) {
-      const playerBehind = winner.isPlayerActor && centeredDoor.distance < winner.distance;
-      if (winner.target.kind === 'doorway' || (playerBehind && doorCenterDistance < playerCenterDistance)) {
-        winner = centeredDoor;
-      }
+    } else if (centeredDoor && winner?.isProxy && winner.target.kind === 'doorway' &&
+        (!player || centeredDoor.distance <= player.distance + PLAYER_REACH)) {
+      winner = centeredDoor;
     }
     if (winner) {
       const worldPoint: StageVec3 = {

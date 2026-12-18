@@ -81,7 +81,7 @@ function liveScene(stage: ThreeTownStage) {
     builtScene: ReturnType<typeof buildSceneFromDescriptor>;
     camera: THREE.PerspectiveCamera;
     guidedPos: THREE.Vector3 | null;
-    beacon: { group: THREE.Group; diamond: THREE.Mesh; hitProxy: THREE.Mesh };
+    beacon: { update(seconds: number): void; group: THREE.Group; diamond: THREE.Mesh; hitProxy: THREE.Mesh };
     dynamicItems: Map<string, unknown>;
   };
 }
@@ -874,4 +874,124 @@ describe('Family House snapshot and portrait regressions (#1869)', () => {
     if (!center?.visible) throw new Error('Missing street exit');
     expect(stage.pickTargetAtScreenPos(center.x, center.y)).toEqual(exit);
   });
+});
+
+describe.each([[393, 992, -140], [1280, 800, 0]] as const)('live guide picks at %i × %i', (width, height, top) => {
+  it.each([
+    [front, ['front_water', 'front_juice', 'front_window', 'door_to_living']],
+    [buildFamilyHouseKitchenScene(), ['kitchen_banana']],
+    [buildFamilyHouseLivingScene(), ['living_sofa']],
+  ] as const)('picks the bobbing diamond through orbit, occlusion and CSS scaling in $0.id', async (room, ids) => {
+    const { stage, initial, canvas, events, actor } = await mountStage(room, false, { ...phone, width, height });
+    const { camera, beacon } = liveScene(stage);
+    for (const id of ids) {
+      const door = id === 'door_to_living';
+      const target = { kind: door ? 'doorway' : 'item', id };
+      for (const open of [false, true]) {
+        stage.apply({
+          ...initial,
+          items: door ? [] : [{ id, state: 'highlighted', position: null }],
+          doorways: [{ id: 'door_to_living', open, highlighted: door }],
+        });
+        expect(beacon.group.visible, id).toBe(true);
+        const center = beacon.diamond.getWorldPosition(new THREE.Vector3());
+        for (const angle of [-0.82, 0, 0.93]) {
+          camera.position.copy(center).add(new THREE.Vector3(6 * Math.sin(angle), 3, 6 * Math.cos(angle)));
+          camera.lookAt(center);
+          camera.updateMatrixWorld();
+          actor.rig.root.position.copy(center).lerp(camera.position, 0.42).y -= 0.7;
+          for (const seconds of [0, 0.51, 1.52]) {
+            beacon.update(seconds);
+            const point = beacon.diamond.getWorldPosition(new THREE.Vector3());
+            expect(beacon.hitProxy.getWorldPosition(new THREE.Vector3())).toEqual(point);
+            for (const offset of [[0, 0], [0, 0.22], [0, -0.22], [0.137, 0]] as const) {
+              const sample = beacon.diamond.localToWorld(new THREE.Vector3(...offset, 0));
+              const { clientX, clientY } = pixel(sample, camera, width, height);
+              expect(stage.pickTargetAtScreenPos(clientX, clientY), id).toEqual(target);
+            }
+            const { clientX, clientY } = pixel(point, camera, width, height);
+            for (const scale of [1, 0.85]) {
+              canvas.getBoundingClientRect = () => new DOMRect(12, top, width * scale, height * scale);
+              const coords = { clientX: 12 + clientX * scale, clientY: top + clientY * scale };
+              canvas.dispatchEvent(new MouseEvent('pointerdown', coords));
+              // During a tap the follow camera may still be settling after orbit.
+              const before = camera.position.clone();
+              camera.position.x += 0.9;
+              camera.updateMatrixWorld();
+              window.dispatchEvent(new MouseEvent('pointerup', coords));
+              expect(events.pop(), id).toMatchObject({ type: 'tap', target });
+              camera.position.copy(before);
+              camera.updateMatrixWorld();
+            }
+          }
+        }
+      }
+    }
+  });
+
+  it.each([buildFamilyHouseLivingScene(), buildFamilyHousePatioScene()])('keeps taps at spawn and on the floor before the mat inside $id', async (room) => {
+    const { stage } = await mountStage(room, true, { ...phone, width, height });
+    const { camera } = liveScene(stage);
+    const depths = width === 1280 ? [2, 2.15, 2.25, 2.3] : [2.3, 2.45];
+    for (const z of depths) {
+      const tap = pixel(new THREE.Vector3(room.spawn.x, 0, z), camera, width, height);
+      const hit = stage.pickTargetAtScreenPos(tap.clientX, tap.clientY);
+      if (width === 393 && hit?.kind === 'point') {
+        expect(layoutPointToWorld(room.floorSpace, hit.point, 0).z).toBeCloseTo(z);
+      } else {
+        expect(hit, `z=${String(z)}`).toEqual({ kind: 'actor', id: 'player' });
+      }
+    }
+  });
+
+  it.each([buildFamilyHouseLivingScene(), buildFamilyHousePatioScene()])('keeps the whole mat and ring tappable under the player in $id', async (room) => {
+    const { stage, actor } = await mountStage(room, true, { ...phone, width, height });
+    const { camera, builtScene } = liveScene(stage);
+    const door = builtScene.doorways.find((dw) => dw.spec.isFrontThreshold);
+    if (!door) throw new Error('Missing threshold');
+    const { x, z } = door.spec.position;
+    const check = (dx: number, offset: number, y: number) => {
+      const tap = pixel(new THREE.Vector3(x + dx, y, z + offset), camera, width, height);
+      expect(stage.pickTargetAtScreenPos(tap.clientX, tap.clientY)).toEqual({ kind: 'doorway', id: door.spec.id });
+    };
+    for (const dz of [0, -0.45]) {
+      actor.rig.root.position.set(x, 0, z + dz);
+      check(0, 0, 0.03);
+      // Center and edges of the offset 1.24 × 0.56 m mat, then the halo at peak pulse.
+      for (const dx of [-0.62, 0, 0.62]) {
+        for (const offset of [-0.54, -0.26, 0.02]) check(dx, offset, 0.019);
+      }
+      const radius = 0.56 * 1.26;
+      for (let i = 0; i < 24; i++) {
+        const angle = i * Math.PI / 12;
+        check(radius * Math.cos(angle), radius * Math.sin(angle), 0.035);
+      }
+    }
+  });
+});
+
+it.each(['actor', 'item', 'doorway'])('looks through the player to a nearby %s only', (kind) => {
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 50);
+  camera.position.set(0, 0.7, 5);
+  const add = (target: { kind: string; id: string }, player: boolean) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 1, 0.4));
+    mesh.layers.set(HITBOX_LAYER);
+    mesh.position.y = 0.7;
+    mesh.userData = { stageTarget: target, isHitProxy: true, isPlayerActor: player };
+    scene.add(mesh);
+    return mesh;
+  };
+  const player = { kind: 'actor', id: 'player' };
+  const target = { kind, id: 'behind' };
+  add(player, true);
+  const pick = () => pickTargetAtScreenPos(100, 100, 200, 200, camera, scene, () => 0, front.floorSpace)?.target;
+  expect(pick()).toEqual(player);
+  const other = add(target, false);
+  for (const z of [-0.6, -1.5, -2.2]) {
+    other.position.z = z;
+    expect(pick()).toEqual(target);
+  }
+  other.position.z = -4;
+  expect(pick()).toEqual(player);
 });

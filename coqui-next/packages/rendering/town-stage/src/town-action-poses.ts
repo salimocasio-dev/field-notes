@@ -29,6 +29,7 @@ export interface ResolvedTargetInfo {
   readonly facingPos: StageVec3;
   readonly hasSurface: boolean;
   readonly preferredYaw: number | null;
+  readonly cushionFrontZ?: number;
 }
 
 export interface LegBones {
@@ -39,6 +40,7 @@ export interface LegBones {
 }
 
 export interface SeatedPostureState {
+  readonly pivotY: number;
   readonly seatKind: 'sit' | 'bedtime';
   readonly position: StageVec3;
   readonly yaw: number;
@@ -262,6 +264,8 @@ export function resolveActionTargetInfo(params: {
       const yaw = Math.hypot(dx, dz) > 0.02 ? Math.atan2(dx, dz) : (prop?.spec.rotationY ?? null);
       return {
         contactPos: { ...anchor.contact },
+        ...(anchor.kind === 'seat' && prop?.spec.modelId === 'prop_sofa'
+          ? { cushionFrontZ: prop.spec.bounds3d.maxZ } : {}),
         approachPos: { ...anchor.approach },
         facingPos: { ...anchor.facing },
         hasSurface: true,
@@ -404,6 +408,17 @@ function applySeatedRootTransform(actor: ActorState, seated: SeatedPostureState)
   }
 }
 
+function restHandsOnLap(actor: ActorState, dims: ActorDimensions, ease: number): void {
+  const { rig, position } = actor;
+  const hipY = position.y + (rig.seatPivot?.position.y ?? 0) + dims.hipsY;
+  for (const side of ['right', 'left'] as const) {
+    const lapTarget = _vecC.set(side === 'right' ? -0.12 : 0.12, 0.1, 0.2)
+      .multiplyScalar(dims.scale).applyQuaternion(rig.root.quaternion)
+      .add(_vecA.set(position.x, hipY, position.z));
+    solveCharacterArmToWorldTarget(rig, side, lapTarget, ease);
+  }
+}
+
 function applySeatedRigPosture(
   actor: ActorState,
   seated: SeatedPostureState,
@@ -411,6 +426,7 @@ function applySeatedRigPosture(
   includeRestArm: boolean,
 ): void {
   const { rig } = actor;
+  if (rig.seatPivot) rig.seatPivot.position.y = seated.pivotY;
   if (rig.fallbackLimbs) {
     if (seated.seatKind === 'sit') {
       rig.fallbackLimbs.leftLegPivot.rotation.x = -Math.PI * 0.45;
@@ -425,17 +441,8 @@ function applySeatedRigPosture(
 
   rig.root.updateMatrixWorld(true);
   if (seated.seatKind === 'sit') {
-    bendRigLegs(rig, seated.legBones, extraRestQuats, 1.35);
-    if (includeRestArm) {
-      const forward = _vecA.set(0, 0, 1).applyQuaternion(rig.root.quaternion).normalize();
-      const right = _vecB.set(-1, 0, 0).applyQuaternion(rig.root.quaternion).normalize();
-      const dims = seated.actorDims;
-      const lapTarget = _vecC
-        .set(actor.position.x, actor.position.y + dims.hipsY + 0.12 * dims.scale, actor.position.z)
-        .addScaledVector(forward, 0.22 * dims.scale)
-        .addScaledVector(right, 0.12 * dims.scale);
-      solveCharacterArmToWorldTarget(rig, 'right', lapTarget, 0.65, undefined, false);
-    }
+    bendRigLegs(rig, seated.legBones, extraRestQuats, Math.PI / 2);
+    if (includeRestArm) restHandsOnLap(actor, seated.actorDims, 1);
   } else if (includeRestArm) {
     const right = _vecB.set(-1, 0, 0).applyQuaternion(rig.root.quaternion).normalize();
     const restTarget = _vecC
@@ -552,13 +559,25 @@ export function applyActionPoseFrame(input: ActionPoseFrameInput, progress: numb
   const bell = Math.sin(Math.PI * t);
   const ease = t * t * (3 - 2 * t);
 
+  let pivotY = 0;
   if (kind === 'sit') {
     const seat = targetInfo.contactPos;
-    const seatedHipsOffset = Math.max(0.26, actorDims.hipsY - 0.06 * actorDims.scale);
+    const floorY = builtScene?.getFloorY(seat.x, seat.z) ?? startActorPos.y;
+    // The living-room GLB cushion peaks 8 cm above the authored contact.
+    // Place the bent thigh on the surface and the shin outside its front.
+    const front = targetInfo.cushionFrontZ;
+    const surface = seat.y + (front === undefined ? 0 : 0.08);
+    const hipHeight = surface + 0.135 * actorDims.scale;
+    const rootY = Math.max(floorY, hipHeight - actorDims.hipsY);
+    // Low chairs need a small visual drop for tall rigs while the actor
+    // origin and its picking/navigation proxy remain above the floor.
+    pivotY = (hipHeight - actorDims.hipsY - rootY) * ease;
+    const seatZ = front === undefined ? seat.z :
+      Math.max(seat.z, front - 0.27 * actorDims.hipsY);
     actor.position = {
       x: lerp(startActorPos.x, seat.x, ease),
-      y: lerp(startActorPos.y, seat.y - seatedHipsOffset, ease),
-      z: lerp(startActorPos.z, seat.z, ease),
+      y: lerp(startActorPos.y, rootY, ease),
+      z: lerp(startActorPos.z, seatZ, ease),
     };
     const desiredYaw = targetInfo.preferredYaw ?? startActorYaw;
     actor.yaw = startActorYaw + shortestAngle(startActorYaw, desiredYaw) * ease;
@@ -638,9 +657,10 @@ export function applyActionPoseFrame(input: ActionPoseFrameInput, progress: numb
   if (mixerAction && boundClip && actor.rig.mixer) {
     mixerAction.time = clampValue(t * boundClip.durationSec, 0, boundClip.durationSec);
     actor.rig.mixer.update(0);
+    if (actor.rig.seatPivot) actor.rig.seatPivot.position.y = actorSeated?.pivotY ?? pivotY;
     if (actorSeated?.seatKind === 'sit' && kind !== 'sit' && kind !== 'bedtime' && kind !== 'stand') {
       actor.rig.root.updateMatrixWorld(true);
-      bendRigLegs(actor.rig, actorSeated.legBones, extraRestQuats, 1.35);
+      bendRigLegs(actor.rig, actorSeated.legBones, extraRestQuats, Math.PI / 2);
     }
     if (kind === 'handOff' && partner && partnerSeated) {
       resetCharacterToIdle(partner.rig);
@@ -664,6 +684,7 @@ export function applyActionPoseFrame(input: ActionPoseFrameInput, progress: numb
   if (rig.mixer) {
     rig.mixer.update(0);
   }
+  if (rig.seatPivot) rig.seatPivot.position.y = actorSeated?.pivotY ?? pivotY;
   if (rig.fallbackLimbs) {
     applyFallbackPose(input, t, bell, ease);
     return;
@@ -674,12 +695,8 @@ export function applyActionPoseFrame(input: ActionPoseFrameInput, progress: numb
   const right = _vecB.set(-1, 0, 0).applyQuaternion(rig.root.quaternion).normalize();
 
   if (kind === 'sit') {
-    bendRigLegs(rig, legBones, extraRestQuats, 1.35 * ease);
-    const lapTarget = _vecC
-      .set(actor.position.x, actor.position.y + actorDims.hipsY + 0.12 * actorDims.scale, actor.position.z)
-      .addScaledVector(forward, 0.22 * actorDims.scale)
-      .addScaledVector(right, 0.12 * actorDims.scale);
-    solveCharacterArmToWorldTarget(rig, 'right', lapTarget, 0.65 * ease, undefined, false);
+    bendRigLegs(rig, legBones, extraRestQuats, Math.PI / 2 * ease);
+    restHandsOnLap(actor, actorDims, ease);
     return;
   }
 

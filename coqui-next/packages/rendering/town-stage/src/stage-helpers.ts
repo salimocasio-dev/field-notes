@@ -254,6 +254,9 @@ function resolveActorModelSpec(
   view: TownStageSnapshot['actors'][number],
   descriptor: StageSceneDescriptor,
 ): ResolvedActorModelSpec {
+  if (view.id === 'coqui_mascota' || view.appearance?.bodyId === 'ani_coqui') {
+    return { bodyModelId: 'ani_coqui', hairModelId: null, hairColorId: null };
+  }
   if (view.kind === 'player' && view.appearance) {
     return {
       bodyModelId: resolveCharacterBodyModelId(view.appearance.bodyId),
@@ -293,7 +296,9 @@ function buildActorVisual(
   reg: DisposableRegistry,
   shadowsEnabled = false,
 ): { readonly rig: RiggedCharacter; readonly hitProxy: THREE.Mesh } {
-  const rig = bodyGltf
+  const frog = modelSpec.bodyModelId === 'ani_coqui';
+  const visitor = view.kind === 'npc' && (view.id === 'spouse_f' || view.id === 'spouse_m');
+  const rig = bodyGltf || frog || visitor
     ? buildRiggedCharacter(
         bodyGltf,
         hairGltf,
@@ -302,6 +307,7 @@ function buildActorVisual(
         reg,
         shadowsEnabled,
         view.appearance,
+        modelSpec.bodyModelId,
       )
     : buildFallbackCharacter(view.appearance, reg, shadowsEnabled);
 
@@ -309,7 +315,11 @@ function buildActorVisual(
   let proxyW = 0.56;
   let proxyH = 1.56;
   let proxyD = 0.56;
-  if (isPlayer) {
+  if (frog) {
+    proxyW = 0.46;
+    proxyH = 0.34;
+    proxyD = 0.64;
+  } else if (isPlayer) {
     rig.root.updateMatrixWorld(true);
     const bodyBox = new THREE.Box3();
     const meshBox = new THREE.Box3();
@@ -400,11 +410,14 @@ export function reconcileActorsState(
     }
 
     const hairColorKey = modelSpec.hairColorId ?? 'default';
+    const wardrobe = view.appearance;
+    const look = wardrobe ? [wardrobe.primaryColorId, wardrobe.accentColorId,
+      wardrobe.skinToneId, wardrobe.gearIds.join(',')].join(':') : '';
     const nextSignature = bodyGltf
-      ? `glb:${modelSpec.bodyModelId ?? ''}:${hairGltf ? (modelSpec.hairModelId ?? '') : 'nohair'}:${hairColorKey}:${view.appearance?.primaryColorId ?? ''}:${view.appearance?.accentColorId ?? ''}`
+      ? `glb:${modelSpec.bodyModelId ?? ''}:${hairGltf ? (modelSpec.hairModelId ?? '') : 'nohair'}:${hairColorKey}:${look}`
       : `fallback:${
           view.appearance
-            ? `${view.appearance.sex}:${view.appearance.bodyId}:${view.appearance.skinToneId}:${view.appearance.hairId}:${view.appearance.hairColorId}:${view.appearance.primaryColorId}:${view.appearance.accentColorId}`
+            ? `${view.appearance.sex}:${view.appearance.bodyId}:${view.appearance.hairId}:${view.appearance.hairColorId}:${look}`
             : `${modelSpec.bodyModelId ?? 'npc'}:${modelSpec.hairModelId ?? 'none'}:${hairColorKey}`
         }`;
 
@@ -613,7 +626,7 @@ export function collectSceneAssetIds(
     const bodyId = resolveCharacterBodyModelId(npc.bodyModelId);
     const hairId = resolveCharacterHairModelId(npc.hairModelId);
     if (bodyId) ids.add(bodyId);
-    if (hairId) ids.add(hairId);
+    if (bodyId !== 'ani_coqui' && hairId) ids.add(hairId);
   }
   for (const actor of snapshot.actors) {
     const spec = resolveActorModelSpec(actor, descriptor);
