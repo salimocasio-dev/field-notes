@@ -43,8 +43,9 @@ export function placeBubble(input: {
   readonly bubble: PlacementSize;
   readonly container: PlacementSize;
   readonly isRtl?: boolean;
+  readonly excludeBeside?: "beside-start" | "beside-end";
 }): BubblePlacement {
-  const { anchor, bubble, container } = input;
+  const { anchor, bubble, container, excludeBeside } = input;
   const isRtl = input.isRtl === true;
   const maxWidth = Math.max(0, Math.min(BUBBLE_MAX_WIDTH, container.width - 2 * BUBBLE_MIN_INSET));
   const width = Math.min(bubble.width, maxWidth);
@@ -143,12 +144,14 @@ export function placeBubble(input: {
     };
   };
 
+  const canStart = excludeBeside !== "beside-start" && spaceStart >= BUBBLE_SIDE_MIN_SPACE;
+  const canEnd = excludeBeside !== "beside-end" && spaceEnd >= BUBBLE_SIDE_MIN_SPACE;
   if (isRtl) {
-    if (spaceStart >= BUBBLE_SIDE_MIN_SPACE) return placeBesideStart();
-    if (spaceEnd >= BUBBLE_SIDE_MIN_SPACE) return placeBesideEnd();
+    if (canStart) return placeBesideStart();
+    if (canEnd) return placeBesideEnd();
   } else {
-    if (spaceEnd >= BUBBLE_SIDE_MIN_SPACE) return placeBesideEnd();
-    if (spaceStart >= BUBBLE_SIDE_MIN_SPACE) return placeBesideStart();
+    if (canEnd) return placeBesideEnd();
+    if (canStart) return placeBesideStart();
   }
 
   // Neither fits and there is no room at the sides: sit below, held inside the page.

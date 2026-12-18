@@ -67,6 +67,18 @@ export function ImportScreen({
 
   const [subScreen, setSubScreen] = useState<"main" | "paste" | "web">("main");
   const [webAddressError, setWebAddressError] = useState<string | null>(null);
+  const pasteTileRef = useRef<HTMLButtonElement | null>(null);
+  const webTileRef = useRef<HTMLButtonElement | null>(null);
+  const returnFocusTargetRef = useRef<"paste" | "web" | null>(null);
+
+  useEffect(() => {
+    if (subScreen !== "main") return;
+    const target = returnFocusTargetRef.current;
+    if (target === null) return;
+    returnFocusTargetRef.current = null;
+    if (target === "paste") pasteTileRef.current?.focus();
+    else webTileRef.current?.focus();
+  }, [subScreen]);
 
   const jobSeqRef = useRef(0);
   const nextJobId = useCallback((): string => {
@@ -236,6 +248,7 @@ export function ImportScreen({
   if (subScreen === "paste") {
     return (
       <PasteTextScreen
+        course={uiCourse}
         courseDir={courseDir}
         busy={jobs.length > 0}
         onSubmit={(title, body) => {
@@ -243,6 +256,7 @@ export function ImportScreen({
           void runPasted(title, body);
         }}
         onClose={() => {
+          returnFocusTargetRef.current = "paste";
           setSubScreen("main");
         }}
       />
@@ -268,6 +282,7 @@ export function ImportScreen({
         }}
         onClose={() => {
           setWebAddressError(null);
+          returnFocusTargetRef.current = "web";
           setSubScreen("main");
         }}
       />
@@ -348,6 +363,7 @@ export function ImportScreen({
         <footer className="library-import-foot">
           <div className="library-import-tiles">
             <SourceTile
+              buttonRef={pasteTileRef}
               icon="clipboard"
               label={LibraryWording.pasteTextTile}
               onPress={() => {
@@ -355,6 +371,7 @@ export function ImportScreen({
               }}
             />
             <SourceTile
+              buttonRef={webTileRef}
               icon="link"
               label={LibraryWording.webPageTile}
               onPress={() => {

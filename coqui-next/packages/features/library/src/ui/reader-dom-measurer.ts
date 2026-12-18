@@ -1,4 +1,4 @@
-import { typeClass } from "@coqui/ui";
+import { forScript, nocheFont, nocheType, type NocheTypeStyle, typeClass } from "@coqui/ui";
 import type { MeasureOptions, PageMeasurer } from "../reader-measured-pack.ts";
 import type { ReaderFont } from "../reader-model.ts";
 
@@ -77,22 +77,28 @@ export function domHasNoLayout(): boolean {
   return typeof ResizeObserver === "undefined";
 }
 
+function formatFontSpec(style: NocheTypeStyle): string | null {
+  if (style.family === nocheFont.system) return null;
+  return `${String(style.weight)} ${String(style.size)}px "${style.family}"`;
+}
+
 /** The font faces a reader page measures with for a given font setting and script. */
 export function readerFontSpecs(font: ReaderFont, script: string): readonly string[] {
-  if (script === "Arab") {
-    return ['500 21px "Noto Sans Arabic"', '700 21px "Noto Sans Arabic"'];
-  }
-  if (script === "Latn") {
-    switch (font) {
-      case "literata":
-        return ['400 19px "Literata"', '600 26px "Literata"'];
-      case "atkinson":
-        return ['400 19px "Atkinson Hyperlegible Next"'];
-      case "lexend":
-        return ['400 19px "Lexend"'];
+  const bodyBase =
+    font === "atkinson"
+      ? nocheType.bookBodyAtkinson
+      : font === "lexend"
+        ? nocheType.bookBodyLexend
+        : nocheType.bookBody;
+  const headingBase = nocheType.bookTitle;
+  const specs: string[] = [];
+  for (const style of [forScript(bodyBase, script), forScript(headingBase, script)]) {
+    const spec = formatFontSpec(style);
+    if (spec !== null && !specs.includes(spec)) {
+      specs.push(spec);
     }
   }
-  return [];
+  return specs;
 }
 
 /** Whether the browser has finished loading the font faces needed to measure the reader page. */
@@ -114,21 +120,29 @@ export function areReaderFontsReady(font: ReaderFont, script: string): boolean {
   }
 }
 
-/** Waits for the reader's font faces and `document.fonts.ready` to settle. */
-export async function waitForReaderFonts(font: ReaderFont, script: string): Promise<void> {
+/** Waits for the reader's font faces and `document.fonts.ready` to settle, returning whether they loaded. */
+export async function waitForReaderFonts(font: ReaderFont, script: string): Promise<boolean> {
   const fonts =
     typeof document !== "undefined" && "fonts" in document
       ? (document as { readonly fonts?: FontFaceSet | null }).fonts
       : null;
   if (fonts == null) {
-    return;
+    return true;
   }
   const specs = readerFontSpecs(font, script);
   const loads =
     typeof fonts.load === "function"
-      ? specs.map((spec) => fonts.load(spec).catch(() => []))
+      ? specs.map((spec) => {
+          try {
+            return fonts.load(spec);
+          } catch (err: unknown) {
+            return Promise.reject(err instanceof Error ? err : new Error(String(err)));
+          }
+        })
       : [];
-  await Promise.allSettled([fonts.ready, ...loads]);
+  const results = await Promise.allSettled([fonts.ready, ...loads]);
+  if (results.slice(1).some((result) => result.status === "rejected")) return false;
+  return areReaderFontsReady(font, script);
 }
 
 /** Whether the measurer gives real heights right now. A throw or a zero height means: not valid yet. */

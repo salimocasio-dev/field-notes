@@ -1,10 +1,18 @@
-import type { CSSProperties, ReactElement } from "react";
+import {
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactElement,
+  useEffect,
+  useRef,
+} from "react";
 import {
   NocheIcon,
   type NocheIconName,
   NocheSectionLabel,
   NocheSwitchRow,
   a11yLabel,
+  nocheDerivedType,
+  nocheType,
   typeClass,
 } from "@coqui/ui";
 import {
@@ -50,9 +58,53 @@ const SIZE_STEP_COUNT = 7;
 export interface ReaderSettingsSheetProps {
   readonly open: boolean;
   readonly settings: ReaderSettings;
+  readonly isRtl?: boolean;
   readonly canListen?: boolean;
   readonly onChange: (next: ReaderSettings) => void;
   readonly onClose: () => void;
+}
+
+function handleRadioGroupKeyDown<T>(
+  event: ReactKeyboardEvent<HTMLDivElement>,
+  options: readonly { readonly value: T }[],
+  selectedIndex: number,
+  isRtl: boolean,
+  refs: readonly (HTMLButtonElement | null)[],
+  onSelect: (value: T) => void,
+): void {
+  const count = options.length;
+  if (count === 0) return;
+  const focusedIndex = refs.findIndex((el) => el === event.target);
+  const currentIndex = focusedIndex >= 0 ? focusedIndex : selectedIndex;
+  let nextIndex: number;
+  switch (event.key) {
+    case "ArrowRight":
+      nextIndex = (currentIndex + (isRtl ? -1 : 1) + count) % count;
+      break;
+    case "ArrowLeft":
+      nextIndex = (currentIndex + (isRtl ? 1 : -1) + count) % count;
+      break;
+    case "ArrowDown":
+      nextIndex = (currentIndex + 1) % count;
+      break;
+    case "ArrowUp":
+      nextIndex = (currentIndex - 1 + count) % count;
+      break;
+    case "Home":
+      nextIndex = 0;
+      break;
+    case "End":
+      nextIndex = count - 1;
+      break;
+    default:
+      return;
+  }
+  const nextOption = options[nextIndex];
+  if (nextOption === undefined) return;
+  event.preventDefault();
+  event.stopPropagation();
+  onSelect(nextOption.value);
+  refs[nextIndex]?.focus();
 }
 
 /**
@@ -62,9 +114,24 @@ export interface ReaderSettingsSheetProps {
 export function ReaderSettingsSheet({
   open,
   settings,
+  isRtl = false,
   onChange,
   onClose,
 }: ReaderSettingsSheetProps): ReactElement | null {
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
+  const wasOpenRef = useRef(false);
+  const fontRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const spacingRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const pageRefs = useRef<(HTMLButtonElement | null)[]>([]);
+
+  useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (open && !wasOpen) {
+      surfaceRef.current?.focus();
+    }
+  }, [open]);
+
   if (!open) return null;
 
   const stepText = `Step ${String(settings.step)} of ${String(SIZE_STEP_COUNT)}`;
@@ -82,6 +149,12 @@ export function ReaderSettingsSheet({
     0,
     READER_THEME_OPTIONS.findIndex((option) => option.value === settings.page),
   );
+  const overlayStyle = {
+    "--library-settings-size-sm": `${String(nocheDerivedType.switchLabel.size)}px`,
+    "--library-settings-size-lg": `${String(nocheType.pageTitle.size)}px`,
+    "--library-settings-font-preview": `${String(nocheType.bookTitle.size)}px`,
+    "--library-settings-page-a": `${String(nocheType.bodyLarge.size)}px`,
+  } as CSSProperties;
 
   return (
     <div
@@ -89,6 +162,7 @@ export function ReaderSettingsSheet({
       data-testid="reader-settings-sheet"
       role="region"
       aria-label={ReaderTexts.textSize}
+      style={overlayStyle}
     >
       <button
         type="button"
@@ -97,7 +171,7 @@ export function ReaderSettingsSheet({
         aria-label={a11yLabel("closeTextAndPage")}
         onClick={onClose}
       />
-      <div className="library-settings-surface">
+      <div ref={surfaceRef} tabIndex={-1} className="library-settings-surface">
         <span className="library-settings-handle" aria-hidden="true" />
         <div className="library-settings-body">
           <NocheSectionLabel
@@ -151,15 +225,31 @@ export function ReaderSettingsSheet({
               aria-label={a11yLabel("font")}
               data-testid="reader-font-group"
               style={{ "--library-font-index": fontIndex } as CSSProperties}
+              onKeyDown={(event) => {
+                handleRadioGroupKeyDown(
+                  event,
+                  READER_FONT_OPTIONS,
+                  fontIndex,
+                  isRtl,
+                  fontRefs.current,
+                  (font) => {
+                    onChange(settings.withFont(font));
+                  },
+                );
+              }}
             >
               <span className="library-settings-font-indicator" aria-hidden="true" />
-              {READER_FONT_OPTIONS.map((option) => {
+              {READER_FONT_OPTIONS.map((option, index) => {
                 const selected = settings.font === option.value;
                 return (
                   <button
                     key={option.value}
+                    ref={(el) => {
+                      fontRefs.current[index] = el;
+                    }}
                     type="button"
                     role="radio"
+                    tabIndex={selected ? 0 : -1}
                     aria-checked={selected}
                     aria-label={option.label}
                     className="noche-pressable library-settings-font-tile"
@@ -178,7 +268,7 @@ export function ReaderSettingsSheet({
                 );
               })}
             </div>
-            <p className={`library-settings-font-help ${typeClass("bodySmall")}`}>
+            <p className={`library-settings-font-help ${typeClass("switchSubtitle")}`}>
               {ReaderTexts.fontHelpLine}
             </p>
           </div>
@@ -192,15 +282,31 @@ export function ReaderSettingsSheet({
                 aria-label={a11yLabel("lineSpacing")}
                 data-testid="reader-line-spacing-control"
                 style={{ "--library-spacing-index": spacingIndex } as CSSProperties}
+                onKeyDown={(event) => {
+                  handleRadioGroupKeyDown(
+                    event,
+                    READER_SPACING_OPTIONS,
+                    spacingIndex,
+                    isRtl,
+                    spacingRefs.current,
+                    (spacing) => {
+                      onChange(settings.copyWith({ spacing }));
+                    },
+                  );
+                }}
               >
                 <span className="library-settings-spacing-thumb" aria-hidden="true" />
-                {READER_SPACING_OPTIONS.map((option) => {
+                {READER_SPACING_OPTIONS.map((option, index) => {
                   const selected = settings.spacing === option.value;
                   return (
                     <button
                       key={option.value}
+                      ref={(el) => {
+                        spacingRefs.current[index] = el;
+                      }}
                       type="button"
                       role="radio"
+                      tabIndex={selected ? 0 : -1}
                       aria-checked={selected}
                       aria-label={option.label}
                       className="noche-pressable library-settings-spacing-btn"
@@ -224,15 +330,31 @@ export function ReaderSettingsSheet({
                 aria-label={a11yLabel("pageColour")}
                 data-testid="reader-page-color-control"
                 style={{ "--library-page-index": pageIndex } as CSSProperties}
+                onKeyDown={(event) => {
+                  handleRadioGroupKeyDown(
+                    event,
+                    READER_THEME_OPTIONS,
+                    pageIndex,
+                    isRtl,
+                    pageRefs.current,
+                    (page) => {
+                      onChange(settings.copyWith({ page }));
+                    },
+                  );
+                }}
               >
                 <span className="library-settings-page-ring" aria-hidden="true" />
-                {READER_THEME_OPTIONS.map((option) => {
+                {READER_THEME_OPTIONS.map((option, index) => {
                   const selected = settings.page === option.value;
                   return (
                     <button
                       key={option.value}
+                      ref={(el) => {
+                        pageRefs.current[index] = el;
+                      }}
                       type="button"
                       role="radio"
+                      tabIndex={selected ? 0 : -1}
                       aria-checked={selected}
                       aria-label={option.label}
                       className={`noche-pressable library-settings-page-swatch library-settings-page-swatch--${option.value}`}

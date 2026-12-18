@@ -265,6 +265,8 @@
   box-sizing: border-box;
   height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   overflow: hidden;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
   background-color: var(--noche-ground);
 }
 
@@ -274,7 +276,7 @@
   align-items: center;
   gap: 4px;
   height: 64px;
-  padding-inline: max(4px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  margin-inline-start: -12px;
 }
 
 .library-entry-body {
@@ -282,12 +284,12 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  padding: 8px max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px));
+  padding-block: 8px 12px;
 }
 
 .library-entry-foot {
   flex: none;
-  padding: 0 max(16px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  padding-block: 0 calc(24px + env(safe-area-inset-bottom, 0px));
 }
 
 .library-entry-paste {

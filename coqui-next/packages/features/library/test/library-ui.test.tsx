@@ -31,6 +31,7 @@ import {
   createFakeHost,
 } from "@coqui/testing";
 import { CoquiProvider, type CoquiServices } from "@coqui/wiring";
+import { nocheType } from "@coqui/ui";
 import {
   ImportScreen,
   type LibraryExtraServices,
@@ -45,6 +46,7 @@ import {
   createInProcessIsolatedDocumentParser,
 } from "../src/index.ts";
 import type * as DomMeasurerModule from "../src/ui/reader-dom-measurer.ts";
+import { readerFontSpecs } from "../src/ui/reader-dom-measurer.ts";
 import { ReaderParagraph } from "../src/reading.ts";
 import { createPrefixedKeyValueStore } from "../src/services.ts";
 import { STORY_PLOTS, readingWords, LibraryWording } from "../src/index.ts";
@@ -1817,6 +1819,75 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
       }
     });
 
+    it("does not credit words when fonts.load() rejects even if fonts.ready resolves, then credits page 1 on loadingdone recovery", async () => {
+      expect(readerFontSpecs("atkinson", "Latn")).toEqual([
+        `${String(nocheType.bookBodyAtkinson.weight)} ${String(nocheType.bookBodyAtkinson.size)}px "${nocheType.bookBodyAtkinson.family}"`,
+        `${String(nocheType.bookTitle.weight)} ${String(nocheType.bookTitle.size)}px "${nocheType.bookTitle.family}"`,
+      ]);
+      expect(readerFontSpecs("lexend", "Latn")).toEqual([
+        `${String(nocheType.bookBodyLexend.weight)} ${String(nocheType.bookBodyLexend.size)}px "${nocheType.bookBodyLexend.family}"`,
+        `${String(nocheType.bookTitle.weight)} ${String(nocheType.bookTitle.size)}px "${nocheType.bookTitle.family}"`,
+      ]);
+
+      startLab();
+      const savedFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+      try {
+        lab.width = 393;
+        lab.height = 300;
+        const listeners = new Set<() => void>();
+        let fontLoaded = false;
+        Object.defineProperty(document, "fonts", {
+          configurable: true,
+          value: {
+            status: "loaded" as FontFaceSetLoadStatus,
+            ready: Promise.resolve(),
+            check: () => fontLoaded,
+            load: () => Promise.reject(new Error("network font failure")),
+            addEventListener: (_type: string, cb: () => void) => {
+              listeners.add(cb);
+            },
+            removeEventListener: (_type: string, cb: () => void) => {
+              listeners.delete(cb);
+            },
+          },
+        });
+
+        const h = makeHarness({ cefr: "A2" });
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const body = `${"camino ".repeat(80)}estrella luna luna luna`.trim();
+        const saved = await store.add({ now: 1, title: "Fuentes Fallan", body, generated: false });
+        const doc = ReaderDocument.fromPersonal(saved);
+        openLab(h, store, doc);
+
+        await act(async () => {
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+
+        // Rejected fonts.load() with fonts.ready resolved and check() false: ZERO words credited and nothing saved.
+        expect(store.place(doc.id).words.size).toBe(0);
+        expect(store.place(doc.id).chapterIndex ?? null).toBeNull();
+
+        // Recovery via loadingdone when check() becomes true credits ONLY page 1's words.
+        await act(async () => {
+          fontLoaded = true;
+          for (const cb of listeners) cb();
+          await Promise.resolve();
+        });
+
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThanOrEqual(2);
+          expect(store.place(doc.id).words.has("camino")).toBe(true);
+        });
+        expect(store.place(doc.id).words.has("estrella")).toBe(false);
+        expect(store.place(doc.id).words.has("luna")).toBe(false);
+      } finally {
+        if (savedFonts) Object.defineProperty(document, "fonts", savedFonts);
+        else Reflect.deleteProperty(document, "fonts");
+        stopLab();
+      }
+    });
+
     it("keeps footer spacer height on Fin, hides playback buttons, and saves the last page on Previous from Fin", async () => {
       startLab();
       try {
@@ -2163,6 +2234,194 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
     expect(screen.queryByTestId("reader-settings-sheet")).toBeNull();
   });
 
+  it("moves focus into settings on open, navigates all 3 radiogroups via arrows, and suppresses reader page arrows while a sheet is open", async () => {
+    const h = makeHarness();
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    const saved = await store.add({ now: 100, title: "Una Página", body: "Hola casa.", generated: false });
+    const doc = ReaderDocument.fromPersonal(saved);
+
+    render(
+      <CoquiProvider services={h.services}>
+        <TextReader document={doc} store={store} onClose={vi.fn()} />
+      </CoquiProvider>,
+    );
+
+    const aaBtn = screen.getByTestId("reader-aa-button");
+    fireEvent.click(aaBtn);
+    const surface = document.querySelector(".library-settings-surface");
+    expect(surface).not.toBeNull();
+    expect(document.activeElement).toBe(surface);
+
+    // ArrowRight on Font radiogroup moves selection and focus from Literata to Atkinson without triggering Fin.
+    const literata = screen.getByRole("radio", { name: "Literata" });
+    const atkinson = screen.getByRole("radio", { name: "Atkinson" });
+    const lexend = screen.getByRole("radio", { name: "Lexend" });
+    expect(literata).toHaveAttribute("tabindex", "0");
+    expect(atkinson).toHaveAttribute("tabindex", "-1");
+    literata.focus();
+    fireEvent.keyDown(literata, { key: "ArrowRight" });
+    expect(atkinson).toHaveAttribute("aria-checked", "true");
+    expect(atkinson).toHaveAttribute("tabindex", "0");
+    expect(literata).toHaveAttribute("tabindex", "-1");
+    expect(document.activeElement).toBe(atkinson);
+    expect(screen.queryByTestId("reader-fin-screen")).toBeNull();
+    expect(store.place(doc.id).finished).toBe(false);
+
+    // End / Home / ArrowLeft wrapping on Font radiogroup.
+    fireEvent.keyDown(atkinson, { key: "End" });
+    expect(lexend).toHaveAttribute("aria-checked", "true");
+    expect(document.activeElement).toBe(lexend);
+    fireEvent.keyDown(lexend, { key: "Home" });
+    expect(literata).toHaveAttribute("aria-checked", "true");
+    expect(document.activeElement).toBe(literata);
+    fireEvent.keyDown(literata, { key: "ArrowLeft" });
+    expect(lexend).toHaveAttribute("aria-checked", "true");
+    expect(document.activeElement).toBe(lexend);
+
+    // Arrow navigation on Line spacing radiogroup.
+    const tight = screen.getByRole("radio", { name: "Tight" });
+    const normal = screen.getByRole("radio", { name: "Normal" });
+    const loose = screen.getByRole("radio", { name: "Loose" });
+    normal.focus();
+    fireEvent.keyDown(normal, { key: "ArrowRight" });
+    expect(loose).toHaveAttribute("aria-checked", "true");
+    expect(document.activeElement).toBe(loose);
+    fireEvent.keyDown(loose, { key: "ArrowLeft" });
+    expect(normal).toHaveAttribute("aria-checked", "true");
+    expect(document.activeElement).toBe(normal);
+    fireEvent.keyDown(normal, { key: "ArrowUp" });
+    expect(tight).toHaveAttribute("aria-checked", "true");
+    expect(document.activeElement).toBe(tight);
+
+    // Arrow navigation on Page colour radiogroup.
+    const night = screen.getByRole("radio", { name: "Night" });
+    const sepia = screen.getByRole("radio", { name: "Sepia" });
+    const day = screen.getByRole("radio", { name: "Day" });
+    night.focus();
+    fireEvent.keyDown(night, { key: "ArrowDown" });
+    expect(sepia).toHaveAttribute("aria-checked", "true");
+    expect(document.activeElement).toBe(sepia);
+    fireEvent.keyDown(sepia, { key: "ArrowRight" });
+    expect(day).toHaveAttribute("aria-checked", "true");
+    expect(document.activeElement).toBe(day);
+
+    // ArrowRight on window while settingsOpen or chaptersOpen must not trigger Fin.
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(screen.queryByTestId("reader-fin-screen")).toBeNull();
+    expect(store.place(doc.id).finished).toBe(false);
+
+    fireEvent.click(screen.getByTestId("reader-settings-closer"));
+    fireEvent.click(screen.getByTestId("reader-chapters-button"));
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(screen.queryByTestId("reader-fin-screen")).toBeNull();
+    expect(store.place(doc.id).finished).toBe(false);
+  });
+
+  it("toggles lightUpSentence off and on live mid-clip without waiting for the next clip", async () => {
+    const courseBook: Book = {
+      id: "live-lit-book",
+      title: "Iluminar",
+      readable: true,
+      pages: [{ clips: ["c1", "c2"] }],
+    } as unknown as Book;
+    const clips = [
+      { id: "c1", who: "n", text: "Uno casa.", habla: null, startMs: 0, endMs: 1_000, url: "" },
+      { id: "c2", who: "n", text: "Dos sol.", habla: null, startMs: 0, endMs: 1_000, url: "" },
+    ];
+    const h = makeHarness({ books: [courseBook], clips, pairs: [] });
+    const doc = ReaderDocument.fromCourseBook(
+      courseBook,
+      { clips: { c1: { text: "Uno casa." }, c2: { text: "Dos sol." } } },
+      h.services.courseCatalog,
+    );
+    const store = new ReadingStore(h.kv, h.bookFiles);
+
+    render(
+      <CoquiProvider services={h.services}>
+        <TextReader document={doc} store={store} onClose={vi.fn()} />
+      </CoquiProvider>,
+    );
+
+    h.clipPlayer.outcomes.push("pending", true);
+    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await waitFor(() => {
+      expect(document.querySelectorAll(".library-word--lit").length).toBeGreaterThan(0);
+    });
+
+    fireEvent.click(screen.getByTestId("reader-aa-button"));
+    const lightSwitch = screen.getByRole("switch", { name: ReaderTexts.lightUpSentence });
+    fireEvent.click(lightSwitch);
+    expect(document.querySelectorAll(".library-word--lit")).toHaveLength(0);
+
+    fireEvent.click(lightSwitch);
+    expect(document.querySelectorAll(".library-word--lit").length).toBeGreaterThan(0);
+  });
+
+  it("switches ReaderWordBubble to wider beside-end in RTL when narrowed beside-start clips vertically", () => {
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains("library-bubble")) {
+          const maxWidth = Number.parseFloat(this.style.maxWidth || "320");
+          const height = maxWidth <= 136 ? 236 : 120;
+          const width = Math.min(200, maxWidth);
+          return {
+            left: 0,
+            top: 0,
+            right: width,
+            bottom: height,
+            width,
+            height,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          };
+        }
+        return {
+          left: 0,
+          top: 0,
+          right: 0,
+          bottom: 0,
+          width: 0,
+          height: 0,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        };
+      });
+    try {
+      render(
+        <ReaderWordBubble
+          word="مرحبا"
+          meaning="hello"
+          course={{ lang: "ar", script: "Arab" }}
+          isRtl
+          hasAudio={false}
+          canKeep={false}
+          needsMeaning={false}
+          keepState={null}
+          anchor={{ left: 295, top: 95, width: 45, height: 24 }}
+          container={{ width: 500, height: 216 }}
+          onPlayWord={vi.fn()}
+          onKeepWord={vi.fn()}
+        />,
+      );
+      const bubble = screen.getByTestId("reader-word-bubble");
+      expect(bubble).toHaveAttribute("data-side", "beside-end");
+      expect(bubble.style.maxWidth).toBe("271px");
+      expect(Number.parseFloat(bubble.style.top) + 120).toBeLessThanOrEqual(216);
+      expect(bubble.style.getPropertyValue("--library-bubble-max-height")).toBe("200px");
+      const pointer = bubble.querySelector(".library-bubble-pointer");
+      const content = bubble.querySelector(".library-bubble-content");
+      expect(pointer).not.toBeNull();
+      expect(content).not.toBeNull();
+      expect(pointer?.parentElement).toBe(bubble);
+      expect(content?.contains(pointer)).toBe(false);
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
   it("matches Flutter ReaderFinPage with Fin title, book title, no subtitle, Library primary button, and Read again", async () => {
     const h = makeHarness();
     const store = new ReadingStore(h.kv, h.bookFiles);
@@ -2346,12 +2605,21 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
     expect(document.querySelector("dialog")).toBeNull();
     expect(screen.getByTestId("paste-text-screen")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Paste text" })).toBeInTheDocument();
+    const pasteTitleInput = screen.getByLabelText("Title (optional)");
+    const pasteBodyArea = screen.getByPlaceholderText("Paste or type text here");
+    expect(pasteTitleInput).toHaveAttribute("lang", "es");
+    expect(pasteTitleInput).toHaveAttribute("data-script", "Latn");
+    expect(pasteTitleInput).toHaveAttribute("translate", "no");
+    expect(pasteBodyArea).toHaveAttribute("lang", "es");
+    expect(pasteBodyArea).toHaveAttribute("data-script", "Latn");
+    expect(pasteBodyArea).toHaveAttribute("translate", "no");
     const addPaste = screen.getByRole<HTMLButtonElement>("button", { name: "Add" });
     expect(addPaste.disabled).toBe(true);
 
-    // Close returns to ImportScreen; reopen via Paste text and submit.
+    // Close returns to ImportScreen and restores focus to the Paste text tile; reopen via Paste text and submit.
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.getByTestId("import-screen")).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Paste text" }));
     fireEvent.click(screen.getByRole("button", { name: "Paste text" }));
     fireEvent.change(screen.getByPlaceholderText("Paste or type text here"), {
       target: { value: "Texto pegado completo." },
@@ -2383,11 +2651,12 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
       expect(screen.getByTestId("import-screen")).toBeInTheDocument();
     });
 
-    // Escape closes full-screen entry screens cleanly.
+    // Escape closes full-screen entry screens cleanly and restores focus to the Web page tile.
     fireEvent.click(screen.getByRole("button", { name: "Web page" }));
     expect(screen.getByTestId("web-page-screen")).toBeInTheDocument();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.getByTestId("import-screen")).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Web page" }));
     expect(store).toBeDefined();
   });
 });

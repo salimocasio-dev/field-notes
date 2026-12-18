@@ -68,6 +68,26 @@ describe("reader-bubble-placement (LTR & RTL logical coordinates)", () => {
     });
     expect(narrow.maxWidth).toBe(240 - 2 * BUBBLE_MIN_INSET);
   });
+
+  it("supports excludeBeside to pick the alternate beside side when preferred side clips", () => {
+    const container = { width: 500, height: 216 };
+    const anchor = { left: 295, top: 95, width: 45, height: 24 };
+    const bubble = { width: 200, height: 120 };
+
+    const preferred = placeBubble({ anchor, bubble, container, isRtl: true });
+    expect(preferred.side).toBe("beside-start");
+    expect(preferred.maxWidth).toBe(136);
+
+    const alternate = placeBubble({
+      anchor,
+      bubble,
+      container,
+      isRtl: true,
+      excludeBeside: "beside-start",
+    });
+    expect(alternate.side).toBe("beside-end");
+    expect(alternate.maxWidth).toBe(271);
+  });
 });
 
 describe("reader font readiness & layoutIsValid", () => {
@@ -99,14 +119,18 @@ describe("reader font readiness & layoutIsValid", () => {
     ]);
     expect(readerFontSpecs("atkinson", "Latn")).toEqual([
       '400 19px "Atkinson Hyperlegible Next"',
+      '600 26px "Literata"',
     ]);
-    expect(readerFontSpecs("lexend", "Latn")).toEqual(['400 19px "Lexend"']);
+    expect(readerFontSpecs("lexend", "Latn")).toEqual([
+      '400 19px "Lexend"',
+      '600 26px "Literata"',
+    ]);
     expect(readerFontSpecs("literata", "Arab")).toEqual([
       '500 21px "Noto Sans Arabic"',
-      '700 21px "Noto Sans Arabic"',
+      '700 28px "Noto Sans Arabic"',
     ]);
 
     expect(areReaderFontsReady("literata", "Latn")).toBe(true);
-    await expect(waitForReaderFonts("literata", "Latn")).resolves.toBeUndefined();
+    await expect(waitForReaderFonts("literata", "Latn")).resolves.toBe(true);
   });
 });

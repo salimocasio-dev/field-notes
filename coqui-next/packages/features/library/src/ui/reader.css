@@ -392,24 +392,36 @@
 .library-bubble {
   position: absolute;
   z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
   box-sizing: border-box;
   width: max-content;
-  padding: 10px 14px 10px 12px;
   border-radius: var(--noche-size-tile);
   background-color: var(--library-reader-bubble-fill);
   color: var(--library-reader-bubble-text);
   box-shadow: 0 6px 18px color-mix(in srgb, var(--noche-ground) calc(var(--library-reader-shadow) * 100%), transparent);
 }
 
+.library-bubble-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: var(--library-bubble-max-height, none);
+  padding: 10px 14px 10px 12px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.library-bubble-content::-webkit-scrollbar {
+  display: none;
+}
+
 .library-bubble[data-placed="false"] {
   visibility: hidden;
 }
 
-.library-bubble[data-silent="true"] {
+.library-bubble[data-silent="true"] .library-bubble-content {
   padding-inline-start: 14px;
 }
 
@@ -564,12 +576,6 @@
 
 /* No-scrim Text and page settings sheet (`reader_settings_sheet.dart`). */
 .library-settings-overlay {
-  --library-settings-size-sm: 15px;
-  --library-settings-size-lg: 24px;
-  --library-settings-font-preview: 26px;
-  --library-settings-help-size: 12px;
-  --library-settings-page-a: 16px;
-
   position: fixed;
   inset: 0;
   z-index: 20;
@@ -752,8 +758,6 @@
 
 .library-settings-font-help {
   margin: 8px 0 0;
-  font-size: var(--library-settings-help-size);
-  line-height: 16px;
   color: var(--noche-label);
 }
 

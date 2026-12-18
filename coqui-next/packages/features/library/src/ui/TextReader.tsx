@@ -219,18 +219,17 @@ export function TextReader({
     const readyNow = areReaderFontsReady(settings.font, langObj.script);
     setFontsReady(readyNow);
     if (!readyNow) {
-      void waitForReaderFonts(settings.font, langObj.script).then(() => {
+      void waitForReaderFonts(settings.font, langObj.script).then((loaded) => {
         if (!active) return;
-        setFontsReady(true);
-        setFontsTick((tick) => tick + 1);
+        setFontsReady(loaded);
+        if (loaded) setFontsTick((tick) => tick + 1);
       });
     }
     const bump = (): void => {
       if (!active) return;
-      if (areReaderFontsReady(settings.font, langObj.script)) {
-        setFontsReady(true);
-      }
-      setFontsTick((tick) => tick + 1);
+      const ready = areReaderFontsReady(settings.font, langObj.script);
+      setFontsReady(ready);
+      if (ready) setFontsTick((tick) => tick + 1);
     };
     void fonts.ready.then(bump);
     fonts.addEventListener("loadingdone", bump);
@@ -239,6 +238,29 @@ export function TextReader({
       fonts.removeEventListener("loadingdone", bump);
     };
   }, [langObj.script, layoutless, settings.font]);
+
+  const prevStageForFontsRef = useRef<{ readonly width: number; readonly height: number } | null>(null);
+  useEffect(() => {
+    const prev = prevStageForFontsRef.current;
+    prevStageForFontsRef.current = stageSize;
+    if (prev === null) return;
+    if (prev.width === stageSize.width && prev.height === stageSize.height) return;
+    if (layoutless || fontsReady) return;
+    let active = true;
+    if (areReaderFontsReady(settings.font, langObj.script)) {
+      setFontsReady(true);
+      setFontsTick((tick) => tick + 1);
+      return;
+    }
+    void waitForReaderFonts(settings.font, langObj.script).then((loaded) => {
+      if (!active) return;
+      setFontsReady(loaded);
+      if (loaded) setFontsTick((tick) => tick + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, [fontsReady, langObj.script, layoutless, settings.font, stageSize]);
   const measured = stageHasSize;
   const contentWidth = measured
     ? Math.max(40, stageSize.width - 2 * READER_SIDE_PADDING)
@@ -741,6 +763,7 @@ export function TextReader({
           return;
         }
       }
+      if (settingsOpen || chaptersOpen) return;
       const target = event.target;
       if (
         target instanceof HTMLInputElement ||
@@ -873,7 +896,7 @@ export function TextReader({
         }
 
         lastSentenceIdRef.current = item.sentence.id;
-        setActiveSentence(settingsRef.current.lightUpSentence ? item.sentence.text : null);
+        setActiveSentence(item.sentence.text);
         const missing = await clipPlayer.preload([clipId]).catch(() => [] as readonly string[]);
         if (!isStillListening()) break;
         if (missing.includes(clipId)) continue;
@@ -974,14 +997,12 @@ export function TextReader({
           settingsOpen={settingsOpen}
           onClose={handleClose}
           onOpenSettings={() => {
-            setSettingsOpen((prev) => {
-              const next = !prev;
-              if (next) {
-                tappedWordElementRef.current = null;
-                setTappedWord(null);
-              }
-              return next;
-            });
+            const next = !settingsOpen;
+            if (next) {
+              tappedWordElementRef.current = null;
+              setTappedWord(null);
+            }
+            setSettingsOpen(next);
           }}
           onOpenChapters={() => {
             tappedWordElementRef.current = null;
@@ -1036,7 +1057,7 @@ export function TextReader({
                   course={uiCourse}
                   earIndex={earIndex}
                   fontClass={fontClass}
-                  litSentence={activeSentence}
+                  litSentence={settings.lightUpSentence ? activeSentence : null}
                   selected={selectedSite}
                   onTapWord={handleTapWord}
                 />
@@ -1104,6 +1125,7 @@ export function TextReader({
         <ReaderSettingsSheet
           open={settingsOpen}
           settings={settings}
+          isRtl={isRtl}
           canListen={canListen}
           onChange={(next) => {
             setSettings(next);

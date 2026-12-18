@@ -1,5 +1,12 @@
 import { type ReactElement, type ReactNode, useEffect, useState } from "react";
-import { NocheIcon, NocheNextButton, NocheScreen, typeClass } from "@coqui/ui";
+import {
+  type CourseLanguage,
+  NocheIcon,
+  NocheNextButton,
+  NocheScreen,
+  courseAttributes,
+  typeClass,
+} from "@coqui/ui";
 import { LibraryWording } from "../wording.ts";
 import "./library.css";
 import "./import.css";
@@ -64,11 +71,13 @@ export function EntryScreen({
 
 /** Full-screen input opened from the "Paste text" tile (`import_screen.dart:949-1045`). */
 export function PasteTextScreen({
+  course,
   courseDir,
   busy,
   onSubmit,
   onClose,
 }: {
+  readonly course: CourseLanguage;
   readonly courseDir: "ltr" | "rtl";
   readonly busy: boolean;
   readonly onSubmit: (title: string, rawText: string) => void;
@@ -77,6 +86,7 @@ export function PasteTextScreen({
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const canSubmit = !busy && body.trim().length > 0;
+  const inputCourseAttrs = courseAttributes(course);
 
   const handleSubmit = (): void => {
     if (!canSubmit) return;
@@ -99,7 +109,9 @@ export function PasteTextScreen({
           </span>
           <input
             type="text"
+            {...inputCourseAttrs}
             dir={courseDir}
+            translate="no"
             className={`library-entry-input ${typeClass("body")}`}
             value={title}
             onChange={(event) => {
@@ -111,7 +123,9 @@ export function PasteTextScreen({
         <label className="library-entry-field library-entry-field--grow">
           <span className="noche-visually-hidden">{LibraryWording.pasteBodyHint}</span>
           <textarea
+            {...inputCourseAttrs}
             dir={courseDir}
+            translate="no"
             className={`library-entry-textarea ${typeClass("body")}`}
             value={body}
             placeholder={LibraryWording.pasteBodyHint}
