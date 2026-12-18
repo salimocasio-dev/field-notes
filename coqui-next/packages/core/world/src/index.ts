@@ -32,7 +32,7 @@ export {
 } from './family-house-steps';
 export { FAMILY_HOUSE_GRAPH, type FamilyHouseGraph, type FamilyHouseStepSpec, type HouseChoice } from './family-house-table';
 export {
-  familyHouseBeat, initialFamilyHouseState, reduceFamilyHouse, finishFamilyHouseSleep,
+  activeFamilyHouseDoorTarget, familyHouseBeat, initialFamilyHouseState, reduceFamilyHouse, finishFamilyHouseSleep,
   type FamilyHouseContent, type FamilyHouseContext, type FamilyHouseEntropy, type FamilyHouseInput,
   type FamilyHousePlayback, type FamilyHouseState, type FamilyHouseTransition,
 } from './family-house';

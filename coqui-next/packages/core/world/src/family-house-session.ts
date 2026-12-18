@@ -1,7 +1,7 @@
 import { slotForStep, type TownEvent } from '@coqui/contracts';
 import { copyFlag, strings } from './data';
 import {
-  familyHouseBeat, familyHouseCanSpeak, finishFamilyHouseSleep, isFamilyHouseRoom, nextFamilyHouseDoor,
+  activeFamilyHouseDoorTarget, familyHouseBeat, familyHouseCanSpeak, finishFamilyHouseSleep, isFamilyHouseRoom, nextFamilyHouseDoor,
   reduceFamilyHouse, type FamilyHouseContent, type FamilyHouseContext, type FamilyHouseInput, type FamilyHousePlayback,
   type FamilyHouseState, type FamilyHouseTransition,
 } from './family-house';
@@ -92,7 +92,7 @@ export class FamilyHouseSession {
       missingBeat: beat !== undefined && playback === null ? beat : null,
       choices: choice ? ['yes', 'no'] : [], canSpeak: familyHouseCanSpeak(context, state),
       heldItemId, heldPropId, heldLiquidId, heldCanDrink, provenNeeds: [...state.provenNeeds],
-      completedQuests: [...state.completedQuests], doorTarget: nextFamilyHouseDoor(context, room, node.room)?.id ?? null,
+      completedQuests: [...state.completedQuests], doorTarget: activeFamilyHouseDoorTarget(context, state),
       waitsForTimeout: beat === undefined && (state.phase === 'settle' || node.help !== undefined ||
         (state.phase === 'turn' && (node.turn?.kind === 'plain' || node.turn?.kind === 'tutorial' || familyHouseCanSpeak(context, state)))),
       needsSleep: state.phase === 'sleep' && beat === undefined,
@@ -133,10 +133,10 @@ export class FamilyHouseSession {
     if (state === null || cue !== this.#cue) return false;
     const patioDoor = state.step === 'q12GoPatio' && input.kind === 'door'
       ? nextFamilyHouseDoor(context, state.room, FAMILY_HOUSE_GRAPH.q12GoPatio.room) : null;
-    const draws = input.kind === 'door' && patioDoor?.id === input.id &&
+    const draws = state.phase === 'task' && input.kind === 'door' && patioDoor?.id === input.id &&
       patioDoor.targetRoomId === FAMILY_HOUSE_GRAPH.q12GoPatio.room &&
       !HOUSE_DRAWS.some((draw) => draw === state.fields['q12Draw']);
-    const random = draws && state.beats.length === 0 ? {
+    const random = draws ? {
       draw: HOUSE_DRAWS[Math.floor(Math.max(0, Math.min(0.999999, this.world.rng.next())) * HOUSE_DRAWS.length)] ?? 'GP',
       ballsSwapped: this.world.rng.next() < 0.5,
     } : undefined;
@@ -162,7 +162,7 @@ export class FamilyHouseSession {
     const { world } = this;
     const raw = this.flag;
     const ledger = { ...readFamilyHouseFlag(raw['taughtLedger']) };
-    const quest = houseQuestNumber(previous.step);
+    const quest = houseQuestNumber(result.actionStep ?? previous.step);
     if (result.check !== null) {
       this.learning.recordFamilyHouseCheck(result.check.itemId, result.check.passed, quest, ledger);
     }
