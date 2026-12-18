@@ -222,7 +222,7 @@ export function reconcileItemsState(
       const actor = actors?.get(id);
       if (actor && itemView.state === 'highlighted') {
         guidedTarget = { kind: 'actor', id };
-        guidedPos = actor.rig.root.position;
+        guidedPos = actor.rig.root.position.clone();
       }
       continue;
     }

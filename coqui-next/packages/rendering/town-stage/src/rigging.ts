@@ -604,6 +604,14 @@ const CLOTH_SAMPLES: Readonly<Record<string, readonly [number, number, number]>>
   body_cardigan_walking: [213, 141, 34],
 };
 
+// Full tint, zero tint (linear chromaticity distance), minimum relative brightness.
+// Some dark brown hair/shoe texels share the cardigan hue even inside its narrow band.
+const CLOTH_MATCH: Readonly<Record<string, THREE.Vector3>> = {
+  body_cardigan_walking: new THREE.Vector3(0.03, 0.06, 0.32),
+  body_casual_skirt_walking: new THREE.Vector3(0.09, 0.16, 0),
+};
+const DEFAULT_CLOTH_MATCH = new THREE.Vector3(0.09, 0.20, 0);
+
 function tintGarment(
   material: THREE.Material,
   meshName: string,
@@ -628,13 +636,14 @@ function tintGarment(
   tinted.onBeforeCompile = (shader) => {
     shader.uniforms['clothSource'] = { value: source };
     shader.uniforms['clothTint'] = { value: color };
-    shader.fragmentShader = `uniform vec3 clothSource, clothTint;
+    shader.uniforms['clothMatch'] = { value: CLOTH_MATCH[bodyId] ?? DEFAULT_CLOTH_MATCH };
+    shader.fragmentShader = `uniform vec3 clothSource, clothTint, clothMatch;
 ${shader.fragmentShader}`.replace('#include <map_fragment>', `
       #include <map_fragment>
       vec3 texel = diffuseColor.rgb;
       float strength = length(texel) / length(clothSource);
       float error = distance(texel / max(length(texel), 0.001), normalize(clothSource));
-      float mask = 1.0 - smoothstep(0.09, 0.20, error);
+      float mask = (1.0 - smoothstep(clothMatch.x, clothMatch.y, error)) * step(clothMatch.z, strength);
       diffuseColor.rgb = mix(texel, clothTint * min(strength, 1.3), mask);
     `);
   };

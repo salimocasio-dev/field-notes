@@ -264,6 +264,51 @@ describe('Character model ID resolution, skull-fitted hair, and grounding AO (#1
     reg.disposeAll();
   });
 
+  // Representative sRGB bytes from the walking GLBs' shared base-color atlases.
+  // Exercise the compiled material inputs without requiring the external models in CI.
+  it.each([
+    { bodyId: 'body_apron', cloth: [42, 115, 74], untouched: [[222, 143, 97]] },
+    { bodyId: 'body_casual_skirt', cloth: [239, 92, 83], untouched: [[192, 116, 66], [191, 114, 65]] },
+    { bodyId: 'body_child', cloth: [233, 189, 27], untouched: [[220, 138, 83]] },
+    { bodyId: 'body_kid_dress', cloth: [203, 67, 63], untouched: [[189, 120, 68]] },
+    { bodyId: 'body_kid_hoodie', cloth: [96, 116, 93], untouched: [[205, 130, 73]] },
+    { bodyId: 'body_kid_overalls', cloth: [34, 84, 153], untouched: [[198, 132, 79]] },
+    { bodyId: 'body_work_shirt', cloth: [14, 32, 74], untouched: [[217, 126, 70]] },
+    {
+      bodyId: 'body_cardigan', cloth: [214, 142, 27],
+      untouched: [[214, 135, 92], [215, 138, 98], [101, 55, 27], [82, 46, 20], [79, 48, 15]],
+    },
+    { bodyId: 'body_hoodie', cloth: [211, 139, 34], untouched: [[215, 138, 93], [81, 46, 19]] },
+  ])('tints only the garment on the $bodyId atlas', ({ bodyId, cloth, untouched }) => {
+    const source = makeRigGltf(0.2, 0.4);
+    const mesh = source.scene.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+    mesh.name = 'char1';
+    mesh.material.map = new THREE.Texture();
+    const reg = new DisposableRegistry();
+    const rig = buildRiggedCharacter(source, null, 'hair_short_messy', null, reg, false, {
+      ...DEFAULT_APPEARANCE, bodyId, primaryColorId: 'shirt_teal',
+    });
+    const body = rig.root.getObjectByName(mesh.name) as typeof mesh;
+    const shader = { uniforms: {}, fragmentShader: '#include <map_fragment>' } as THREE.WebGLProgramParametersWithUniforms;
+    const renderer = Object.create(THREE.WebGLRenderer.prototype) as THREE.WebGLRenderer;
+    body.material.onBeforeCompile(shader, renderer);
+    expect(shader.fragmentShader).toContain('smoothstep(clothMatch.x, clothMatch.y, error)');
+    expect(shader.fragmentShader).toContain('step(clothMatch.z, strength)');
+    const sample = shader.uniforms['clothSource']?.value as THREE.Color;
+    const match = shader.uniforms['clothMatch']?.value as THREE.Vector3;
+    const reference = new THREE.Vector3(sample.r, sample.g, sample.b);
+    const mask = (rgb: number[]): number => {
+      const color = new THREE.Color().fromArray(rgb).multiplyScalar(1 / 255).convertSRGBToLinear();
+      const texel = new THREE.Vector3(color.r, color.g, color.b);
+      if (texel.length() / reference.length() < match.z) return 0;
+      const error = texel.normalize().distanceTo(reference.clone().normalize());
+      return 1 - THREE.MathUtils.smoothstep(error, match.x, match.y);
+    };
+    expect(mask(cloth)).toBe(1);
+    for (const rgb of untouched) expect(mask(rgb), rgb.join(',')).toBe(0);
+    reg.disposeAll();
+  });
+
   it('tints a cloned shirt independently of skin and the cached body', () => {
     const source = makeRigGltf(0.2, 0.4);
     const shirt = source.scene.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;

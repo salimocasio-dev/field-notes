@@ -148,6 +148,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   private cameraModeOverride: 'follow' | 'focus' | 'overview' | null = null;
   private focusTargetOverride: TownStageTarget | null = null;
   private guidedPos: StageVec3 | null = null;
+  private guidedActor: ActorState | undefined;
 
   private active = true;
   private reentryPending = false;
@@ -776,10 +777,9 @@ export class ThreeTownStage implements ThreeTownStageController {
     const reduced = this.isReducedMotion();
     const { guidedPos, guidedFloorY, guidedTarget } = reconcileItemsState(
       this.scene, this.builtScene, this.currentDescriptor, snapshot, this.dynamicItems,
-      this.quality.shadows,
-      this.config.palette,
-      this.actionRunner.getHiddenHeldPropIds(), this.actors,
+      this.quality.shadows, this.config.palette, this.actionRunner.getHiddenHeldPropIds(), this.actors,
     );
+    this.guidedActor = guidedTarget?.kind === 'actor' ? this.actors.get(guidedTarget.id) : undefined;
     const door = this.builtScene.doorways.find((entry) => entry.highlighted)?.spec;
     if (!guidedPos && door) {
       // Mark low thresholds directly. Stand clear of walls and porch roofs on tall doors.
@@ -789,8 +789,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.beacon?.setTarget({ ...anchor, y }, anchor.y + 0.03, reduced, door.id);
     } else {
       this.guidedPos = guidedPos;
-      const actor = guidedTarget?.kind === 'actor' ? this.actors.get(guidedTarget.id)?.rig : null;
-      this.beacon?.setTarget(guidedPos, guidedFloorY, reduced, guidedTarget, actor);
+      this.beacon?.setTarget(guidedPos, guidedFloorY, reduced, guidedTarget, this.guidedActor?.rig);
     }
   }
 
@@ -1050,6 +1049,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   private syncCamera(snap: boolean, dt = 0.016): void {
     if (!this.camera || !this.currentDescriptor) return;
+    if (this.guidedActor && this.guidedPos instanceof THREE.Vector3) this.guidedPos.copy(this.guidedActor.rig.root.position);
     const inputs = resolveStageCameraInputs(
       this.snapshot,
       this.currentDescriptor,
