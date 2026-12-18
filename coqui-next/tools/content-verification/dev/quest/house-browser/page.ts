@@ -12,7 +12,7 @@ const mount = document.querySelector('main');
 if (!mount) throw new Error('Missing TownStage mount.');
 const stageMount = mount;
 let stage: ThreeTownStage | undefined;
-let observed: { scene: THREE.Scene; camera: THREE.Camera; renderer: THREE.WebGLRenderer } | undefined;
+let observed: { scene: THREE.Object3D; camera: THREE.Camera; renderer: THREE.WebGLRenderer } | undefined;
 let frames = 0;
 let ready: string | null = null;
 const stageErrors: string[] = [];
@@ -36,12 +36,16 @@ function projector(camera: THREE.Camera) {
   };
 }
 
-function candidatePixels(scene: THREE.Scene, camera: THREE.Camera, target: Target) {
+function isMesh(object: THREE.Object3D): object is THREE.Mesh {
+  return object instanceof THREE.Mesh;
+}
+
+function candidatePixels(scene: THREE.Object3D, camera: THREE.Camera, target: Target) {
   const project = projector(camera);
   const projected = stage?.projectTargetToScreen(target);
   const candidates = projected?.visible ? [{ ...projected, source: 'stage' }] : [];
   scene.traverseVisible((mesh) => {
-    if (!(mesh instanceof THREE.Mesh) || !sameTarget(meshTarget(mesh), target) || mesh.userData['isGuide'] === true) return;
+    if (!isMesh(mesh) || !sameTarget(meshTarget(mesh), target) || mesh.userData['isGuide'] === true) return;
     const bounds = new THREE.Box2();
     const vertices = mesh.geometry.getAttribute('position');
     for (let index = 0; index < vertices.count; index += 1) {
@@ -115,7 +119,7 @@ async function initialize(snapshot: TownStageSnapshot, scenes: readonly TownScen
       const render = renderer.render.bind(renderer);
       renderer.render = (scene, camera) => {
         render(scene, camera);
-        if (scene instanceof THREE.Scene) observed = { scene, camera, renderer };
+        observed = { scene, camera, renderer };
         frames += 1;
       };
       return renderer;
@@ -123,14 +127,14 @@ async function initialize(snapshot: TownStageSnapshot, scenes: readonly TownScen
   });
   stage.subscribe((event) => {
     if (event.type === 'ready') ready = event.sceneId;
-    if (event.type === 'error' && !(event.code === 'assetLoadFailed' && missing.delete(event.detail))) stageErrors.push(`${event.code} ${event.detail ?? ''}`);
+    if (event.type === 'error' && !(event.code === 'assetLoadFailed' && missing.delete(event.detail))) stageErrors.push(`${event.code} ${event.detail}`);
   });
   stage.setActive(true);
   await stage.initialize();
 }
 
 async function nextFrame() {
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  await new Promise<void>((resolve) => requestAnimationFrame(() => { resolve(); }));
 }
 
 async function show(snapshot: TownStageSnapshot, shuttersOpen: boolean, targets: readonly Target[]) {

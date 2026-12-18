@@ -40,7 +40,7 @@ function checkedRestore(runtime: CompiledQuest, snapshot: QuestSnapshot): QuestS
 export function verifyHouseRuntime(candidate: HouseCandidate, spatial: HouseSpatial, metrics: Record<string, unknown>) {
   const runtime = compileQuest({
     manifest: candidate.house.world, quests: candidate.prefix, rooms: spatial.rooms,
-    houseCues: candidate.house.cues, isWalkable: spatial.isWalkable,
+    houseCues: candidate.house.cues, isWalkable: (anchor) => spatial.isWalkable(anchor),
     seed, startTimeMs: Date.UTC(2026, 0, 1, 12),
   });
   const { result, witness } = prove(runtime, candidate.source);

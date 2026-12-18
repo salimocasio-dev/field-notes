@@ -119,7 +119,7 @@ export async function runHouseVisual(candidate: HouseCandidate, spatial: HouseSp
     });
     const response = await page.goto(`${url}/dev/quest/house-browser/index.html`);
     if (!response?.ok()) return fail(reportFile, 'quest.visual.boot', 'The Family House verifier page failed to load.');
-    await page.waitForFunction(() => typeof window.houseQuestQa?.initialize === 'function');
+    await page.waitForFunction(() => Object.hasOwn(window, 'houseQuestQa'));
     await page.evaluate(({ snapshot, scenes, ids }) => window.houseQuestQa.initialize(snapshot, scenes, ids), {
       snapshot: first.snapshot, scenes: [...spatial.scenes.values()], ids: [...models.keys()],
     });
@@ -138,7 +138,7 @@ export async function runHouseVisual(candidate: HouseCandidate, spatial: HouseSp
         sheets.set(entry.snapshot.sceneId, file);
       }
     }
-    await page.evaluate(() => window.houseQuestQa.close());
+    await page.evaluate(() => { window.houseQuestQa.close(); });
   } catch (error) {
     if (error instanceof GateFailure) findings.push(...error.findings);
     else findings.push({ file: reportFile, rule: 'quest.visual.browser', path: [], message: error instanceof Error ? error.message : String(error) });
