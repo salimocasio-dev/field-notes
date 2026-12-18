@@ -11,6 +11,7 @@ import {
   type FamilyHouseStep,
   type FamilyHouseView,
 } from '@coqui/world';
+import { getTownScene, type ScenePropPlacement } from '@coqui/town-scenes';
 
 const FAMILY_HOUSE_FLAG = 'quest.family_house';
 
@@ -20,6 +21,47 @@ export interface FamilyHouseRoomTarget {
   readonly sceneAnchorPropId?: string;
   readonly spotKey?: string;
   readonly offsetX?: number;
+  /**
+   * True when the target IS its anchor scene prop: the stage reports the anchor's own id, so no
+   * separate (box) item is spawned for it and taps on the anchor resolve to this target's id.
+   */
+  readonly bindsToAnchorProp?: true;
+}
+
+/** The four front-porch targets that bind to the real 3D prop they sit on. One shared table. */
+export const FAMILY_HOUSE_FRONT_PORCH_BINDINGS: readonly (FamilyHouseRoomTarget & {
+  readonly sceneAnchorPropId: string;
+  readonly bindsToAnchorProp: true;
+})[] = [
+  {
+    id: 'porch_side_table',
+    itemId: 'item_table',
+    sceneAnchorPropId: 'front_bistro_table',
+    bindsToAnchorProp: true,
+  },
+  {
+    id: 'plant_big_planter',
+    itemId: 'adj_big',
+    sceneAnchorPropId: 'decor_porch_plant',
+    bindsToAnchorProp: true,
+  },
+  {
+    id: 'plant_small_pot_1',
+    itemId: 'adj_small',
+    sceneAnchorPropId: 'decor_street_planter_l',
+    bindsToAnchorProp: true,
+  },
+  {
+    id: 'plant_small_pot_2',
+    itemId: 'adj_small',
+    sceneAnchorPropId: 'decor_street_planter_r',
+    bindsToAnchorProp: true,
+  },
+];
+
+/** Bound targets of a room (only the front porch has any). */
+export function familyHouseBindingTargets(roomId: string | null): readonly FamilyHouseRoomTarget[] {
+  return roomId === FAMILY_HOUSE_ROOMS.front ? FAMILY_HOUSE_FRONT_PORCH_BINDINGS : [];
 }
 
 export interface FamilyHouseDoorHop {
@@ -78,10 +120,6 @@ const TARGET_TO_FAMILY_HOUSE_PROP: Readonly<Record<string, string>> = {
   front_chair_1: 'porch_chair_kid',
   ta_fh_front_chair_2: 'porch_chair_mama',
   front_chair_2: 'porch_chair_mama',
-  front_bistro_table: 'porch_side_table',
-  decor_porch_plant: 'plant_big_planter',
-  decor_street_planter_l: 'plant_small_pot_1',
-  decor_street_planter_r: 'plant_small_pot_2',
   ta_fh_living_table: 'living_table',
   living_coffee_table_prop: 'living_table',
   ta_fh_living_chair: 'living_chair',
@@ -99,6 +137,15 @@ const TARGET_TO_FAMILY_HOUSE_PROP: Readonly<Record<string, string>> = {
   ta_fh_bedroom_bed: 'bedroom_bed',
   bedroom_bed_prop: 'bedroom_bed',
 };
+
+/** The scene prop a bound target sits on, or undefined when the room scene lacks it. */
+export function bindingAnchorProp(
+  roomId: string | null,
+  binding: FamilyHouseRoomTarget,
+): ScenePropPlacement | undefined {
+  if (roomId === null || binding.sceneAnchorPropId === undefined) return undefined;
+  return getTownScene(roomId)?.props.find((prop) => prop.id === binding.sceneAnchorPropId);
+}
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -127,6 +174,15 @@ export function resolveFamilyHouseTargetInput(
   ) {
     return { kind: 'door', id: 'door_to_living' };
   }
+  for (const binding of familyHouseBindingTargets(roomId)) {
+    const anchor = bindingAnchorProp(roomId, binding);
+    if (
+      targetId === binding.sceneAnchorPropId ||
+      (anchor?.touchAreaId != null && targetId === anchor.touchAreaId)
+    ) {
+      return { kind: 'prop', id: binding.id };
+    }
+  }
   const mappedById = TARGET_TO_FAMILY_HOUSE_PROP[targetId];
   if (mappedById !== undefined) {
     return { kind: 'prop', id: mappedById };
@@ -153,20 +209,7 @@ export function extraFamilyHouseRoomTargets(
   const script = readHouseScriptState(worldFlags);
   switch (roomId) {
     case FAMILY_HOUSE_ROOMS.front: {
-      const targets: FamilyHouseRoomTarget[] = [
-        { id: 'porch_side_table', itemId: 'item_table', sceneAnchorPropId: 'front_bistro_table' },
-        { id: 'plant_big_planter', itemId: 'adj_big', sceneAnchorPropId: 'decor_porch_plant' },
-        {
-          id: 'plant_small_pot_1',
-          itemId: 'adj_small',
-          sceneAnchorPropId: 'decor_street_planter_l',
-        },
-        {
-          id: 'plant_small_pot_2',
-          itemId: 'adj_small',
-          sceneAnchorPropId: 'decor_street_planter_r',
-        },
-      ];
+      const targets: FamilyHouseRoomTarget[] = [...FAMILY_HOUSE_FRONT_PORCH_BINDINGS];
       if (script['porchUmbrella'] === 'on_chair' || familyHouse.step === 'q14CheckVaso') {
         targets.push({
           id: 'porch_umbrella',
@@ -284,6 +327,11 @@ export function scriptedFamilyHouseNpcs(
       npcs.push({ npcId: 'hermana', spotKey: 'hermana' });
     }
     return npcs;
+  }
+
+  if (roomId === FAMILY_HOUSE_ROOMS.bathroom || roomId === FAMILY_HOUSE_ROOMS.bedroom) {
+    // Mamá leads Quest 13 and Quest 15 (wash hands, bedtime), so she must be on stage to speak.
+    npcs.push({ npcId: 'mama', spotKey: 'mama_spot' });
   }
 
   return npcs;

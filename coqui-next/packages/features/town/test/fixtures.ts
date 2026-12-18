@@ -3,6 +3,11 @@ import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { TownPackLoader, type LoadedTownPack } from '@coqui/content';
 import {
+  parseTownSave,
+  type TownCommand,
+  type TownEngine,
+  type TownEvent,
+  type TownSnapshot,
   ALLOW_ALL_ENTITLEMENTS,
   Mulberry32,
   SPANISH,
@@ -313,4 +318,68 @@ export function openRoomTargets(): HTMLElement {
 export function tapRoomTarget(name: RegExp | string): void {
   const dialog = openRoomTargets();
   fireEvent.click(within(dialog).getByRole('button', { name }));
+}
+
+/**
+ * Mirrors `AppTownEngine` in `@coqui/app`: implements `TownEngine` + `writeExternalSave` by
+ * wrapping a private `TownWorldEngine` (NOT `instanceof TownWorldEngine`).
+ */
+export class WrappedAppTownEngine implements TownEngine {
+  readonly #inner: TownWorldEngine;
+  #featureFlags: Record<string, unknown> = {};
+  readonly loadSaveCalls: TownSave[] = [];
+  readonly externalWrites: string[] = [];
+
+  constructor(inner: TownWorldEngine, initialSave?: TownSave) {
+    this.#inner = inner;
+    if (initialSave !== undefined) {
+      this.#featureFlags = { ...initialSave.worldFlags };
+    }
+  }
+
+  get state(): TownSnapshot {
+    return this.#inner.state;
+  }
+
+  get changes() {
+    return this.#inner.changes;
+  }
+
+  exportSave(): TownSave {
+    const base = this.#inner.exportSave();
+    return {
+      ...base,
+      worldFlags: {
+        ...base.worldFlags,
+        ...this.#featureFlags,
+      },
+    };
+  }
+
+  loadSave(save: TownSave): void {
+    this.loadSaveCalls.push(save);
+    this.#featureFlags = { ...save.worldFlags };
+    this.#inner.loadSave(save);
+  }
+
+  writeExternalSave(value: string): Promise<void> {
+    this.externalWrites.push(value);
+    const parsed = parseTownSave(JSON.parse(value));
+    const current = this.#inner.exportSave();
+    this.#featureFlags = { ...this.#featureFlags, ...parsed.worldFlags };
+    const isStructuralChange =
+      parsed.currentBuildingId !== current.currentBuildingId ||
+      parsed.currentRoomId !== current.currentRoomId ||
+      parsed.worldFlags['lifeStage'] !== current.worldFlags['lifeStage'] ||
+      parsed.worldFlags['movedOut'] !== current.worldFlags['movedOut'] ||
+      JSON.stringify(parsed.appearance) !== JSON.stringify(current.appearance);
+    if (isStructuralChange) {
+      this.#inner.loadSave(parsed);
+    }
+    return Promise.resolve();
+  }
+
+  dispatch(command: TownCommand): TownEvent {
+    return this.#inner.dispatch(command);
+  }
 }
