@@ -1,0 +1,16 @@
+{
+  "rooms": [
+    "home_kitchen"
+  ],
+  "props": [
+    "ta_kitchen_fridge",
+    "ta_kitchen_stove"
+  ],
+  "npcs": [],
+  "doors": [],
+  "audioClips": [],
+  "vocab": [
+    "nevera",
+    "estufa"
+  ]
+}

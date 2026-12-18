@@ -29,7 +29,7 @@ clock, the time zone or a random source. `src/index.ts` is the only public surfa
 | Town renderer seam | `town-stage.ts` |
 | Town actions (optional stage capability) | `town-actions.ts`, `town-action-ledger.ts` |
 | Random | `mulberry32.ts` |
-| Quest Factory | `quest/`: `ids.ts` (id format, issue lines), `world-manifest.ts` (manifest and id enum factory), `spatial-room.ts`, `declarative-quest.ts`, `wire-schema.ts` (strict cross-provider JSON Schema) |
+| Quest Factory | `quest/`: `ids.ts` (id format, issue lines), `world-manifest.ts` (manifest and id enum factory), `spatial-room.ts`, `declarative-quest.ts`, `extended-quest.ts` (strict superset for authored packs; not a wire schema), `wire-schema.ts` (strict cross-provider JSON Schema) |
 
 Town actions are an optional TownStage capability, added in #1732 for the 3D Family House: a
 stage that supports them also implements `TownStageActions`, detected with
