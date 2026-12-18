@@ -4,6 +4,9 @@
 # Runs on every pull request to main under job name `coqui` so branch protection can
 # require it without stalling non-Coquí (e.g. docs-only) PRs; path gating is delegated to
 # .github/scripts/coqui_ci_gate.sh. The Flutter version is the one in coqui/.flutter-version.
+# Two more jobs serve the Quest Factory (#1770): `quest` runs `verify:quest` (deterministic gates plus
+# the SwiftShader WebGL2 visual QA) on pull requests touching quest, room, world or stage paths, and
+# `quest-comment` posts the Mermaid quest-flow comment. Neither uses secrets or starts paid workflows.
 name: Coquí
 on:
   push:
@@ -53,3 +56,75 @@ jobs:
       - name: Run every check
         if: steps.gate.outputs.run == 'true'
         run: bash coqui/tool/test_all.sh
+  quest:
+    name: Quest Factory (verify:quest + SwiftShader WebGL2)
+    # Pushes to main feed the publish gate; quests never run there.
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      comment: ${{ steps.plan.outputs.comment }}
+      body: ${{ steps.run.outputs.body }}
+      failed: ${{ steps.run.outputs.failed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check whether quest checks should run
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 .github/scripts/quest_ci.py plan --base "origin/${BASE_REF:-main}" --plan-out "$RUNNER_TEMP/quest-plan.json"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: steps.plan.outputs.run == 'true'
+        with:
+          node-version: 22
+      - name: Install dependencies
+        if: steps.plan.outputs.run == 'true'
+        working-directory: coqui-next
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile --ignore-scripts
+      # QF10's launcher passes --use-angle=swiftshader --enable-unsafe-swiftshader, so the
+      # pinned Chromium renders WebGL2 in software on the runner without a GPU.
+      - name: Install Playwright Chromium for WebGL2
+        if: steps.plan.outputs.run == 'true'
+        working-directory: coqui-next
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Verify quests
+        id: run
+        if: steps.plan.outputs.run == 'true'
+        run: python3 .github/scripts/quest_ci.py run --plan "$RUNNER_TEMP/quest-plan.json" --out "$RUNNER_TEMP/quest-ci"
+      - name: Fail when a quest gate failed
+        if: steps.plan.outputs.run == 'true' && steps.run.outputs.failed != 'false'
+        run: |
+          echo "::error::A quest gate failed or no quest packs were found. See the job summary."
+          exit 1
+  quest-comment:
+    name: Quest Factory flowchart comment
+    needs: quest
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.quest.outputs.comment == 'true' && needs.quest.outputs.body != '' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Post or update the quest flow comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BODY: ${{ needs.quest.outputs.body }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$BODY" > "$RUNNER_TEMP/body.md"
+          id="$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- coqui-quest-flowchart -->"))) | .id' | sed -n 1p)"
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$id" -F body=@"$RUNNER_TEMP/body.md" >/dev/null
+          else
+            gh api --method POST "repos/$REPO/issues/$PR/comments" -F body=@"$RUNNER_TEMP/body.md" >/dev/null
+          fi
