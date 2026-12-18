@@ -92,6 +92,8 @@ export interface ExtraServices {
   readonly media: MediaManager;
   /** Where a Town model is: an installed one, else the build's own. */
   readonly stageAssets: TownStageAssetResolver;
+  /** Whether this device installed the `town_extended` pack, whose models the Town may load. */
+  readonly installedModels: boolean;
 }
 
 /** One run of the app, from a cold start to a restart. */
@@ -692,6 +694,7 @@ async function assemble(
       licenseNotices,
       media,
       stageAssets,
+      installedModels,
     },
     async dispose() {
       restarts.end();
