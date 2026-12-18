@@ -7,13 +7,13 @@ import type { ReaderFont } from "../reader-model.ts";
  * counterpart of Flutter's `TextPainter`: the pager asks it how tall a run of text is at the page's
  * exact width, font, size, line height and indent.
  *
- * Returns null where nothing can be measured (jsdom has no layout), so the caller falls back to the
- * estimate.
+ * It never decides whether measuring works: a stage that is hidden or collapsed measures as zero. The
+ * caller checks `probeMeasurer` whenever the size changes, and lays out only when it passes.
  */
 export function createDomMeasurer(
   host: HTMLElement,
   fontClassFor: (font: ReaderFont) => string,
-): { readonly measurer: PageMeasurer; readonly dispose: () => void } | null {
+): { readonly measurer: PageMeasurer; readonly dispose: () => void } {
   const doc = host.ownerDocument;
   const box = doc.createElement("div");
   box.className = "library-reader-measure";
@@ -64,21 +64,31 @@ export function createDomMeasurer(
     },
   };
 
-  const probe = measurer.textHeight("mamá mamá mamá", {
-    width: 120,
-    indent: false,
-    textSize: 19,
-    lineHeight: 31,
-    face: "literata",
-  });
-  if (!(probe > 0)) {
-    box.remove();
-    return null;
-  }
   return {
     measurer,
     dispose: () => {
       box.remove();
     },
   };
+}
+
+/** Where there is no layout engine at all (jsdom): the estimate is the layout and nothing waits. */
+export function domHasNoLayout(): boolean {
+  return typeof ResizeObserver === "undefined";
+}
+
+/** Whether the measurer gives real heights right now. A throw or a zero height means: not valid yet. */
+export function probeMeasurer(measurer: PageMeasurer): boolean {
+  try {
+    const height = measurer.textHeight("mamá mamá mamá", {
+      width: 120,
+      indent: false,
+      textSize: 19,
+      lineHeight: 31,
+      face: "literata",
+    });
+    return height > 0 && Number.isFinite(height);
+  } catch {
+    return false;
+  }
 }

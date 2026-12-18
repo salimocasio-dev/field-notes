@@ -47,12 +47,13 @@ import { STORY_PLOTS, readingWords, LibraryWording } from "../src/index.ts";
 import { nocheStableHash } from "../src/ui/LibraryCover.tsx";
 
 /** A reflow lab: jsdom has no layout, so the stage size and the measurer are the test's to set. */
-const lab = vi.hoisted(() => ({
+const lab = vi.hoisted((): { on: boolean; width: number; height: number; header: number; fail: "none" | "create" | "measure"; observers: (() => void)[] } => ({
   on: false,
   width: 393,
   height: 560,
   header: 0,
-  observers: [] as (() => void)[],
+  fail: "none",
+  observers: [],
 }));
 vi.mock("../src/ui/reader-dom-measurer.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof DomMeasurerModule>();
@@ -60,10 +61,14 @@ vi.mock("../src/ui/reader-dom-measurer.ts", async (importOriginal) => {
     ...actual,
     createDomMeasurer: (...args: Parameters<typeof actual.createDomMeasurer>) => {
       if (!lab.on) return actual.createDomMeasurer(...args);
+      if (lab.fail === "create") throw new Error("probe failed");
       return {
         measurer: {
           // Ten px a character, wrapped to the page's width, whole lines.
           textHeight: (text: string, o: { width: number; lineHeight: number }) =>
+            (lab.fail === "measure" ? failMeasure() : 0) +
+            // A hidden or collapsed stage measures as zero, as in a browser.
+            (lab.width === 0 || lab.height === 0 ? -1e9 : 0) +
             Math.max(1, Math.ceil((text.length * 10) / Math.max(40, o.width))) * o.lineHeight,
           dropCapWidth: () => 40,
           ...(lab.header > 0 ? { chapterHeaderHeight: () => lab.header } : {}),
@@ -73,6 +78,10 @@ vi.mock("../src/ui/reader-dom-measurer.ts", async (importOriginal) => {
     },
   };
 });
+
+function failMeasure(): number {
+  throw new Error("getBoundingClientRect failed");
+}
 
 class MemoryFiles implements BookFileStore {
   private readonly map = new Map<string, string>();
@@ -1193,8 +1202,9 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
       clientH: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight"),
       ro: (globalThis as { ResizeObserver?: unknown }).ResizeObserver,
     };
-    const setStage = (width: number): void => {
+    const setStage = (width: number, height?: number): void => {
       lab.width = width;
+      if (height !== undefined) lab.height = height;
       act(() => {
         for (const fire of lab.observers) fire();
       });
@@ -1204,6 +1214,7 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
       lab.width = 393;
       lab.height = 560;
       lab.header = 0;
+      lab.fail = "none";
       lab.observers.length = 0;
       Object.defineProperty(HTMLElement.prototype, "clientWidth", {
         configurable: true,
@@ -1567,6 +1578,172 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
         expect(oldStore.place(doc.id).anchorKind).toBe("text");
       } finally {
         stopLab();
+      }
+    });
+
+    const estrellaBody = `${"sol ".repeat(100)}estrella ${"luna ".repeat(80)}`.trim();
+    const openLab = (h: ReturnType<typeof makeHarness>, store: ReadingStore, doc: ReaderDocument): ReturnType<typeof render> =>
+      render(
+        <CoquiProvider services={h.services}>
+          <TextReader document={doc} store={store} onClose={vi.fn()} />
+        </CoquiProvider>,
+      );
+    const placeOf = (store: ReadingStore, id: string): (number | null | undefined)[] => {
+      const p = store.place(id);
+      return [p.page, p.totalPages, p.chapterIndex, p.paragraphIndex, p.charOffset];
+    };
+
+    it("a reader mounted at 0x0 stays read-only until it is revealed, then opens on the saved place and credits only the shown page", async () => {
+      startLab();
+      try {
+        lab.width = 0;
+        lab.height = 0;
+        const h = makeHarness({ cefr: "A2" });
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const saved = await store.add({ now: 1, title: "Sol", body: estrellaBody, generated: false });
+        const doc = ReaderDocument.fromPersonal(saved);
+        let view = openLab(h, store, doc);
+        // Hidden: nothing saved, nothing credited.
+        expect(store.place(doc.id).words.size).toBe(0);
+        expect(store.place(doc.id).chapterIndex ?? null).toBeNull();
+        setStage(393, 300);
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThanOrEqual(3);
+        });
+        expect(counter().n).toBe(1);
+        expect(store.place(doc.id).words.has("sol")).toBe(true);
+        expect(store.place(doc.id).words.has("estrella")).toBe(false);
+        const total = counter().total;
+        for (let i = 0; i < total; i += 1) {
+          fireEvent.click(screen.getByRole("button", { name: /^(Next page|Finish book)$/ }));
+        }
+        fireEvent.click(await screen.findByRole("button", { name: "Read again" }));
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        const place = placeOf(store, doc.id);
+        expect(place[4] ?? 0).toBeGreaterThan(0);
+        view.unmount();
+        // Reopened hidden, then revealed, twice: the place never moves.
+        for (let reopen = 0; reopen < 2; reopen += 1) {
+          lab.width = 0;
+          lab.height = 0;
+          view = openLab(h, store, doc);
+          expect(placeOf(store, doc.id)).toEqual(place);
+          setStage(393, 300);
+          await waitFor(() => {
+            expect(counter().n).toBe(2);
+          });
+          expect(placeOf(store, doc.id)).toEqual(place);
+          view.unmount();
+        }
+      } finally {
+        stopLab();
+      }
+    });
+
+    it("a stage collapsed to zero height keeps the counter and never enters Fin", async () => {
+      startLab();
+      try {
+        lab.height = 300;
+        const h = makeHarness({ cefr: "A2" });
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const saved = await store.add({ now: 1, title: "Sol", body: estrellaBody, generated: false });
+        const doc = ReaderDocument.fromPersonal(saved);
+        openLab(h, store, doc);
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThanOrEqual(3);
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        const before = counter();
+        expect(before.n).toBe(2);
+        const placeBefore = placeOf(store, doc.id);
+        setStage(393, 0);
+        expect(counter()).toEqual(before);
+        fireEvent.keyDown(window, { key: "ArrowRight" });
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        expect(screen.queryByTestId("reader-fin-screen")).toBeNull();
+        expect(h.markRead).not.toHaveBeenCalled();
+        expect(store.place(doc.id).finished).toBe(false);
+        expect(placeOf(store, doc.id)).toEqual(placeBefore);
+        setStage(393, 300);
+        expect(screen.queryByTestId("reader-fin-screen")).toBeNull();
+        expect(counter()).toEqual(before);
+      } finally {
+        stopLab();
+      }
+    });
+
+    it("an earlier completion does not make a reread reopen at the start: 1280 then 393 keeps the place", async () => {
+      startLab();
+      try {
+        lab.height = 300;
+        const h = makeHarness({ cefr: "A2" });
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const saved = await store.add({ now: 1, title: "Sol", body: estrellaBody, generated: false });
+        const doc = ReaderDocument.fromPersonal(saved);
+        let view = openLab(h, store, doc);
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThanOrEqual(3);
+        });
+        const total = counter().total;
+        for (let i = 0; i < total; i += 1) {
+          fireEvent.click(screen.getByRole("button", { name: /^(Next page|Finish book)$/ }));
+        }
+        expect(store.place(doc.id).finished).toBe(true);
+        fireEvent.click(await screen.findByRole("button", { name: "Read again" }));
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        const place = placeOf(store, doc.id);
+        expect(place[4] ?? 0).toBeGreaterThan(0);
+        expect(store.place(doc.id).finished).toBe(true);
+        view.unmount();
+        lab.width = 1280;
+        lab.height = 560;
+        view = openLab(h, store, doc);
+        await waitFor(() => {
+          expect(counter().total).toBe(1);
+        });
+        expect(store.place(doc.id).charOffset).toBe(place[4]);
+        view.unmount();
+        lab.width = 393;
+        lab.height = 300;
+        view = openLab(h, store, doc);
+        await waitFor(() => {
+          expect(counter().total).toBe(total);
+        });
+        expect(counter().n).toBe(2);
+        expect(placeOf(store, doc.id)).toEqual(place);
+        view.unmount();
+      } finally {
+        stopLab();
+      }
+    });
+
+    it("a measurer that throws never aborts the mount; the estimate is read-only and the next resize retries", async () => {
+      for (const fail of ["create", "measure"] as const) {
+        startLab();
+        try {
+          lab.height = 300;
+          lab.fail = fail;
+          const h = makeHarness({ cefr: "A2" });
+          const store = new ReadingStore(h.kv, h.bookFiles);
+          const saved = await store.add({ now: 1, title: "Sol", body: estrellaBody, generated: false });
+          const doc = ReaderDocument.fromPersonal(saved);
+          const view = openLab(h, store, doc);
+          expect(screen.getByTestId("reader-page-counter")).toBeInTheDocument();
+          expect(store.place(doc.id).words.size).toBe(0);
+          fireEvent.keyDown(window, { key: "ArrowRight" });
+          expect(screen.queryByTestId("reader-fin-screen")).toBeNull();
+          expect(store.place(doc.id).chapterIndex ?? null).toBeNull();
+          lab.fail = "none";
+          setStage(423, 300);
+          await waitFor(() => {
+            expect(store.place(doc.id).words.has("sol")).toBe(true);
+          });
+          expect(counter().n).toBe(1);
+          expect(store.place(doc.id).words.has("estrella")).toBe(false);
+          view.unmount();
+        } finally {
+          stopLab();
+        }
       }
     });
   });

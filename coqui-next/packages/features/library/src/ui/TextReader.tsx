@@ -39,7 +39,10 @@ import {
   type ReaderAnchor,
   type ReaderPosition,
   anchorForPage,
+  type PageCounter,
+  counterFor,
   firstPageOfChapter,
+  layoutIsValid,
   openPosition,
   pageForReaderAnchor,
   playClipPosition,
@@ -58,6 +61,7 @@ import {
   type ReaderParagraph,
   type ReaderSentence,
   type ReadingPlace,
+  opensAtBeginning,
   type ReadingStore,
   makeReadingPlace,
   readingKey,
@@ -71,7 +75,7 @@ import {
 } from "../reading-audio.ts";
 import { useLibraryServices } from "../services.ts";
 import { LibraryWording, ReaderTexts } from "../wording.ts";
-import { createDomMeasurer } from "./reader-dom-measurer.ts";
+import { createDomMeasurer, domHasNoLayout, probeMeasurer } from "./reader-dom-measurer.ts";
 import { ReaderFooter, ReaderTopBar } from "./ReaderChrome.tsx";
 import { type TappedWordSite, ReaderPageView } from "./ReaderPage.tsx";
 import { ReaderSettingsSheet } from "./ReaderSettingsSheet.tsx";
@@ -192,23 +196,29 @@ export function TextReader({
   // The page measures its own text in a hidden element (the browser's TextPainter) once it has a size
   // and its fonts. Where nothing can be measured the pager estimates, as before.
   const readerRef = useRef<HTMLDivElement | null>(null);
-  // `resolved` is false until the first layout effect has tried to measure; `measurer` stays null
-  // where nothing can be measured (the estimate then is the layout, and nothing waits).
-  const [measureState, setMeasureState] = useState<{
-    readonly resolved: boolean;
-    readonly measurer: PageMeasurer | null;
-  }>({ resolved: false, measurer: null });
-  const measurer = measureState.measurer;
+  // Where there is no layout engine at all (jsdom) the estimate is the layout. Anywhere else a zero
+  // size stage or a measurer that fails is "not valid yet", never "unavailable".
+  const [layoutless] = useState<boolean>(() => domHasNoLayout());
+  const [measurer, setMeasurer] = useState<PageMeasurer | null>(null);
   const [fontsTick, setFontsTick] = useState(0);
+  const stageHasSize = stageSize.width > 0 && stageSize.height > 0;
+  // (Re)built on every size change, so a stage that was hidden or a measurer that threw is retried as
+  // soon as the stage resizes.
   useLayoutEffect(() => {
     const host = readerRef.current;
-    if (host === null) return;
-    const made = createDomMeasurer(host, (font) => fontTypeClass(font));
-    setMeasureState({ resolved: true, measurer: made === null ? null : made.measurer });
+    if (host === null || layoutless) return;
+    let made: ReturnType<typeof createDomMeasurer> | null = null;
+    try {
+      made = createDomMeasurer(host, (font) => fontTypeClass(font));
+      setMeasurer(made.measurer);
+    } catch {
+      made = null;
+      setMeasurer(null);
+    }
     return () => {
       made?.dispose();
     };
-  }, []);
+  }, [layoutless, stageSize.height, stageSize.width]);
   useEffect(() => {
     if (typeof document === "undefined" || !("fonts" in document)) return;
     let active = true;
@@ -222,42 +232,48 @@ export function TextReader({
       document.fonts.removeEventListener("loadingdone", bump);
     };
   }, []);
-  const measured = stageSize.width > 0 && stageSize.height > 0;
+  const measured = stageHasSize;
   const contentWidth = measured
     ? Math.max(40, stageSize.width - 2 * READER_SIDE_PADDING)
     : READER_FALLBACK_WIDTH;
   const contentHeight = measured ? stageSize.height : READER_FALLBACK_HEIGHT;
 
-  // The measured layout is ready once it exists (or at once where measuring is unavailable). Until
-  // then pages are only an estimate: nothing is saved and no word is credited from them.
-  const layoutReady = measureState.resolved && (measurer === null || measured);
-  const layoutReadyRef = useRef(layoutReady);
-  layoutReadyRef.current = layoutReady;
+  // The layout is valid only when the stage has a size and the measurer works and built these pages
+  // (or where nothing can be measured at all). While it is not, pages are a read-only estimate:
+  // nothing is saved, credited or completed, and no page turns.
   const layoutKey = fontsTick;
-  const pages = useMemo<readonly ReaderPage[]>(
-    () =>
-      layoutKey < 0
-        ? []
-        : paginateDocument({
-        doc,
-        contentWidth,
-        contentHeight,
-        settings,
-        language: langObj,
-        measurer: measurer ?? undefined,
-      }),
+  const built = useMemo<{ readonly pages: readonly ReaderPage[]; readonly valid: boolean }>(() => {
+    if (layoutKey < 0) return { pages: [], valid: false };
+    const estimate = (): readonly ReaderPage[] =>
+      paginateDocument({ doc, contentWidth, contentHeight, settings, language: langObj });
+    const stage = { stageWidth: stageSize.width, stageHeight: stageSize.height };
+    if (layoutless) return { pages: estimate(), valid: true };
+    const works = measurer !== null && probeMeasurer(measurer);
+    if (!measured || measurer === null || !works) {
+      return {
+        pages: estimate(),
+        valid: layoutIsValid({ layoutless, ...stage, measurerWorks: works, builtMeasured: false }),
+      };
+    }
+    try {
+      return {
+        pages: paginateDocument({ doc, contentWidth, contentHeight, settings, language: langObj, measurer }),
+        valid: layoutIsValid({ layoutless, ...stage, measurerWorks: works, builtMeasured: true }),
+      };
+    } catch {
+      return { pages: estimate(), valid: false };
+    }
     // `fontsTick` re-lays the pages out when the web fonts arrive.
-    [contentHeight, contentWidth, doc, layoutKey, langObj, measurer, settings],
-  );
+  }, [contentHeight, contentWidth, doc, layoutKey, langObj, layoutless, measured, measurer, settings, stageSize.height, stageSize.width]);
+  const pages = built.pages;
+  const layoutValid = built.valid;
+  const layoutValidRef = useRef(layoutValid);
+  layoutValidRef.current = layoutValid;
 
   const initialPlace = useMemo(() => store.place(doc.id), [doc.id, store]);
-  const restartFromBeginning =
-    initialPlace.finished &&
-    initialPlace.totalPages !== undefined &&
-    initialPlace.totalPages !== null &&
-    initialPlace.page >= initialPlace.totalPages - 1;
+  const restartFromBeginning = opensAtBeginning(initialPlace);
 
-  // Until the measured layout is ready this is only the first page; the real open is `openPosition`.
+  // Until the layout is valid this is only the first page; the real open is `openPosition`.
   const [initialAnchor] = useState<ReaderAnchor>(() => anchorForPage(pages, 0));
   const [pageIndex, setPageIndex] = useState<number>(() => pageForReaderAnchor(pages, initialAnchor));
   const pageIndexRef = useRef(pageIndex);
@@ -342,12 +358,12 @@ export function TextReader({
   const persistPlace = useCallback(
     (nextPage: number, finishedOverride?: boolean): void => {
       // Nothing is saved or credited from the estimate layout.
-      if (!layoutReadyRef.current) return;
+      if (!layoutValidRef.current) return;
       const clampedPage = Math.max(0, Math.min(nextPage, Math.max(0, pages.length - 1)));
       const existing = store.place(doc.id);
       const trackWords = tracksReading(progressStore);
       if (trackWords) {
-        for (const sliceText of shownSliceTexts(doc, pages, clampedPage, layoutReadyRef.current)) {
+        for (const sliceText of shownSliceTexts(doc, pages, clampedPage, layoutValidRef.current)) {
           for (const word of readingWords(sliceText, langObj)) {
             metWordsRef.current.add(word);
           }
@@ -365,6 +381,7 @@ export function TextReader({
         paragraphIndex: where.paragraphIndex,
         charOffset: where.charOffset,
         anchorKind: anchorRef.current.kind,
+        atEnd: finishedOverride === true,
         openedAt: clock.nowMs(),
         finished: nextFinished,
         words,
@@ -399,10 +416,13 @@ export function TextReader({
   }, [beginSilentReadingTime, flushSilentReadingTime]);
 
   const currentPage = pages[Math.min(pageIndex, Math.max(0, pages.length - 1))];
+  // The counter shows the last valid "n / N" while the layout is not valid; never n > N.
+  const counterRef = useRef<PageCounter>({ count: pages.length, index: pageIndex });
+  counterRef.current = counterFor(layoutValid, counterRef.current, pages.length, pageIndex);
 
   const prevPagesRef = useRef<readonly ReaderPage[] | null>(null);
   useEffect(() => {
-    if (!layoutReady) return;
+    if (!layoutValid) return;
     const first = prevPagesRef.current === null;
     if (!first && prevPagesRef.current === pages) return;
     prevPagesRef.current = pages;
@@ -422,7 +442,7 @@ export function TextReader({
     if (first || change.anchorChanged) {
       persistPlace(change.position.pageIndex);
     }
-  }, [applyPosition, doc, initialPlace, layoutReady, pages, persistPlace, restartFromBeginning]);
+  }, [applyPosition, doc, initialPlace, layoutValid, pages, persistPlace, restartFromBeginning]);
 
   const earIndex = useMemo(() => {
     return new ReaderEarIndex(progressStore.words, langObj, {
@@ -611,6 +631,8 @@ export function TextReader({
 
   const goToPage = useCallback(
     (next: number) => {
+      // An estimate layout is read-only: no page turn, no Fin, no completion.
+      if (!layoutValidRef.current) return;
       if (listeningRef.current) {
         stopListening();
       }
@@ -656,11 +678,12 @@ export function TextReader({
   const isRtl = langObj.direction === "rtl";
 
   const turnForward = useCallback((): void => {
-    if (showFinRef.current) return;
+    if (showFinRef.current || !layoutValidRef.current) return;
     goToPage(pageIndex + 1);
   }, [goToPage, pageIndex]);
 
   const turnBackward = useCallback((): void => {
+    if (!layoutValidRef.current) return;
     if (showFinRef.current) {
       showFinRef.current = false;
       setShowFin(false);
@@ -784,14 +807,21 @@ export function TextReader({
         if (clipId === undefined || clipId === null || clipId.length === 0) continue;
 
         // The active sentence outranks the anchor: its location in the layout as it is now.
-        const started = playClipPosition(doc, pagesRef.current, {
+        // While the layout is not valid the audio goes on, but the page and anchor wait for validity:
+        // the lit sentence is remembered and resolved when the layout is valid again.
+        if (!layoutValidRef.current) {
+          litSentenceIdRef.current = sentenceId;
+        }
+        const started = !layoutValidRef.current ? null : playClipPosition(doc, pagesRef.current, {
           anchor: anchorRef.current,
           pageIndex: pageIndexRef.current,
           litSentenceId: litSentenceIdRef.current,
         }, sentenceId);
-        if (started.position.pageIndex !== pageIndexRef.current) pageCreditedMsRef.current = 0;
-        applyPosition(started.position);
-        if (started.anchorChanged) persistPlaceRef.current(started.position.pageIndex);
+        if (started !== null) {
+          if (started.position.pageIndex !== pageIndexRef.current) pageCreditedMsRef.current = 0;
+          applyPosition(started.position);
+          if (started.anchorChanged) persistPlaceRef.current(started.position.pageIndex);
+        }
 
         lastSentenceIdRef.current = item.sentence.id;
         setActiveSentence(settings.lightUpSentence ? item.sentence.text : null);
@@ -981,8 +1011,8 @@ export function TextReader({
 
         <ReaderFooter
           hasAudio={canListen}
-          pageCount={pages.length}
-          pageIndex={pageIndex}
+          pageCount={counterRef.current.count}
+          pageIndex={counterRef.current.index}
           minutesLeft={currentPage?.minutesLeftInChapter ?? 0}
           showingFin={showFin}
           playing={listening}

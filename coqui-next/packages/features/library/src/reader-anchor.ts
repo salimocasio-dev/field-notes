@@ -191,6 +191,38 @@ export function shownSliceTexts(
   return out;
 }
 
+/**
+ * Whether the page layout can be trusted. It is valid only when the stage has a size, the measurer
+ * works, and a measured layout was built for it; or where nothing can be measured at all (no layout
+ * engine), where the estimate is the layout. A zero stage or a failed measurement is "not yet valid".
+ */
+export function layoutIsValid(input: {
+  readonly layoutless: boolean;
+  readonly stageWidth: number;
+  readonly stageHeight: number;
+  readonly measurerWorks: boolean;
+  readonly builtMeasured: boolean;
+}): boolean {
+  if (input.layoutless) return true;
+  return input.stageWidth > 0 && input.stageHeight > 0 && input.measurerWorks && input.builtMeasured;
+}
+
+export interface PageCounter {
+  readonly count: number;
+  readonly index: number;
+}
+
+/** The counter shows the last valid "n / N" while the layout is not valid; never n > N. */
+export function counterFor(
+  valid: boolean,
+  last: PageCounter,
+  count: number,
+  index: number,
+): PageCounter {
+  if (!valid) return last;
+  return { count, index: Math.max(0, Math.min(index, Math.max(0, count - 1))) };
+}
+
 export interface SavedPlaceAnchor {
   readonly page: number;
   readonly chapterIndex?: number | null | undefined;
