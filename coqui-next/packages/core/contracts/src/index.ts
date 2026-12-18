@@ -31,6 +31,8 @@ export * from './speech';
 export * from './storage-keys';
 export * from './subscribable';
 export * from './time';
+export * from './town-action-ledger';
+export * from './town-actions';
 export * from './town-stage';
 export * from './town/commands';
 export * from './town/engine';
