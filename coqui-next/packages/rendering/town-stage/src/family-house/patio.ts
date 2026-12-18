@@ -77,6 +77,8 @@ function buildFestoonStringLights(
   bulbInst.instanceMatrix.needsUpdate = true;
   markHitDisabled(socketInst);
   markHitDisabled(bulbInst);
+  reg.trackObjectTree(socketInst);
+  reg.trackObjectTree(bulbInst);
   parent.add(socketInst);
   parent.add(bulbInst);
 
@@ -213,6 +215,7 @@ export function buildFamilyHousePatio(
     }
   }
   capMesh.instanceMatrix.needsUpdate = true;
+  reg.trackObjectTree(capMesh);
   root.add(capMesh);
 
   // Overhead festoon string lights (note: outdoor patio intentionally omits south cutaway wall!)

@@ -52,6 +52,7 @@ import {
   type DynamicItemEntry,
   projectStageTarget,
   reconcileItemsState,
+  resolveStagePropEntry,
   syncFamilyHouseAutoShutters,
   syncStageFadeVisuals,
 } from './stage-items.ts';
@@ -600,7 +601,11 @@ export function resolveStageTargetWorldPos(
     const dw = builtScene.doorwaysById.get(target.id);
     return dw ? { ...dw.spec.position } : null;
   }
-  const prop = builtScene.propsById.get(target.id);
+  const dyn = dynamicItems.get(target.id);
+  if (dyn) {
+    return { ...dyn.position };
+  }
+  const prop = resolveStagePropEntry(builtScene, descriptor, target.id)?.prop;
   if (prop) {
     const animalOffset = prop.animal?.getLocalOffset() ?? { x: 0, y: 0, z: 0 };
     return {
@@ -609,8 +614,7 @@ export function resolveStageTargetWorldPos(
       z: prop.spec.faceTarget.z + prop.group.position.z + animalOffset.z,
     };
   }
-  const dyn = dynamicItems.get(target.id);
-  return dyn ? { ...dyn.position } : null;
+  return null;
 }
 
 export function resolveStageCameraInputs(

@@ -25,7 +25,9 @@ import {
 } from '../types.ts';
 import { buildFamilyHouseBathroom } from './bathroom.ts';
 import { buildFamilyHouseBedroom } from './bedroom.ts';
-import { buildFamilyHouseFront, type BespokeRoomBuildResult } from './front.ts';
+import { buildFamilyHouseFront, type BespokeRoomBuildResult, FRONT_WINDOW_X } from './front.ts';
+
+export { FRONT_WINDOW_X };
 import { buildFamilyHouseKitchen } from './kitchen.ts';
 import { buildFamilyHouseLiving } from './living.ts';
 import { createFamilyHouseMaterials, srgbTone } from './materials.ts';

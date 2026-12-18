@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import {
   acquirePbrTextures,
@@ -12,9 +12,13 @@ import {
   type StageSceneDescriptor,
   type StageScenePropPlacement,
 } from '../src/index.ts';
-import { buildFamilyHouseScene, resolveFamilyHouseRoomKey } from '../src/family-house/index.ts';
+import {
+  buildFamilyHouseScene,
+  resolveFamilyHouseRoomKey,
+} from '../src/family-house/index.ts';
 import { getPbrSetEntry } from '../src/family-house/pbr-loader.ts';
 import { srgbTone } from '../src/family-house/materials.ts';
+import { getUserData, isInstancedMesh } from '../src/types.ts';
 import {
   createMockRendererHandle,
   DEFAULT_VIEWPORT,
@@ -310,6 +314,7 @@ describe('Family House full colonial architecture & PBR pipeline', () => {
       {
         initial: makeTestSnapshot({
           sceneId: 'family_house_front',
+          reducedMotion: true,
           items: [
             { id: 'porch_shutters', state: 'normal', position: { x: 80, y: 120 } },
             { id: 'porch_side_table', state: 'normal', position: { x: 140, y: 200 } },
@@ -429,5 +434,437 @@ describe('Family House full colonial architecture & PBR pipeline', () => {
     expect(shadowStage.getStats().pixelRatio).toBeLessThanOrEqual(1.5);
     expect(srgbTone(226, 180, 88).r).toBeGreaterThan(0);
     shadowStage.dispose();
+  });
+
+  it('enables hit proxies on non-interactive front props when bound via alias/linked anchor and restores them on removal', async () => {
+    const baseFront = makeRichFamilyHouseDescriptor('family_house_front');
+    const prodProps: StageScenePropPlacement[] = baseFront.props.map((p) =>
+      p.id === 'front_bistro_table' ||
+      p.id === 'decor_porch_plant' ||
+      p.id === 'decor_street_planter_l' ||
+      p.id === 'decor_street_planter_r'
+        ? { ...p, itemId: null, touchAreaId: null, interactive: false }
+        : p,
+    );
+    const desc: StageSceneDescriptor = {
+      ...baseFront,
+      props: prodProps,
+      interactionAnchors: {
+        ...(baseFront.interactionAnchors ?? {}),
+        porch_side_table: {
+          id: 'porch_side_table',
+          roomId: 'family_house_front',
+          kind: 'prop',
+          linkedPlacementId: 'front_bistro_table',
+          touchAreaId: null,
+          itemId: null,
+          approach: { x: 1.8, y: 0.16, z: -0.5 },
+          facing: { x: 2.27, y: 0.56, z: -0.9 },
+          contact: { x: 2.27, y: 0.56, z: -0.9 },
+        },
+        plant_big_planter: {
+          id: 'plant_big_planter',
+          roomId: 'family_house_front',
+          kind: 'prop',
+          linkedPlacementId: 'decor_porch_plant',
+          touchAreaId: null,
+          itemId: null,
+          approach: { x: -2.4, y: 0.16, z: -0.58 },
+          facing: { x: -3.05, y: 0.61, z: -0.58 },
+          contact: { x: -3.05, y: 0.61, z: -0.58 },
+        },
+      },
+    };
+
+    const mount = document.createElement('div');
+    const mock = createMockRendererHandle();
+    const events: string[] = [];
+    const stage = new ThreeTownStage(
+      mount,
+      {
+        initial: makeTestSnapshot({
+          sceneId: 'family_house_front',
+          reducedMotion: true,
+          items: [
+            { id: 'porch_side_table', state: 'normal', position: null },
+            { id: 'plant_big_planter', state: 'normal', position: null },
+            { id: 'plant_small_pot_1', state: 'normal', position: null },
+            { id: 'plant_small_pot_2', state: 'normal', position: null },
+          ],
+        }),
+        viewport: DEFAULT_VIEWPORT,
+        quality: { maxPixelRatio: 1.5, shadows: false, floatEnvironmentMaps: false },
+        assets: () => '/missing.glb',
+      },
+      {
+        texturesBaseUrl: null,
+        sceneResolver: () => desc,
+        loadGltf: () => Promise.reject(new Error('offline')),
+        createRenderer: mock.createRenderer,
+      },
+    );
+    stage.subscribe((ev) => {
+      if (ev.type === 'completed' || ev.type === 'rejected') {
+        events.push(`${ev.type}:${ev.requestId}:${'reason' in ev ? ev.reason : ''}`);
+      }
+    });
+    await stage.initialize();
+    await flushMicrotasks();
+
+    const internals = stage as unknown as {
+      readonly builtScene: ReturnType<typeof buildSceneFromDescriptor> | null;
+    };
+    const bindings: ReadonlyArray<readonly [string, string]> = [
+      ['porch_side_table', 'front_bistro_table'],
+      ['plant_big_planter', 'decor_porch_plant'],
+      ['plant_small_pot_1', 'decor_street_planter_l'],
+      ['plant_small_pot_2', 'decor_street_planter_r'],
+    ];
+
+    for (const [aliasId, propId] of bindings) {
+      const prop = internals.builtScene?.propsById.get(propId);
+      expect(prop, propId).toBeDefined();
+      if (!prop) continue;
+      expect(prop.resolvedTargetId).toBe(aliasId);
+      expect(getUserData(prop.hitProxy)['hitDisabled']).toBe(false);
+      expect(getUserData(prop.hitProxy)['stageTarget']).toEqual({ kind: 'item', id: aliasId });
+      const proj = stage.projectTargetToScreen({ kind: 'item', id: aliasId });
+      expect(proj).not.toBeNull();
+    }
+    for (const [aliasId] of bindings) {
+      stage.send({
+        type: 'focusCamera',
+        requestId: `focus-${aliasId}`,
+        target: { kind: 'item', id: aliasId },
+      });
+    }
+    expect(events.some((e) => e.endsWith(':unknownTarget'))).toBe(false);
+    expect(events).toContain('completed:focus-plant_small_pot_2:');
+    expect(stage.getCameraState().target.x).toBeGreaterThan(1.0);
+
+    // Remove scripted items -> unseen-prop cleanup restores hitDisabled = true & default target ID
+    stage.apply(makeTestSnapshot({ sceneId: 'family_house_front', items: [] }));
+    await flushMicrotasks();
+
+    for (const [, propId] of bindings) {
+      const prop = internals.builtScene?.propsById.get(propId);
+      expect(prop).toBeDefined();
+      if (!prop) continue;
+      expect(getUserData(prop.hitProxy)['hitDisabled']).toBe(true);
+    }
+    stage.dispose();
+  });
+
+  it('keeps living_empty_glass and porch_umbrella as independent procedural props alongside their support furniture', async () => {
+    const baseLiving = makeRichFamilyHouseDescriptor('family_house_living');
+    const livingDesc: StageSceneDescriptor = {
+      ...baseLiving,
+      props: [
+        {
+          id: 'living_sofa_prop',
+          touchAreaId: 'ta_fh_living_sofa',
+          itemId: 'item_sofa',
+          modelId: 'prop_sofa',
+          displayKind: 'glb',
+          position: { x: -1.3, y: 0, z: -2.18 },
+          rotationY: 0,
+          bounds3d: { minX: -2.42, minY: 0, minZ: -2.72, maxX: -0.18, maxY: 1.16, maxZ: -1.64 },
+          hitBox: { minX: -2.42, minY: 0, minZ: -2.72, maxX: -0.18, maxY: 1.16, maxZ: -1.64 },
+          walkTo: { x: -1.3, y: 0, z: -1.16 },
+          faceTarget: { x: -1.3, y: 0.55, z: -2.18 },
+          interactive: true,
+        },
+      ],
+      interactionAnchors: {
+        living_empty_glass: {
+          id: 'living_empty_glass',
+          roomId: 'family_house_living',
+          kind: 'prop',
+          linkedPlacementId: 'living_sofa_prop',
+          touchAreaId: null,
+          itemId: 'item_drinking_glass',
+          approach: { x: -2.55, y: 0, z: -1.25 },
+          facing: { x: -2.05, y: 0.56, z: -2.12 },
+          contact: { x: -2.05, y: 0.48, z: -2.12 },
+        },
+      },
+    };
+
+    const baseFront = makeRichFamilyHouseDescriptor('family_house_front');
+    const frontDesc: StageSceneDescriptor = {
+      ...baseFront,
+      props: [
+        ...baseFront.props,
+        {
+          id: 'front_chair_1',
+          touchAreaId: 'ta_fh_front_chair',
+          itemId: 'item_chair',
+          modelId: 'prop_bistro_chair',
+          displayKind: 'glb',
+          position: { x: 1.46, y: 0.16, z: -1.3 },
+          rotationY: 1.57,
+          bounds3d: { minX: 1.2, minY: 0.16, minZ: -1.55, maxX: 1.72, maxY: 0.98, maxZ: -1.05 },
+          hitBox: { minX: 1.2, minY: 0.16, minZ: -1.55, maxX: 1.72, maxY: 0.98, maxZ: -1.05 },
+          walkTo: { x: 1.46, y: 0.16, z: -0.5 },
+          faceTarget: { x: 1.46, y: 0.61, z: -1.3 },
+          interactive: true,
+        },
+      ],
+      interactionAnchors: {
+        ...(baseFront.interactionAnchors ?? {}),
+        porch_umbrella: {
+          id: 'porch_umbrella',
+          roomId: 'family_house_front',
+          kind: 'prop',
+          linkedPlacementId: 'front_chair_1',
+          touchAreaId: null,
+          itemId: null,
+          approach: { x: 1.98, y: 0.16, z: -0.48 },
+          facing: { x: 1.46, y: 0.6, z: -1.3 },
+          contact: { x: 1.46, y: 0.6, z: -1.3 },
+        },
+      },
+    };
+
+    const mount = document.createElement('div');
+    const mock = createMockRendererHandle();
+    const descriptors = new Map<string, StageSceneDescriptor>([
+      ['family_house_living', livingDesc],
+      ['family_house_front', frontDesc],
+    ]);
+    const events: string[] = [];
+    const stage = new ThreeTownStage(
+      mount,
+      {
+        initial: makeTestSnapshot({
+          sceneId: 'family_house_living',
+          items: [
+            { id: 'ta_fh_living_sofa', state: 'normal', position: null },
+            { id: 'living_empty_glass', state: 'highlighted', position: null },
+          ],
+        }),
+        viewport: DEFAULT_VIEWPORT,
+        quality: { maxPixelRatio: 1.5, shadows: false, floatEnvironmentMaps: false },
+        assets: () => '/missing.glb',
+      },
+      {
+        texturesBaseUrl: null,
+        sceneResolver: (id) => descriptors.get(id) ?? null,
+        loadGltf: () => Promise.reject(new Error('offline')),
+        createRenderer: mock.createRenderer,
+      },
+    );
+    let resolveFrontReady: (() => void) | null = null;
+    const frontReadyPromise = new Promise<void>((resolve) => {
+      resolveFrontReady = resolve;
+    });
+    stage.subscribe((ev) => {
+      if (ev.type === 'completed' || ev.type === 'rejected') {
+        events.push(`${ev.type}:${ev.requestId}:${'reason' in ev ? ev.reason : ''}`);
+      } else if (ev.type === 'ready' && ev.sceneId === 'family_house_front') {
+        resolveFrontReady?.();
+      }
+    });
+    await stage.initialize();
+    await flushMicrotasks();
+
+    const internals = stage as unknown as {
+      readonly builtScene: ReturnType<typeof buildSceneFromDescriptor> | null;
+      readonly dynamicItems: ReadonlyMap<
+        string,
+        { readonly group: THREE.Group; readonly hitProxy: THREE.Mesh }
+      >;
+    };
+    const sofa = internals.builtScene?.propsById.get('living_sofa_prop');
+    const glass = internals.dynamicItems.get('living_empty_glass');
+    expect(sofa).toBeDefined();
+    expect(glass).toBeDefined();
+    if (!sofa || !glass) throw new Error('Expected sofa and living_empty_glass');
+    expect(sofa.resolvedTargetId).toBe('ta_fh_living_sofa');
+    expect(getUserData(sofa.hitProxy)['hitDisabled']).toBe(false);
+    expect(glass.group.position.x).toBeCloseTo(-2.05, 2);
+    expect(glass.group.position.y).toBeCloseTo(0.48, 2);
+    expect(glass.group.position.z).toBeCloseTo(-2.12, 2);
+    expect(getUserData(glass.hitProxy)['hitDisabled']).toBe(false);
+    expect(stage.projectTargetToScreen({ kind: 'item', id: 'ta_fh_living_sofa' })).not.toBeNull();
+    expect(stage.projectTargetToScreen({ kind: 'item', id: 'living_empty_glass' })).not.toBeNull();
+    stage.send({
+      type: 'focusCamera',
+      requestId: 'focus-glass',
+      target: { kind: 'item', id: 'living_empty_glass' },
+    });
+
+    stage.apply(
+      makeTestSnapshot({
+        sceneId: 'family_house_front',
+        items: [
+          { id: 'porch_umbrella', state: 'highlighted', position: null },
+          { id: 'ta_fh_front_chair', state: 'normal', position: null },
+        ],
+      }),
+    );
+    await frontReadyPromise;
+    await flushMicrotasks();
+
+    const chair = internals.builtScene?.propsById.get('front_chair_1');
+    const umbrella = internals.dynamicItems.get('porch_umbrella');
+    expect(chair).toBeDefined();
+    expect(umbrella).toBeDefined();
+    if (!chair || !umbrella) throw new Error('Expected chair and porch_umbrella');
+    expect(chair.resolvedTargetId).toBe('ta_fh_front_chair');
+    expect(getUserData(chair.hitProxy)['hitDisabled']).toBe(false);
+    expect(umbrella.group.position.x).toBeCloseTo(1.46, 2);
+    expect(umbrella.group.position.y).toBeCloseTo(0.6, 2);
+    expect(umbrella.group.position.z).toBeCloseTo(-1.3, 2);
+    expect(stage.projectTargetToScreen({ kind: 'item', id: 'ta_fh_front_chair' })).not.toBeNull();
+    expect(stage.projectTargetToScreen({ kind: 'item', id: 'porch_umbrella' })).not.toBeNull();
+    stage.send({
+      type: 'focusCamera',
+      requestId: 'focus-umbrella',
+      target: { kind: 'item', id: 'porch_umbrella' },
+    });
+    expect(events.some((e) => e.endsWith(':unknownTarget'))).toBe(false);
+    expect(events).toContain('completed:focus-glass:');
+    expect(events).toContain('completed:focus-umbrella:');
+    stage.dispose();
+  });
+
+  it('disposes every InstancedMesh across all 6 Family House rooms and keeps south doorway floor mats visible under south wall occlusion', async () => {
+    for (const roomKey of ALL_FAMILY_HOUSE_ROOM_KEYS) {
+      const reg = new DisposableRegistry();
+      const desc = makeRichFamilyHouseDescriptor(`family_house_${roomKey}`);
+      const built = buildSceneFromDescriptor(desc, () => null, reg, undefined, {
+        texturesBaseUrl: null,
+        shadowsEnabled: false,
+      });
+      const instancedMeshes: THREE.InstancedMesh[] = [];
+      built.group.traverse((obj) => {
+        if (isInstancedMesh(obj)) {
+          instancedMeshes.push(obj);
+        }
+      });
+      if (roomKey === 'front' || roomKey === 'patio') {
+        expect(instancedMeshes.length, `${roomKey} InstancedMesh count`).toBeGreaterThan(0);
+      }
+      const disposeSpies = instancedMeshes.map((mesh) => vi.spyOn(mesh, 'dispose'));
+      reg.disposeAll();
+      for (const spy of disposeSpies) {
+        expect(spy).toHaveBeenCalledTimes(1);
+      }
+    }
+
+    for (const interiorKey of ['living', 'kitchen', 'bedroom', 'bathroom'] as const) {
+      const mount = document.createElement('div');
+      const mock = createMockRendererHandle();
+      const base = makeRichFamilyHouseDescriptor(`family_house_${interiorKey}`);
+      const desc: StageSceneDescriptor =
+        interiorKey === 'living'
+          ? {
+              ...base,
+              doorways: [
+                {
+                  id: 'door_to_front',
+                  targetKind: 'room',
+                  targetRoomId: 'family_house_front',
+                  direction: 'south',
+                  labelKey: 'sign_family_front',
+                  position: { x: 0, y: 0, z: 3.45 },
+                  rotationY: 0,
+                  walkTo: { x: 0, y: 0, z: 2.65 },
+                  arrival: { x: 0, y: 0, z: 2.15 },
+                  hitBox: { minX: -0.7, minY: 0, minZ: 3.1, maxX: 0.7, maxY: 0.4, maxZ: 3.7 },
+                },
+              ],
+            }
+          : base;
+
+      const stage = new ThreeTownStage(
+        mount,
+        {
+          initial: makeTestSnapshot({ sceneId: desc.id }),
+          viewport: DEFAULT_VIEWPORT,
+          quality: { maxPixelRatio: 1.5, shadows: false, floatEnvironmentMaps: false },
+          assets: () => '/missing.glb',
+        },
+        {
+          texturesBaseUrl: null,
+          sceneResolver: () => desc,
+          loadGltf: () => Promise.reject(new Error('offline')),
+          createRenderer: mock.createRenderer,
+        },
+      );
+      await stage.initialize();
+      await flushMicrotasks();
+
+      const southDoorId = interiorKey === 'living' ? 'door_to_front' : 'door_to_living';
+      expect(stage.getOcclusionState().hiddenWalls).toContain('south');
+      const internals = stage as unknown as {
+        readonly builtScene: ReturnType<typeof buildSceneFromDescriptor> | null;
+      };
+      const southDoor = internals.builtScene?.doorwaysById.get(southDoorId);
+      expect(southDoor?.visualGroup.visible).toBe(false);
+      const doormatGroup = internals.builtScene?.group.getObjectByName(
+        `doorway_doormat_${southDoorId}`,
+      );
+      expect(doormatGroup, `${interiorKey} doormat group`).toBeDefined();
+      expect(doormatGroup?.visible).toBe(true);
+      let matMeshes = 0;
+      doormatGroup?.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.visible) matMeshes += 1;
+      });
+      expect(matMeshes).toBeGreaterThan(0);
+      stage.dispose();
+    }
+  });
+
+  it('ref-counts two PBR leases with mocked TextureLoader and disposes all textures after final release', async () => {
+    const createdTextures: THREE.Texture[] = [];
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 Chrome/120' });
+    const loadSpy = vi
+      .spyOn(THREE.TextureLoader.prototype, 'load')
+      .mockImplementation((url, onLoad, _onProgress, onError) => {
+        const tex = new THREE.Texture<HTMLImageElement>();
+        createdTextures.push(tex);
+        queueMicrotask(() => {
+          if (url.includes('cobblestone_nor.webp')) {
+            onError?.(new Error('mock map failure'));
+          } else {
+            onLoad?.(tex);
+          }
+        });
+        return tex;
+      });
+
+    try {
+      const baseUrl = './mock-pbr-lifecycle';
+      const releaseA = await acquirePbrTextures(baseUrl);
+      const releaseB = await acquirePbrTextures(baseUrl);
+      expect(loadSpy).toHaveBeenCalledTimes(18);
+      expect(createdTextures).toHaveLength(18);
+
+      const disposeSpies = createdTextures.map((tex) => vi.spyOn(tex, 'dispose'));
+      expect(getPbrSetEntry('stucco', baseUrl)?.ready).toBe(true);
+      expect(getPbrSetEntry('cobblestone', baseUrl)?.ready).toBe(false);
+
+      releaseA();
+      for (const spy of disposeSpies) {
+        expect(spy).not.toHaveBeenCalled();
+      }
+      expect(getPbrSetEntry('stucco', baseUrl)).not.toBeNull();
+
+      releaseB();
+      for (const spy of disposeSpies) {
+        expect(spy).toHaveBeenCalledTimes(1);
+      }
+
+      // Cache was evicted on final release: a fresh acquire reloads cleanly
+      const releaseC = await acquirePbrTextures(baseUrl);
+      expect(loadSpy).toHaveBeenCalledTimes(36);
+      releaseC();
+    } finally {
+      disposePbrTextures('./mock-pbr-lifecycle');
+      loadSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });

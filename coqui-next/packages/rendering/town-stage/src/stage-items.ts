@@ -5,7 +5,7 @@ import type {
 } from '@coqui/contracts';
 import * as THREE from 'three';
 import { prepareMeshForBvh } from './bvh-raycast.ts';
-import { resolveFamilyHouseRoomKey } from './family-house/index.ts';
+import { FRONT_WINDOW_X, resolveFamilyHouseRoomKey } from './family-house/index.ts';
 import { DisposableRegistry } from './materials.ts';
 import { layoutPointToWorld, projectTargetToScreen } from './raycast.ts';
 import type { BuiltPropEntry, BuiltScene } from './room-builder.ts';
@@ -65,7 +65,12 @@ const FAMILY_HOUSE_ITEM_PROP_ALIASES: Readonly<Record<string, string>> = {
   kitchen_guineo: 'kitchen_banana',
 };
 
-function resolveSnapshotProp(
+const SURFACE_PLACED_DYNAMIC_ITEMS = new Set<string>([
+  'living_empty_glass',
+  'porch_umbrella',
+]);
+
+export function resolveStagePropEntry(
   builtScene: BuiltScene,
   descriptor: StageSceneDescriptor,
   itemId: string,
@@ -179,8 +184,13 @@ export function reconcileItemsState(
   let guidedFloorY = 0.03;
 
   for (const itemView of snapshot.items) {
-    const resolved = resolveSnapshotProp(builtScene, descriptor, itemView.id);
-    if (resolved) {
+    const resolved = resolveStagePropEntry(builtScene, descriptor, itemView.id);
+    const shouldSpawnIndependentDynamic =
+      resolved !== null &&
+      resolved.isAliasOrLink &&
+      (seenProps.has(resolved.prop) || SURFACE_PLACED_DYNAMIC_ITEMS.has(itemView.id));
+
+    if (resolved && !shouldSpawnIndependentDynamic) {
       const { prop, isAliasOrLink } = resolved;
       const isHidden = itemView.state === 'hidden';
       const firstBind = !seenProps.has(prop);
@@ -189,7 +199,7 @@ export function reconcileItemsState(
       if (!isAliasOrLink) {
         prop.resolvedTargetId = itemView.id;
         prop.group.visible = !isHidden;
-        syncPropHitTargets(prop, itemView.id, isHidden || !prop.spec.interactive);
+        syncPropHitTargets(prop, itemView.id, isHidden);
 
         if (itemView.position !== null) {
           const worldXZ = layoutPointToWorld(descriptor.floorSpace, itemView.position, 0);
@@ -206,7 +216,7 @@ export function reconcileItemsState(
       } else if (firstBind || itemView.state === 'highlighted') {
         prop.resolvedTargetId = itemView.id;
         prop.group.position.set(0, 0, 0);
-        syncPropHitTargets(prop, itemView.id, isHidden || !prop.spec.interactive);
+        syncPropHitTargets(prop, itemView.id, isHidden);
       }
 
       if (itemView.state === 'highlighted' && !isHidden) {
@@ -221,11 +231,23 @@ export function reconcileItemsState(
       continue;
     }
 
-    if (itemView.position === null) continue;
+    const anchorContact = descriptor.interactionAnchors?.[itemView.id]?.contact ?? null;
+    if (anchorContact === null && itemView.position === null) continue;
     seenDynamic.add(itemView.id);
-    const worldXZ = layoutPointToWorld(descriptor.floorSpace, itemView.position, 0);
-    const floorY = builtScene.getFloorY(worldXZ.x, worldXZ.z);
-    const worldPos: StageVec3 = { x: worldXZ.x, y: floorY, z: worldXZ.z };
+
+    let floorY: number;
+    let worldPos: StageVec3;
+    if (anchorContact) {
+      floorY = builtScene.getFloorY(anchorContact.x, anchorContact.z);
+      worldPos = { x: anchorContact.x, y: anchorContact.y, z: anchorContact.z };
+    } else {
+      const pos2d = itemView.position;
+      if (!pos2d) continue;
+      const worldXZ = layoutPointToWorld(descriptor.floorSpace, pos2d, 0);
+      floorY = builtScene.getFloorY(worldXZ.x, worldXZ.z);
+      worldPos = { x: worldXZ.x, y: floorY, z: worldXZ.z };
+    }
+    const [, dynH] = resolveDynamicDimensions(itemView.id);
 
     let dyn = dynamicItems.get(itemView.id);
     if (!dyn) {
@@ -240,19 +262,18 @@ export function reconcileItemsState(
       );
       group.add(visual);
 
-      const [, dynH] = resolveDynamicDimensions(itemView.id);
       const hitProxy = new THREE.Mesh(
-        reg.trackGeometry(new THREE.BoxGeometry(0.55, Math.max(0.6, dynH), 0.55)),
+        reg.trackGeometry(new THREE.BoxGeometry(0.42, Math.max(0.48, dynH), 0.42)),
         reg.trackMaterial(
           new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
         ),
       );
-      hitProxy.position.set(0, Math.max(0.3, dynH * 0.5), 0);
+      hitProxy.position.set(0, Math.max(0.24, dynH * 0.5), 0);
       hitProxy.visible = true;
       hitProxy.layers.set(HITBOX_LAYER);
       prepareMeshForBvh(hitProxy, { registry: reg });
       getUserData(hitProxy)['stageTarget'] = { kind: 'item', id: itemView.id };
-      getUserData(hitProxy)['hitPriority'] = 3;
+      getUserData(hitProxy)['hitPriority'] = 5;
       getUserData(hitProxy)['isHitProxy'] = true;
       group.add(hitProxy);
 
@@ -268,8 +289,8 @@ export function reconcileItemsState(
     getUserData(dyn.hitProxy)['hitDisabled'] = isHidden;
 
     if (itemView.state === 'highlighted' && !isHidden) {
-      guidedPos = { x: worldPos.x, y: worldPos.y + 0.85, z: worldPos.z };
-      guidedFloorY = floorY + 0.03;
+      guidedPos = { x: worldPos.x, y: worldPos.y + Math.max(0.55, dynH + 0.25), z: worldPos.z };
+      guidedFloorY = Math.max(worldPos.y, floorY) + 0.03;
     }
   }
 
@@ -311,7 +332,7 @@ export function syncFamilyHouseAutoShutters(
   for (const actor of actors.values()) {
     if (
       actor.kind === 'npc' &&
-      Math.abs(actor.position.x - -2.11) <= 1.25 &&
+      Math.abs(actor.position.x - FRONT_WINDOW_X) <= 1.25 &&
       actor.position.z < -0.8
     ) {
       nearWindow = true;
@@ -338,8 +359,8 @@ export function projectStageTarget(
     obj = builtScene.doorwaysById.get(target.id)?.hitProxy ?? null;
   } else if (target.kind === 'item') {
     obj =
-      builtScene.propsById.get(target.id)?.hitProxy ??
       dynamicItems.get(target.id)?.hitProxy ??
+      resolveStagePropEntry(builtScene, descriptor, target.id)?.prop.hitProxy ??
       null;
   } else {
     const worldXZ = layoutPointToWorld(descriptor.floorSpace, target.point, 0);

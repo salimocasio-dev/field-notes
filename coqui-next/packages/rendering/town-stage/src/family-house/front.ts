@@ -18,6 +18,7 @@ const PORCH_Y = 0.16;
 const FACADE_Z = -2.0;
 const PORCH_HALF_W = 3.6;
 const SHUTTER_OPEN_RAD = 1.88;
+export const FRONT_WINDOW_X = -2.11;
 
 export interface BespokeRoomBuildResult {
   readonly handledArchPropIds: ReadonlySet<string>;
@@ -79,6 +80,7 @@ function addPorchRoofTiles(
     }
   }
   porchMesh.instanceMatrix.needsUpdate = true;
+  reg.trackObjectTree(porchMesh);
   parent.add(porchMesh);
 
   if (neighborTileMatrices.length > 0) {
@@ -99,6 +101,7 @@ function addPorchRoofTiles(
       nMesh.setMatrixAt(i, mat);
     });
     nMesh.instanceMatrix.needsUpdate = true;
+    reg.trackObjectTree(nMesh);
     parent.add(nMesh);
   }
 }
@@ -258,7 +261,7 @@ export function buildFamilyHouseFront(
   const doorLeftX = -0.66;
   const doorRightX = 0.66;
   const doorTopY = PORCH_Y + 2.28;
-  const winX = -2.11;
+  const winX = FRONT_WINDOW_X;
   const winW = 1.38;
   const winBottomY = 1.24;
   const winTopY = 2.62;

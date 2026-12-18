@@ -647,7 +647,10 @@ export function buildColonialPortalVisual(
     }),
   );
 
-  let floorDoormatGroup: THREE.Group | null = null;
+  const floorDoormatGroup = new THREE.Group();
+  floorDoormatGroup.name = `doorway_doormat_${doorway.id}`;
+  floorDoormatGroup.position.set(doorway.position.x, doorway.position.y, doorway.position.z);
+  floorDoormatGroup.rotation.y = doorway.rotationY;
 
   if (isLowProfileThreshold) {
     // Keep flush south threshold mat on floor without protruding wooden step box
@@ -660,9 +663,6 @@ export function buildColonialPortalVisual(
     panelPivot.add(flushTrim);
     visualGroup.add(panelPivot);
 
-    floorDoormatGroup = new THREE.Group();
-    floorDoormatGroup.position.set(doorway.position.x, doorway.position.y, doorway.position.z);
-    floorDoormatGroup.rotation.y = doorway.rotationY;
     const matTex = createThresholdMatMaterial(reg, doormatLabelEs);
     addBox(floorDoormatGroup, reg, 1.24, 0.018, 0.56, matTex, 0, 0.01, -0.26, false, true, shadowsEnabled);
   } else {
@@ -700,7 +700,7 @@ export function buildColonialPortalVisual(
     addBox(visualGroup, reg, 1.14, 0.28, 0.07, signMat, 0, 2.54, 0.08, true, true, shadowsEnabled);
 
     const matTex = createThresholdMatMaterial(reg, doormatLabelEs);
-    addBox(visualGroup, reg, 1.04, 0.018, 0.52, matTex, 0, 0.01, 0.34, false, true, shadowsEnabled);
+    addBox(floorDoormatGroup, reg, 1.04, 0.018, 0.52, matTex, 0, 0.01, 0.34, false, true, shadowsEnabled);
   }
 
   return { visualGroup, panelPivot, highlightMaterial: highlightMat, floorDoormatGroup };
