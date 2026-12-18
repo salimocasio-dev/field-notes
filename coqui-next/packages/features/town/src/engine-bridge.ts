@@ -36,6 +36,9 @@ import {
 
 export {
   extraFamilyHouseRoomTargets,
+  familyHouseHighlightStageIds,
+  familyHouseStageIdsForProp,
+  readHouseScriptState,
   resolveFamilyHouseTargetInput,
   scriptedFamilyHouseNpcs,
   shortestFamilyHouseDoorPath,

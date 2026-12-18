@@ -1,18 +1,14 @@
+import type * as TownScenes from '@coqui/town-scenes';
 import {
-  parseTownSave,
   slotForStep,
   townItemProgressKey,
   townSaveToJson,
-  type TownCommand,
   type TownEngine,
-  type TownEvent,
-  type TownSave,
-  type TownSnapshot,
 } from '@coqui/contracts';
 import { getTownScene, worldPointToLayout } from '@coqui/town-scenes';
 import { HOUSE_DRAWS, TownWorldEngine } from '@coqui/world';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   LocalFamilyHouseRunner,
   resolveShopCatalogIds,
@@ -33,70 +29,44 @@ import {
   openRoomTargets,
   renderWithCoqui,
   tapRoomTarget,
+  WrappedAppTownEngine,
 } from './fixtures.ts';
+import { porchMode, type PorchMode } from './porch-scene-modes.ts';
+import { FAMILY_HOUSE_FRONT_PORCH_BINDINGS } from '../src/family-house-targets.ts';
 
-/**
- * Mirrors `AppTownEngine` in `@coqui/app`: implements `TownEngine` + `writeExternalSave` by
- * wrapping a private `TownWorldEngine` (NOT `instanceof TownWorldEngine`).
- */
-class WrappedAppTownEngine implements TownEngine {
-  readonly #inner: TownWorldEngine;
-  #featureFlags: Record<string, unknown> = {};
-  readonly loadSaveCalls: TownSave[] = [];
-  readonly externalWrites: string[] = [];
+vi.mock('@coqui/town-scenes', async (importOriginal) => {
+  const original = await importOriginal<typeof TownScenes>();
+  const modes = await import('./porch-scene-modes.ts');
+  return {
+    ...original,
+    getTownScene: (roomId: string) => modes.applyPorchMode(original.getTownScene(roomId)),
+  };
+});
 
-  constructor(inner: TownWorldEngine, initialSave?: TownSave) {
-    this.#inner = inner;
-    if (initialSave !== undefined) {
-      this.#featureFlags = { ...initialSave.worldFlags };
-    }
-  }
+afterEach(() => {
+  porchMode.value = 'floor';
+});
 
-  get state(): TownSnapshot {
-    return this.#inner.state;
-  }
-
-  get changes() {
-    return this.#inner.changes;
-  }
-
-  exportSave(): TownSave {
-    const base = this.#inner.exportSave();
+/** The stage id of each bound porch target as the (possibly patched) scene gives it. */
+function boundStageIds(): readonly {
+  readonly bindingId: string;
+  readonly anchorId: string;
+  readonly stageId: string;
+  readonly touchAreaId: string | null;
+  readonly interactive: boolean;
+}[] {
+  const scene = getTownScene('family_house_front');
+  return FAMILY_HOUSE_FRONT_PORCH_BINDINGS.map((binding) => {
+    const anchor = scene?.props.find((prop) => prop.id === binding.sceneAnchorPropId);
+    if (anchor === undefined) throw new Error(`no anchor prop for ${binding.id}`);
     return {
-      ...base,
-      worldFlags: {
-        ...base.worldFlags,
-        ...this.#featureFlags,
-      },
+      bindingId: binding.id,
+      anchorId: anchor.id,
+      stageId: anchor.touchAreaId ?? anchor.id,
+      touchAreaId: anchor.touchAreaId,
+      interactive: anchor.interactive,
     };
-  }
-
-  loadSave(save: TownSave): void {
-    this.loadSaveCalls.push(save);
-    this.#featureFlags = { ...save.worldFlags };
-    this.#inner.loadSave(save);
-  }
-
-  writeExternalSave(value: string): Promise<void> {
-    this.externalWrites.push(value);
-    const parsed = parseTownSave(JSON.parse(value));
-    const current = this.#inner.exportSave();
-    this.#featureFlags = { ...this.#featureFlags, ...parsed.worldFlags };
-    const isStructuralChange =
-      parsed.currentBuildingId !== current.currentBuildingId ||
-      parsed.currentRoomId !== current.currentRoomId ||
-      parsed.worldFlags['lifeStage'] !== current.worldFlags['lifeStage'] ||
-      parsed.worldFlags['movedOut'] !== current.worldFlags['movedOut'] ||
-      JSON.stringify(parsed.appearance) !== JSON.stringify(current.appearance);
-    if (isStructuralChange) {
-      this.#inner.loadSave(parsed);
-    }
-    return Promise.resolve();
-  }
-
-  dispatch(command: TownCommand): TownEvent {
-    return this.#inner.dispatch(command);
-  }
+  });
 }
 
 function readHouseScript(engine: TownEngine): Readonly<Record<string, unknown>> {
@@ -1082,7 +1052,9 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     expect(HOUSE_DRAWS).toContain(readHouseScript(wrapped)['q12Draw']);
   });
 
-  it('gives synthetic Family House props renderable 3D positions, walks direct 3D doorway taps to authored walkTo approach points, and hides Review when only a non-Town word is due', async () => {
+  for (const mode of ['floor', 'interactive'] as const satisfies readonly PorchMode[]) {
+  it(`[${mode}] binds the porch targets to their real props (one unpositioned item each, no stand-in boxes), walks direct 3D doorway taps to authored walkTo approach points, and hides Review when only a non-Town word is due`, async () => {
+    porchMode.value = mode;
     const pack = await loadActiveSpanishTownPack();
     const kidSave = makeKidTownSave({
       currentBuildingId: 'family_house',
@@ -1108,20 +1080,25 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
       screen.queryByRole('button', { name: TOWN_WORDING.a1DueReviewSemantic() }),
     ).not.toBeInTheDocument();
 
-    // 2. Synthetic Family House targets in family_house_front all have finite renderable positions
+    // 2. The four porch targets are the real props: no positioned stand-in item (which the stage
+    // would draw as a white box), and exactly one unpositioned item per bound prop, under the id
+    // the scene gives it (`touchAreaId ?? id`), whichever way the scene is authored.
     const stage = env.host.townStageFactory.creations[0]?.stage;
     expect(stage).toBeDefined();
-    for (const syntheticId of [
-      'porch_side_table',
-      'plant_big_planter',
-      'plant_small_pot_1',
-      'plant_small_pot_2',
-    ]) {
-      const item = stage?.snapshot.items.find((entry) => entry.id === syntheticId);
-      expect(item, `expected ${syntheticId} in stage snapshot`).toBeDefined();
-      expect(item?.position).not.toBeNull();
-      expect(Number.isFinite(item?.position?.x)).toBe(true);
-      expect(Number.isFinite(item?.position?.y)).toBe(true);
+    const bound = boundStageIds();
+    expect(new Set(bound.map((entry) => entry.stageId)).size).toBe(
+      FAMILY_HOUSE_FRONT_PORCH_BINDINGS.length,
+    );
+    for (const entry of bound) {
+      expect(
+        stage?.snapshot.items.find((item) => item.id === entry.bindingId),
+        `${entry.bindingId} must not be a stage item`,
+      ).toBeUndefined();
+      const matches = stage?.snapshot.items.filter((item) => item.id === entry.stageId) ?? [];
+      expect(matches, `one stage item for ${entry.stageId}`).toHaveLength(1);
+      expect(matches[0]?.position).toBeNull();
+      expect(entry.interactive).toBe(mode === 'interactive');
+      expect(entry.touchAreaId !== null).toBe(mode === 'interactive');
     }
 
     // 3. Direct 3D doorway tap walks to the authored doorway.walkTo approach point (not the raw raycast point)
@@ -1147,4 +1124,109 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
       }
     }
   });
+  }
+
+  for (const mode of ['floor', 'interactive'] as const satisfies readonly PorchMode[]) {
+    it(`[${mode}] acts on the porch props themselves and the targets sheet still lists them`, async () => {
+      porchMode.value = mode;
+      const pack = await loadActiveSpanishTownPack();
+      const save = makeKidTownSave({
+        currentBuildingId: 'family_house',
+        currentRoomId: 'family_house_front',
+        worldFlags: {
+          characterCreated: true,
+          lifeStage: 'a1_kid',
+          movedOut: false,
+          a1Stage: 'a1_1',
+          'quest.family_house': {
+            questNumber: 5,
+            heldItemId: 'item_water',
+            scriptState: {
+              scriptVersion: 4,
+              step: 'q5WaterBig',
+              headlessPhase: 'task',
+              headlessBeats: [],
+              heldItemId: 'item_water',
+            },
+          },
+        },
+      });
+      const env = createTownTestEnv({ pack, initialSave: save });
+      const wrapped = new WrappedAppTownEngine(env.townEngine, save);
+      renderWithCoqui(
+        { ...env.services, townEngine: wrapped },
+        <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const stage = env.host.townStageFactory.creations[0]?.stage;
+      expect(stage).toBeDefined();
+      const scene = getTownScene('family_house_front');
+      expect(scene).not.toBeNull();
+      if (scene === null) return;
+      const bound = boundStageIds();
+      const bigPlanter = bound.find((entry) => entry.bindingId === 'plant_big_planter');
+      const smallPlanter = bound.find((entry) => entry.bindingId === 'plant_small_pot_1');
+      expect(bigPlanter).toBeDefined();
+      expect(smallPlanter).toBeDefined();
+      if (bigPlanter === undefined || smallPlanter === undefined) return;
+      const walks = () => stage?.commands.filter((cmd) => cmd.type === 'walkTo').length ?? 0;
+
+      // The accessible targets sheet still lists the four porch targets.
+      const sheet = openRoomTargets();
+      expect(within(sheet).getAllByRole('button', { name: /^Tap / }).length).toBeGreaterThanOrEqual(4);
+      fireEvent.click(within(sheet).getByRole('button', { name: TOWN_WORDING.closeLabel }));
+
+      // q5WaterBig: tapping the big planter's real prop waters it, and only it glows.
+      expect(readHouseScript(wrapped)['step']).toBe('q5WaterBig');
+      expect(
+        stage?.snapshot.items.filter((item) => item.state === 'highlighted').map((item) => item.id),
+      ).toEqual([bigPlanter.stageId]);
+      act(() => {
+        stage?.emitTap({ kind: 'item', id: bigPlanter.stageId }, { x: 0.5, y: 0.5 });
+      });
+      await waitFor(() => {
+        expect(readHouseScript(wrapped)['step']).toBe('q5TapSmall');
+      });
+
+      // q5TapSmall: the small planter is asked for. A floor tap on its footprint is the interim path
+      // (only while the scene's prop is not interactive); once it is interactive the stage reports
+      // the prop itself and the floor tap is just a walk.
+      const planter = scene.props.find((prop) => prop.id === smallPlanter.anchorId);
+      expect(planter).toBeDefined();
+      if (planter === undefined) return;
+      const onPlanter = worldPointToLayout(scene.floorSpace, planter.position);
+      const walksBefore = walks();
+      act(() => {
+        stage?.emitTap({ kind: 'point', point: onPlanter }, onPlanter);
+      });
+      if (mode === 'floor') {
+        await waitFor(() => {
+          expect(readHouseScript(wrapped)['step']).toBe('q5PickWater2');
+        });
+        expect(walks(), 'the interim floor tap acts without walking').toBe(walksBefore);
+      } else {
+        expect(walks(), 'a floor tap on an interactive prop is only a walk').toBe(walksBefore + 1);
+        expect(readHouseScript(wrapped)['step']).toBe('q5TapSmall');
+        act(() => {
+          stage?.emitTap({ kind: 'item', id: smallPlanter.stageId }, { x: 0.5, y: 0.5 });
+        });
+        await waitFor(() => {
+          expect(readHouseScript(wrapped)['step']).toBe('q5PickWater2');
+        });
+      }
+
+      // A floor tap away from every porch prop still walks.
+      const before = walks();
+      const away = worldPointToLayout(scene.floorSpace, {
+        x: planter.position.x + 3,
+        z: planter.position.z + 3,
+      });
+      act(() => {
+        stage?.emitTap({ kind: 'point', point: away }, away);
+      });
+      expect(walks()).toBe(before + 1);
+    });
+  }
 });

@@ -11,15 +11,22 @@ import {
   type FamilyHouseStep,
   type FamilyHouseView,
 } from '@coqui/world';
+import { getTownScene, type ScenePropPlacement } from '@coqui/town-scenes';
+import {
+  FAMILY_HOUSE_FRONT_PORCH_BINDINGS,
+  type FamilyHouseRoomTarget,
+} from './porch-bindings.ts';
+
+export {
+  FAMILY_HOUSE_FRONT_PORCH_BINDINGS,
+  type FamilyHouseRoomTarget,
+} from './porch-bindings.ts';
 
 const FAMILY_HOUSE_FLAG = 'quest.family_house';
 
-export interface FamilyHouseRoomTarget {
-  readonly id: string;
-  readonly itemId: string | null;
-  readonly sceneAnchorPropId?: string;
-  readonly spotKey?: string;
-  readonly offsetX?: number;
+/** Bound targets of a room (only the front porch has any). */
+export function familyHouseBindingTargets(roomId: string | null): readonly FamilyHouseRoomTarget[] {
+  return roomId === FAMILY_HOUSE_ROOMS.front ? FAMILY_HOUSE_FRONT_PORCH_BINDINGS : [];
 }
 
 export interface FamilyHouseDoorHop {
@@ -78,10 +85,6 @@ const TARGET_TO_FAMILY_HOUSE_PROP: Readonly<Record<string, string>> = {
   front_chair_1: 'porch_chair_kid',
   ta_fh_front_chair_2: 'porch_chair_mama',
   front_chair_2: 'porch_chair_mama',
-  front_bistro_table: 'porch_side_table',
-  decor_porch_plant: 'plant_big_planter',
-  decor_street_planter_l: 'plant_small_pot_1',
-  decor_street_planter_r: 'plant_small_pot_2',
   ta_fh_living_table: 'living_table',
   living_coffee_table_prop: 'living_table',
   ta_fh_living_chair: 'living_chair',
@@ -100,6 +103,15 @@ const TARGET_TO_FAMILY_HOUSE_PROP: Readonly<Record<string, string>> = {
   bedroom_bed_prop: 'bedroom_bed',
 };
 
+/** The scene prop a bound target sits on, or undefined when the room scene lacks it. */
+export function bindingAnchorProp(
+  roomId: string | null,
+  binding: FamilyHouseRoomTarget,
+): ScenePropPlacement | undefined {
+  if (roomId === null || binding.sceneAnchorPropId === undefined) return undefined;
+  return getTownScene(roomId)?.props.find((prop) => prop.id === binding.sceneAnchorPropId);
+}
+
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -110,6 +122,78 @@ export function readHouseScriptState(
   const raw = worldFlags[FAMILY_HOUSE_FLAG];
   if (!isRecord(raw)) return {};
   return isRecord(raw['scriptState']) ? raw['scriptState'] : {};
+}
+
+/**
+ * The stage ids that stand for one canonical house prop in a room: the scene touch-area ids and
+ * prop ids that map to it, the bound anchor prop (by id and `touchAreaId`), and the prop id itself
+ * (scripted props use their own id). Pure: callers intersect it with the ids the snapshot holds.
+ */
+export function familyHouseStageIdsForProp(
+  roomId: string | null,
+  propId: string,
+): readonly string[] {
+  const ids = new Set<string>([propId]);
+  for (const [stageId, mapped] of Object.entries(TARGET_TO_FAMILY_HOUSE_PROP)) {
+    if (mapped === propId) ids.add(stageId);
+  }
+  for (const binding of familyHouseBindingTargets(roomId)) {
+    if (binding.id !== propId || binding.sceneAnchorPropId === undefined) continue;
+    ids.add(binding.sceneAnchorPropId);
+    const anchor = bindingAnchorProp(roomId, binding);
+    if (anchor?.touchAreaId != null) ids.add(anchor.touchAreaId);
+  }
+  return [...ids];
+}
+
+type HouseEdge = (typeof FAMILY_HOUSE_GRAPH)[FamilyHouseStep]['edges'][number];
+
+/** An edge that changes something when taken: a bare hint beat ("not the house, the door") does not. */
+function edgeMakesProgress(edge: HouseEdge): boolean {
+  return (
+    edge.next !== undefined ||
+    edge.phase !== undefined ||
+    edge.held !== undefined ||
+    edge.met !== undefined ||
+    edge.set !== undefined ||
+    edge.need !== undefined ||
+    edge.check !== undefined
+  );
+}
+
+/**
+ * The stage ids that must glow at a Family House step. The stage draws ONE guide beacon, at the
+ * last highlighted item, so glow is only ever put on a prop that is a CORRECT input right now:
+ * the prop targets of the step's edges that the reducer would accept in this exact state. The
+ * gates mirror `allowedEdge` in `@coqui/world`: the player is in the step's room, the phase equals
+ * the edge's `from` (default `task`), `requireHeld` is unset or equals the held item, `draws`
+ * contains the saved `q12Draw`, and every `when` field equals the saved script field. Wrong
+ * (distractor) props never glow. When the right input is a person or a door there is no prop edge,
+ * so nothing glows. `fields` is the saved script state (the engine persists all house fields).
+ */
+export function familyHouseHighlightStageIds(
+  roomId: string | null,
+  step: FamilyHouseStep,
+  phase: string,
+  heldItemId: string | null,
+  fields: Readonly<Record<string, unknown>>,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  const node = FAMILY_HOUSE_GRAPH[step];
+  if (roomId !== node.room) return ids;
+  const propIds = new Set<string>();
+  for (const edge of node.edges) {
+    if (edge.on.kind !== 'prop' || !edgeMakesProgress(edge)) continue;
+    if (phase !== (edge.from ?? 'task')) continue;
+    if (edge.requireHeld !== undefined && edge.requireHeld !== heldItemId) continue;
+    if (edge.draws !== undefined && !edge.draws.some((draw) => draw === fields['q12Draw'])) continue;
+    if (!Object.entries(edge.when ?? {}).every(([key, value]) => fields[key] === value)) continue;
+    for (const id of edge.on.ids) propIds.add(id);
+  }
+  for (const propId of propIds) {
+    for (const stageId of familyHouseStageIdsForProp(roomId, propId)) ids.add(stageId);
+  }
+  return ids;
 }
 
 /**
@@ -126,6 +210,15 @@ export function resolveFamilyHouseTargetInput(
     (targetId === 'ta_fh_front_door' || targetId === 'door_to_living' || itemId === 'item_door')
   ) {
     return { kind: 'door', id: 'door_to_living' };
+  }
+  for (const binding of familyHouseBindingTargets(roomId)) {
+    const anchor = bindingAnchorProp(roomId, binding);
+    if (
+      targetId === binding.sceneAnchorPropId ||
+      (anchor?.touchAreaId != null && targetId === anchor.touchAreaId)
+    ) {
+      return { kind: 'prop', id: binding.id };
+    }
   }
   const mappedById = TARGET_TO_FAMILY_HOUSE_PROP[targetId];
   if (mappedById !== undefined) {
@@ -153,20 +246,7 @@ export function extraFamilyHouseRoomTargets(
   const script = readHouseScriptState(worldFlags);
   switch (roomId) {
     case FAMILY_HOUSE_ROOMS.front: {
-      const targets: FamilyHouseRoomTarget[] = [
-        { id: 'porch_side_table', itemId: 'item_table', sceneAnchorPropId: 'front_bistro_table' },
-        { id: 'plant_big_planter', itemId: 'adj_big', sceneAnchorPropId: 'decor_porch_plant' },
-        {
-          id: 'plant_small_pot_1',
-          itemId: 'adj_small',
-          sceneAnchorPropId: 'decor_street_planter_l',
-        },
-        {
-          id: 'plant_small_pot_2',
-          itemId: 'adj_small',
-          sceneAnchorPropId: 'decor_street_planter_r',
-        },
-      ];
+      const targets: FamilyHouseRoomTarget[] = [...FAMILY_HOUSE_FRONT_PORCH_BINDINGS];
       if (script['porchUmbrella'] === 'on_chair' || familyHouse.step === 'q14CheckVaso') {
         targets.push({
           id: 'porch_umbrella',
@@ -284,6 +364,11 @@ export function scriptedFamilyHouseNpcs(
       npcs.push({ npcId: 'hermana', spotKey: 'hermana' });
     }
     return npcs;
+  }
+
+  if (roomId === FAMILY_HOUSE_ROOMS.bathroom || roomId === FAMILY_HOUSE_ROOMS.bedroom) {
+    // Mamá leads Quest 13 and Quest 15 (wash hands, bedtime), so she must be on stage to speak.
+    npcs.push({ npcId: 'mama', spotKey: 'mama_spot' });
   }
 
   return npcs;

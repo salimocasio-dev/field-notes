@@ -136,12 +136,19 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       pushNpcActor(npc.id, index);
     });
 
-    const seenItems = new Set<string>();
+    const seenItems = new Map<string, number>();
+    const stateOf = (isHidden: boolean, isHighlighted: boolean): TownStageItemView['state'] =>
+      isHidden ? 'hidden' : isHighlighted ? 'highlighted' : 'normal';
+    const STATE_RANK: Readonly<Record<TownStageItemView['state'], number>> = {
+      normal: 0,
+      highlighted: 1,
+      hidden: 2,
+    };
     for (const prop of scene.props) {
       if (!prop.interactive) continue;
       const itemId = prop.touchAreaId ?? prop.id;
       if (seenItems.has(itemId)) continue;
-      seenItems.add(itemId);
+      seenItems.set(itemId, items.length);
       const isHidden =
         hiddenItemIds?.has(itemId) === true ||
         (prop.itemId !== null && hiddenItemIds?.has(prop.itemId) === true);
@@ -151,12 +158,39 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       items.push({
         id: itemId,
         position: null,
-        state: isHidden ? 'hidden' : isHighlighted ? 'highlighted' : 'normal',
+        state: stateOf(isHidden, isHighlighted),
       });
     }
     for (const extra of extraFamilyHouseRoomTargets(roomId, familyHouse, worldFlags)) {
+      const anchorProp =
+        extra.sceneAnchorPropId !== undefined
+          ? scene.props.find((candidate) => candidate.id === extra.sceneAnchorPropId)
+          : undefined;
+      if (extra.bindsToAnchorProp === true && anchorProp !== undefined) {
+        // The target IS the real prop: report the prop's own stage id, never a positioned box.
+        const stageId = anchorProp.touchAreaId ?? anchorProp.id;
+        const hit = (set: ReadonlySet<string> | undefined): boolean =>
+          set !== undefined &&
+          (set.has(extra.id) ||
+            (extra.itemId !== null && set.has(extra.itemId)) ||
+            set.has(anchorProp.id) ||
+            (anchorProp.touchAreaId !== null && set.has(anchorProp.touchAreaId)) ||
+            (anchorProp.itemId !== null && set.has(anchorProp.itemId)));
+        const state = stateOf(hit(hiddenItemIds), hit(highlightedItemIds));
+        const existingIndex = seenItems.get(stageId);
+        if (existingIndex === undefined) {
+          seenItems.set(stageId, items.length);
+          items.push({ id: stageId, position: null, state });
+        } else {
+          const existing = items[existingIndex];
+          if (existing !== undefined && STATE_RANK[state] > STATE_RANK[existing.state]) {
+            items[existingIndex] = { ...existing, state };
+          }
+        }
+        continue;
+      }
       if (seenItems.has(extra.id)) continue;
-      seenItems.add(extra.id);
+      seenItems.set(extra.id, items.length);
       const isHidden =
         hiddenItemIds?.has(extra.id) === true ||
         (extra.itemId !== null && hiddenItemIds?.has(extra.itemId) === true);
@@ -164,10 +198,6 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
         highlightedItemIds?.has(extra.id) === true ||
         (extra.itemId !== null && highlightedItemIds?.has(extra.itemId) === true);
       const spot = extra.spotKey !== undefined ? roomSpots?.[extra.spotKey] : undefined;
-      const anchorProp =
-        extra.sceneAnchorPropId !== undefined
-          ? scene.props.find((candidate) => candidate.id === extra.sceneAnchorPropId)
-          : undefined;
       const basePos =
         spot !== undefined
           ? { x: spot.x, y: spot.y }
@@ -183,7 +213,7 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       items.push({
         id: extra.id,
         position: basePos,
-        state: isHidden ? 'hidden' : isHighlighted ? 'highlighted' : 'normal',
+        state: stateOf(isHidden, isHighlighted),
       });
     }
 

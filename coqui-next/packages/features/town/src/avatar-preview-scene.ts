@@ -6,6 +6,8 @@ import {
   GlbAssetLoader,
   resetCharacterToIdle,
   resolveAtmosphereLighting,
+  resolveCharacterBodyModelId,
+  resolveCharacterHairModelId,
   resolveHairColor,
   shortestAngleDiff,
   updateCharacterAnimation,
@@ -163,29 +165,46 @@ export class AvatarPreviewScene {
     this.camera.updateProjectionMatrix();
   }
 
-  /** Rebuilds the figure for a new look and disposes the old one. */
+  /**
+   * Rebuilds the figure for a new look and disposes the old one. The saved body and hair ids are
+   * resolved to the shipped Meshy models exactly as the room stage resolves them. The plain figure
+   * is the fallback only when there is no resolver or the body model genuinely fails to load; while
+   * the models load nothing is shown, so the blocky figure never flashes.
+   */
   setAppearance(appearance: CharacterAppearance): void {
     if (this.disposed) return;
     this.buildToken += 1;
     const token = this.buildToken;
     const loader = this.loader;
-    if (loader === null) {
-      this.installCharacter(appearance, null, null);
+    const bodyModelId = resolveCharacterBodyModelId(appearance.bodyId);
+    if (loader === null || bodyModelId === null) {
+      this.installCharacter(appearance, null, null, null);
       return;
     }
-    const ids = [appearance.bodyId, appearance.hairId];
-    if (ids.every((id) => loader.has(id) || loader.hasFailed(id))) {
-      this.installCharacter(appearance, loader.get(appearance.bodyId), loader.get(appearance.hairId));
+    const hairModelId = resolveCharacterHairModelId(appearance.hairId);
+    const ids = hairModelId === null ? [bodyModelId] : [bodyModelId, hairModelId];
+    const settled = (): boolean => ids.every((id) => loader.has(id) || loader.hasFailed(id));
+    const install = (): void => {
+      const bodyGltf = loader.get(bodyModelId);
+      this.installCharacter(
+        appearance,
+        bodyGltf,
+        hairModelId === null ? null : loader.get(hairModelId),
+        hairModelId,
+      );
+    };
+    if (settled()) {
+      install();
       return;
     }
-    // Show the plain figure while the models load, then swap in the real ones.
-    this.installCharacter(appearance, null, null);
+    this.removeCharacter();
+    this.requestRender();
     void loader
       .preload(ids)
       .catch(() => {})
       .then(() => {
         if (this.disposed || token !== this.buildToken) return;
-        this.installCharacter(appearance, loader.get(appearance.bodyId), loader.get(appearance.hairId));
+        install();
       });
   }
 
@@ -193,6 +212,7 @@ export class AvatarPreviewScene {
     appearance: CharacterAppearance,
     bodyGltf: ReturnType<GlbAssetLoader['get']>,
     hairGltf: ReturnType<GlbAssetLoader['get']>,
+    hairModelId: string | null,
   ): void {
     this.removeCharacter();
     const registry = new DisposableRegistry();
@@ -201,7 +221,7 @@ export class AvatarPreviewScene {
         ? buildRiggedCharacter(
             bodyGltf,
             hairGltf,
-            appearance.hairId,
+            hairModelId ?? 'hair_short_messy',
             resolveHairColor(appearance.hairColorId),
             registry,
           )

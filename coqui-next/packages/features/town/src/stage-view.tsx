@@ -14,6 +14,7 @@ import { getTownScene, worldPointToLayout } from '@coqui/town-scenes';
 import { CourseText, NocheIcon, typeClass, useReducedMotion } from '@coqui/ui';
 import { useTownStage, type TownStageHandle } from '@coqui/wiring';
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
+import { boundPropAtPoint } from './bound-prop-tap.ts';
 import { resolveItemLabel, resolveRoomLabel } from './labels.ts';
 import { PLAYER_ACTOR_ID } from './stage-snapshot.ts';
 import { usePageVisible } from './use-page-visible.ts';
@@ -133,6 +134,13 @@ function MountedStage({
         commandSeqRef.current += 1;
         const requestId = `town-${String(commandSeqRef.current)}`;
         if (event.target.kind === 'point') {
+          const boundId = boundPropAtPoint(snapshot, event.point);
+          if (boundId !== null) {
+            const target: TownStageTarget = { kind: 'item', id: boundId };
+            stage.send({ type: 'pulse', requestId, target });
+            onTargetTap(target);
+            return;
+          }
           walksRef.current.set(requestId, { kind: 'point', point: event.point });
           stage.send({ type: 'walkTo', requestId, actorId: PLAYER_ACTOR_ID, to: event.point });
           return;
