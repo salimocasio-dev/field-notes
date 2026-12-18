@@ -28,7 +28,7 @@
   justify-content: center;
   max-inline-size: 100%;
   /* 48, or taller when the line (Arabic at 28 px) plus the highlight needs more: the box holds its text. */
-  block-size: max(48px, calc(1lh + 6px));
+  block-size: max(var(--noche-size-touch), calc(1lh + 6px));
   padding-block: 0;
   padding-inline: 3.5px;
   text-align: center;
@@ -45,6 +45,22 @@
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
+}
+
+/* Bring the labels to the shared edge of the two rows. The buttons themselves
+   stay disjoint, so a tap on either side of that edge belongs to its own row. */
+.noche-caption [data-caption-row="first"] {
+  align-items: flex-end;
+}
+
+.noche-caption [data-caption-row="second"] {
+  align-items: flex-start;
+}
+
+/* Allow for the highlight padding and underline while keeping the extra
+   leading of taller scripts. The smallest labels still get a 28 px pitch. */
+.noche-caption [data-caption-row] .noche-caption__text {
+  line-height: max(22px, 1lh - 8px);
 }
 
 /* The highlight reaches 3.5 px past the letters, into the word's own padding. A word longer than the

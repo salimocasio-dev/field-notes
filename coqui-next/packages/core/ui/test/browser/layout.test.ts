@@ -211,6 +211,16 @@ suite("layout in headless Chrome at 360 px", () => {
         }
       });
 
+      it("wrapped prompts and body text sit closer together inside separate full-height targets", () => {
+        for (const name of ["twelve-prompt", "twelve-body"]) {
+          const scan = result[direction].scans[name];
+          if (!scan) throw new Error(`missing scan for ${name}`);
+          expect(result[direction].captions[name]?.rows, name).toBe(2);
+          expect(scan.rowPitch, name).toBeGreaterThanOrEqual(26);
+          expect(scan.rowPitch, name).toBeLessThanOrEqual(34);
+        }
+      });
+
       it("words with and without a meaning have their text at the same height", () => {
         const tops = result[direction].textTops;
         expect(tops).toHaveLength(3);

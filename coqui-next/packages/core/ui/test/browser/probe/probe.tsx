@@ -109,6 +109,7 @@ const meets = (one: DOMRect, two: DOMRect): boolean =>
 export interface Scan {
   words: { text: string; width: number; textWidth: number }[];
   gaps: number[];
+  rowPitch: number;
   minV: number;
   intersect: boolean;
   textInside: boolean;
@@ -125,6 +126,7 @@ function scanWords(holder: Element | null): Scan {
   const words = [...(holder?.querySelectorAll<HTMLElement>("button[data-word]") ?? [])];
   const widths: Scan["words"] = [];
   const gaps: number[] = [];
+  const textTops: number[] = [];
   let previous: DOMRect | undefined;
   let intersect = false;
   let textInside = true;
@@ -133,6 +135,7 @@ function scanWords(holder: Element | null): Scan {
     const label = word.querySelector(".noche-caption__text");
     if (!label) throw new Error("missing caption text");
     const letters = textRect(label);
+    textTops.push(letters.top);
     widths.push({ text: word.textContent, width: box.width, textWidth: letters.width });
     if (previous && Math.abs(previous.top - letters.top) < 0.5) {
       // In reading order the next word can be on either side.
@@ -147,6 +150,7 @@ function scanWords(holder: Element | null): Scan {
   return {
     words: widths,
     gaps,
+    rowPitch: Math.max(...textTops) - Math.min(...textTops),
     minV: Math.min(...words.map((word) => {
       word.scrollIntoView({ block: "center", behavior: "instant" });
       return reach(word, "v");
