@@ -1,11 +1,11 @@
-import { slotForStep, type HouseTurns, type QuestDoorwayMode, type SpeechResult, type TownPack } from '@coqui/contracts';
+import { normalizeConfidence, slotForStep, topGuess, type HouseTurns, type QuestDoorwayMode, type SpeechResult, type TownPack } from '@coqui/contracts';
 import { familyHouseHeld, isFamilyHouseRoom, type FamilyHouseInput } from './family-house';
 import type { FamilyHouseView } from './family-house-session';
 import { FAMILY_HOUSE_STEPS, houseQuestNumber, type FamilyHouseRoom, type FamilyHouseStep } from './family-house-steps';
 import type { HouseChoice } from './family-house-table';
 import { matchHouseSpeech } from './family-house-turns';
 import { DEFAULT_MIN_SPEECH_CONFIDENCE } from './interaction';
-import type { CompileQuestInput } from './quest-definition';
+import { isFamilyHouseQuest, type CompileQuestInput, type FamilyHouseQuestCues } from './quest-definition';
 import { compileQuest, type QuestSnapshot } from './quest-machine';
 import type { QuestEvent, QuestState } from './quest-model';
 import { ownValue } from './quest-state';
@@ -16,12 +16,33 @@ interface HouseSpeechTurn {
   readonly optionIds: readonly string[];
 }
 
+interface SpeechTurnState {
+  readonly key: string;
+  readonly opened: boolean;
+  readonly missed: boolean;
+  readonly redirected: boolean;
+  readonly closed: boolean;
+}
+
+function readSpeechTurn(value: unknown): SpeechTurnState | null {
+  if (value == null) return null;
+  if (typeof value !== 'object' || !('key' in value) || typeof value.key !== 'string' ||
+      !('opened' in value) || typeof value.opened !== 'boolean' ||
+      !('missed' in value) || typeof value.missed !== 'boolean' ||
+      !('redirected' in value) || typeof value.redirected !== 'boolean' ||
+      !('closed' in value) || typeof value.closed !== 'boolean') {
+    throw new TypeError('Expected saved Family House speech turn');
+  }
+  return { key: value.key, opened: value.opened, missed: value.missed, redirected: value.redirected, closed: value.closed };
+}
+
 export interface DeclarativeFamilyHouseOptions {
   readonly mapStep?: (questId: string, stepId: string) => FamilyHouseStep;
   readonly mapRoom?: (roomId: string) => FamilyHouseRoom;
   readonly mapHeldItem?: (propId: string) => string;
   readonly speechAvailable?: boolean;
   readonly quietMode?: boolean;
+  readonly cues?: FamilyHouseQuestCues;
   readonly recognizer?: {
     readonly pack: TownPack;
     readonly houseTurns: HouseTurns;
@@ -56,9 +77,10 @@ export class DeclarativeFamilyHouseAdapter {
   #quietMode: boolean;
   #speechAvailable: boolean;
   #sleepFromTownDay: number | null = null;
+  #speechTurn: SpeechTurnState | null = null;
 
   constructor(input: CompileQuestInput, private readonly options: DeclarativeFamilyHouseOptions = {}) {
-    this.#runtime = compileQuest(input);
+    this.#runtime = compileQuest(options.cues === undefined ? input : { ...input, houseCues: options.cues });
     this.#snapshot = this.#runtime.initial();
     this.#quietMode = options.quietMode ?? false;
     this.#speechAvailable = options.speechAvailable ?? false;
@@ -73,8 +95,10 @@ export class DeclarativeFamilyHouseAdapter {
   private commit(event: QuestEvent): boolean {
     const next = this.#runtime.step(this.#snapshot, event);
     if (sameContext(this.#snapshot.context, next.context)) return false;
+    const wasSleeping = this.#snapshot.context.sleep !== null;
     this.#snapshot = next;
     if (next.context.sleep === null) this.#sleepFromTownDay = null;
+    else if (!wasSleeping) this.#sleepFromTownDay = this.options.getTownDay?.() ?? null;
     this.invalidateCue();
     return true;
   }
@@ -88,13 +112,50 @@ export class DeclarativeFamilyHouseAdapter {
       (this.options.matchSpeech !== undefined || this.options.recognizer !== undefined);
   }
 
+  private turn() {
+    const objective = this.objective();
+    if (objective === undefined || objective.targetRoomId !== this.#snapshot.context.roomId) return null;
+    const { trigger } = objective;
+    const speech = trigger.kind === 'choice' ? trigger.speech : trigger.kind === 'speech' ? trigger : null;
+    if (speech === null) return null;
+    return {
+      key: JSON.stringify([objective.questId, objective.stepId]),
+      ...speech,
+      optionIds: trigger.kind === 'choice' ? trigger.options.map(({ optionId }) => optionId) : [],
+    };
+  }
+
   private settleSpeech(): void {
-    if (this.micReady) return;
-    // The reducer exposes a fallback only for a speech step in its target room with no audio playing.
     for (;;) {
-      const fallback = this.#runtime.enabledEvents(this.#snapshot).find(({ type }) => type === 'speechUnavailable');
-      if (fallback === undefined || !this.commit(fallback)) return;
+      if (this.#runtime.view(this.#snapshot).playback !== null) return;
+      const turn = this.turn();
+      if (turn === null) {
+        this.#speechTurn = null;
+        return;
+      }
+      const state = this.#speechTurn?.key === turn.key ? this.#speechTurn
+        : { key: turn.key, opened: false, missed: false, redirected: false, closed: false };
+      this.#speechTurn = state;
+      if (!this.micReady && turn.optionIds.length === 0) {
+        if (this.commit({ type: 'speechUnavailable', turnSlotId: turn.turnSlotId })) continue;
+        return;
+      }
+      if (this.micReady && !state.closed && !state.opened) {
+        this.#speechTurn = { ...state, opened: true };
+        this.commit({ type: 'speechCue', turnSlotId: turn.turnSlotId, cue: 'opening' });
+      }
+      return;
     }
+  }
+
+  private assistSpeech(): boolean {
+    const turn = this.turn();
+    const state = this.#speechTurn;
+    if (turn === null || state === null || state.closed) return false;
+    if (turn.optionIds.length === 0) return this.commit({ type: 'speechUnavailable', turnSlotId: turn.turnSlotId });
+    this.#speechTurn = { ...state, closed: true };
+    this.invalidateCue();
+    return true;
   }
 
   setSpeechAvailable(available: boolean): void {
@@ -120,7 +181,8 @@ export class DeclarativeFamilyHouseAdapter {
     const stepId = active?.stepId;
     const room = this.options.mapRoom?.(world.roomId) ?? (isFamilyHouseRoom(world.roomId) ? world.roomId : undefined);
     const step = world.outcome === 'completed' ? 'q15Done' : stepId == null || active === undefined ? undefined
-      : this.options.mapStep?.(active.questId, stepId) ?? FAMILY_HOUSE_STEPS.find((id) => id === stepId);
+      : this.options.mapStep?.(active.questId, stepId) ?? FAMILY_HOUSE_STEPS.find((id) => id === stepId) ??
+        FAMILY_HOUSE_STEPS.find((id) => stepId.startsWith(`${id}_`));
     if (room === undefined || step === undefined) return null;
     const events = this.#runtime.enabledEvents(this.#snapshot);
     const playing = pending?.canAdvance === true ? pending : null;
@@ -131,10 +193,13 @@ export class DeclarativeFamilyHouseAdapter {
       ? { beat: lineKey, lineKey, clipId, speakerId } : null;
     const prop = events.find((event) => event.type === 'useHeld')?.propId ?? context.heldPropIds[0];
     const heldField = ownValue(context.fields, 'heldItemId');
-    const item = typeof heldField === 'string' ? heldField
-      : prop === undefined ? null : this.options.mapHeldItem?.(prop) ?? prop;
+    const item = typeof heldField === 'string' ? heldField : prop === undefined ? null
+      : this.options.mapHeldItem?.(prop) ?? (prop === 'porch_water_glass_full' ? 'item_water'
+        : prop === 'porch_juice_glass_full' ? 'item_juice' : prop);
     const held = familyHouseHeld(item, events.some((event) => event.type === 'useHeld'));
     const waitMilliseconds = playing === null && context.sleep === null ? context.wait?.remainingMs ?? null : null;
+    const canSpeak = playing === null && this.micReady && this.#speechTurn?.closed !== true &&
+      events.some(({ type }) => type === 'speechRecognized');
     return {
       cue: this.#cue, step, quest: houseQuestNumber(step), room, playback, lineKey,
       missingBeat: playback === null ? lineKey : null,
@@ -142,42 +207,73 @@ export class DeclarativeFamilyHouseAdapter {
       provenNeeds: context.provenNeeds, completedQuests: this.#runtime.completedQuestIds(this.#snapshot),
       choices: playing === null ? events.flatMap((event) =>
         event.type === 'choice' && houseChoice(event.optionId) ? [event.optionId] : []) : [],
-      canSpeak: playing === null && this.micReady && events.some(({ type }) => type === 'speechRecognized'),
+      canSpeak,
       doorTarget: objective === undefined ? null : this.#runtime.doorTarget(this.#snapshot, objective),
       doorway: objective?.doorway ?? 'guided',
-      waitsForTimeout: playing === null && (waitMilliseconds !== null || events.some(({ type }) => type === 'idleTimeout')),
+      waitsForTimeout: playing === null && (waitMilliseconds !== null || canSpeak || events.some(({ type }) => type === 'idleTimeout')),
       waitMilliseconds,
       needsSleep: context.sleep?.roomId === world.roomId,
     };
   }
 
-  private speechEvent(result: SpeechResult): QuestEvent | undefined {
-    const objective = this.objective();
-    const view = this.view();
-    if (objective === undefined || view?.canSpeak !== true || result.error !== null) return undefined;
-    const { trigger } = objective;
-    const slot = trigger.kind === 'choice' ? trigger.speech?.turnSlotId
-      : trigger.kind === 'speech' ? trigger.turnSlotId : undefined;
-    if (slot === undefined) return undefined;
-    const optionIds = trigger.kind === 'choice' ? trigger.options.map(({ optionId }) => optionId) : [];
-    const turn = { step: view.step, turnSlotId: slot, optionIds };
-    const match = this.options.matchSpeech === undefined ? this.matchDefaultSpeech(result, turn) : this.options.matchSpeech(result, turn);
-    if (match === null) return undefined;
-    return {
-      type: 'speechRecognized', turnSlotId: slot,
-      ...(match.optionId === undefined ? {} : { optionId: match.optionId }),
+  private recognize(result: SpeechResult, view: DeclarativeFamilyHouseView): boolean {
+    const turn = this.turn();
+    const state = this.#speechTurn;
+    const transcript = topGuess(result);
+    const config = this.options.recognizer;
+    const confidence = normalizeConfidence(result.confidence);
+    const minimum = config?.minConfidence ?? DEFAULT_MIN_SPEECH_CONFIDENCE;
+    if (turn === null || state === null || !view.canSpeak || result.error !== null ||
+        transcript === null || !/\p{L}/u.test(transcript) || (confidence !== null && confidence < minimum)) return false;
+    const recognize = (optionId?: string): boolean => this.commit({
+      type: 'speechRecognized', turnSlotId: turn.turnSlotId, ...(optionId === undefined ? {} : { optionId }),
+    });
+    const miss = (): boolean => {
+      if (state.missed) return this.assistSpeech();
+      this.#speechTurn = { ...state, missed: true };
+      this.invalidateCue();
+      if (turn.optionIds.length === 0) this.commit({
+        type: 'speechCue', turnSlotId: turn.turnSlotId,
+        cue: turn.turnKind === 'tutorial' ? 'firstMiss' : 'retry',
+      });
+      return true;
     };
+    if (this.options.matchSpeech !== undefined) {
+      const match = this.options.matchSpeech(result, { step: view.step, turnSlotId: turn.turnSlotId, optionIds: turn.optionIds });
+      return match === null ? miss() : recognize(match.optionId);
+    }
+    if (config === undefined) return false;
+    const slot = slotForStep(config.houseTurns, view.step);
+    if (view.step !== 'q0SayMami' && slot?.id !== turn.turnSlotId) return false;
+    const match = matchHouseSpeech(config.pack, config.houseTurns, view.step, result, minimum);
+    switch (match.kind) {
+      case 'choice': return turn.optionIds.includes(match.option) && recognize(match.option);
+      case 'plain': return turn.optionIds.length === 0 && recognize();
+      case 'unusable': return false;
+      case 'miss': return miss();
+      case 'redirect': {
+        const index = slot?.redirects.findIndex(({ replayLineKey }) => replayLineKey === match.beat) ?? -1;
+        if (state.redirected || index < 0) return miss();
+        this.#speechTurn = { ...state, redirected: true };
+        this.invalidateCue();
+        this.commit({ type: 'speechCue', turnSlotId: turn.turnSlotId, cue: { redirect: index + 1 } });
+        return true;
+      }
+    }
   }
 
-  private matchDefaultSpeech(result: SpeechResult, turn: HouseSpeechTurn): { readonly optionId?: string } | null {
-    const config = this.options.recognizer;
-    if (config === undefined) return null;
-    const slot = slotForStep(config.houseTurns, turn.step);
-    if (turn.step !== 'q0SayMami' && slot?.id !== turn.turnSlotId) return null;
-    const match = matchHouseSpeech(config.pack, config.houseTurns, turn.step, result,
-      config.minConfidence ?? DEFAULT_MIN_SPEECH_CONFIDENCE);
-    if (match.kind === 'choice' && turn.optionIds.includes(match.option)) return { optionId: match.option };
-    return match.kind === 'plain' && turn.optionIds.length === 0 ? {} : null;
+  private doorEvent(id: string, view: DeclarativeFamilyHouseView): QuestEvent | undefined {
+    const pending = this.#runtime.view(this.#snapshot).playback;
+    if (pending?.kind === 'response' || pending?.kind === 'speech') return undefined;
+    const objective = this.objective();
+    if (pending !== null && view.doorTarget !== id) return undefined;
+    if (objective !== undefined && isFamilyHouseQuest(objective.questId) && view.doorTarget !== id &&
+        (this.#snapshot.context.roomId !== objective.targetRoomId || objective.trigger.kind === 'enterRoom')) {
+      return { type: 'idleTimeout' };
+    }
+    const traversals = this.#runtime.enabledEvents(this.#snapshot);
+    if (traversals.some((event) => event.type === 'tap' && event.entityId === id)) return { type: 'tap', entityId: id };
+    return { type: 'useDoor', doorId: id };
   }
 
   apply(cue: object, input: FamilyHouseInput): boolean {
@@ -199,21 +295,29 @@ export class DeclarativeFamilyHouseAdapter {
         event = matching ?? { type: 'tap', entityId: input.id };
         break;
       }
-      case 'door': event = { type: 'useDoor', doorId: input.id }; break;
+      case 'door': event = this.doorEvent(input.id, view); break;
       case 'useHeld': event = this.#runtime.enabledEvents(this.#snapshot).find(({ type }) => type === 'useHeld'); break;
-      case 'timeout': event = view.waitMilliseconds === null ? { type: 'idleTimeout' }
-        : { type: 'advanceTime', milliseconds: view.waitMilliseconds }; break;
+      case 'timeout':
+        if (view.canSpeak) {
+          if (!this.assistSpeech()) return false;
+          this.settleSpeech();
+          return true;
+        }
+        event = view.waitMilliseconds === null ? { type: 'idleTimeout' }
+          : { type: 'advanceTime', milliseconds: view.waitMilliseconds };
+        break;
       case 'choice': event = { type: 'choice', optionId: input.option }; break;
-      case 'speech': event = this.speechEvent(input.result); break;
+      case 'speech':
+        if (!this.recognize(input.result, view)) return false;
+        this.settleSpeech();
+        return true;
       case 'played':
         if (view.playback?.lineKey !== input.lineKey || view.playback.clipId !== input.clipId) return false;
         event = { type: 'advanceDialogue' };
         break;
     }
     if (event === undefined) return false;
-    const wasSleeping = this.#snapshot.context.sleep !== null;
     if (!this.commit(event)) return false;
-    if (!wasSleeping && this.#snapshot.context.sleep !== null) this.#sleepFromTownDay = this.options.getTownDay?.() ?? null;
     this.settleSpeech();
     return true;
   }
@@ -246,7 +350,9 @@ export class DeclarativeFamilyHouseAdapter {
   }
 
   serialize(): string {
-    return JSON.stringify({ snapshot: this.#runtime.serialize(this.#snapshot), sleepFromTownDay: this.#sleepFromTownDay });
+    return JSON.stringify({
+      snapshot: this.#runtime.serialize(this.#snapshot), sleepFromTownDay: this.#sleepFromTownDay, speechTurn: this.#speechTurn,
+    });
   }
 
   restore(serialized: string): void {
@@ -256,8 +362,10 @@ export class DeclarativeFamilyHouseAdapter {
           (typeof saved.sleepFromTownDay !== 'number' || !Number.isSafeInteger(saved.sleepFromTownDay)))) {
       throw new TypeError('Expected a declarative Family House save');
     }
+    const speechTurn = readSpeechTurn('speechTurn' in saved ? saved.speechTurn : null);
     this.#snapshot = this.#runtime.restore(saved.snapshot);
     this.#sleepFromTownDay = saved.sleepFromTownDay;
+    this.#speechTurn = speechTurn;
     this.invalidateCue();
     this.settleSpeech();
   }

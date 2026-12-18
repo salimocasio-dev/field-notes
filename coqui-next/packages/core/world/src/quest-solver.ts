@@ -44,11 +44,11 @@ function stateKey(state: QuestState): string {
   // Proof edges cover all draw choices and jump to the current time milestone. Absolute
   // clock and PRNG values are retained in replay snapshots instead of multiplying graph states.
   return JSON.stringify([
-    state.roomId, state.spawnId, state.quests.map(({ status, stepIndex, prompted, assisted }) =>
-      [status, stepIndex, prompted === true, assisted === true]), state.heldPropIds, state.lockedDoorIds,
+    state.roomId, state.spawnId, state.quests.map(({ status, stepIndex, prompted }) =>
+      [status, stepIndex, prompted === true]), state.heldPropIds, state.lockedDoorIds,
     state.trueFlags, state.taughtVocabIds, state.dialogue, state.feedback, state.wait,
     state.sleep === null ? null : [state.sleep.questIndex, state.sleep.roomId, dayAt(state.daily.nowMs) > state.sleep.fromDay],
-    entriesInKeyOrder(state.fields), entriesInKeyOrder(state.draws), state.provenNeeds, state.checks,
+    entriesInKeyOrder(state.fields), entriesInKeyOrder(state.draws),
   ]);
 }
 

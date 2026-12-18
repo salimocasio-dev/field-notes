@@ -282,3 +282,70 @@ describe('extended quest proof', () => {
       }), { numRuns: 60 });
   }, 30_000);
 });
+
+describe('authored Family House proof cases', () => {
+  it('shares seeded draw keys with state guards and skips all Q12 throws on decline', () => {
+    const input = fixture({
+      quests: author([
+        step('draw', { kind: 'talkTo', npcId: 'greeter' }, {
+          effects: [{ kind: 'drawVariant', key: 'q12Draw', choices: ['GG', 'PP'] }],
+        }),
+        step('choose', { kind: 'choice', speech: null, buttons: true, options: [
+          { optionId: 'yes', entityIds: [], lines: [], effects: [] },
+          { optionId: 'no', entityIds: [], lines: [], effects: [{ kind: 'setState', key: 'q12Draw', value: 'declined' }] },
+        ] }),
+        step('ball', { kind: 'tap', entityId: 'greeter' }, {
+          skipIf: [{ kind: 'drawIn', key: 'q12Draw', values: ['declined'] }],
+          effects: [{ kind: 'recordCheck', itemId: 'cup-word' }],
+        }),
+        step('declined', { kind: 'wait', milliseconds: 1 }, {
+          skipIf: [{ kind: 'drawIn', key: 'q12Draw', values: ['GG', 'PP'] }],
+          preconditions: [equals('q12Draw', 'declined')], effects: [{ kind: 'setState', key: 'q12Draw', value: null }],
+        }),
+      ], { questId: 'quest_house_12' }),
+    });
+    const runtime = compileQuest(input);
+    const before = runtime.replay([talkEvent]);
+    expect(before.context.fields['q12Draw']).toBe(before.context.draws['q12Draw']);
+    const declined = runtime.step(before, choice('no'));
+    expect(declined.context.draws['q12Draw']).toBe('declined');
+    expect(declined.context.checks).toEqual([]);
+    expect(runtime.view(declined).quests[0]?.stepId).toBe('declined');
+    const cleared = runtime.replay([tick(1)], runtime.restore(runtime.serialize(declined)));
+    expect(cleared.context.draws['q12Draw']).toBeUndefined();
+    expect(cleared.context.fields['q12Draw']).toBeUndefined();
+    expect(solveQuest(runtime)).toMatchObject({ ok: true, softLockStates: 0 });
+
+    const saved = compileQuest({ ...input, fields: { q12Draw: 'declined' }, draws: { q12Draw: 'PP', accent: 'test' } });
+    expect(saved.initial().context.fields).toEqual({ q12Draw: 'declined', accent: 'test' });
+    expect(saved.initial().context.draws).toEqual({ q12Draw: 'declined', accent: 'test' });
+  });
+
+  it('keeps recorded outcomes while merging proof histories that differ only by assistance', () => {
+    const runtime = compileQuest(fixture({ quests: author([
+      step('check', { kind: 'talkTo', npcId: 'greeter' }, {
+        helpLine: line, effects: [{ kind: 'recordCheck', itemId: 'cup-word' }, { kind: 'proveNeed', need: 'talk' }],
+      }),
+    ]) }));
+    expect(runtime.replay([talkEvent]).context.checks).toEqual([{ itemId: 'cup-word', passed: true }]);
+    expect(runtime.replay([idle, advance, talkEvent]).context.checks).toEqual([{ itemId: 'cup-word', passed: false }]);
+    expect(solveQuest(runtime)).toMatchObject({ ok: true, completionStates: 1 });
+  });
+
+  it('plays arrival Ink before travel and uses source-side portal evidence', () => {
+    const runtime = compileQuest(fixture({
+      rooms: [room('hall', { doors }), room('kitchen')],
+      resolveKnot: () => [line], quests: author([
+        step('go', { kind: 'enterRoom', roomId: 'kitchen' }, {
+          targetRoomId: 'kitchen', targetEntityId: 'hall-kitchen', inkKnot: 'travel',
+        }),
+      ]),
+    }));
+    const initial = runtime.initial();
+    expect(runtime.view(initial)).toMatchObject({ roomId: 'hall', playback: { kind: 'prompt' } });
+    expect(runtime.replay([cross('hall-kitchen'), abort]).context).toEqual(initial.context);
+    const proof = solveQuest(runtime);
+    expect(proof).toMatchObject({ ok: true, witness: [advance, cross('hall-kitchen')] });
+    expect(runtime.view(runtime.replay(proof.witness ?? [])).outcome).toBe('completed');
+  });
+});

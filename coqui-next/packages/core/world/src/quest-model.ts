@@ -2,12 +2,12 @@ import type { ExtendedQuestCondition, ExtendedQuestStep, ExtendedQuestTrigger, Q
 import { uniformFloat64 } from 'pure-rand/distribution/uniformFloat64';
 import { xoroshiro128plus, xoroshiro128plusFromState } from 'pure-rand/generator/xoroshiro128plus';
 import {
-  usableAnchor, verifiedAnchor, type CompiledDefinition, type CompiledStep,
+  isFamilyHouseQuest, usableAnchor, verifiedAnchor, type CompiledDefinition, type CompiledStep,
   type QuestAnchor, type QuestPortal,
 } from './quest-definition';
 import {
   applyQuestEffects, dayAt, DAY_MS, ownValue, setMembership, type DrawSelector,
-  type QuestFeedback, type QuestProgress, type QuestState,
+  type QuestDialogue, type QuestFeedback, type QuestProgress, type QuestState,
 } from './quest-state';
 
 export type { QuestProgress, QuestState } from './quest-state';
@@ -27,6 +27,7 @@ export type QuestEvent =
   | { readonly type: 'advanceDialogue' }
   | { readonly type: 'abortDialogue' }
   | { readonly type: 'idleTimeout' }
+  | { readonly type: 'speechCue'; readonly turnSlotId: string; readonly cue: 'opening' | 'retry' | 'firstMiss' | { readonly redirect: number } }
   | { readonly type: 'advanceTime'; readonly milliseconds: number }
   | { readonly type: 'fulfillNeed'; readonly needId: string }
   | { readonly type: 'drawRandom' };
@@ -56,6 +57,8 @@ export type QuestObjective =
     readonly trigger: ExtendedQuestTrigger;
     readonly anchors: readonly QuestAnchor[];
     readonly inkKnot?: string;
+    readonly localDoor?: true;
+    readonly entryDoorId?: string;
     readonly doorway?: NonNullable<ExtendedQuestStep['doorway']>;
   }
   | ({
@@ -183,9 +186,11 @@ function inStepRoom(state: QuestState, step: CompiledStep): boolean {
 function engage(definition: CompiledDefinition, state: QuestState): QuestState {
   if (state.feedback !== null) return state;
   if (state.dialogue !== null || state.sleep !== null) return state.wait === null ? state : { ...state, wait: null };
-  const local = readySteps(definition, state).filter(({ step }) => inStepRoom(state, step));
+  const ready = readySteps(definition, state);
   let next = state;
-  for (const { questIndex, step } of local) {
+  const promptSteps = ready.filter(({ step }) =>
+    step.rule.trigger.kind === 'enterRoom' || inStepRoom(state, step));
+  for (const { questIndex, step } of promptSteps) {
     if (step.rule.inkKnot === undefined || next.quests[questIndex]?.prompted === true) continue;
     next = updateProgress(next, questIndex, (progress) => ({ ...progress, prompted: true }));
     const lines = step.prompt();
@@ -193,7 +198,7 @@ function engage(definition: CompiledDefinition, state: QuestState): QuestState {
       return { ...next, wait: null, feedback: { kind: 'prompt', questIndex, roomId: state.roomId, lineIndex: 0, lines } };
     }
   }
-  const waiting = local.find(({ step }) => step.rule.trigger.kind === 'wait');
+  const waiting = ready.find(({ step }) => step.rule.trigger.kind === 'wait' && inStepRoom(state, step));
   if (waiting?.questIndex === next.wait?.questIndex) return next;
   const trigger = waiting?.step.rule.trigger;
   const wait = waiting !== undefined && trigger?.kind === 'wait'
@@ -217,8 +222,20 @@ function chosenOption(step: CompiledStep, optionId: string | undefined): QuestCh
     ? trigger.options.find((option) => option.optionId === optionId) : undefined;
 }
 
-function responseLines(step: CompiledStep, option?: QuestChoiceOption): readonly QuestLine[] {
-  return option === undefined ? step.rule.lines : [...step.rule.lines, ...option.lines];
+function responseLines(
+  step: CompiledStep, option: QuestChoiceOption | undefined, speech: QuestDialogue['speech'],
+): readonly QuestLine[] {
+  const { rule } = step;
+  if (speech === 'assisted' && rule.trigger.kind === 'speech' && rule.trigger.turnKind === 'tutorial') {
+    const assisted = step.cue(`${rule.stepId}_assisted`);
+    if (assisted.length !== 0) return assisted;
+  }
+  const result = rule.lines.length === 0 ? step.cue(`${rule.stepId}_result`) : rule.lines;
+  const model = speech === 'assisted' && rule.trigger.kind === 'speech' && rule.trigger.turnKind === 'plain'
+    ? step.cue(`${rule.stepId}_model`)
+    : option !== undefined && speech !== 'recognized' && rule.trigger.kind === 'choice' && rule.trigger.speech !== null
+      ? step.cue(`${rule.stepId}_${option.optionId}_model`) : [];
+  return [...model, ...result, ...option?.lines ?? []];
 }
 
 function finishStep(
@@ -228,20 +245,30 @@ function finishStep(
   const { questIndex, step } = current;
   const effects = option === undefined ? step.rule.effects : [...step.rule.effects, ...option.effects];
   const effected = applyQuestEffects(state, effects, state.quests[questIndex]?.assisted !== true, selectDraw);
-  const next = { ...nextStep(definition, effected, questIndex), dialogue: null, wait: null };
-  return activate(definition, next, state);
+  const next = activate(definition, { ...nextStep(definition, effected, questIndex), dialogue: null, wait: null }, state);
+  const progress = state.quests[questIndex];
+  const successor = readySteps(definition, next).find((candidate) => candidate.questIndex === questIndex)?.step;
+  const trigger = step.rule.trigger;
+  const sleep = successor?.rule.trigger;
+  if (trigger.kind === 'tap' && sleep?.kind === 'sleep' && trigger.entityId === sleep.entityId &&
+      next.quests[questIndex]?.stepIndex === (progress?.stepIndex ?? -2) + 1 &&
+      successor !== undefined && localAnchors(next, successor.anchors, sleep.entityId).length !== 0) {
+    return { ...next, sleep: { questIndex, roomId: next.roomId, fromDay: dayAt(next.daily.nowMs) } };
+  }
+  return next;
 }
 
 function beginStep(
   definition: CompiledDefinition, state: QuestState, current: ActiveStep,
-  selectDraw?: DrawSelector, option?: QuestChoiceOption,
+  selectDraw?: DrawSelector, option?: QuestChoiceOption, speech?: QuestDialogue['speech'],
 ): QuestState {
   const start = { ...state, feedback: null, wait: null };
-  if (responseLines(current.step, option).length === 0) return finishStep(definition, start, current, selectDraw, option);
+  if (responseLines(current.step, option, speech).length === 0) return finishStep(definition, start, current, selectDraw, option);
   return {
     ...start, dialogue: {
       questIndex: current.questIndex, roomId: state.roomId, lineIndex: 0,
       ...(option === undefined ? {} : { optionId: option.optionId }),
+      ...(speech === undefined ? {} : { speech }),
     },
   };
 }
@@ -258,7 +285,7 @@ function advanceDialogue(definition: CompiledDefinition, state: QuestState, sele
   const current = currentStep(definition, state, pending.questIndex);
   const option = chosenOption(current.step, pending.optionId);
   const lineIndex = pending.lineIndex + 1;
-  if (lineIndex === responseLines(current.step, option).length) return finishStep(definition, state, current, selectDraw, option);
+  if (lineIndex === responseLines(current.step, option, pending.speech).length) return finishStep(definition, state, current, selectDraw, option);
   return { ...state, dialogue: { ...pending, lineIndex } };
 }
 
@@ -304,6 +331,7 @@ function localAnchors(state: QuestState, anchors: readonly QuestAnchor[], id?: s
 function interactionMatch(definition: CompiledDefinition, state: QuestState, event: Interaction): InteractionMatch | undefined {
   if (state.dialogue !== null || state.sleep !== null) return undefined;
   const id = spatialEntity(event);
+  if (state.feedback?.kind === 'speech') return undefined;
   if (state.feedback !== null && (id === undefined && event.type !== 'choice' && event.type !== 'useHeld' ||
       !currentStep(definition, state, state.feedback.questIndex).step.rule.interruptibleAudio)) return undefined;
   for (const current of readySteps(definition, state)) {
@@ -348,7 +376,8 @@ function planCrossing(definition: CompiledDefinition, state: QuestState, portal:
   if (source !== undefined || state.dialogue !== null || state.sleep !== null) return { arrival, triggered: source };
   const arrivalStep = readySteps(definition, arrival).find(({ step }) => {
     const { trigger } = step.rule;
-    return trigger.kind === 'enterRoom' && trigger.roomId === arrival.roomId && localAnchors(arrival, step.anchors).length !== 0;
+    return trigger.kind === 'enterRoom' && trigger.roomId === arrival.roomId &&
+      (step.entryPortals.length === 0 ? localAnchors(arrival, step.anchors).length !== 0 : step.entryPortals.includes(portal));
   });
   return { arrival, triggered: arrivalStep };
 }
@@ -374,6 +403,20 @@ function giveFeedback(state: QuestState, current: ActiveStep, kind: 'help' | 'hi
   };
 }
 
+function blocksTravel(definition: CompiledDefinition, state: QuestState): boolean {
+  if (state.feedback === null) return false;
+  const step = currentStep(definition, state, state.feedback.questIndex).step.rule;
+  return state.feedback.kind === 'speech' || !step.interruptibleAudio ||
+    state.feedback.kind === 'prompt' && step.trigger.kind === 'enterRoom';
+}
+
+function canAbortAudio(definition: CompiledDefinition, state: QuestState): boolean {
+  if (state.dialogue !== null) return true;
+  const feedback = state.feedback;
+  return feedback !== null && feedback.kind !== 'speech' && (feedback.kind !== 'prompt' ||
+    currentStep(definition, state, feedback.questIndex).step.rule.trigger.kind !== 'enterRoom');
+}
+
 function interact(definition: CompiledDefinition, state: QuestState, event: Interaction, selectDraw?: DrawSelector): QuestState {
   const match = interactionMatch(definition, state, event);
   if (event.type === 'useDoor') {
@@ -382,9 +425,8 @@ function interact(definition: CompiledDefinition, state: QuestState, event: Inte
       const hint = hintFor(definition, state, event);
       if (hint !== undefined) return state.feedback === null ? giveFeedback(state, hint.current, 'hint', hint.line) : state;
     }
-    if (portal === undefined || !usablePortal(state, portal)) return state;
-    if (state.feedback !== null &&
-        !currentStep(definition, state, state.feedback.questIndex).step.rule.interruptibleAudio) return state;
+    if (match?.current.step.localDoor === true) return beginStep(definition, state, match.current, selectDraw);
+    if (portal === undefined || !usablePortal(state, portal) || blocksTravel(definition, state)) return state;
     const { arrival, triggered } = planCrossing(definition, state, portal, match?.current);
     return triggered === undefined ? arrival : beginStep(definition, arrival, triggered, selectDraw);
   }
@@ -400,7 +442,8 @@ function interact(definition: CompiledDefinition, state: QuestState, event: Inte
   }
   const next = event.type === 'speechUnavailable'
     ? updateProgress(state, match.current.questIndex, (progress) => ({ ...progress, assisted: true })) : state;
-  return beginStep(definition, next, match.current, selectDraw, match.option);
+  const speech = event.type === 'speechUnavailable' ? 'assisted' : event.type === 'speechRecognized' ? 'recognized' : undefined;
+  return beginStep(definition, next, match.current, selectDraw, match.option, speech);
 }
 
 function advanceTime(definition: CompiledDefinition, state: QuestState, ms: number, selectDraw?: DrawSelector): QuestState {
@@ -420,7 +463,29 @@ function advanceTime(definition: CompiledDefinition, state: QuestState, ms: numb
 
 function idleHelp(definition: CompiledDefinition, state: QuestState): ActiveStep | undefined {
   if (state.feedback !== null || state.dialogue !== null || state.sleep !== null) return undefined;
-  return readySteps(definition, state).find(({ step }) => step.rule.helpLine !== undefined && inStepRoom(state, step));
+  return readySteps(definition, state).find(({ questId, step }) => step.rule.helpLine !== undefined &&
+    (isFamilyHouseQuest(questId) || inStepRoom(state, step)));
+}
+
+function speechFeedback(
+  definition: CompiledDefinition, state: QuestState, event: Extract<QuestEvent, { type: 'speechCue' }>,
+): QuestState {
+  if (state.dialogue !== null || state.feedback !== null || state.sleep !== null) return state;
+  const current = readySteps(definition, state).find(({ step }) => {
+    const { trigger } = step.rule;
+    const turn = trigger.kind === 'speech' ? trigger : trigger.kind === 'choice' ? trigger.speech : null;
+    return inStepRoom(state, step) && turn?.turnSlotId === event.turnSlotId;
+  });
+  if (current === undefined) return state;
+  const { questIndex, step } = current;
+  const { stepId, trigger, helpLine } = step.rule;
+  const lines = typeof event.cue === 'object' ? step.cue(`${stepId}_redirect${String(event.cue.redirect)}`)
+    : event.cue === 'retry' ? step.cue('house_now_you')
+      : event.cue === 'firstMiss' ? helpLine === undefined ? [] : [helpLine]
+        : trigger.kind === 'speech' && trigger.turnKind === 'plain'
+          ? [...step.cue(`${stepId}_model`), ...step.cue('house_now_you')] : [];
+  return lines.length === 0 ? state
+    : { ...state, feedback: { kind: 'speech', questIndex, roomId: state.roomId, lines, lineIndex: 0 } };
 }
 
 function applyEvent(definition: CompiledDefinition, state: QuestState, event: QuestEvent, selectDraw?: DrawSelector): QuestState {
@@ -437,12 +502,17 @@ function applyEvent(definition: CompiledDefinition, state: QuestState, event: Qu
     case 'advanceDialogue':
       return advanceDialogue(definition, state, selectDraw);
     case 'abortDialogue':
-      return state.dialogue === null && state.feedback === null ? state : { ...state, dialogue: null, feedback: null };
+      return canAbortAudio(definition, state) ? { ...state, dialogue: null, feedback: null } : state;
     case 'idleTimeout': {
       const current = idleHelp(definition, state);
       const line = current?.step.rule.helpLine;
-      return line === undefined || current === undefined ? state : giveFeedback(state, current, 'help', line);
+      if (line === undefined || current === undefined) return state;
+      const helped = giveFeedback(state, current, 'help', line);
+      return inStepRoom(state, current.step) ? helped
+        : updateProgress(helped, current.questIndex, (progress) => ({ ...progress, guided: true }));
     }
+    case 'speechCue':
+      return speechFeedback(definition, state, event);
     case 'fulfillNeed':
       if (!definition.dailyNeedIds.includes(event.needId)) return state;
       return { ...state, daily: { ...state.daily, fulfilledNeedIds: setMembership(state.daily.fulfilledNeedIds, event.needId, true) } };
@@ -468,7 +538,7 @@ export function playback(definition: CompiledDefinition, state: QuestState): Que
   if (pending === null) return null;
   const { questId, step } = currentStep(definition, state, pending.questIndex);
   const feedback = state.dialogue === null ? state.feedback : null;
-  const lines = feedback?.lines ?? responseLines(step, chosenOption(step, pending.optionId));
+  const lines = feedback?.lines ?? responseLines(step, chosenOption(step, pending.optionId), pending.speech);
   const line = lines[pending.lineIndex];
   if (line === undefined) throw new Error('Quest playback has no current line');
   return {
@@ -483,12 +553,16 @@ export function objectives(definition: CompiledDefinition, state: QuestState): r
     if (playing === null) throw new Error('Pending dialogue has no playback');
     return [{ ...playing, kind: 'dialogue', roomId: state.dialogue.roomId }];
   }
-  return readySteps(definition, state).map(({ questId, step }) => ({
+  return readySteps(definition, state).map(({ questId, questIndex, step }) => ({
     kind: 'step', questId, stepId: step.rule.stepId, hudPrompt: step.rule.hudPrompt,
     targetRoomId: step.rule.targetRoomId, targetEntityId: step.rule.targetEntityId,
-    trigger: step.rule.trigger, anchors: step.anchors,
+    trigger: step.rule.trigger, anchors: step.anchors.length === 0
+      ? step.entryPortals.map(({ anchor }) => anchor) : step.anchors,
+    ...(step.localDoor ? { localDoor: true as const } : {}),
+    ...(step.entryPortals.length === 0 ? {} : { entryDoorId: step.rule.targetEntityId }),
     ...(step.rule.inkKnot === undefined ? {} : { inkKnot: step.rule.inkKnot }),
-    ...(step.rule.doorway === undefined ? {} : { doorway: step.rule.doorway }),
+    ...(state.quests[questIndex]?.guided === true ? { doorway: 'guided' as const }
+      : step.rule.doorway === undefined ? {} : { doorway: step.rule.doorway }),
   }));
 }
 
@@ -534,11 +608,13 @@ export function enabledQuestActions(definition: CompiledDefinition, state: Quest
       if (state.feedback === null) actions.push({ event, anchors: hint.anchors });
     } else if (event.type === 'useDoor') {
       const portal = definition.rooms.get(state.roomId)?.portals.get(event.doorId);
-      if (portal === undefined || !usablePortal(state, portal)) continue;
-      if (state.feedback !== null &&
-          !currentStep(definition, state, state.feedback.questIndex).step.rule.interruptibleAudio) continue;
+      if (match?.current.step.localDoor === true) {
+        actions.push({ event, anchors: match.anchors });
+        continue;
+      }
+      if (portal === undefined || !usablePortal(state, portal) || blocksTravel(definition, state)) continue;
       const { triggered } = planCrossing(definition, state, portal, match?.current);
-      const anchors = triggered?.step.rule.trigger.kind === 'enterRoom'
+      const anchors = triggered?.step.rule.trigger.kind === 'enterRoom' && triggered.step.entryPortals.length === 0
         ? [portal.anchor, ...triggered.step.anchors] : [portal.anchor];
       actions.push({ event, anchors });
     } else if (match !== undefined) {
@@ -548,7 +624,7 @@ export function enabledQuestActions(definition: CompiledDefinition, state: Quest
   const controls: QuestEvent[] = [];
   if (state.dialogue !== null || state.feedback !== null) {
     if ((state.dialogue ?? state.feedback)?.roomId === state.roomId) controls.push({ type: 'advanceDialogue' });
-    controls.push({ type: 'abortDialogue' });
+    if (canAbortAudio(definition, state)) controls.push({ type: 'abortDialogue' });
   } else {
     if (state.wait !== null) controls.push({ type: 'advanceTime', milliseconds: state.wait.remainingMs });
     if (state.sleep?.roomId === state.roomId) {
@@ -580,13 +656,17 @@ function targetIssue(
       trigger.kind === 'choice' && trigger.buttons) {
     return reached.has(targetRoomId) ? null : 'no unlocked path to the target room';
   }
+  if (step.entryPortals.length !== 0) {
+    return step.entryPortals.some((portal) => reached.has(portal.anchor.roomId) &&
+      usablePortal(state, portal) && verifiedAnchor(portal.anchor)) ? null : 'no reachable, unlocked entry into the target room';
+  }
   if (step.anchors.length === 0) return 'target has no spatial anchor';
   const usable = step.anchors.filter(usableAnchor);
   if (usable.length === 0) return 'target is unspawned, invisible, non-interactable, or outside the walkable navmesh';
   const verified = usable.filter(verifiedAnchor);
   if (verified.length === 0) return 'no baked walkability evidence for the target anchor';
   if (trigger.kind === 'useDoor') {
-    if (state.lockedDoorIds.includes(trigger.doorId)) return 'target door is locked';
+    if (!step.localDoor && state.lockedDoorIds.includes(trigger.doorId)) return 'target door is locked';
     return verified.some((anchor) => reached.has(anchor.roomId)) ? null : 'no unlocked path to the door source';
   }
   if (trigger.kind === 'enterRoom') {

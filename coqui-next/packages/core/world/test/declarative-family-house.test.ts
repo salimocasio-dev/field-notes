@@ -1,7 +1,8 @@
-import type { ExtendedDeclarativeQuestInput, SpeechResult } from '@coqui/contracts';
+import type { ExtendedDeclarativeQuestInput, QuestLine, SpeechResult } from '@coqui/contracts';
 import { describe, expect, it } from 'vitest';
-import { DeclarativeFamilyHouseAdapter, FAMILY_HOUSE_ROOMS, type FamilyHouseStep } from '../src/index';
-import { door, fixture, greeter, lines, point, room, talk } from './quest-fixtures';
+import { DeclarativeFamilyHouseAdapter, FAMILY_HOUSE_ROOMS, type FamilyHouseQuestCues, type FamilyHouseStep } from '../src/index';
+import { door, fixture, fixtureManifest, greeter, lines, point, room, talk } from './quest-fixtures';
+import { loadFamilyHouseFixture } from './family-house-fixture';
 
 const aliases = {
   enter: 'q0SayMami', offer: 'q6JuiceOffer', speak: 'q6DrinkJuice',
@@ -114,7 +115,8 @@ describe('Declarative Family House adapter', () => {
     expect(house.apply(response.cue, { kind: 'played', lineKey: required(prompt.playback).lineKey, clipId: 'cup-clip' })).toBe(false);
     expect(play(house)).toBe(true);
     expect(house.view()).toMatchObject({ step: 'q6DrinkJuice', canSpeak: true, heldItemId: 'item_water' });
-    expect(house.apply(required(house.view()).cue, { kind: 'speech', result: speech('wrong') })).toBe(false);
+    expect(house.apply(required(house.view()).cue, { kind: 'speech', result: speech('wrong') })).toBe(true);
+    expect(house.view()).toMatchObject({ step: 'q6DrinkJuice', canSpeak: true });
     expect(house.apply(required(house.view()).cue, { kind: 'speech', result: speech('water') })).toBe(true);
     expect(house.snapshot.context.checks).toEqual([{ itemId: 'cup-word', passed: true }]);
     expect(house.view()).toMatchObject({ heldPropId: 'porch_water_glass_full', heldLiquidId: 'water', heldCanDrink: true });
@@ -154,4 +156,260 @@ describe('Declarative Family House adapter', () => {
       provenNeeds: ['rest'], completedQuests: ['external', 'quest_house_00'],
     });
   });
+});
+
+const front = FAMILY_HOUSE_ROOMS.front;
+const living = FAMILY_HOUSE_ROOMS.living;
+const bedroom = FAMILY_HOUSE_ROOMS.bedroom;
+
+function localSpeechQuest() {
+  return fixture({
+    manifest: { ...fixtureManifest, rooms: [front] },
+    rooms: [room(front)],
+    quests: {
+      questId: 'quest_house_00', startRoomId: front, prerequisites: [],
+      steps: [
+        {
+          ...talk(), stepId: 'q0SayMami_speech', targetRoomId: front,
+          trigger: { kind: 'speech', turnSlotId: 'q0SayMami', turnKind: 'tutorial' },
+          effects: [{ kind: 'recordCheck', itemId: 'cup-word' }],
+        },
+        {
+          ...talk(), stepId: 'q1MeetAbuela_speech', targetRoomId: front,
+          trigger: { kind: 'speech', turnSlotId: 'S01', turnKind: 'plain' },
+          effects: [{ kind: 'recordCheck', itemId: 'cup-word' }],
+        },
+        {
+          ...talk(), stepId: 'q2HowAreYou', targetRoomId: front,
+          trigger: { kind: 'speech', turnSlotId: 'S02', turnKind: 'plain' },
+          effects: [{ kind: 'recordCheck', itemId: 'cup-word' }],
+        },
+      ],
+    },
+  });
+}
+
+describe('authored Family House turns', () => {
+  it('assists after two valid custom misses or timeout without cues and keeps the next turn live', () => {
+    const input = localSpeechQuest();
+    const options = { speechAvailable: true, matchSpeech: (result: SpeechResult) =>
+      result.alternatives[0] === 'recognized' ? {} : null };
+    const house = new DeclarativeFamilyHouseAdapter(input, options);
+    const start = required(house.view());
+    expect(start).toMatchObject({ step: 'q0SayMami', canSpeak: true, waitsForTimeout: true });
+    expect(house.apply(start.cue, { kind: 'speech', result: speech('  ') })).toBe(false);
+    expect(house.view()?.cue).toBe(start.cue);
+    expect(house.apply(start.cue, { kind: 'speech', result: speech('miss') })).toBe(true);
+    expect(house.view()).toMatchObject({ step: 'q0SayMami', canSpeak: true });
+    expect(house.snapshot.context.checks).toEqual([]);
+    const resumed = new DeclarativeFamilyHouseAdapter(input, options);
+    resumed.restore(house.serialize());
+    expect(resumed.apply(required(resumed.view()).cue, { kind: 'speech', result: speech('another miss') })).toBe(true);
+    expect(resumed.view()).toMatchObject({ step: 'q1MeetAbuela', canSpeak: true, waitsForTimeout: true });
+    expect(resumed.apply(required(resumed.view()).cue, { kind: 'timeout' })).toBe(true);
+    expect(resumed.view()).toMatchObject({ step: 'q2HowAreYou', canSpeak: true, waitsForTimeout: true });
+    expect(resumed.apply(required(resumed.view()).cue, { kind: 'speech', result: speech('recognized') })).toBe(true);
+    expect(resumed.snapshot.context.checks.map(({ passed }) => passed)).toEqual([false, false, true]);
+  });
+
+  it('selects gendered result lines, plays a first tutorial miss and replaces success on assistance', () => {
+    const clip = (audioClipId: string): QuestLine => ({ ...line, audioClipId });
+    const json = localSpeechQuest();
+    const quests = {
+      questId: 'quest_house_00', startRoomId: front, prerequisites: [],
+      steps: [
+        {
+          ...talk(), stepId: 'q0SayMami', targetRoomId: front, trigger: { kind: 'talkTo', npcId: 'greeter' },
+        },
+        {
+          ...talk(), stepId: 'q0SayMami_speech', targetRoomId: front,
+          trigger: { kind: 'speech', turnSlotId: 'q0SayMami', turnKind: 'tutorial' },
+          lines: [clip('success')], helpLine: clip('first-miss'),
+        },
+      ],
+    } satisfies ExtendedDeclarativeQuestInput;
+    const cues: FamilyHouseQuestCues = {
+      boy: { q0SayMami_result: [clip('boy-result')] },
+      girl: { q0SayMami_result: [clip('girl-result')], q0SayMami_speech_assisted: [clip('assisted')] },
+    };
+    const input = {
+      ...json, rooms: [room(front, { npcAnchors: [greeter] })], quests, gender: 'girl' as const,
+      manifest: { ...fixtureManifest, rooms: [front], audioClips: ['boy-result', 'girl-result', 'first-miss', 'success', 'assisted'] },
+    };
+    const house = new DeclarativeFamilyHouseAdapter(input, { cues, speechAvailable: true, matchSpeech: () => null });
+    expect(house.apply(required(house.view()).cue, { kind: 'npc', id: 'greeter' })).toBe(true);
+    expect(house.view()?.playback?.clipId).toBe('girl-result');
+    expect(play(house)).toBe(true);
+    expect(house.apply(required(house.view()).cue, { kind: 'speech', result: speech('no match') })).toBe(true);
+    expect(house.view()?.playback?.clipId).toBe('first-miss');
+    expect(play(house)).toBe(true);
+    expect(house.apply(required(house.view()).cue, { kind: 'timeout' })).toBe(true);
+    expect(house.view()?.playback?.clipId).toBe('assisted');
+    expect(play(house)).toBe(true);
+    expect(house.view()?.step).toBe('q15Done');
+    expect(() => new DeclarativeFamilyHouseAdapter(input, { cues: {
+      ...cues, girl: { q0SayMami_result: [clip('unknown')] },
+    } })).toThrow(/Family House cue.*audioClipId/);
+  });
+
+  it('uses the actual recognizer redirect and models only unspoken choice picks', async () => {
+    const { pack, options } = await loadFamilyHouseFixture();
+    const clip = (audioClipId: string): QuestLine => ({ ...line, audioClipId });
+    const manifest = { ...fixtureManifest, rooms: [front, living], audioClips: ['model', 'now', 'redirect', 'option-model', 'answer'] };
+    const quests = {
+      questId: 'quest_house_06', startRoomId: front, prerequisites: [],
+      steps: [
+        {
+          ...talk(), stepId: 'q6AskWater', targetRoomId: front,
+          trigger: { kind: 'speech', turnSlotId: 'S04', turnKind: 'plain' },
+        },
+        {
+          ...talk(), stepId: 'q6JuiceOffer', targetRoomId: front,
+          trigger: {
+            kind: 'choice', buttons: true, speech: { turnSlotId: 'S05', turnKind: 'elige' }, options: [
+              { optionId: 'yes', entityIds: ['greeter'], lines: [clip('answer')], effects: [] },
+              { optionId: 'no', entityIds: [], lines: [clip('answer')], effects: [] },
+            ],
+          },
+        },
+      ],
+    } satisfies ExtendedDeclarativeQuestInput;
+    const boy = {
+      q6AskWater_model: [clip('model')], house_now_you: [clip('now')],
+      q6AskWater_redirect1: [clip('redirect')], q6JuiceOffer_yes_model: [clip('option-model')],
+    };
+    const input = fixture({
+      manifest, quests, rooms: [
+        room(front, { npcAnchors: [greeter], doors: [door('hall-kitchen', living, 'bidirectional')] }), room(living),
+      ],
+    });
+    const newHouse = () => new DeclarativeFamilyHouseAdapter(input, {
+      cues: { boy, girl: boy }, speechAvailable: true, recognizer: { pack, houseTurns: options.houseTurns },
+    });
+    const house = newHouse();
+    expect(house.view()).toMatchObject({ canSpeak: false, playback: { clipId: 'model' } });
+    expect(house.apply(required(house.view()).cue, { kind: 'door', id: 'hall-kitchen' })).toBe(false);
+    expect(play(house)).toBe(true);
+    expect(house.view()?.playback?.clipId).toBe('now');
+    expect(play(house)).toBe(true);
+    expect(house.apply(required(house.view()).cue, { kind: 'speech', result: speech('agua') })).toBe(true);
+    expect(house.view()?.playback?.clipId).toBe('redirect');
+    expect(play(house)).toBe(true);
+    expect(house.apply(required(house.view()).cue, { kind: 'speech', result: speech('por favor') })).toBe(true);
+    expect(house.view()).toMatchObject({ step: 'q6JuiceOffer', canSpeak: true });
+    const ready = house.serialize();
+    expect(house.apply(required(house.view()).cue, { kind: 'speech', result: speech('sí') })).toBe(true);
+    expect(house.view()?.playback?.clipId).toBe('answer');
+    expect(house.apply(required(house.view()).cue, { kind: 'door', id: 'hall-kitchen' })).toBe(false);
+    const button = newHouse();
+    button.restore(ready);
+    expect(button.apply(required(button.view()).cue, { kind: 'timeout' })).toBe(true);
+    expect(button.view()).toMatchObject({ canSpeak: false, choices: ['yes', 'no'] });
+    expect(button.apply(required(button.view()).cue, { kind: 'choice', option: 'yes' })).toBe(true);
+    expect(button.view()?.playback?.clipId).toBe('option-model');
+    expect(play(button)).toBe(true);
+    expect(button.view()?.playback?.clipId).toBe('answer');
+    const tap = newHouse();
+    tap.restore(ready);
+    expect(tap.apply(required(tap.view()).cue, { kind: 'npc', id: 'greeter' })).toBe(true);
+    expect(tap.view()?.playback?.clipId).toBe('option-model');
+  });
+
+  it('keeps porch actions local, guides travel, and arms Q15 sleep from the single bed tap', () => {
+    const porchDoor = 'door_to_living';
+    const loftDoor = 'door_to_bedroom';
+    const quests = [{
+      questId: 'quest_house_08', startRoomId: front, prerequisites: [],
+      steps: [
+        {
+          ...talk(), stepId: 'q8TapHouse', targetRoomId: front, targetEntityId: 'greeter',
+          trigger: { kind: 'tapAny', entityIds: ['greeter', porchDoor] }, inkKnot: 'housePrompt',
+        },
+        {
+          ...talk(), stepId: 'q8OpenDoorPapi', targetRoomId: front, targetEntityId: porchDoor,
+          trigger: { kind: 'useDoor', doorId: porchDoor },
+        },
+        {
+          ...talk(), stepId: 'q8EnterLiving', targetRoomId: living, targetEntityId: porchDoor,
+          trigger: { kind: 'enterRoom', roomId: living }, inkKnot: 'move', helpLine: line, doorway: 'unhelped',
+        },
+      ],
+    }, {
+      questId: 'quest_house_15', startRoomId: front, prerequisites: ['quest_house_08'],
+      steps: [
+        {
+          ...talk(), stepId: 'q15GoBedroom', targetRoomId: bedroom, targetEntityId: loftDoor,
+          trigger: { kind: 'enterRoom', roomId: bedroom },
+        },
+        {
+          ...talk(), stepId: 'q15SleepBed', targetRoomId: bedroom, targetEntityId: 'key',
+          trigger: { kind: 'tap', entityId: 'key' },
+        },
+        {
+          ...talk(), stepId: 'q15SleepBed_sleep', targetRoomId: bedroom, targetEntityId: 'key',
+          trigger: { kind: 'sleep', entityId: 'key' },
+        },
+      ],
+    }] satisfies ExtendedDeclarativeQuestInput[];
+    const input = fixture({
+      quests, rooms: [
+        room(front, { npcAnchors: [greeter], doors: [door(porchDoor, living), door('side-door', bedroom)] }),
+        room(living, { doors: [door(loftDoor, bedroom)] }),
+        room(bedroom, { propAnchors: [{ propId: 'key', position: point() }] }),
+      ],
+      manifest: { ...fixtureManifest, rooms: [front, living, bedroom], doors: [porchDoor, loftDoor, 'side-door'] },
+    });
+    let day = 7;
+    const cues = { housePrompt: [line], move: [line], q15SleepBed_result: [line] };
+    const house = new DeclarativeFamilyHouseAdapter(input, { getTownDay: () => day, cues: { boy: cues, girl: cues } });
+    expect(house.view()).toMatchObject({ doorTarget: porchDoor, playback: { clipId: 'cup-clip' } });
+    expect(house.apply(required(house.view()).cue, { kind: 'door', id: 'side-door' })).toBe(false);
+    expect(house.apply(required(house.view()).cue, { kind: 'door', id: porchDoor })).toBe(true);
+    expect(house.view()).toMatchObject({ step: 'q8OpenDoorPapi', room: front, doorTarget: porchDoor });
+    expect(house.apply(required(house.view()).cue, { kind: 'door', id: porchDoor })).toBe(true);
+    expect(house.view()).toMatchObject({ step: 'q8EnterLiving', room: front, doorway: 'unhelped' });
+    expect(house.apply(required(house.view()).cue, { kind: 'door', id: porchDoor })).toBe(false);
+    expect(play(house)).toBe(true);
+    expect(house.apply(required(house.view()).cue, { kind: 'door', id: 'side-door' })).toBe(true);
+    expect(house.view()).toMatchObject({ room: front, doorway: 'guided', playback: { clipId: 'cup-clip' } });
+    expect(play(house)).toBe(true);
+    expect(house.apply(required(house.view()).cue, { kind: 'door', id: porchDoor })).toBe(true);
+    expect(house.view()).toMatchObject({ room: living, step: 'q15GoBedroom', doorTarget: loftDoor });
+    expect(house.apply(required(house.view()).cue, { kind: 'door', id: loftDoor })).toBe(true);
+    expect(house.apply(required(house.view()).cue, { kind: 'prop', id: 'key' })).toBe(true);
+    expect(house.view()).toMatchObject({ step: 'q15SleepBed', needsSleep: false, playback: { clipId: 'cup-clip' } });
+    expect(play(house)).toBe(true);
+    expect(house.view()).toMatchObject({ step: 'q15SleepBed', needsSleep: true });
+    expect(house.sleep(required(house.view()).cue)).toBe(false);
+    day += 1;
+    expect(house.sleep(required(house.view()).cue)).toBe(true);
+    expect(house.view()?.step).toBe('q15Done');
+
+    const crossing = new DeclarativeFamilyHouseAdapter({ ...input, quests: {
+      questId: 'quest_house_15', startRoomId: front, prerequisites: [],
+      steps: [{
+        ...talk(), stepId: 'q15CheckAbre', targetRoomId: front, targetEntityId: porchDoor,
+        trigger: { kind: 'useDoor', doorId: porchDoor },
+      }],
+    } });
+    expect(crossing.apply(required(crossing.view()).cue, { kind: 'door', id: porchDoor })).toBe(true);
+    expect(crossing.view()?.room).toBe(living);
+  });
+
+  it.each([['porch_water_glass_full', 'item_water', 'water'], ['porch_juice_glass_full', 'item_juice', 'juice']])(
+    'projects held %s using the default Family House item mapping', (propId, heldItemId, heldLiquidId) => {
+      const house = new DeclarativeFamilyHouseAdapter(fixture({
+        manifest: { ...fixtureManifest, rooms: [front], props: [propId] },
+        rooms: [room(front)], heldPropIds: [propId],
+        quests: {
+          questId: 'quest_house_06', startRoomId: front, prerequisites: [],
+          steps: [{
+            ...talk(), stepId: 'q6DrinkWater', targetRoomId: front, targetEntityId: propId,
+            trigger: { kind: 'useHeld', propId },
+          }],
+        },
+      }));
+      expect(house.view()).toMatchObject({ heldPropId: propId, heldItemId, heldLiquidId, heldCanDrink: true });
+    },
+  );
 });

@@ -54,6 +54,13 @@ export interface QuestKnotContext {
   readonly gender: 'boy' | 'girl';
 }
 
+export type FamilyHouseQuestCues = Readonly<Record<QuestKnotContext['gender'],
+  Readonly<Record<string, readonly QuestLine[]>>>>;
+
+export function isFamilyHouseQuest(id: string): boolean {
+  return /^quest_house_(?:0[0-9]|1[0-5])$/.test(id);
+}
+
 export interface CompileQuestInput {
   readonly manifest: unknown;
   readonly rooms: readonly unknown[];
@@ -71,6 +78,7 @@ export interface CompileQuestInput {
   readonly draws?: Readonly<Record<string, string>>;
   readonly provenNeeds?: readonly string[];
   readonly gender?: QuestKnotContext['gender'];
+  readonly houseCues?: FamilyHouseQuestCues;
   readonly resolveKnot?: (context: QuestKnotContext) => readonly QuestLine[];
   readonly entityOverrides?: readonly QuestEntityOverride[];
   readonly isWalkable?: QuestWalkability;
@@ -101,6 +109,9 @@ export interface CompiledStep {
   readonly rule: ExtendedQuestStep;
   readonly hints: readonly { readonly rule: QuestWrongHint; readonly anchors: readonly QuestAnchor[] }[];
   readonly prompt: () => readonly QuestLine[];
+  readonly cue: (name: string) => readonly QuestLine[];
+  readonly localDoor: boolean;
+  readonly entryPortals: readonly QuestPortal[];
   readonly anchors: readonly QuestAnchor[];
   readonly portals: readonly QuestPortal[];
 }
@@ -329,8 +340,10 @@ function triggerEntities(trigger: ExtendedQuestTrigger, targetEntityId: string):
 function compileStep(
   rule: ExtendedQuestStep,
   room: QuestRoom,
-  authoredPortals: readonly QuestPortal[],
+  allPortals: readonly QuestPortal[],
+  questId: string,
   prompt: CompiledStep['prompt'],
+  cue: CompiledStep['cue'],
 ): CompiledStep {
   const inRoom = (id: string): readonly QuestAnchor[] => {
     const anchor = room.anchors.get(id);
@@ -339,15 +352,26 @@ function compileStep(
   const hints = rule.wrongHints.map((hint) => ({
     rule: hint, anchors: triggerEntities(hint.trigger, rule.targetEntityId).flatMap(inRoom),
   }));
+  const localDoor = isFamilyHouseQuest(questId) && rule.trigger.kind === 'useDoor' &&
+    rule.targetRoomId === 'family_house_front' && rule.trigger.doorId === 'door_to_living' &&
+    rule.stepId !== 'q15CheckAbre';
+  const entryPortals = rule.trigger.kind === 'enterRoom' ? allPortals.filter((portal) =>
+    portal.toRoomId === rule.targetRoomId && portal.anchor.entityId === rule.targetEntityId) : [];
+  const shared = { rule, hints, prompt, cue, localDoor, entryPortals };
   if (rule.trigger.kind !== 'useDoor') {
-    return { rule, hints, prompt, anchors: triggerEntities(rule.trigger, rule.targetEntityId).flatMap(inRoom), portals: [] };
+    const anchors = triggerEntities(rule.trigger, rule.targetEntityId).flatMap(inRoom);
+    return { ...shared, anchors, portals: [] };
   }
   // Prefer an authored door in the step's room, otherwise resolve the directed ingress.
   const local = room.portals.get(rule.trigger.doorId);
-  const portals = local !== undefined && !local.synthesized
-    ? [local]
-    : authoredPortals.filter((portal) => portal.anchor.entityId === rule.targetEntityId && portal.toRoomId === rule.targetRoomId);
-  return { rule, hints, prompt, portals, anchors: portals.map((portal) => portal.anchor) };
+  if (localDoor) {
+    const portals = local === undefined ? [] : [local];
+    return { ...shared, portals, anchors: portals.map((portal) => portal.anchor) };
+  }
+  const portals = local !== undefined && !local.synthesized ? [local]
+    : allPortals.filter((portal) => !portal.synthesized &&
+      portal.anchor.entityId === rule.targetEntityId && portal.toRoomId === rule.targetRoomId);
+  return { ...shared, portals, anchors: portals.map((portal) => portal.anchor) };
 }
 
 function initialFields(input: CompileQuestInput): CompiledDefinition['initialFields'] {
@@ -386,21 +410,32 @@ export function compileDefinition(input: CompileQuestInput): CompiledDefinition 
   const doorIds = new Set(authoredPortals.map((portal) => portal.anchor.entityId));
   validateQuests(quests, questIndices, rooms, doorIds, externalCompletions);
   validateConnectivity(rooms, initialRoomId);
+  const gender = input.gender ?? 'boy';
+  const validateCues = (forGender: QuestKnotContext['gender']) =>
+    new Map(Object.entries(input.houseCues?.[forGender] ?? {}).map(([key, lines]) => {
+      const cue = parse(WorldIdFormatSchema, key, 'houseCues');
+      if (!Array.isArray(lines)) invalid(`Family House cue "${cue}" must contain an array of lines`);
+      return [cue, lines.map((line, index) => parse(
+        lineSchema, line, `Family House cue "${cue}" (${forGender})[${String(index)}]`,
+      ))] as const;
+    }));
+  const houseCues = { boy: validateCues('boy'), girl: validateCues('girl') }[gender];
   const compiledQuests = quests.map((quest) => ({
     questId: quest.questId,
     prerequisites: quest.prerequisites,
     steps: quest.steps.map((step) => {
       const room = rooms.get(step.targetRoomId);
       if (room === undefined) invalid(`Missing step room "${step.targetRoomId}"`);
-      return compileStep(step, room, authoredPortals, () => {
+      return compileStep(step, room, portals, quest.questId, () => {
         const knot = step.inkKnot;
-        if (knot === undefined || input.resolveKnot === undefined) return [];
-        const lines = input.resolveKnot({
-          knot, gender: input.gender ?? 'boy', questId: quest.questId, stepId: step.stepId,
-        });
+        if (knot === undefined) return [];
+        const recorded = houseCues.get(knot);
+        if (recorded !== undefined) return recorded;
+        if (input.resolveKnot === undefined) return [];
+        const lines = input.resolveKnot({ knot, gender, questId: quest.questId, stepId: step.stepId });
         if (!Array.isArray(lines)) invalid(`Ink knot "${knot}" must resolve to an array of lines`);
         return lines.map((line, index) => parse(lineSchema, line, `Ink knot "${knot}"[${String(index)}]`));
-      });
+      }, (name) => houseCues.get(name) ?? []);
     }),
   }));
   const initialHeldPropIds = unique(
@@ -426,6 +461,14 @@ export function compileDefinition(input: CompileQuestInput): CompiledDefinition 
   if (!Number.isInteger(seed) || seed < -0x8000_0000 || seed > 0x7fff_ffff) {
     invalid('seed needs a signed 32-bit integer');
   }
+  const savedDraws = Object.fromEntries(Object.entries(input.draws ?? {}).map(([key, value]) => [
+    parse(WorldIdFormatSchema, key, 'draws'), parse(WorldIdFormatSchema, value, 'draws'),
+  ]));
+  const fields = { ...savedDraws, ...initialFields(input) };
+  const draws = Object.fromEntries(Object.keys(savedDraws).flatMap((key) => {
+    const value = fields[key];
+    return typeof value === 'string' ? [[key, value]] : [];
+  }));
   return {
     rooms, quests: compiledQuests, questIndices,
     externalCompletions, initialRoomId,
@@ -433,10 +476,8 @@ export function compileDefinition(input: CompileQuestInput): CompiledDefinition 
     initialLockedDoorIds: [...initialLockedDoorIds].sort(),
     initialTrueFlags: initialTrueFlags.sort(),
     dailyNeedIds, startTimeMs, seed,
-    initialFields: initialFields(input),
-    initialDraws: Object.fromEntries(Object.entries(input.draws ?? {}).map(([key, value]) => [
-      parse(WorldIdFormatSchema, key, 'draws'), parse(WorldIdFormatSchema, value, 'draws'),
-    ])),
+    initialFields: fields,
+    initialDraws: draws,
     initialProvenNeeds: [...unique((input.provenNeeds ?? []).map((id) => parse(WorldIdFormatSchema, id, 'provenNeeds')), 'proven need')].sort(),
   };
 }

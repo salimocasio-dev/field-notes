@@ -49,7 +49,7 @@ export { solveQuest, type QuestSolveError, type QuestSolveResult, type SolveQues
 export {
   DeclarativeFamilyHouseAdapter, type DeclarativeFamilyHouseOptions, type DeclarativeFamilyHouseView,
 } from './declarative-family-house';
-export type { QuestKnotContext } from './quest-definition';
+export type { FamilyHouseQuestCues, QuestKnotContext } from './quest-definition';
 export type { QuestTraceEvent } from './quest-machine';
 export type { QuestPlayback } from './quest-model';
 export type { QuestCheck } from './quest-state';

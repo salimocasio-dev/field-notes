@@ -7,6 +7,7 @@ export interface QuestProgress {
   readonly status: 'active' | 'completed' | 'abandoned';
   readonly prompted?: boolean;
   readonly assisted?: boolean;
+  readonly guided?: boolean;
 }
 
 export interface QuestDialogue {
@@ -14,10 +15,11 @@ export interface QuestDialogue {
   readonly roomId: string;
   readonly lineIndex: number;
   readonly optionId?: string;
+  readonly speech?: 'recognized' | 'assisted';
 }
 
 export interface QuestFeedback extends QuestDialogue {
-  readonly kind: 'prompt' | 'help' | 'hint';
+  readonly kind: 'prompt' | 'help' | 'hint' | 'speech';
   readonly lines: readonly Readonly<QuestLine>[];
 }
 
@@ -81,9 +83,15 @@ export function applyQuestEffects(
       case 'lockDoor': return { ...state, lockedDoorIds: setMembership(state.lockedDoorIds, effect.doorId, true) };
       case 'teachVocab': return { ...state, taughtVocabIds: setMembership(state.taughtVocabIds, effect.vocabId, true) };
       case 'setState': {
-        if (effect.value !== null) return { ...state, fields: { ...state.fields, [effect.key]: effect.value } };
-        const fields = Object.fromEntries(Object.entries(state.fields).filter(([key]) => key !== effect.key));
-        return { ...state, fields };
+        const { key, value } = effect;
+        const fields = value === null
+          ? Object.fromEntries(Object.entries(state.fields).filter(([id]) => id !== key))
+          : { ...state.fields, [key]: value };
+        if (!Object.hasOwn(state.draws, key)) return { ...state, fields };
+        const draws = typeof value === 'string'
+          ? { ...state.draws, [key]: value }
+          : Object.fromEntries(Object.entries(state.draws).filter(([id]) => id !== key));
+        return { ...state, fields, draws };
       }
       case 'proveNeed': return { ...state, provenNeeds: setMembership(state.provenNeeds, effect.need, true) };
       case 'recordCheck': return { ...state, checks: [...state.checks, { itemId: effect.itemId, passed }] };
@@ -94,7 +102,7 @@ export function applyQuestEffects(
         const choice = effect.choices[selectDraw?.(effect.choices, seededIndex) ?? seededIndex];
         if (choice === undefined) throw new RangeError('Invalid quest draw replay index');
         return {
-          ...state, draws: { ...state.draws, [effect.key]: choice },
+          ...state, fields: { ...state.fields, [effect.key]: choice }, draws: { ...state.draws, [effect.key]: choice },
           random: { state: generator.getState(), lastValue },
         };
       }
