@@ -48,6 +48,11 @@ export interface CreatorSwatchOption {
   readonly tokenClass: string;
 }
 
+/**
+ * The kid a new learner starts with. The top colour is the warm sand swatch: the kid's model wears
+ * a yellow shirt, so the swatch that starts out ticked is the one closest to what the preview
+ * shows (it used to be teal, beside a yellow shirt).
+ */
 export const DEFAULT_KID_APPEARANCE: CharacterAppearance = Object.freeze(
   makeCharacterAppearance({
     sex: 'male',
@@ -55,7 +60,7 @@ export const DEFAULT_KID_APPEARANCE: CharacterAppearance = Object.freeze(
     skinToneId: 'skin_tan',
     hairId: 'hair_short_messy',
     hairColorId: 'hair_espresso',
-    primaryColorId: 'shirt_teal',
+    primaryColorId: 'shirt_gold',
     accentColorId: 'accent_navy',
     gearIds: [],
   }),
@@ -82,6 +87,26 @@ export function isKidLevel(level: CefrLevel): boolean {
 
 export function defaultAppearanceForLevel(level: CefrLevel): CharacterAppearance {
   return isKidLevel(level) ? DEFAULT_KID_APPEARANCE : DEFAULT_ADULT_APPEARANCE;
+}
+
+/**
+ * The look the first creator opens with. A game that has never been through the creator carries
+ * the engine's placeholder look: no real body, skin or hair, and the contracts' default top
+ * colour. None of that is a choice the learner made, so the creator starts from this package's
+ * default instead (whose ticked top swatch matches the model on screen). A look with any real
+ * choice in it is kept.
+ */
+export function firstCreatorAppearance(
+  saved: CharacterAppearance | null | undefined,
+  level: CefrLevel,
+): CharacterAppearance {
+  const fresh = defaultAppearanceForLevel(level);
+  if (saved == null) return fresh;
+  const neverChosen =
+    !VALID_ALL_BODY_IDS.has(saved.bodyId) &&
+    !VALID_SKIN_TONE_IDS.has(saved.skinToneId) &&
+    !VALID_HAIR_IDS.has(saved.hairId);
+  return neverChosen ? fresh : saved;
 }
 
 export const KID_BODIES: readonly CharacterPartOption[] = Object.freeze([

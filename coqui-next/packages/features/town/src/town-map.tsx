@@ -18,7 +18,8 @@ export interface TownMapScreenProps {
   readonly snapshot: TownSnapshot;
   readonly isA1KidMode: boolean;
   readonly activeHomeBuildingId: string;
-  readonly onTravel: (buildingId: string) => void;
+  /** Goes to the building. False when the town would not let the learner go there now. */
+  readonly onTravel: (buildingId: string) => boolean;
   readonly onSleep: () => void;
   readonly onBackToRoom: () => void;
 }
@@ -92,12 +93,6 @@ export function TownMapScreen({
         {TOWN_WORDING.townMapButton}
       </h1>
 
-      {statusMessage !== null ? (
-        <p className={`${typeClass('bodySmall')} town-map-status`} role="status">
-          {statusMessage}
-        </p>
-      ) : null}
-
       <div className="town-map-grid" role="list">
         {buildings.map((building) => {
           const unlocked = snapshot.unlockedBuildingIds.has(building.id);
@@ -134,11 +129,14 @@ export function TownMapScreen({
               aria-label={ariaLabel}
               onClick={() => {
                 if (!unlocked) {
-                  setStatusMessage(TOWN_WORDING.travelUnavailableHint);
+                  setStatusMessage(TOWN_WORDING.placeOpensLaterHint(label));
                   return;
                 }
                 setStatusMessage(null);
-                onTravel(building.id);
+                // Open on the map, but the town still said no (a task is in the way).
+                if (!onTravel(building.id)) {
+                  setStatusMessage(TOWN_WORDING.placeOpensLaterHint(label));
+                }
               }}
             >
               <div className="town-map-card__top">
@@ -172,6 +170,16 @@ export function TownMapScreen({
             </button>
           );
         })}
+      </div>
+
+      {/* After the list and stuck above the tab bar: it is in view wherever the list is scrolled
+          to, so a tap on a closed place always gets an answer the learner can see. */}
+      <div className="town-map-status-slot">
+        {statusMessage !== null ? (
+          <p className={`${typeClass('bodySmall')} town-map-status`} role="status">
+            {statusMessage}
+          </p>
+        ) : null}
       </div>
     </NocheScreen>
   );

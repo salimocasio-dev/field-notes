@@ -104,6 +104,14 @@ export const TOWN_WORDING = {
   travellingMessage: 'On the way…',
   lockedBuildingLabel: 'Locked',
   travelUnavailableHint: 'This place is not open to visit right now.',
+  /** A place on the town map that cannot be visited yet, by its name. */
+  placeOpensLaterHint(place: string): string {
+    return `${place} is not open to visit yet.`;
+  },
+  /** A room of the house the task does not lead to yet, by its name. */
+  roomOpensLaterHint(room: string): string {
+    return `${room} opens later. Finish this task first.`;
+  },
   planEncounterLabel: 'Scheduled visit',
 
   // A1 Kid, DELE A1 Exam Graduation & Grow-Up
@@ -354,8 +362,14 @@ export const TOWN_WORDING = {
     return `${String(step)}/${String(total)}`;
   },
 
-  goalRingSemantic(sentence: string): string {
-    return `Goal: ${sentence}`;
+  /**
+   * What the goal ring says aloud: the goal, then how far along it the learner is. The "2/8" drawn
+   * in the ring is not read out, so the words say it, and the name changes with every step.
+   */
+  goalRingSemantic(sentence: string, stepNumber?: number, stepCount?: number): string {
+    return stepNumber === undefined || stepCount === undefined
+      ? `Goal: ${sentence}`
+      : `Goal: ${sentence} (step ${String(stepNumber)} of ${String(stepCount)})`;
   },
 
   goalRingDoneSemantic(sentence: string): string {

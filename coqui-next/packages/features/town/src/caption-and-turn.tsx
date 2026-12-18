@@ -28,6 +28,7 @@ import {
   normalizedDisplayWord,
   resolveWordClipId,
 } from './word-lookup.ts';
+import { useWordMeaningWatch } from './word-meaning-watch.ts';
 import { TOWN_WORDING } from './wording.ts';
 
 export interface CaptionAndTurnDockProps {
@@ -58,6 +59,8 @@ export interface CaptionAndTurnDockProps {
   readonly onUseHeldItem: () => void;
   readonly onSleepAtBedtime: () => void;
   readonly onReturnToMap: () => void;
+  /** A word's meaning opened over the line, or closed again. */
+  readonly onWordMeaningOpenChange?: ((open: boolean) => void) | undefined;
 }
 
 export function CaptionAndTurnDock({
@@ -87,8 +90,11 @@ export function CaptionAndTurnDock({
   onUseHeldItem,
   onSleepAtBedtime,
   onReturnToMap,
+  onWordMeaningOpenChange,
 }: CaptionAndTurnDockProps) {
   const [micPhase, setMicPhase] = useState<'ready' | 'listening' | 'thinking'>('ready');
+  const [captionWordsBox, setCaptionWordsBox] = useState<HTMLElement | null>(null);
+  useWordMeaningWatch(captionWordsBox, onWordMeaningOpenChange);
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -274,7 +280,7 @@ export function CaptionAndTurnDock({
               </CourseText>
             ) : null}
 
-            <div className="town-caption-card__words">
+            <div className="town-caption-card__words" ref={setCaptionWordsBox}>
               <NocheCaption
                 course={course}
                 words={captionWords}

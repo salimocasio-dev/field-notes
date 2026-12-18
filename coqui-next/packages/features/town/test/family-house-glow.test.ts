@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  familyHouseHighlightNpcIds,
   familyHouseHighlightStageIds,
   familyHouseStageIdsForProp,
+  guideActorItemId,
+  guideActorNpcId,
 } from '../src/family-house-targets.ts';
 
 const FRONT = 'family_house_front';
@@ -139,5 +142,76 @@ describe('Family House glow ids', () => {
     const ids = glow(FRONT, 'q3PickWater1', null);
     expect(ids.has('ta_fh_front_water')).toBe(true);
     expect(ids.has('ta_fh_front_juice')).toBe(false);
+  });
+});
+
+const LIVING = 'family_house_living';
+const KITCHEN = 'family_house_kitchen';
+
+function people(
+  room: string,
+  step: Parameters<typeof familyHouseHighlightNpcIds>[1],
+  held: string | null = null,
+  phase = 'task',
+  fields: Readonly<Record<string, unknown>> = {},
+): readonly string[] {
+  return [...familyHouseHighlightNpcIds(room, step, phase, held, fields)].sort();
+}
+
+// Issue #1854: when the right input is a PERSON, nothing on screen said who to tap.
+describe('Family House person guides', () => {
+  it('marks the person the step is waiting for', () => {
+    expect(people(FRONT, 'q0SayMami')).toEqual(['mama']);
+    expect(people(FRONT, 'q1MeetAbuela')).toEqual(['abuela']);
+    expect(people(FRONT, 'q6NeedThirst')).toEqual(['abuela']);
+    expect(people(FRONT, 'q7Goodbye')).toEqual(['abuela']);
+    expect(people(FRONT, 'q8GreetPapi')).toEqual(['papa']);
+    expect(people(PATIO, 'q12MeetSofia')).toEqual(['hermana']);
+  });
+
+  it('marks the person a drink is for only while the drink is in hand', () => {
+    expect(people(FRONT, 'q3GiveAbuela1', 'item_water')).toEqual(['abuela']);
+    expect(people(FRONT, 'q3GiveAbuela1', null)).toEqual([]);
+    expect(people(FRONT, 'q3GiveAbuela1', 'item_juice')).toEqual([]);
+    expect(people(FRONT, 'q4GiveMamaJuice', 'item_juice')).toEqual(['mama']);
+    expect(people(FRONT, 'q4GiveMamaJuice', 'item_water')).toEqual([]);
+    expect(people(LIVING, 'q10GivePapaGuineo', 'item_banana')).toEqual(['papa']);
+    expect(people(LIVING, 'q10GivePapaGuineo', null)).toEqual([]);
+  });
+
+  it('follows the phase: Abuela is the answer to the juice offer only during the turn', () => {
+    expect(people(FRONT, 'q6JuiceOffer', null, 'turn')).toEqual(['abuela']);
+    expect(people(FRONT, 'q6JuiceOffer', null, 'intro')).toEqual([]);
+    expect(people(FRONT, 'q6JuiceOffer', null, 'settle')).toEqual([]);
+    // After the person has answered, the step waits for the line or the mic, not another tap.
+    expect(people(FRONT, 'q0SayMami', null, 'intro')).toEqual([]);
+    expect(people(FRONT, 'q0SayMami', null, 'turn')).toEqual([]);
+  });
+
+  it('marks nobody in another room, and nobody when the step wants a thing or a door', () => {
+    expect(people(LIVING, 'q6NeedThirst')).toEqual([]);
+    expect(people(FRONT, 'q10GivePapaGuineo', 'item_banana')).toEqual([]);
+    expect(people(FRONT, 'q3PickWater1')).toEqual([]);
+    expect(people(FRONT, 'q1TapDoor')).toEqual([]);
+    expect(people(FRONT, 'q6DrinkWater', 'item_water')).toEqual([]);
+  });
+
+  it('marks the person beside the thing when either is right (Q9: the banana, or Abuela holding it)', () => {
+    expect(people(KITCHEN, 'q9TakeGuineo')).toEqual(['abuela']);
+    expect(glow(KITCHEN, 'q9TakeGuineo', null).size).toBeGreaterThan(0);
+  });
+
+  it('never marks a person only a hint names', () => {
+    // Q6: the juice is a wrong answer with a hint of its own; Abuela alone is right.
+    expect(people(FRONT, 'q6NeedThirst')).toEqual(['abuela']);
+    expect(glow(FRONT, 'q6NeedThirst', null).size).toBe(0);
+  });
+
+  it('names the guide item after the person, and reads the person back from it', () => {
+    expect(guideActorItemId('abuela')).toBe('guide:actor:abuela');
+    expect(guideActorNpcId('guide:actor:abuela')).toBe('abuela');
+    expect(guideActorNpcId('guide:actor:')).toBeNull();
+    expect(guideActorNpcId('ta_fh_front_water')).toBeNull();
+    expect(guideActorNpcId('porch_table_water')).toBeNull();
   });
 });

@@ -26,7 +26,9 @@ import { toStageAppearance } from './creator-catalog.ts';
 import {
   extraFamilyHouseRoomTargets,
   familyHouseHighlightDoorIds,
+  familyHouseHighlightNpcIds,
   familyHouseStandPoint,
+  guideActorItemId,
   porchEmptyGlassAnchorId,
   readHouseScriptState,
   scriptedFamilyHouseNpcs,
@@ -274,16 +276,36 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       }
     }
 
+    const housePhase = houseScript['headlessPhase'];
+    const housePhaseNow = typeof housePhase === 'string' ? housePhase : 'task';
+
+    // A person who is the right input is marked by a guide item: no position (the stage hangs the
+    // guide over the live actor and makes no box for it), always after the room's own things, so
+    // the one guide the stage draws is over the person. Only someone who is on stage is marked.
+    if (familyHouse !== null) {
+      for (const npcId of familyHouseHighlightNpcIds(
+        roomId,
+        familyHouse.step,
+        housePhaseNow,
+        familyHouse.heldItemId,
+        houseScript,
+      )) {
+        const guideId = guideActorItemId(npcId);
+        if (npcId === PLAYER_ACTOR_ID || !seenActors.has(npcId) || seenItems.has(guideId)) continue;
+        seenItems.set(guideId, items.length);
+        items.push({ id: guideId, position: null, state: 'highlighted' });
+      }
+    }
+
     // A door glows when it leads toward the step's room, and when the door itself is what the
     // step asks for (knock, open, close).
-    const housePhase = houseScript['headlessPhase'];
     const askedDoorIds =
       familyHouse === null
         ? null
         : familyHouseHighlightDoorIds(
             roomId,
             familyHouse.step,
-            typeof housePhase === 'string' ? housePhase : 'task',
+            housePhaseNow,
             familyHouse.heldItemId,
             houseScript,
           );

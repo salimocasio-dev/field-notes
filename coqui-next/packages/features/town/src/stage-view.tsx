@@ -17,6 +17,7 @@ import { getTownScene, worldPointToLayout } from '@coqui/town-scenes';
 import { CourseText, NocheIcon, typeClass, useReducedMotion } from '@coqui/ui';
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { boundPropAtPoint } from './bound-prop-tap.ts';
+import { guideActorNpcId } from './family-house-targets.ts';
 import { resolveItemLabel, resolveRoomLabel } from './labels.ts';
 import { PLAYER_ACTOR_ID } from './stage-snapshot.ts';
 import {
@@ -50,6 +51,13 @@ export interface StageViewHandle {
    * room): whatever a walk still on its way was going to do is dropped.
    */
   dropPendingTap(): void;
+  /**
+   * The learner chose a person or thing from the list of what is in the room. It does exactly what
+   * a tap on it in the scene does: the player walks over, turns to it, and only then does the tap
+   * act. So handing something over from the list looks and counts the same as doing it in the
+   * scene. With no stage to walk on, the tap acts at once.
+   */
+  tapTarget(target: TownStageTarget): void;
 }
 
 export interface StageViewProps {
@@ -191,6 +199,86 @@ function arriveAt(
   placeRef.current = { roomId: snapshot.roomId, point, heading };
 }
 
+/** What a tap needs to reach the stage and the screen. */
+interface TapContext {
+  readonly snapshot: TownStageSnapshot;
+  readonly playerAtRef: React.RefObject<PlayerPlace>;
+  readonly walksRef: React.RefObject<Map<string, PendingWalk>>;
+  readonly send: (command: TownStageCommand) => boolean;
+  readonly onTargetTap: (target: TownStageTarget) => void;
+}
+
+/**
+ * The guide over a person is a stage item (`guide:actor:<npcId>`). A tap that lands on it is a tap
+ * on that person.
+ */
+function resolveGuideTap(target: TownStageTarget): TownStageTarget {
+  if (target.kind !== 'item') return target;
+  const npcId = guideActorNpcId(target.id);
+  return npcId === null ? target : { kind: 'actor', id: npcId };
+}
+
+/** Tap feedback and the turn toward what was tapped, then the tap itself. */
+function interactWith(ctx: TapContext, requestId: string, target: TownStageTarget): void {
+  if (target.kind !== 'point') {
+    ctx.send({
+      type: 'turnTo',
+      requestId: `${requestId}-turn`,
+      actorId: PLAYER_ACTOR_ID,
+      target,
+    });
+  }
+  ctx.send({ type: 'pulse', requestId: `${requestId}-pulse`, target });
+  ctx.onTargetTap(target);
+}
+
+/**
+ * Walks the player to the person or thing first; the tap acts once they are there. When the scene
+ * knows no way to it, or the stage will not walk, the tap acts from where they stand.
+ */
+function approachThenInteract(ctx: TapContext, requestId: string, target: TownStageTarget): void {
+  const { snapshot, playerAtRef, walksRef } = ctx;
+  const scene = snapshot.roomId !== null ? getTownScene(snapshot.roomId) : null;
+  const place = playerAtRef.current.roomId === snapshot.roomId ? playerAtRef.current : null;
+  const approach = resolveTargetApproach(snapshot, target, place?.point ?? null);
+  if (scene === null || approach === null) {
+    interactWith(ctx, requestId, target);
+    return;
+  }
+  const playerPoint =
+    place?.point ??
+    snapshot.actors.find((actor) => actor.id === PLAYER_ACTOR_ID)?.position ??
+    null;
+  if (
+    playerPoint !== null &&
+    worldDistance(
+      unclampedWorld(scene.floorSpace, playerPoint),
+      unclampedWorld(scene.floorSpace, approach.point),
+    ) <= ARRIVED_DISTANCE
+  ) {
+    arriveAt(playerAtRef, snapshot, playerPoint, approach.face);
+    interactWith(ctx, requestId, target);
+    return;
+  }
+  // The stage may answer inside `send`, so the walk is recorded first.
+  walksRef.current.set(requestId, {
+    kind: 'target',
+    roomId: snapshot.roomId,
+    point: approach.point,
+    face: approach.face,
+    target,
+  });
+  const sent = ctx.send({
+    type: 'walkTo',
+    requestId,
+    actorId: PLAYER_ACTOR_ID,
+    to: approach.point,
+  });
+  if (!sent && walksRef.current.delete(requestId)) {
+    interactWith(ctx, requestId, target);
+  }
+}
+
 function useContainerViewport(mount: HTMLElement | null): TownStageViewport | null {
   const [viewport, setViewport] = useState<TownStageViewport | null>(null);
   useEffect(() => {
@@ -284,62 +372,15 @@ function MountedStage({
     active,
     onActionEvent,
     onEvent: (event: TownStageEvent) => {
-      // Tap feedback and the turn toward what was tapped, then the tap itself.
-      const interact = (requestId: string, target: TownStageTarget) => {
-        if (target.kind !== 'point') {
-          stage.send({
-            type: 'turnTo',
-            requestId: `${requestId}-turn`,
-            actorId: PLAYER_ACTOR_ID,
-            target,
-          });
-        }
-        stage.send({ type: 'pulse', requestId: `${requestId}-pulse`, target });
-        onTargetTap(target);
+      const ctx: TapContext = {
+        snapshot,
+        playerAtRef,
+        walksRef,
+        send: (command) => stage.send(command),
+        onTargetTap,
       };
-
-      // Walks the player to the person or thing first; the tap acts once they are there. When the
-      // scene knows no way to it, or the stage will not walk, the tap acts from where they stand.
-      const approachThenInteract = (requestId: string, target: TownStageTarget) => {
-        const scene = snapshot.roomId !== null ? getTownScene(snapshot.roomId) : null;
-        const place = playerAtRef.current.roomId === snapshot.roomId ? playerAtRef.current : null;
-        const approach = resolveTargetApproach(snapshot, target, place?.point ?? null);
-        if (scene === null || approach === null) {
-          interact(requestId, target);
-          return;
-        }
-        const playerPoint =
-          place?.point ??
-          snapshot.actors.find((actor) => actor.id === PLAYER_ACTOR_ID)?.position ??
-          null;
-        if (
-          playerPoint !== null &&
-          worldDistance(
-            unclampedWorld(scene.floorSpace, playerPoint),
-            unclampedWorld(scene.floorSpace, approach.point),
-          ) <= ARRIVED_DISTANCE
-        ) {
-          arriveAt(playerAtRef, snapshot, playerPoint, approach.face);
-          interact(requestId, target);
-          return;
-        }
-        // The stage may answer inside `send`, so the walk is recorded first.
-        walksRef.current.set(requestId, {
-          kind: 'target',
-          roomId: snapshot.roomId,
-          point: approach.point,
-          face: approach.face,
-          target,
-        });
-        const sent = stage.send({
-          type: 'walkTo',
-          requestId,
-          actorId: PLAYER_ACTOR_ID,
-          to: approach.point,
-        });
-        if (!sent && walksRef.current.delete(requestId)) {
-          interact(requestId, target);
-        }
+      const interact = (requestId: string, target: TownStageTarget): void => {
+        interactWith(ctx, requestId, target);
       };
 
       if (event.type === 'tap') {
@@ -348,13 +389,14 @@ function MountedStage({
         // This tap is now what the learner wants. An earlier walk may still end (the stage keeps
         // it going when it refuses a new one), but what it was for no longer happens.
         latestIntentRef.current = requestId;
-        if (event.target.kind === 'point') {
+        const tapped = resolveGuideTap(event.target);
+        if (tapped.kind === 'point') {
           const boundId = boundPropAtPoint(
             withPlayerPlace(snapshot, playerAtRef.current),
             event.point,
           );
           if (boundId !== null) {
-            approachThenInteract(requestId, { kind: 'item', id: boundId });
+            approachThenInteract(ctx, requestId, { kind: 'item', id: boundId });
             return;
           }
           walksRef.current.set(requestId, {
@@ -365,9 +407,9 @@ function MountedStage({
           stage.send({ type: 'walkTo', requestId, actorId: PLAYER_ACTOR_ID, to: event.point });
           return;
         }
-        if (event.target.kind === 'doorway') {
-          const doorwayId = event.target.id;
-          const approach = resolveTargetApproach(snapshot, event.target);
+        if (tapped.kind === 'doorway') {
+          const doorwayId = tapped.id;
+          const approach = resolveTargetApproach(snapshot, tapped);
           walksRef.current.set(requestId, {
             kind: 'doorway',
             roomId: snapshot.roomId,
@@ -383,12 +425,12 @@ function MountedStage({
           });
           return;
         }
-        if (event.target.kind === 'actor' && event.target.id === PLAYER_ACTOR_ID) {
-          stage.send({ type: 'pulse', requestId, target: event.target });
-          onTargetTap(event.target);
+        if (tapped.kind === 'actor' && tapped.id === PLAYER_ACTOR_ID) {
+          stage.send({ type: 'pulse', requestId, target: tapped });
+          onTargetTap(tapped);
           return;
         }
-        approachThenInteract(requestId, event.target);
+        approachThenInteract(ctx, requestId, tapped);
         return;
       }
 
@@ -617,8 +659,31 @@ export function StageView({
       dropPendingTap(): void {
         latestIntentRef.current = null;
       },
+      tapTarget(target: TownStageTarget): void {
+        // A row picked from the list replaces a tap still on its way.
+        latestIntentRef.current = null;
+        const session = stageHandle.current;
+        if (fatalError || session === null || target.kind === 'point' || target.kind === 'doorway') {
+          onTargetTap(target);
+          return;
+        }
+        commandSeqRef.current += 1;
+        const requestId = `town-list-${String(commandSeqRef.current)}`;
+        latestIntentRef.current = requestId;
+        approachThenInteract(
+          {
+            snapshot,
+            playerAtRef,
+            walksRef,
+            send: (command) => session.send(command),
+            onTargetTap,
+          },
+          requestId,
+          target,
+        );
+      },
     }),
-    [fatalError, onDoorwayArrive, snapshot.roomId],
+    [fatalError, onDoorwayArrive, onTargetTap, snapshot],
   );
 
   const course = useMemo(
@@ -726,6 +791,8 @@ export function StageView({
               .filter(
                 (item) =>
                   item.state !== 'hidden' &&
+                  // The guide over a person is not a thing of the room: the person has a button.
+                  guideActorNpcId(item.id) === null &&
                   transientItemIds?.has(item.id) !== true &&
                   !(roomLayout?.touchAreas ?? []).some((area) => area.id === item.id),
               )

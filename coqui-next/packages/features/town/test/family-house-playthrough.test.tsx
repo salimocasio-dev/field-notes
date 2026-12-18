@@ -28,14 +28,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   extraFamilyHouseRoomTargets,
   FAMILY_HOUSE_FRONT_PORCH_BINDINGS,
+  guideActorNpcId,
   resolveFamilyHouseTargetInput,
 } from '../src/family-house-targets.ts';
 import {
   resolveBeatLine,
-  resolveItemLabel,
   resolveNpcName,
   resolveNpcShortName,
 } from '../src/labels.ts';
+import { resolveRoomTargetRows } from '../src/room-target-rows.ts';
 import { TOWN_WORDING, TownEntryScreen } from '../src/index.ts';
 import {
   createFamilyHouseOptions,
@@ -188,6 +189,8 @@ class Session {
   boundTaps = 0;
   quietTaps = 0;
   glowChecks = 0;
+  /** People seen marked with a guide, over the whole run. */
+  personGuides = 0;
   boundItemTaps = 0;
   /** Steps where a person or door was used although a prop was also correct (nothing glows then but props). */
   readonly mixedSteps = new Set<string>();
@@ -347,21 +350,18 @@ function tapSheetRow(name: string): boolean {
 
 function sheetNamesForProp(s: Session, room: string, propId: string): string[] {
   const flags = s.wrapped.exportSave().worldFlags;
-  const candidates: { id: string; itemId: string | null }[] = [
-    ...(s.pack.rooms[room]?.touchAreas ?? []).map((area) => ({ id: area.id, itemId: area.itemId })),
-    ...extraFamilyHouseRoomTargets(room, { step: s.readHouse().step } as never, flags).map(
-      (extra) => ({ id: extra.id, itemId: extra.itemId }),
-    ),
-  ];
+  // The rows as the list names them: no two alike, and a thing known by a describing word is
+  // named with what it is ("mata grande").
+  const rows = resolveRoomTargetRows(
+    s.pack,
+    s.pack.rooms[room],
+    extraFamilyHouseRoomTargets(room, { step: s.readHouse().step } as never, flags),
+  );
   const names: string[] = [];
-  for (const candidate of candidates) {
-    const input = resolveFamilyHouseTargetInput(room, candidate.id, candidate.itemId);
+  for (const row of rows) {
+    const input = resolveFamilyHouseTargetInput(room, row.id, row.itemId);
     if (input.kind !== 'prop' || input.id !== propId) continue;
-    const label =
-      candidate.itemId !== null
-        ? resolveItemLabel(s.pack, candidate.itemId)
-        : TOWN_WORDING.itemFallbackLabel(candidate.id);
-    names.push(TOWN_WORDING.tapObjectSemantic(label));
+    names.push(TOWN_WORDING.tapObjectSemantic(row.label));
   }
   return names;
 }
@@ -414,17 +414,96 @@ function correctPropIds(s: Session, h: HouseNow): ReadonlySet<string> {
   return correct;
 }
 
+const ALL_HOUSE_NPC_IDS: readonly string[] = [
+  ...new Set(
+    Object.values(FAMILY_HOUSE_GRAPH).flatMap((node) =>
+      [...node.edges.map((edge) => edge.on), ...(node.wrong ?? []).map((entry) => entry.on)].flatMap(
+        (trigger) => (trigger.kind === 'npc' ? trigger.ids : []),
+      ),
+    ),
+  ),
+];
+
+/** The people the house would really ACCEPT a tap on right now: the same oracle, for people. */
+function correctNpcIds(s: Session, h: HouseNow): ReadonlySet<string> {
+  const room = Object.values(FAMILY_HOUSE_ROOMS).find((candidate) => candidate === h.room);
+  const phase = (['task', 'intro', 'turn', 'resolve', 'settle', 'sleep'] as const).find(
+    (candidate) => candidate === h.phase,
+  );
+  if (room === undefined || phase === undefined) return new Set();
+  const base = initialFamilyHouseState(room);
+  const state: FamilyHouseState = {
+    ...base,
+    step: h.step,
+    room,
+    phase,
+    beats: [],
+    heldItemId: h.held,
+    fields: { ...base.fields, ...h.fields },
+  };
+  const draw = HOUSE_DRAWS.find((candidate) => candidate === h.fields['q12Draw']) ?? 'GP';
+  const context = s.context();
+  const correct = new Set<string>();
+  for (const id of ALL_HOUSE_NPC_IDS) {
+    const result = reduceFamilyHouse(context, state, { kind: 'npc', id }, { draw, ballsSwapped: false });
+    if (result === null) continue;
+    const moved =
+      result.state.step !== state.step ||
+      result.state.phase !== state.phase ||
+      result.state.heldItemId !== state.heldItemId ||
+      result.met.length > 0 ||
+      result.check !== null;
+    if (moved) correct.add(id);
+  }
+  return correct;
+}
+
+/**
+ * The people marked with a guide (`guide:actor:<npcId>`, issue #1854): exactly the people on stage
+ * whom the house would accept a tap on right now. Each guide has no position (the stage makes no
+ * box for it), comes after every thing of the room (the one guide the stage draws lands on the
+ * person), and is never a row of the list of what is in the room. Returns the people marked.
+ */
+function checkPersonGuides(s: Session, h: HouseNow): readonly string[] {
+  const stage = s.stage();
+  const correct = correctNpcIds(s, h);
+  const onStage = new Set(
+    stage.snapshot.actors.filter((actor) => actor.kind === 'npc').map((actor) => actor.id),
+  );
+  const guides = stage.snapshot.items.filter((item) => guideActorNpcId(item.id) !== null);
+  const marked = guides.map((item) => guideActorNpcId(item.id) ?? '');
+  const expected = [...correct].filter((id) => onStage.has(id));
+  expect([...marked].sort(), `${h.step}: people marked with a guide`).toEqual([...expected].sort());
+  for (const guide of guides) {
+    expect(guide.position, `${h.step}: ${guide.id} has no place of its own`).toBeNull();
+    expect(guide.state, `${h.step}: ${guide.id}`).toBe('highlighted');
+  }
+  const firstGuideAt = stage.snapshot.items.findIndex((item) => guideActorNpcId(item.id) !== null);
+  if (firstGuideAt >= 0) {
+    expect(
+      stage.snapshot.items.slice(firstGuideAt).every((item) => guideActorNpcId(item.id) !== null),
+      `${h.step}: guides come after every thing of the room`,
+    ).toBe(true);
+  }
+  s.personGuides += marked.length;
+  return marked;
+}
+
 /**
  * The stage draws ONE guide beacon, at the LAST highlighted item (`reconcileItemsState`), so every
- * highlighted item must be a correct target right now. When the right input is a person, a door
- * or Drink/Eat there is no correct prop, so nothing may be highlighted. Returns the glow checked.
+ * highlighted thing must be a correct target right now. When the right input is a door or
+ * Drink/Eat there is no correct prop, so no thing may be highlighted. A person who is the right
+ * input is marked by a guide item of their own, checked by `checkPersonGuides`.
  */
 function checkGlow(s: Session, h: HouseNow, chosen: HouseTrigger | null): void {
   const room = h.room;
   if (room === null) return;
   const stage = s.stage();
   const correct = correctPropIds(s, h);
-  const glowing = stage.snapshot.items.filter((item) => item.state === 'highlighted');
+  checkPersonGuides(s, h);
+  const glowing = stage.snapshot.items.filter(
+    (item) => item.state === 'highlighted' && guideActorNpcId(item.id) === null,
+  );
   for (const item of glowing) {
     const area = (s.pack.rooms[room]?.touchAreas ?? []).find((candidate) => candidate.id === item.id);
     const input = resolveFamilyHouseTargetInput(room, item.id, area?.itemId ?? null);
@@ -924,6 +1003,7 @@ describe('Family House Q0 to Q15 playthrough (fresh learner, real UI)', () => {
           }
           expect(s.mixedSteps.size, 'steps where a person or door was used while a prop was also correct').toBe(0);
           expect(s.glowChecks, 'prop targets checked for glow').toBeGreaterThan(20);
+          expect(s.personGuides, 'people marked with a guide when they are the one to tap').toBeGreaterThan(10);
           expect(s.micTurns).toBe(plan.q0 === 'mic' ? 1 : 0);
           expect(s.quietTaps).toBe(plan.q0 === 'quiet' ? 1 : 0);
           expect([...s.offstage].sort(), 'speakers heard but not on stage').toEqual([
