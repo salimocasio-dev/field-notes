@@ -604,9 +604,22 @@ const CLOTH_SAMPLES: Readonly<Record<string, readonly [number, number, number]>>
   body_cardigan_walking: [213, 141, 34],
 };
 
+// Bind-pose metres on the 1.2 m child rigs. The denim bib and legs share
+// a colour, and the charcoal pants are close to neutral shoe highlights.
+const CHILD_BOTTOMS: Readonly<Record<string, {
+  rgb: readonly [number, number, number]; waist: number;
+}>> = {
+  body_child_walking: { rgb: [40, 95, 195], waist: 0.40 },
+  body_kid_dress_walking: { rgb: [35, 50, 98], waist: 0.42 },
+  body_kid_hoodie_walking: { rgb: [62, 62, 66], waist: 0.48 },
+  body_kid_overalls_walking: { rgb: [32, 83, 153], waist: 0.48 },
+};
+
 // Full tint, zero tint (linear chromaticity distance), minimum relative brightness.
 // Some dark brown hair/shoe texels share the cardigan hue even inside its narrow band.
 const CLOTH_MATCH: Readonly<Record<string, THREE.Vector3>> = {
+  body_child_walking: new THREE.Vector3(0.04, 0.065, 0),
+  body_kid_dress_walking: new THREE.Vector3(0.06, 0.10, 0),
   body_cardigan_walking: new THREE.Vector3(0.03, 0.06, 0.32),
   body_casual_skirt_walking: new THREE.Vector3(0.09, 0.16, 0),
 };
@@ -617,6 +630,7 @@ function tintGarment(
   meshName: string,
   bodyId: string,
   color: THREE.Color,
+  accent: THREE.Color | null,
 ): THREE.Material {
   if (!(material instanceof THREE.MeshStandardMaterial)) return material;
   const separate = /shirt|hoodie|dress|cardigan|apron|overalls|garment/i.test(meshName + ' ' + material.name);
@@ -625,7 +639,7 @@ function tintGarment(
 
   const tinted = material.clone();
   getUserData(tinted)['isSharedGlbAsset'] = false;
-  if (separate || !sample) {
+  if (!material.map || !sample) {
     tinted.color.copy(color);
     return tinted;
   }
@@ -633,18 +647,35 @@ function tintGarment(
   // Preserve the atlas shading. Compare chromaticity so folds and shadows
   // stay part of the garment. Uniforms let all actors share the shader.
   const source = new THREE.Color().fromArray(sample).multiplyScalar(1 / 255).convertSRGBToLinear();
+  const bottom = CHILD_BOTTOMS[bodyId];
+  const bottomSource = bottom
+    ? new THREE.Color().fromArray(bottom.rgb).multiplyScalar(1 / 255).convertSRGBToLinear()
+    : source;
   tinted.onBeforeCompile = (shader) => {
+    shader.uniforms['bottomSource'] = { value: bottomSource };
+    shader.uniforms['bottomTint'] = { value: accent ?? color };
+    shader.uniforms['waist'] = { value: bottom && accent ? bottom.waist : 0 };
+    shader.vertexShader = `varying float restHeight;
+${shader.vertexShader}`.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      restHeight = position.y;
+    `);
     shader.uniforms['clothSource'] = { value: source };
     shader.uniforms['clothTint'] = { value: color };
     shader.uniforms['clothMatch'] = { value: CLOTH_MATCH[bodyId] ?? DEFAULT_CLOTH_MATCH };
-    shader.fragmentShader = `uniform vec3 clothSource, clothTint, clothMatch;
+    shader.fragmentShader = `varying float restHeight;
+uniform float waist;
+uniform vec3 bottomSource, bottomTint, clothSource, clothTint, clothMatch;
 ${shader.fragmentShader}`.replace('#include <map_fragment>', `
       #include <map_fragment>
       vec3 texel = diffuseColor.rgb;
-      float strength = length(texel) / length(clothSource);
-      float error = distance(texel / max(length(texel), 0.001), normalize(clothSource));
+      bool bottom = waist > 0.0 && restHeight < waist;
+      vec3 source = bottom ? bottomSource : clothSource;
+      float strength = length(texel) / length(source);
+      float error = distance(texel / max(length(texel), 0.001), normalize(source));
       float mask = (1.0 - smoothstep(clothMatch.x, clothMatch.y, error)) * step(clothMatch.z, strength);
-      diffuseColor.rgb = mix(texel, clothTint * min(strength, 1.3), mask);
+      if (waist > 0.0 && (restHeight < 0.11 || restHeight > 0.91)) mask = 0.0;
+      diffuseColor.rgb = mix(texel, (bottom ? bottomTint : clothTint) * min(strength, 1.3), mask);
     `);
   };
   return tinted;
@@ -662,6 +693,7 @@ export function buildRiggedCharacter(
   const root = new THREE.Group();
   const cloned = SkeletonUtils.clone(bodyGltf.scene);
   const bodyId = resolveCharacterBodyModelId(appearance?.bodyId);
+  const pants = appearance?.accentColorId ? resolveGarmentColor(appearance.accentColorId) : null;
   const shirt = appearance?.primaryColorId ? resolveGarmentColor(appearance.primaryColorId) : null;
 
   cloned.traverse((obj) => {
@@ -676,7 +708,7 @@ export function buildRiggedCharacter(
       obj.castShadow = shadowsEnabled;
       obj.receiveShadow = shadowsEnabled;
       if (shirt && bodyId) {
-        const tint = (mat: THREE.Material): THREE.Material => tintGarment(mat, obj.name, bodyId, shirt);
+        const tint = (mat: THREE.Material): THREE.Material => tintGarment(mat, obj.name, bodyId, shirt, pants);
         obj.material = Array.isArray(obj.material) ? obj.material.map(tint) : tint(obj.material);
       }
     }

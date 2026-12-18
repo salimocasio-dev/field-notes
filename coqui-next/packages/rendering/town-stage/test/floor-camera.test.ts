@@ -290,12 +290,12 @@ describe('Porch interactions', () => {
     expect(projectY(0, front.spawn.z) / 852).toBeLessThan(0.72);
     const tap = stage.pickTargetAtScreenPos(80, 620);
     if (tap?.kind !== 'point') throw new Error('Expected street tap');
-    expect(tap.point.y).toBeCloseTo(front.floorSpace.maxLy);
+    expect(layoutPointToWorld(front.floorSpace, tap.point, 0).z).toBeCloseTo(2.65);
     stage.send({ type: 'walkTo', actorId: 'player', requestId: 'edge', to: tap.point });
     for (let ms = 16; ms <= 2500; ms += 32) stage.stepFrameForTest(ms);
     expect(events).toContainEqual({ type: 'completed', requestId: 'edge' });
     expect(nav.isPointWalkable(actor.position)).toBe(true);
-    expect(actor.position.z).toBeCloseTo(front.walkBounds.maxZ - AVATAR_RADIUS, 1);
+    expect(actor.position.z).toBeCloseTo(2.65, 1);
     expect(actor.position.x).toBeLessThan(-1);
   });
 });
@@ -738,5 +738,140 @@ describe('Camera framing', () => {
       return mid.x;
     });
     expect(positions[0]).toBeCloseTo(positions[1] ?? 0, 6);
+  });
+});
+
+describe('Family House snapshot and portrait regressions (#1869)', () => {
+  const actor = { kind: 'actor' as const, id: 'player' };
+  const base = {
+    version: TOWN_ACTION_CONTRACT_VERSION, mode: 'oneShot' as const, actor, gear: [], partner: null,
+  };
+
+  it.each(['eatGuineo', 'handOff'])('returns the kitchen banana after %s and accepts the next pickup', async (action) => {
+    const room = buildFamilyHouseKitchenScene();
+    const { stage, initial, player } = await mountStage(room, false, porchPhone);
+    const { builtScene, actors, beacon, camera } = liveScene(stage);
+    const banana = builtScene.propsById.get('kitchen_banana');
+    const prop = { kind: 'item' as const, id: 'ta_fh_kitchen_banana' };
+    const papa = { kind: 'actor' as const, id: 'papa' };
+    const snapshot = {
+      ...initial, actors: [player, { ...player, id: papa.id, kind: 'npc' as const, appearance: null }],
+      items: [{ id: prop.id, state: 'highlighted' as const, position: null }],
+    };
+    let ms = 0;
+    function advance() {
+      for (let i = 0; i < 48; i++) stage.stepFrameForTest(ms += 32);
+    }
+    function pickup(actionId: string) {
+      stage.startAction({
+        ...base, roomId: room.id, action: 'pickUp', actionId, vessel: null, target: prop,
+        contacts: [{ id: 'take', effect: 'grab', prop }],
+      });
+      advance();
+      expect(stage.getHeldPropOwner('kitchen_banana')).toEqual(actor);
+      expect(banana?.group.visible).toBe(false);
+      expect(beacon.group.visible).toBe(false);
+    }
+    stage.apply(snapshot);
+    pickup('first');
+    const give = action === 'handOff';
+    stage.startAction({
+      ...base, roomId: room.id, action, actionId: 'use', vessel: prop,
+      partner: give ? papa : null, target: give ? papa : null,
+      contacts: [{ id: 'use', effect: give ? 'handOff' : 'touch', prop }],
+    });
+    stage.apply({ ...snapshot, items: [{ id: 'kitchen_guineo', position: null, state: 'highlighted' }] });
+    expect(stage.getHeldPropOwner(prop.id)).toEqual(actor);
+    expect(banana?.group.visible).toBe(false);
+    advance();
+    expect(stage.getHeldPropOwner(prop.id)).toBeNull();
+    expect(actors.get(actor.id)?.rig.heldPropGroup).toBeNull();
+    expect(actors.get(papa.id)?.rig.heldPropGroup).toBeNull();
+    expect(banana?.group.visible).toBe(true);
+    expect(banana?.group.position.toArray()).toEqual([0, 0, 0]);
+    expect(banana?.hitProxy.userData['hitDisabled']).toBe(false);
+    expect(beacon.group.visible).toBe(true);
+    stage.apply(snapshot);
+    advance();
+    const diamond = pixel(beacon.diamond.getWorldPosition(new THREE.Vector3()), camera, 393, 852);
+    expect(stage.pickTargetAtScreenPos(diamond.clientX, diamond.clientY)).toEqual(prop);
+    const screen = stage.projectTargetToScreen(prop);
+    if (!screen?.visible) throw new Error('Missing kitchen banana');
+    expect(stage.pickTargetAtScreenPos(screen.x, screen.y)).toEqual(prop);
+    pickup('second');
+  });
+
+  it.each(['normal', 'highlighted'] as const)('releases an idle non-consumable on a %s host echo', async (state) => {
+    const { stage, initial } = await mountStage(front, true, porchPhone);
+    const prop = { kind: 'item' as const, id: 'ta_fh_front_drinking_glass' };
+    stage.apply({ ...initial, items: [{ id: prop.id, position: null, state: 'normal' }] });
+    stage.startAction({
+      ...base, roomId: front.id, action: 'pickUp', actionId: 'carry', target: prop, vessel: null,
+      contacts: [{ id: 'grab', effect: 'grab', prop }],
+    });
+    expect(stage.getHeldPropOwner(prop.id)).toEqual(actor);
+    stage.apply({ ...initial, items: [{ id: 'front_drinking_glass', position: null, state }] });
+    expect(stage.getHeldPropOwner(prop.id)).toBeNull();
+    expect(liveScene(stage).beacon.group.visible).toBe(state === 'highlighted');
+  });
+
+  it.each(['water', 'juice'])('hides only the correct bistro vessel for porch_%s_glass_full', async (liquid) => {
+    const { stage, initial } = await mountStage(front, true, porchPhone);
+    const prop = { kind: 'item' as const, id: `porch_${liquid}_glass_full` };
+    const other = liquid === 'water' ? 'juice' : 'water';
+    const { builtScene } = liveScene(stage);
+    stage.apply({ ...initial, items: [prop.id, `ta_fh_front_${other}`].map((id) => ({
+      id, position: null, state: 'normal' as const,
+    })) });
+    stage.startAction({
+      ...base, roomId: front.id, action: 'pickUp', actionId: 'carry', target: prop, vessel: null,
+      contacts: [{ id: 'grab', effect: 'grab', prop }],
+    });
+    stage.apply({ ...initial, items: [
+      { id: `ta_fh_front_${liquid}`, position: null, state: 'hidden' },
+      { id: `ta_fh_front_${other}`, position: null, state: 'normal' },
+    ] });
+    expect(stage.getHeldPropOwner(prop.id)).toEqual(actor);
+    for (const drink of ['water', 'juice']) {
+      const entry = builtScene.propsById.get(`front_${drink}`);
+      expect(entry?.group.visible).toBe(drink !== liquid);
+      expect(entry?.hitProxy.userData['hitDisabled']).toBe(drink === liquid);
+    }
+  });
+
+  it.each([
+    buildFamilyHouseLivingScene(), buildFamilyHouseKitchenScene(), buildFamilyHouseBedroomScene(),
+    buildFamilyHouseBathroomScene(), buildFamilyHousePatioScene(),
+  ])('centers the whole $id shell even with off-center guidance', async (room) => {
+    const { stage, initial } = await mountStage(room, true, porchPhone);
+    const { camera } = liveScene(stage);
+    const { halfW, halfD, wallHeight } = room.shell;
+    const side = room.doorways[0];
+    if (!side) throw new Error('Expected doorway');
+    stage.apply({ ...initial, doorways: [{ id: side.id, highlighted: true, open: false }] });
+    const corners = [-halfW, halfW].flatMap((x) => [-halfD, halfD].flatMap((z) =>
+      [0, wallHeight].map((y) => pixel(new THREE.Vector3(x, y, z), camera, 393, 852))));
+    const xs = corners.map((p) => p.clientX);
+    const ys = corners.map((p) => p.clientY);
+    expect(Math.min(...xs)).toBeGreaterThan(12);
+    expect(Math.max(...xs) + Math.min(...xs)).toBeCloseTo(393);
+    expect(Math.min(...ys)).toBeGreaterThan(140);
+    expect(Math.max(...ys)).toBeGreaterThan(580);
+    expect(Math.max(...ys)).toBeLessThan(678);
+  });
+
+  it('keeps street walks north of the map while the direct exit stays tappable', async () => {
+    const { stage } = await mountStage(front, true, porchPhone);
+    for (const x of [65, 196, 325]) {
+      for (const y of [625, 650]) {
+        const hit = stage.pickTargetAtScreenPos(x, y);
+        if (hit?.kind !== 'point') throw new Error(`Expected street at ${String(x)}, ${String(y)}`);
+        expect(layoutPointToWorld(front.floorSpace, hit.point, 0).z).toBeLessThanOrEqual(2.65 + 1e-6);
+      }
+    }
+    const exit = { kind: 'doorway' as const, id: 'exit_to_town_map' };
+    const center = stage.projectTargetToScreen(exit);
+    if (!center?.visible) throw new Error('Missing street exit');
+    expect(stage.pickTargetAtScreenPos(center.x, center.y)).toEqual(exit);
   });
 });

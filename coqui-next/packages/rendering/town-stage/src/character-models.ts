@@ -3,6 +3,18 @@
  * Keeps stored progress/backup IDs stable while resolving missing raw IDs to rigged walking GLBs.
  */
 
+// Default wardrobe for scripted visits. A local anchor (e.g. Abuela's
+// kitchen apron) or an explicit appearance takes precedence.
+export const FAMILY_HOUSE_CAST: Readonly<Record<string, {
+  bodyModelId: string; hairModelId: string; hairColorId: string;
+}>> = {
+  mama: { bodyModelId: 'body_casual_skirt_walking', hairModelId: 'hair_wavy_mid', hairColorId: 'hair_espresso' },
+  papa: { bodyModelId: 'body_work_shirt_walking', hairModelId: 'hair_side_part', hairColorId: 'hair_black' },
+  abuela: { bodyModelId: 'body_cardigan_walking', hairModelId: 'hair_bun', hairColorId: 'hair_silver' },
+  hermana: { bodyModelId: 'body_child_walking', hairModelId: 'hair_ponytail', hairColorId: 'hair_espresso' },
+  abuelo: { bodyModelId: 'body_cardigan_walking', hairModelId: 'hair_side_part', hairColorId: 'hair_blonde' },
+};
+
 export const CHARACTER_BODY_MODEL_MAP: Readonly<Record<string, string>> = {
   body_child: 'body_child_walking',
   body_kid_overalls: 'body_kid_overalls_walking',

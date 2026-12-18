@@ -15,6 +15,7 @@ import type { GuideBeacon, TapPulseRing } from './beacon.ts';
 import { prepareMeshForBvh } from './bvh-raycast.ts';
 import { shortestAngleDiff, type TownCameraController } from './camera.ts';
 import {
+  FAMILY_HOUSE_CAST,
   resolveCharacterBodyModelId,
   resolveCharacterHairModelId,
 } from './character-models.ts';
@@ -277,6 +278,10 @@ function resolveActorModelSpec(
       hairColorId: view.appearance.hairColorId,
     };
   }
+  if (view.kind === 'npc' && resolveFamilyHouseRoomKey(descriptor.id)) {
+    const visitor = FAMILY_HOUSE_CAST[view.id];
+    if (visitor) return visitor;
+  }
   return { bodyModelId: null, hairModelId: null, hairColorId: null };
 }
 
@@ -396,7 +401,7 @@ export function reconcileActorsState(
 
     const hairColorKey = modelSpec.hairColorId ?? 'default';
     const nextSignature = bodyGltf
-      ? `glb:${modelSpec.bodyModelId ?? ''}:${hairGltf ? (modelSpec.hairModelId ?? '') : 'nohair'}:${hairColorKey}:${view.appearance?.primaryColorId ?? ''}`
+      ? `glb:${modelSpec.bodyModelId ?? ''}:${hairGltf ? (modelSpec.hairModelId ?? '') : 'nohair'}:${hairColorKey}:${view.appearance?.primaryColorId ?? ''}:${view.appearance?.accentColorId ?? ''}`
       : `fallback:${
           view.appearance
             ? `${view.appearance.sex}:${view.appearance.bodyId}:${view.appearance.skinToneId}:${view.appearance.hairId}:${view.appearance.hairColorId}:${view.appearance.primaryColorId}:${view.appearance.accentColorId}`

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type {
   StageCameraConfig,
   StageCameraState,
+  StageSceneShell,
   StageVec3,
   StageWalkBounds,
   TownRoomCorner,
@@ -86,6 +87,7 @@ export interface CameraUpdateInputs {
   readonly walkBounds: StageWalkBounds;
   readonly sceneCamera: StageCameraConfig;
   readonly frontPorch?: boolean;
+  readonly interior?: StageSceneShell | undefined;
   readonly reducedMotion: boolean;
 }
 
@@ -157,6 +159,36 @@ function frameSubjects(
     include(target, Math.max(target.y, 1.8));
   }
   look.addScaledVector(up, -lift * distance * halfTanV);
+  return { pos: back.multiplyScalar(distance).add(look), look };
+}
+
+// The phone host already crops the top of an oversized canvas. Center the
+// cutaway in the remaining space, fitting the nearer wall edges at their
+// own depth. Following a guide laterally here would crop the opposite wall.
+function frameInterior(
+  camera: THREE.PerspectiveCamera,
+  shell: StageSceneShell,
+  offset: THREE.Vector3,
+  overview: boolean,
+): { pos: THREE.Vector3; look: THREE.Vector3 } {
+  const back = offset.normalize();
+  const right = new THREE.Vector3().crossVectors(Y_AXIS, back).normalize();
+  const up = new THREE.Vector3().crossVectors(back, right);
+  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / camera.zoom;
+  const tanH = tanV * camera.aspect;
+  const look = new THREE.Vector3(0, shell.wallHeight / 2, 0);
+  // Allow for the cornice and plinth beyond the nominal interior shell.
+  const trim = 0.36;
+  const corner = new THREE.Vector3();
+  let distance = 0;
+  for (const x of [-shell.halfW, shell.halfW]) {
+    for (const z of [-shell.halfD, shell.halfD]) {
+      corner.set(x, look.y, z);
+      distance = Math.max(distance, corner.dot(back) + (Math.abs(corner.dot(right)) + trim) / tanH);
+    }
+  }
+  if (overview) distance *= 1.1;
+  look.addScaledVector(up, distance * tanV * 0.08);
   return { pos: back.multiplyScalar(distance).add(look), look };
 }
 
@@ -369,6 +401,11 @@ export class TownCameraController {
       ? guidedYawOffset(this.currentYaw + Math.atan2(offset.x, offset.z), player, target)
       : 0;
     offset.applyAxisAngle(Y_AXIS, this.currentYaw + guide + this.orbitYawOffset);
+    if (inputs.interior && !close && !this.supportsCornerTurn && aspect <= 0.75) {
+      // A steeper angle gives the walkable floor more vertical space.
+      offset.y *= 1.6;
+      return frameInterior(camera, inputs.interior, offset, overview);
+    }
     const fixedFacade = !this.supportsCornerTurn && !close;
     return frameSubjects(camera, look, offset, player, target, portrait, fixedFacade,
       fixedFacade && inputs.frontPorch === true);

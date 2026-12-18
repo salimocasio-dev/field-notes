@@ -76,10 +76,7 @@ import {
   updateBuiltAnimals,
   validatedSnapshot,
 } from './stage-helpers.ts';
-import {
-  type ActionStateSnapshotForTest,
-  TownActionRunner,
-} from './town-action-runner.ts';
+import { type ActionStateSnapshotForTest, TownActionRunner } from './town-action-runner.ts';
 import { TOWN_STAGE_ACTION_SUPPORT } from './town-action-catalog.ts';
 import {
   MOBILE_STAGE_LIMITS,
@@ -1059,13 +1056,15 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.cameraModeOverride,
       this.focusTargetOverride,
     );
+    const room = resolveFamilyHouseRoomKey(this.currentDescriptor.id);
     const cameraInputs = {
       mode: inputs.mode,
       playerPos: inputs.playerPos,
       focusTargetPos: inputs.mode === 'follow' ? this.guidedPos : inputs.focusTargetPos,
       walkBounds: this.currentDescriptor.walkBounds,
       sceneCamera: this.currentDescriptor.camera,
-      frontPorch: resolveFamilyHouseRoomKey(this.currentDescriptor.id) === 'front',
+      frontPorch: room === 'front',
+      interior: room && room !== 'front' ? this.currentDescriptor.shell : undefined,
       reducedMotion: this.isReducedMotion(),
     };
     if (snap) {

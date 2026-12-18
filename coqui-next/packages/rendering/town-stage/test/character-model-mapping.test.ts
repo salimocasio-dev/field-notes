@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
 import { MOBILE_TOWN_STAGE_QUALITY } from '@coqui/contracts';
+import {
+  buildFamilyHouseBathroomScene, buildFamilyHouseBedroomScene, buildFamilyHouseFrontScene,
+  buildFamilyHouseKitchenScene, buildFamilyHouseLivingScene, buildFamilyHousePatioScene,
+} from '@coqui/town-scenes';
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
@@ -205,6 +209,58 @@ describe('Character model ID resolution, skull-fitted hair, and grounding AO (#1
     reg.disposeAll();
   });
 
+  it.each([
+    buildFamilyHouseFrontScene(), buildFamilyHouseLivingScene(), buildFamilyHouseKitchenScene(),
+    buildFamilyHouseBathroomScene(), buildFamilyHouseBedroomScene(), buildFamilyHousePatioScene(),
+  ])('preloads and builds visiting family members in $id', async (descriptor) => {
+    const cast = {
+      mama: ['body_casual_skirt_walking', 'hair_wavy_mid'],
+      papa: ['body_work_shirt_walking', 'hair_side_part'],
+      abuela: [descriptor.id === 'family_house_kitchen' ? 'body_apron_walking' : 'body_cardigan_walking', 'hair_bun'],
+      hermana: ['body_child_walking', 'hair_ponytail'],
+      abuelo: ['body_cardigan_walking', 'hair_side_part'],
+    };
+    const snapshot = makeTestSnapshot({
+      actors: Object.keys(cast).map((id) => ({
+        id, kind: 'npc', position: { x: 100, y: 240 }, appearance: null, heading: 0, animation: 'idle',
+      })),
+    });
+    const loader = new GlbAssetLoader({
+      assets: (id) => id,
+      loadGltf: (id) => Promise.resolve(id.startsWith('hair_') ? makeHairGltf() : makeRigGltf(0.14, 0.28)),
+    });
+    const assets = collectSceneAssetIds(descriptor, snapshot);
+    expect(assets).toEqual(expect.arrayContaining([...new Set(Object.values(cast).flat())]));
+    await loader.preload(assets.filter((id) => id.startsWith('body_') || id.startsWith('hair_')));
+    const registry = new DisposableRegistry();
+    const built = buildSceneFromDescriptor(descriptor, () => null, registry);
+    const actors = new Map<string, ActorState>();
+    reconcileActorsState(new THREE.Scene(), built, descriptor, snapshot, actors, loader, 0, true, () => undefined);
+    for (const [id, models] of Object.entries(cast)) {
+      const actor = actors.get(id);
+      expect(actor?.rig.isFallback, id).toBe(false);
+      expect(actor?.rigSignature).toContain(`glb:${models.join(':')}:`);
+      actor?.registry.disposeAll();
+    }
+    registry.disposeAll();
+    loader.dispose();
+  });
+
+  it('shares the shipped folders model with clipboard placements', async () => {
+    const requested: string[] = [];
+    const loader = new GlbAssetLoader({
+      assets: (id) => id,
+      loadGltf: (id) => {
+        requested.push(id);
+        return Promise.resolve(makeHairGltf());
+      },
+    });
+    await loader.preload(['prop_clipboard', 'prop_folders']);
+    expect(requested).toEqual(['prop_folders']);
+    expect(loader.get('prop_clipboard')).toBe(loader.get('prop_folders'));
+    loader.dispose();
+  });
+
   it('resolves hair aliases while preserving all 9 starter hair IDs', () => {
     expect(CHARACTER_HAIR_MODEL_MAP['default']).toBe('hair_short_messy');
     expect(CHARACTER_HAIR_MODEL_MAP['hair_long_straight']).toBe('hair_wavy_mid');
@@ -269,7 +325,7 @@ describe('Character model ID resolution, skull-fitted hair, and grounding AO (#1
   it.each([
     { bodyId: 'body_apron', cloth: [42, 115, 74], untouched: [[222, 143, 97]] },
     { bodyId: 'body_casual_skirt', cloth: [239, 92, 83], untouched: [[192, 116, 66], [191, 114, 65]] },
-    { bodyId: 'body_child', cloth: [233, 189, 27], untouched: [[220, 138, 83]] },
+    { bodyId: 'body_child', cloth: [233, 189, 27], untouched: [[220, 138, 83], [190, 132, 58], [143, 97, 54], [175, 131, 44]] },
     { bodyId: 'body_kid_dress', cloth: [203, 67, 63], untouched: [[189, 120, 68]] },
     { bodyId: 'body_kid_hoodie', cloth: [96, 116, 93], untouched: [[205, 130, 73]] },
     { bodyId: 'body_kid_overalls', cloth: [34, 84, 153], untouched: [[198, 132, 79]] },
@@ -289,7 +345,9 @@ describe('Character model ID resolution, skull-fitted hair, and grounding AO (#1
       ...DEFAULT_APPEARANCE, bodyId, primaryColorId: 'shirt_teal',
     });
     const body = rig.root.getObjectByName(mesh.name) as typeof mesh;
-    const shader = { uniforms: {}, fragmentShader: '#include <map_fragment>' } as THREE.WebGLProgramParametersWithUniforms;
+    const shader = {
+      uniforms: {}, vertexShader: '#include <begin_vertex>', fragmentShader: '#include <map_fragment>',
+    } as THREE.WebGLProgramParametersWithUniforms;
     const renderer = Object.create(THREE.WebGLRenderer.prototype) as THREE.WebGLRenderer;
     body.material.onBeforeCompile(shader, renderer);
     expect(shader.fragmentShader).toContain('smoothstep(clothMatch.x, clothMatch.y, error)');
@@ -306,6 +364,45 @@ describe('Character model ID resolution, skull-fitted hair, and grounding AO (#1
     };
     expect(mask(cloth)).toBe(1);
     for (const rgb of untouched) expect(mask(rgb), rgb.join(',')).toBe(0);
+    reg.disposeAll();
+  });
+
+  it.each([
+    { bodyId: 'body_kid_hoodie', pants: [60, 60, 65], skin: [200, 125, 65], shoes: [220, 160, 50] },
+    { bodyId: 'body_child', pants: [40, 95, 195], skin: [215, 135, 85], shoes: [185, 55, 50] },
+    { bodyId: 'body_kid_dress', pants: [35, 50, 95], skin: [190, 120, 70], shoes: [230, 235, 235] },
+    { bodyId: 'body_kid_overalls', pants: [35, 85, 155], skin: [195, 125, 75], shoes: [170, 30, 20] },
+  ])('separates both swatches on the $bodyId walking atlas', ({ bodyId, pants, skin, shoes }) => {
+    const source = makeRigGltf(0.2, 0.4);
+    const mesh = source.scene.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+    mesh.name = 'geometry_0';
+    mesh.material.map = new THREE.Texture();
+    const reg = new DisposableRegistry();
+    const rig = buildRiggedCharacter(source, null, 'hair_short_messy', null, reg, false, {
+      ...DEFAULT_APPEARANCE, bodyId, primaryColorId: 'shirt_teal', accentColorId: 'accent_plum',
+    });
+    const body = rig.root.getObjectByName(mesh.name) as typeof mesh;
+    const shader = {
+      uniforms: {}, vertexShader: '#include <begin_vertex>', fragmentShader: '#include <map_fragment>',
+    } as THREE.WebGLProgramParametersWithUniforms;
+    body.material.onBeforeCompile(shader, Object.create(THREE.WebGLRenderer.prototype) as THREE.WebGLRenderer);
+    expect(shader.vertexShader).toContain('restHeight = position.y');
+    expect(shader.fragmentShader).toContain('bottom ? bottomTint : clothTint');
+    expect(shader.uniforms['clothTint']?.value).toEqual(resolveGarmentColor('shirt_teal'));
+    expect(shader.uniforms['bottomTint']?.value).toEqual(resolveGarmentColor('accent_plum'));
+    const waist = shader.uniforms['waist']?.value as number;
+    expect(waist).toBeGreaterThan(0.35);
+    expect(waist).toBeLessThan(0.55);
+    const sample = shader.uniforms['bottomSource']?.value as THREE.Color;
+    const match = shader.uniforms['clothMatch']?.value as THREE.Vector3;
+    const reference = new THREE.Vector3(sample.r, sample.g, sample.b).normalize();
+    const distance = (rgb: number[]) => {
+      const c = new THREE.Color().fromArray(rgb).multiplyScalar(1 / 255).convertSRGBToLinear();
+      return new THREE.Vector3(c.r, c.g, c.b).normalize().distanceTo(reference);
+    };
+    expect(distance(pants)).toBeLessThan(match.x);
+    expect(distance(skin)).toBeGreaterThan(match.y);
+    expect(distance(shoes)).toBeGreaterThan(match.y);
     reg.disposeAll();
   });
 
