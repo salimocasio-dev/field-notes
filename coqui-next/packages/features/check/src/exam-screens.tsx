@@ -2,9 +2,9 @@ import type { AppNavigator } from '@coqui/contracts';
 import type { CheckSkill, StageExamResult } from '@coqui/progress';
 import { useState } from 'react';
 import { CheckHeader, CheckPage, PinnedFooter, PinnedLinkFooter, PinnedPrimaryFooter, QuietLink, ScrollFooterLayout } from './chrome.tsx';
-import { Card, Chevron, Icon, Outline, Primary, SectionLabel, tx } from './components.tsx';
+import { Card, Chevron, FocusHeading, Icon, Outline, Primary, SectionLabel, tx } from './components.tsx';
 import { examPassLine, examPassed } from './exam-scoring.ts';
-import { examPaper, type ExamSession } from './exam-session.ts';
+import { examPaper, tickExamPaper, type ExamSession } from './exam-session.ts';
 import { skillIcon } from './icons.ts';
 import { skills, type CheckPaper, type StageExamTest } from './models.ts';
 import { paperQuestionCount } from './objective.ts';
@@ -21,9 +21,10 @@ export function ExamChip({ text, open = false }: { readonly text: string; readon
   return <span className={tx('bodySmall', 'check-chip')} data-open={open}>{text}</span>;
 }
 
-function paperState(paper: CheckPaper, session: ExamSession | null): string | undefined {
+function paperState(paper: CheckPaper, session: ExamSession | null, nowMs: number): string | undefined {
   if (session === null) return undefined;
-  const state = examPaper(session, paper.skill);
+  // The live clock over the saved anchor and high-water mark: the same figure the paper shows when it opens.
+  const state = tickExamPaper(paper, examPaper(session, paper.skill), nowMs);
   if (state.finishedAtMs !== undefined) return state.timedOut === true ? examCopy.timeIsUpShort : examCopy.finished;
   if (state.startedAtMs !== undefined) {
     return examCopy.minutesLeft(Math.max(0, Math.ceil((paper.timeLimitSeconds * 1000 - state.elapsedMs) / 60000)));
@@ -31,8 +32,8 @@ function paperState(paper: CheckPaper, session: ExamSession | null): string | un
   return undefined;
 }
 
-function PaperRow({ paper, session }: { readonly paper: CheckPaper; readonly session: ExamSession | null }) {
-  const state = paperState(paper, session);
+function PaperRow({ paper, session, nowMs }: { readonly paper: CheckPaper; readonly session: ExamSession | null; readonly nowMs: number }) {
+  const state = paperState(paper, session, nowMs);
   const minutes = Math.max(1, Math.round(paper.timeLimitSeconds / 60));
   const prep = Math.round(paper.prepSeconds / 60);
   return (
@@ -55,9 +56,9 @@ function PaperRow({ paper, session }: { readonly paper: CheckPaper; readonly ses
   );
 }
 
-export function ExamEntrance({ test, session, latest, days, resumed, next, storageError, onBack, onStart, onSeeResult }: {
+export function ExamEntrance({ test, session, latest, days, resumed, next, storageError, nowMs, onBack, onStart, onSeeResult }: {
   readonly test: StageExamTest; readonly session: ExamSession | null; readonly latest: StageExamResult | null;
-  readonly days: number; readonly resumed: boolean; readonly next: CheckSkill | undefined; readonly storageError: boolean;
+  readonly days: number; readonly resumed: boolean; readonly next: CheckSkill | undefined; readonly storageError: boolean; readonly nowMs: number;
   readonly onBack: () => void; readonly onStart: () => void; readonly onSeeResult: () => void;
 }) {
   const stage = test.stage;
@@ -106,7 +107,7 @@ export function ExamEntrance({ test, session, latest, days, resumed, next, stora
             <p className={tx('bodySmall', 'check-group-title')} data-group={index + 1}>{examCopy.groupTitle(index + 1, groupMax(pair))}</p>
             {pair.map((skill) => {
               const paper = papers.find((entry) => entry.skill === skill);
-              return paper === undefined ? null : <PaperRow key={skill} paper={paper} session={session} />;
+              return paper === undefined ? null : <PaperRow key={skill} paper={paper} session={session} nowMs={nowMs} />;
             })}
           </Card>
         ))}
@@ -130,7 +131,7 @@ export function ExamPaperEnd({ skill, timedOut, minutes, answered, total, next, 
         ? <PinnedPrimaryFooter label={copy.seeYourResults} onPress={onNext} />
         : <PinnedLinkFooter primaryLabel={examCopy.nextPaper(skillNames[next])} onPrimary={onNext}
           quietLabel={examCopy.restAndGoOn} onQuiet={onLeave} />}>
-      <h2 className={tx('placeTitle')}>{timedOut ? examCopy.timeIsUp : examCopy.paperFinished(name)}</h2>
+      <FocusHeading className={tx('placeTitle')}>{timedOut ? examCopy.timeIsUp : examCopy.paperFinished(name)}</FocusHeading>
       <p className={tx('lessonPrompt', 'check-gap-14')}>
         {timedOut ? examCopy.timeIsUpBody(minutes, name) : examCopy.answeredQuestions(answered, total)}
       </p>
@@ -193,7 +194,7 @@ export function ExamResultScreen({ result, navigator, onBackToExam, retakeAtMs, 
       <CheckPage>
         <ScrollFooterLayout padding={[16, 16, 16]}
           footer={<PinnedPrimaryFooter label={examCopy.backToExamPage} onPress={onBackToExam} />}>
-          <h1 className={tx('pageTitle')}>{examCopy.notYet}</h1>
+          <FocusHeading as="h1" className={tx('pageTitle')}>{examCopy.notYet}</FocusHeading>
           {short.map(({ pair }) => {
             const group = sumPoints(result, [pair[0], pair[1]]);
             return (
@@ -233,7 +234,7 @@ export function ExamResultScreen({ result, navigator, onBackToExam, retakeAtMs, 
           footer={after === null ? <PinnedPrimaryFooter label={copy.back} onPress={() => { setPoints(false); }} />
             : <PinnedLinkFooter primaryLabel={examCopy.startStage(after)} onPrimary={startNext}
               quietLabel={copy.back} onQuiet={() => { setPoints(false); }} />}>
-          <h1 className={tx('pageTitle')}>{examCopy.yourPoints}</h1>
+          <FocusHeading as="h1" className={tx('pageTitle')}>{examCopy.yourPoints}</FocusHeading>
           {groups.map((pair, index) => <GroupCard key={pair.join('-')} result={result} pair={pair} number={index + 1} />)}
           <p className={tx('bodyLarge', 'check-label-text')}>{examCopy.bothPassed(result.groupPassThreshold)}</p>
         </ScrollFooterLayout>
@@ -255,7 +256,7 @@ export function ExamResultScreen({ result, navigator, onBackToExam, retakeAtMs, 
           </PinnedFooter>
         )}>
         <div className="check-passed-gap" />
-        <h1 className={tx('pageTitle')}>{examCopy.youPassed(stage)}</h1>
+        <FocusHeading as="h1" className={tx('pageTitle')}>{examCopy.youPassed(stage)}</FocusHeading>
         <p className={tx('lessonPrompt', 'check-label-text')}>{examCopy.openedLine(result.stage)}</p>
       </ScrollFooterLayout>
     </CheckPage>

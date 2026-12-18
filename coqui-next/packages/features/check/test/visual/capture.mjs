@@ -18,6 +18,12 @@ async function runAction(driver, action) {
   const [kind, a, b] = action;
   switch (kind) {
     case 'tap': return driver.tap(a, b ?? {});
+    case 'whenShown': {
+      // Only when `a` shows within a moment (a confirm sheet that some tasks raise), run the actions in `b`.
+      const shown = await driver.waitFor(a, { timeout: 2500 }).then(() => true, () => false);
+      if (shown) for (const inner of b) await runAction(driver, inner);
+      return undefined;
+    }
     case 'wait': return driver.waitFor(a, b ?? {});
     case 'gone': return driver.waitGone(a, b ?? {});
     case 'pause': return new Promise((ok) => { setTimeout(ok, a); });
@@ -28,18 +34,32 @@ async function runAction(driver, action) {
   }
 }
 
-/** Visible controls under 44 x 44 CSS px (the Noche touch size), as "name WxH". */
-async function smallControls(page) {
+/** What is wrong with a screen on this viewport: controls under 44 x 44 CSS px (the Noche touch size), and
+ *  anything wider than the screen (the page itself, or a control outside a scroller that is meant to scroll). */
+async function auditScreen(page) {
   return page.evaluate(() => {
-    const picked = globalThis.document.querySelectorAll('button, a[href], [role="button"], [role="tab"], [role="radio"], input:not([type="hidden"]), select');
-    return [...picked].flatMap((el) => {
+    const view = globalThis.document.documentElement;
+    const picked = globalThis.document.querySelectorAll('button, a[href], [role="button"], [role="tab"], [role="radio"], input:not([type="hidden"]), select, textarea, .check-dock');
+    const scrolls = (el) => {
+      for (let node = el.parentElement; node !== null; node = node.parentElement) {
+        const style = globalThis.getComputedStyle(node);
+        if (/(auto|scroll)/u.test(style.overflowX) && node.scrollWidth > node.clientWidth + 1) return true;
+      }
+      return false;
+    };
+    const small = [];
+    const wide = [];
+    if (view.scrollWidth > view.clientWidth + 1) wide.push(`page ${String(view.scrollWidth)} > ${String(view.clientWidth)}`);
+    for (const el of picked) {
       const box = el.getBoundingClientRect();
       const style = globalThis.getComputedStyle(el);
-      if (box.width === 0 || box.height === 0 || style.visibility === 'hidden') return [];
-      if (box.width >= 43.5 && box.height >= 43.5) return [];
-      const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40);
-      return [`${name} ${box.width.toFixed(1)}x${box.height.toFixed(1)}`];
-    });
+      if (box.width === 0 || box.height === 0 || style.visibility === 'hidden') continue;
+      const name = (el.getAttribute('aria-label') ?? el.textContent ?? el.className).trim().slice(0, 40);
+      const control = !el.classList.contains('check-dock');
+      if (control && (box.width < 43.5 || box.height < 43.5)) small.push(`${name} ${box.width.toFixed(1)}x${box.height.toFixed(1)}`);
+      if ((box.right > view.clientWidth + 1 || box.left < -1) && !scrolls(el)) wide.push(`${name} spans ${box.left.toFixed(0)}..${box.right.toFixed(0)} of ${String(view.clientWidth)}`);
+    }
+    return { small, wide };
   });
 }
 
@@ -72,9 +92,11 @@ export async function runJourney({ browser, journey, target, baseUrl, viewport, 
       if (wanted(step)) {
         await driver.shot(join(outDir, `${step.state}.png`));
         if (target === 'next') {
-          const small = await smallControls(page);
-          if (small.length > 0) console.warn(`  [tap-size] ${step.state} @${String(viewport.width)}: ${small.join('; ')}`);
-          writeFileSync(join(outDir, `${step.state}.taps.txt`), small.join('\n'));
+          const { small, wide } = await auditScreen(page);
+          const problems = [...small.map((entry) => `tap size: ${entry}`), ...wide.map((entry) => `overflow: ${entry}`)];
+          // The picture is kept; the state is marked failed, so test:visual exits non-zero.
+          results[step.state] = problems.length === 0 ? 'ok' : `audit failed (${problems.join('; ')})`;
+          continue;
         }
         results[step.state] = 'ok';
       }
@@ -155,6 +177,7 @@ async function main() {
   }
   const failed = summary.filter((entry) => entry.result !== 'ok').length;
   console.log(`${target}: ${String(summary.length - failed)} captured, ${String(failed)} failed, ${String(Math.round((Date.now() - started) / 1000))}s`);
+  if (failed > 0) process.exitCode = 1;
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

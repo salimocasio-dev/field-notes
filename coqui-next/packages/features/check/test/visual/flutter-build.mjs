@@ -4,19 +4,23 @@
 // FakeClipPlayer does not know the fake clip ids, so every recording "couldn't play". The build therefore
 // writes two TEMPORARY entries (tool/zz_visual_*.dart) that are the stock entries plus a clip player whose
 // play() succeeds after CLIP_MS and a speech listener that always hears a sentence. It also writes a
-// temporary web/index.html and sets `uses-material-design` (so icons render, as in the real app). Every
-// temporary change is removed again in a finally block. Nothing under coqui/ is left modified.
+// web/index.html and sets `uses-material-design` (so icons render, as in the real app).
+// None of this touches the repository: coqui/ is only READ. It is copied into a fresh directory under
+// os.tmpdir() (the copy is the only thing the script writes into, and the only thing it deletes), and the
+// build runs there.
 import console from 'node:console';
 import process from 'node:process';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
 import { FLUTTER_BIN, SCRATCH, here } from './lib.mjs';
 
 export const CLIP_MS = 2500;
 export const HEARD = 'yes';
-const pkg = resolve(here, '../../../../../../coqui/packages/features/feature_check');
-const coquiRoot = resolve(pkg, '../../..');
+const sourceRoot = resolve(here, '../../../../../../coqui');
+const packagePath = 'packages/features/feature_check';
+const skipped = new Set(['.dart_tool', 'build', 'node_modules', '.git', '.pub-cache']);
 
 export const FLUTTER_DIRS = { level: join(SCRATCH, 'flutter-level'), exam: join(SCRATCH, 'flutter-exam') };
 export const flutterBuilt = () => existsSync(join(FLUTTER_DIRS.level, 'index.html')) && existsSync(join(FLUTTER_DIRS.exam, 'index.html'));
@@ -115,26 +119,25 @@ export async function buildFlutter({ force = false, only } = {}) {
     throw new Error(`Flutter builds are missing in ${SCRATCH} and Flutter was not found at ${FLUTTER_BIN}. `
       + 'Set FLUTTER_BIN, or build flutter-level / flutter-exam into the scratch dir (COQUI_VISUAL_SCRATCH).');
   }
+  if (resolve(SCRATCH).startsWith(sourceRoot)) throw new Error(`The scratch dir ${SCRATCH} is inside coqui/; the build never writes there.`);
   mkdirSync(SCRATCH, { recursive: true });
-  const temps = [];
-  const pubspec = join(pkg, 'pubspec.yaml');
-  const pubspecOriginal = readFileSync(pubspec, 'utf8');
-  const lockFile = join(coquiRoot, 'pubspec.lock');
-  const lockOriginal = existsSync(lockFile) ? readFileSync(lockFile, 'utf8') : null;
-  const write = (path, text) => { writeFileSync(path, text); temps.push(path); };
+  // A private copy of the Flutter workspace: the repository's coqui/ is never written or deleted.
+  const copyRoot = mkdtempSync(join(tmpdir(), 'coqui-visual-build-'));
+  const coquiRoot = join(copyRoot, 'coqui');
+  const pkg = join(coquiRoot, packagePath);
   try {
+    cpSync(sourceRoot, coquiRoot, { recursive: true, filter: (from) => !skipped.has(basename(from)) });
+    const pubspec = join(pkg, 'pubspec.yaml');
+    const pubspecOriginal = readFileSync(pubspec, 'utf8');
     await run(FLUTTER_BIN, ['pub', 'get'], coquiRoot, join(SCRATCH, 'pubget.log'));
-    if (!existsSync(join(pkg, 'web'))) {
-      mkdirSync(join(pkg, 'web'));
-      temps.push(join(pkg, 'web'));
-    }
-    write(join(pkg, 'web/index.html'), '<!DOCTYPE html><html lang="en" translate="no"><head><base href="$FLUTTER_BASE_HREF">'
+    mkdirSync(join(pkg, 'web'), { recursive: true });
+    writeFileSync(join(pkg, 'web/index.html'), '<!DOCTYPE html><html lang="en" translate="no"><head><base href="$FLUTTER_BASE_HREF">'
       + '<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">'
       + '<title>feature_check</title><style>html,body{margin:0;background:#0C1926}</style></head>'
       + '<body><script src="flutter_bootstrap.js" async></script></body></html>');
     if (!/uses-material-design/.test(pubspecOriginal)) writeFileSync(pubspec, `${pubspecOriginal}\nflutter:\n  uses-material-design: true\n`);
-    write(join(pkg, 'tool/zz_visual_level_main.dart'), ordered(levelMain));
-    write(join(pkg, 'tool/zz_visual_exam_main.dart'), ordered(examMain));
+    writeFileSync(join(pkg, 'tool/zz_visual_level_main.dart'), ordered(levelMain));
+    writeFileSync(join(pkg, 'tool/zz_visual_exam_main.dart'), ordered(examMain));
     for (const [name, entry] of [['level', 'zz_visual_level_main.dart'], ['exam', 'zz_visual_exam_main.dart']]) {
       if (only !== undefined && only !== name) continue;
       rmSync(FLUTTER_DIRS[name], { recursive: true, force: true });
@@ -142,9 +145,7 @@ export async function buildFlutter({ force = false, only } = {}) {
         pkg, join(SCRATCH, `build-${name}.log`));
     }
   } finally {
-    writeFileSync(pubspec, pubspecOriginal);
-    for (const path of temps.reverse()) rmSync(path, { recursive: true, force: true });
-    if (lockOriginal !== null) writeFileSync(lockFile, lockOriginal);
+    rmSync(copyRoot, { recursive: true, force: true });
   }
   return true;
 }

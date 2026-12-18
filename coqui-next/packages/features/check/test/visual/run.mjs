@@ -32,7 +32,7 @@ function capture(target, out) {
     const child = spawn(process.execPath, ['--no-warnings', ...argv], { stdio: ['ignore', 'pipe', 'inherit'] });
     let summary = '';
     child.stdout.on('data', (chunk) => { process.stdout.write(chunk); summary += chunk; });
-    child.on('close', (code) => { if (code === 0) ok(summary); else fail(new Error(`capture --target ${target} exited ${String(code)}`)); });
+    child.on('close', (code) => { if (code === 0 || summary.includes(' captured, ')) ok(summary); else fail(new Error(`capture --target ${target} exited ${String(code)}`)); });
   });
 }
 
@@ -74,6 +74,7 @@ async function main() {
   console.log(`next:    ${String(next.ok)} captured, ${String(next.failed)} failed (each failed state is a labelled placeholder)`);
   console.log(`composites: ${String(files.length)} written to ${join(here, 'parity')}`);
   for (const [name, seconds] of timings) console.log(`  ${name}: ${String(seconds)}s`);
+  if (next.failed > 0) throw new Error(`${String(next.failed)} Next state(s) failed (not reached, or the tap-size / overflow audit)`);
 }
 
 main().catch((error) => { console.error(`\nvisual proof failed: ${String(error.message ?? error)}`); process.exit(1); });

@@ -2,6 +2,7 @@
 // `state` name is screenshotted when its actions finish. The same actions drive both apps.
 //
 // Action vocabulary (each action is an array):
+//   ['whenShown', text, [actions]]  run the actions only if `text` shows within a moment (a confirm sheet some tasks raise)
 //   ['tap', text, {role?}]   tap the control whose visible text / accessible name is `text`
 //                            (exact, then prefix, then contains). Waits until it is shown and enabled.
 //   ['wait', text]           wait until `text` is on screen          ['gone', text]  wait until it is not
@@ -50,26 +51,36 @@ const recordingOver = ['wait', 'End of recording'];
 /** Speaking, task 1: four questions, each answered with one short sentence heard (too short: the skill ends early). */
 const speakTask1 = Array.from({ length: 4 }, () => [['tap', 'Answer now'], ['tap', 'Finish']]).flat();
 
-/** Stage exam objective paper: answer every text-choice question, step through the rest (Next, then Next task / Finish paper). */
+/** One task of a stage exam objective paper: answer every text-choice question, step through the rest, then Next task. */
+function examTask(skill, taskIndex, { answer = true } = {}) {
+  const paper = paperOf(stageExamFixture, skill);
+  const task = paper.tasks[taskIndex];
+  const actions = [];
+  const scored = task.items.filter((item) => !item.isExample).length;
+  let ordinal = 0;
+  let answered = 0;
+  task.items.forEach((item, index) => {
+    if (!item.isExample) ordinal += 1;
+    if (answer && !item.isExample && item.options?.length && item.options[0].text !== undefined) {
+      actions.push(['tap', rightOption(task, item)]);
+      answered += 1;
+    }
+    if (index < task.items.length - 1) {
+      // The next item shows "Question k of n" (an example shows its own label): expecting it makes a lost tap repeat.
+      const next = task.items[index + 1];
+      actions.push(['tap', 'Next', next.isExample ? {} : { expect: `Question ${String(ordinal + 1)} of ${String(scored)}` }]);
+    }
+  });
+  actions.push(['tap', taskIndex === paper.tasks.length - 1 ? 'Finish paper' : 'Next task']);
+  // With questions left open the app asks first ("Go to the next task?"): confirm it.
+  if (taskIndex < paper.tasks.length - 1 && answered < scored) actions.push(['whenShown', 'Go to the next task?', [['tap', 'Next task']]]);
+  return actions;
+}
+
+/** Stage exam objective paper: every task, then the finish sheet. */
 function examSkim(skill, { answer = true } = {}) {
   const paper = paperOf(stageExamFixture, skill);
-  const actions = [];
-  paper.tasks.forEach((task, taskIndex) => {
-    const scored = task.items.filter((item) => !item.isExample).length;
-    let ordinal = 0;
-    task.items.forEach((item, index) => {
-      if (!item.isExample) ordinal += 1;
-      if (answer && !item.isExample && item.options?.length && item.options[0].text !== undefined) {
-        actions.push(['tap', rightOption(task, item)]);
-      }
-      if (index < task.items.length - 1) {
-        // The next item shows "Question k of n" (an example shows its own label): expecting it makes a lost tap repeat.
-        const next = task.items[index + 1];
-        actions.push(['tap', 'Next', next.isExample ? {} : { expect: `Question ${String(ordinal + 1)} of ${String(scored)}` }]);
-      }
-    });
-    actions.push(['tap', taskIndex === paper.tasks.length - 1 ? 'Finish paper' : 'Next task']);
-  });
+  const actions = paper.tasks.flatMap((_task, taskIndex) => examTask(skill, taskIndex, { answer }));
   actions.push(['wait', `Finish ${skill[0].toUpperCase()}${skill.slice(1)}?`], ['tap', 'Finish paper']);
   return actions;
 }
@@ -80,6 +91,10 @@ const exam = (name, ...actions) => ({ scenario: 'exam', steps: [{ state: name, d
 export const journeys = [
   level('level-start-fresh', ['wait', 'Start with reading']),
   level('level-reading-task', reading, ['wait', 'Question 1 of 5']),
+  // Reading task 4 is the fill-gap task (right answers keep the skill going; each finished task opens the next).
+  level('level-reading-gap', reading, ['wait', 'Question 1 of 5'], ...levelTask('reading', 1, { right: true }), ['tap', 'Start task 2'],
+    ...levelTask('reading', 2, { right: true }), ['tap', 'Start task 3'], ...levelTask('reading', 3, { right: true }), ['tap', 'Start task 4'],
+    ['wait', 'Gap 1 of 8']),
   level('level-listening-sound-test', listening, ['wait', 'Sample audio playing']),
   level('level-listening-task', listening, hearIt, recordingOver),
   level('level-writing-task', writing, ['wait', 'Your answer, in Spanish']),
@@ -112,6 +127,10 @@ const startReading = ['tap', 'Start: Reading'];
 journeys.push(
   exam('exam-entrance', ['wait', 'Start: Reading']),
   exam('exam-objective-question', startReading, ['tap', 'Next'], ['wait', 'Question 1 of 5']),
+  exam('exam-reading-task-2', startReading, ...examTask('reading', 0), ['wait', 'Task 2 of 4'], ['wait', 'Example']),
+  exam('exam-listening-task-3', startReading, ...examSkim('reading'), ['wait', 'Reading is finished.'],
+    ['tap', 'Next paper: Listening'], ['wait', 'Sound test'], ['tap', 'I can hear it: start'],
+    ...examTask('listening', 0), ...examTask('listening', 1), ['wait', 'Task 3 of 4']),
   exam('exam-leave-sheet', startReading, ['wait', 'Example'], ['tap', 'Leave the test'], ['wait', 'Leave the exam?']),
   {
     scenario: 'exam',

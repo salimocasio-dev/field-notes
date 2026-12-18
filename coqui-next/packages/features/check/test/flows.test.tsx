@@ -4,6 +4,7 @@ import { PalabrasStore } from '@coqui/progress';
 import { createFakeHost } from '@coqui/testing';
 import type { ComponentType } from 'react';
 import { CoquiProvider, type CoquiServices } from '@coqui/wiring';
+import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { examPaper, freshExam, withExamPaper } from '../src/exam-session.ts';
@@ -12,7 +13,7 @@ import { fields, paperFor, string } from '../src/models.ts';
 import { StartScreen } from '../src/start-screen.tsx';
 import { sieleResult } from '../src/objective.ts';
 import { CheckStore, placementStage } from '../src/store.ts';
-import { copy, examCopy } from '../src/wording.ts';
+import { copy, examCopy, timeText } from '../src/wording.ts';
 import './dialog.ts';
 import { course, examForm, levelForm, levelSound, loadedExam, strongExamAnswers } from './forms.ts';
 
@@ -300,7 +301,9 @@ test('requires actual mic input, cancels on timeout, and ignores a recognizer ca
   await tick(hosted, 1000);
   active.finish(heard('Una respuesta que llegó después del tiempo.'));
   await flush();
-  expect(screen.getByText(copy.allSkillTitle('speaking'))).toBeTruthy();
+  expect(screen.getByText(examCopy.timeIsUpShort)).toBeTruthy();
+  expect(screen.getByText(copy.timedOut)).toBeTruthy();
+  expect(screen.queryByText(copy.finishedAllBody)).toBeNull();
   expect(hosted.progress.skillCheckResult('speaking')?.points).toBe(0);
   expect((await active.result).error).toBe('aborted');
 });
@@ -638,4 +641,141 @@ test('results with some skills missing say so and offer only the way back to the
   expect(screen.queryByRole('button', { name: copy.takeASkillAgain })).toBeNull();
   press(copy.backToSkills);
   expect(screen.getByText(copy.theFourSkills)).toBeTruthy();
+});
+
+/** A saved sitting with these papers already finished. */
+function seedExam(hosted: ReturnType<typeof host>, done: readonly ('reading' | 'listening' | 'writing')[], startNext?: 'reading') {
+  const checkStore = new CheckStore(hosted.progress, hosted.keyValueStore, 'es');
+  const now = hosted.clock.nowMs();
+  const answers = strongExamAnswers();
+  let saved = freshExam(examForm, now);
+  for (const skill of done) {
+    saved = withExamPaper(saved, skill, { ...examPaper(saved, skill), startedAtMs: now, finishedAtMs: now, answers: answers[skill] });
+  }
+  if (startNext !== undefined) saved = withExamPaper(saved, startNext, { ...examPaper(saved, startNext), startedAtMs: now });
+  checkStore.saveExamSession(saved);
+}
+const clockLabel = (ms: number) => `${copy.timeLeft} ${timeText(ms)}`;
+
+test('the A1 writing task 2 lists all four points to include, between the text and the editor', async () => {
+  const hosted = host();
+  seedExam(hosted, ['reading', 'listening']);
+  await mount(hosted, stageRoute);
+  press(examCopy.startPaper('Writing'));
+  press(examCopy.nextTask);
+  const points = paperFor(examForm, 'writing').tasks[1]?.passages[0]?.points ?? [];
+  expect(points).toHaveLength(4);
+  for (const point of points) expect(screen.getByText(point)).toBeTruthy();
+});
+
+test('the top-bar clock counts down the speaking preparation, and is the only timer on that screen', async () => {
+  vi.useFakeTimers();
+  const hosted = host();
+  seedExam(hosted, ['reading', 'listening', 'writing']);
+  hosted.speechListener.outcomes.push(heard('Buenas tardes.'));
+  await mount(hosted, stageRoute);
+  press(examCopy.startPaper('Speaking'));
+  await flush();
+  await flush();
+  press(copy.continueLabel);
+  const prepMs = paperFor(examForm, 'speaking').prepSeconds * 1000;
+  expect(screen.getByRole('timer').getAttribute('aria-label')).toBe(clockLabel(prepMs));
+  await tick(hosted, 240000);
+  expect(screen.getByRole('timer').getAttribute('aria-label')).toBe(clockLabel(prepMs - 240000));
+});
+
+test('a level skill that is left and opened again starts its clock from the saved remainder', async () => {
+  vi.useFakeTimers();
+  const hosted = host();
+  await mount(hosted, levelRoute);
+  card('Reading');
+  const limitMs = paperFor(levelForm, 'reading').timeLimitSeconds * 1000;
+  expect(screen.getByRole('timer').getAttribute('aria-label')).toBe(clockLabel(limitMs));
+  await tick(hosted, 300000);
+  expect(screen.getByRole('timer').getAttribute('aria-label')).toBe(clockLabel(limitMs - 300000));
+  press(copy.leaveTheTest);
+  confirm(copy.leaveForNow);
+  card('Reading');
+  expect(screen.getByRole('timer').getAttribute('aria-label')).toBe(clockLabel(limitMs - 300000));
+});
+
+test('the exam entrance and the paper show the same time left after time away', async () => {
+  const hosted = host();
+  seedExam(hosted, [], 'reading');
+  hosted.clock.advance(3 * 60000);
+  await mount(hosted, stageRoute);
+  expect(screen.getByText(examCopy.minutesLeft(Math.ceil((paperFor(examForm, 'reading').timeLimitSeconds - 180) / 60)))).toBeTruthy();
+  press(examCopy.continuePaper('Reading'));
+  expect(screen.getByRole('timer').getAttribute('aria-label')).toBe(clockLabel(paperFor(examForm, 'reading').timeLimitSeconds * 1000 - 180000));
+});
+
+test('the speaking preparation keeps the topic choices open after one is picked', async () => {
+  vi.useFakeTimers();
+  const hosted = host();
+  seedExam(hosted, ['reading', 'listening', 'writing']);
+  hosted.speechListener.outcomes.push(heard('Buenas tardes.'));
+  await mount(hosted, stageRoute);
+  press(examCopy.startPaper('Speaking'));
+  await flush();
+  await flush();
+  press(copy.continueLabel);
+  const cards = paperFor(examForm, 'speaking').tasks[0]?.passages ?? [];
+  const [first, second] = [cards[0]?.title ?? copy.promptChoiceLabel(1), cards[1]?.title ?? copy.promptChoiceLabel(2)];
+  const choices = paperFor(examForm, 'speaking').tasks.flatMap((task) => task.passages.length > 1 ? [task] : []);
+  expect(choices.length).toBeGreaterThan(0);
+  const topic = choices[0]?.passages ?? [];
+  const names = topic.map((entry, i) => entry.title ?? copy.promptChoiceLabel(i + 1));
+  const [one, two] = [names[0] ?? first, names[1] ?? second];
+  fireEvent.click(screen.getByRole('button', { name: one }));
+  expect(screen.getByRole('button', { name: one }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('button', { name: two }).getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(screen.getByRole('button', { name: two }));
+  expect(screen.getByRole('button', { name: two }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('button', { name: one }).getAttribute('aria-pressed')).toBe('false');
+});
+
+test('answer options are a labelled group of toggle buttons, never a radiogroup', async () => {
+  const hosted = host();
+  await mount(hosted, stageRoute);
+  press(examCopy.startPaper('Reading'));
+  press(copy.next);
+  expect(screen.queryByRole('radiogroup')).toBeNull();
+  const group = screen.getByRole('group', { name: copy.answerChoicesLabel });
+  expect(within(group).getAllByRole('button').every((button) => button.hasAttribute('aria-pressed'))).toBe(true);
+});
+
+test('a paper that runs out with the leave sheet open moves focus to the new heading', async () => {
+  vi.useFakeTimers();
+  const hosted = host();
+  await mount(hosted, stageRoute);
+  press(examCopy.startPaper('Reading'));
+  press(copy.leaveTheTest);
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  hosted.clock.advance(paperFor(examForm, 'reading').timeLimitSeconds * 1000);
+  await tick(hosted, 1000);
+  const heading = screen.getByRole('heading', { name: examCopy.timeIsUp });
+  expect(document.activeElement).toBe(heading);
+});
+
+test('each exam result screen takes focus on its heading', async () => {
+  vi.useFakeTimers();
+  const hosted = host();
+  seedExam(hosted, ['reading', 'listening', 'writing']);
+  hosted.speechListener.outcomes.push(heard('Buenas tardes.'));
+  await mount(hosted, stageRoute);
+  press(examCopy.startPaper('Speaking'));
+  await flush();
+  await flush();
+  press(copy.continueLabel);
+  hosted.clock.advance((paperFor(examForm, 'speaking').prepSeconds + paperFor(examForm, 'speaking').timeLimitSeconds) * 1000);
+  await tick(hosted, 1000);
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: examCopy.timeIsUp }));
+  press(copy.seeYourResults);
+  expect(document.activeElement?.tagName).toBe('H1');
+});
+
+test('the writing range bar and its labels mirror in right-to-left', () => {
+  const css = readFileSync(`${process.cwd()}/src/check.css`, 'utf8');
+  expect(css).toMatch(/\.check-range__bar:dir\(rtl\)\s*\{[^}]*to left/u);
+  expect(css).toMatch(/\.check-range > span:dir\(rtl\)\s*\{[^}]*translateX\(50%\)/u);
 });

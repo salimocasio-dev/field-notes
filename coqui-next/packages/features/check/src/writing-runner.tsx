@@ -1,6 +1,6 @@
 import { useId, useState, type ChangeEvent, type ReactNode } from 'react';
 import { ChoiceCard, ContextCard, DockPill, PillPair, ScrollFooterLayout } from './chrome.tsx';
-import { CourseText, Outline, Segmented, tx } from './components.tsx';
+import { BulletLine, CourseText, Outline, Segmented, tx } from './components.tsx';
 import { examShownPassage, isExamFormField } from './exam-scoring.ts';
 import { mapStrings, scoredItems, string, type Answers, type CheckItem, type CheckTask } from './models.ts';
 import { writingChoicesKey } from './objective.ts';
@@ -179,6 +179,11 @@ export function WritingRunner({ task, ctx }: { readonly task: CheckTask; readonl
               <div className="check-lesson-card check-form-card">
                 <CourseText as="p" course={language} type="primarySmall">{card.title ?? task.title}</CourseText>
                 <CourseText as="p" course={language} type="bodyLarge">{card.text ?? ''}</CourseText>
+                {card.points.length === 0 ? null : (
+                  <div className="check-bullets">
+                    {card.points.map((point, index) => <BulletLine key={index}><CourseText as="span" course={language} type="body">{point}</CourseText></BulletLine>)}
+                  </div>
+                )}
                 <div className="check-form-grid">
                   {items.map((item) => <Editor key={item.id} item={item} task={task} ctx={ctx} fields={fields} short={isExamFormField(item)} />)}
                 </div>

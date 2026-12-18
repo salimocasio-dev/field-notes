@@ -15,7 +15,7 @@ import { ExamRun, LevelRun, recoverExam, type RunServices } from './run.ts';
 import { StartScreen } from './start-screen.tsx';
 import type { SkillOutcome } from './store.ts';
 import type { MediaServices } from './use-media.ts';
-import { copy, skillNames, timeText } from './wording.ts';
+import { copy, examCopy, skillNames, timeText } from './wording.ts';
 
 interface FlowProps {
   readonly services: RunServices;
@@ -67,8 +67,8 @@ export function LevelFlow({ test, services, audio, navigator, picture, soundClip
       <RunnerScaffold skillUpper={skillNames[skill].toUpperCase()} subtitle={copy.taskOf(end.taskNumber, end.totalTasks)}
         clock={timeText(end.remainingMs)} total={end.totalTasks} current={end.taskNumber} onClose={startScreen}>
         {storageError ? <p role="alert" className="noche-type-body-small check-error">{copy.storageError}</p> : null}
-        <SkillEndView title={early ? copy.enoughSkillTitle(lower) : copy.allSkillTitle(lower)}
-          body={early ? copy.stoppedEarlyBody : copy.finishedAllBody} extra={extra}
+        <SkillEndView title={end.timedOut ? examCopy.timeIsUpShort : early ? copy.enoughSkillTitle(lower) : copy.allSkillTitle(lower)}
+          body={end.timedOut ? copy.timedOut : early ? copy.stoppedEarlyBody : copy.finishedAllBody} extra={extra}
           primaryLabel={allDone || next === undefined ? copy.seeYourLevel : copy.nextSkill(skillNames[next].toLowerCase())}
           onPrimary={allDone || next === undefined ? resultsScreen : () => { open(next); }} onLeave={startScreen} />
       </RunnerScaffold>
@@ -148,5 +148,5 @@ export function StageFlow({ test, services, audio, navigator, picture, soundClip
   const previous = session === null || next === undefined ? null : examPaper(session, next);
   const resumed = previous?.startedAtMs !== undefined || previous?.prepStartedAtMs !== undefined;
   return <ExamEntrance test={test} session={session} latest={latest} days={days} resumed={resumed} next={next}
-    storageError={storageError} onBack={() => { navigator.back(); }} onStart={open} onSeeResult={resultScreen} />;
+    storageError={storageError} nowMs={services.clock.nowMs()} onBack={() => { navigator.back(); }} onStart={open} onSeeResult={resultScreen} />;
 }

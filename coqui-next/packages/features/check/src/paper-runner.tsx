@@ -8,6 +8,7 @@ import { ExamPreparation, ExamSpeaking, PlacementSpeaking } from './speaking-run
 import { ObjectiveRunner } from './objective-runner.tsx';
 import { WritingRunner } from './writing-runner.tsx';
 import { MicGate, SoundGate } from './gates.tsx';
+import { prepElapsed } from './exam-session.ts';
 import { assessmentTiming, unlockAudio } from './media.ts';
 import { scoreTask } from './objective.ts';
 import { scoreSpeakingTask } from './open-scoring.ts';
@@ -164,12 +165,12 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
   const preparing = phase === 'run' && run.mode === 'exam' && speaking && state.prepStartedAtMs !== undefined && state.startedAtMs === undefined;
   const key: Key = task?.id ?? run.paper.id;
   const skillUpper = run.mode === 'exam' ? examCopy.skillUpper(run.test.stage, name) : name.toUpperCase();
-  const started = phase === 'run' && state.startedAtMs !== undefined;
   const subtitle = phase === 'sound' ? (speaking ? copy.speakingTestSubtitle : copy.soundTest)
     : phase === 'mic' ? copy.speakingTestSubtitle
     : preparing ? examCopy.prepareTitle(run.paper.tasks.filter(({ prepSeconds }) => (prepSeconds ?? 0) > 0).map(({ number }) => number))
     : copy.taskOf(taskIndex + 1, run.paper.tasks.length);
-  const clock = timeText(started ? remainingMs(run) : run.paper.timeLimitSeconds * 1000);
+  // One visible timer: the prep allowance while preparing, else what is left of the paper (the saved remainder after a resume).
+  const clock = timeText(preparing ? Math.max(0, run.paper.prepSeconds * 1000 - prepElapsed(run.paper, state, run.services.clock.nowMs())) : remainingMs(run));
   return (
     <RunnerScaffold skillUpper={skillUpper} subtitle={subtitle} clock={clock} total={run.paper.tasks.length}
       current={phase === 'sound' || phase === 'mic' ? 0 : taskIndex + 1} onClose={askLeave}>

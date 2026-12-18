@@ -3,7 +3,7 @@ import {
   CourseText as NocheCourseText, NocheIcon, NocheNextButton, NocheOutlineButton, NocheSheet, typeClass,
   type NocheIconData, type NocheIconName, type NocheTypeName,
 } from '@coqui/ui';
-import { type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { checkIcons } from './icons.ts';
 import { copy, examCopy } from './wording.ts';
 import './check.css';
@@ -153,4 +153,13 @@ export function NoticeSheet({ title, body, close }: { readonly title: string; re
       </div>
     </NocheSheet>
   );
+}
+
+/** A heading that takes the focus when its screen opens, so a screen change is announced and the keyboard starts at the top. */
+export function FocusHeading({ as: Tag = 'h2', className, children }: {
+  readonly as?: 'h1' | 'h2'; readonly className?: string; readonly children: ReactNode;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => { heading.current?.focus(); }, []);
+  return <Tag ref={heading} tabIndex={-1} className={className}>{children}</Tag>;
 }

@@ -8,8 +8,10 @@ Images exist at 393x852 (phone) and 1280x800 (desktop) under `<viewport>/<state>
 - `393x852/exam-entrance.png` and `1280x800/exam-entrance.png`
 - `393x852/exam-leave-sheet.png` and `1280x800/exam-leave-sheet.png`
 - `393x852/exam-listening-end.png` and `1280x800/exam-listening-end.png`
+- `393x852/exam-listening-task-3.png` and `1280x800/exam-listening-task-3.png`
 - `393x852/exam-objective-question.png` and `1280x800/exam-objective-question.png`
 - `393x852/exam-paper-end.png` and `1280x800/exam-paper-end.png`
+- `393x852/exam-reading-task-2.png` and `1280x800/exam-reading-task-2.png`
 - `393x852/exam-result.png` and `1280x800/exam-result.png`
 - `393x852/exam-speaking-prep.png` and `1280x800/exam-speaking-prep.png`
 - `393x852/exam-speaking-talk.png` and `1280x800/exam-speaking-talk.png`
@@ -18,6 +20,7 @@ Images exist at 393x852 (phone) and 1280x800 (desktop) under `<viewport>/<state>
 - `393x852/level-leave-sheet.png` and `1280x800/level-leave-sheet.png`
 - `393x852/level-listening-sound-test.png` and `1280x800/level-listening-sound-test.png`
 - `393x852/level-listening-task.png` and `1280x800/level-listening-task.png`
+- `393x852/level-reading-gap.png` and `1280x800/level-reading-gap.png`
 - `393x852/level-reading-task.png` and `1280x800/level-reading-task.png`
 - `393x852/level-results.png` and `1280x800/level-results.png`
 - `393x852/level-skill-end.png` and `1280x800/level-skill-end.png`
@@ -40,4 +43,7 @@ Images exist at 393x852 (phone) and 1280x800 (desktop) under `<viewport>/<state>
 - Speaking sound and mic tests are separate engine phases; the UI shows the combined look and auto-starts the mic test.
 - Orange vs listening accent: this deliberately differs from Flutter, because coqui-next's Noche rule keeps orange (`--noche-next`) for the one next action. In-progress lines, the where-you-start label, passed labels, arrows, highlight card borders, level badges, open exam chips and scale bands use the listening accent instead.
 - Level results Start in a stage and Keep learning go to the map tab, as Flutter does; the exam result Start A2 goes to the town tab, as Flutter does.
-- Touch size: every control is at least 44 x 44 CSS px (the capture script prints a [tap-size] warning for any smaller one; none at the last run). So the passage tabs scroll sideways instead of shrinking their text, and the nine accent keys wrap into two rows at 393 wide, where Flutter shrinks them.
+- Touch size: every control is at least 44 x 44 CSS px (the capture script fails `test:visual` on any smaller control and on any horizontal overflow; none at the last run). So the passage tabs scroll sideways instead of shrinking their text, and the nine accent keys wrap into two rows at 393 wide, where Flutter shrinks them.
+- Exam match tasks (reading task 2, listening task 3): Flutter lists the statements in the body and offers compact letter keys in the dock; Next shows the passage tabs above and the answers as a full-width list in the dock, because compact letter keys are only used for options that have no text of their own.
+- Level fill-gap tasks: the dock is capped at 56% of the screen so the passage stays readable; Flutter's dock is shorter because its option cards are tighter.
+- The harness fixtures use a zero-width space for empty prompts, so a fill-gap dock shows a blank line under its unit label.

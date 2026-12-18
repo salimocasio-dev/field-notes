@@ -3,7 +3,7 @@ import { NocheIcon } from '@coqui/ui';
 import { ChoiceCard, ContextCard, DockPill, PinnedFooter, PinnedLinkFooter, ScrollFooterLayout } from './chrome.tsx';
 import { AudioBars, BulletLine, Card, CourseText, Primary, ProgressBar, Outline, SectionLabel, tx } from './components.tsx';
 import { examShownPassage } from './exam-scoring.ts';
-import { fillTalkChoices, prepElapsed } from './exam-session.ts';
+import { fillTalkChoices } from './exam-session.ts';
 import { assessmentTiming, fatalSpeechErrors, unlockAudio } from './media.ts';
 import { mapStrings, scoredItems, string, type CheckItem, type CheckPassage, type CheckTask } from './models.ts';
 import { speakingChoicesKey } from './objective.ts';
@@ -239,7 +239,6 @@ export function PlacementSpeaking({ task, ctx }: { readonly task: CheckTask; rea
 export function ExamPreparation({ ctx }: { readonly ctx: PaperContext }) {
   const { run, language } = ctx;
   const { paper, state } = run;
-  const left = paper.prepSeconds * 1000 - prepElapsed(paper, state, run.services.clock.nowMs());
   const tasks = paper.tasks.filter(({ prepSeconds }) => (prepSeconds ?? 0) > 0);
   const complete = tasks.every((task) => {
     if (!asksForCard(task)) return true;
@@ -268,7 +267,7 @@ export function ExamPreparation({ ctx }: { readonly ctx: PaperContext }) {
           )}
         </PinnedFooter>
       )}>
-      <p className={tx('bodyLarge', 'check-label-text')} role="timer" aria-label={copy.timeRemainingShort(left / 1000)}>
+      <p className={tx('bodyLarge', 'check-label-text')}>
         {examCopy.prepIntro(minutes, prepared, notPrepared)}
       </p>
       {tasks.map((task) => {
@@ -281,11 +280,15 @@ export function ExamPreparation({ ctx }: { readonly ctx: PaperContext }) {
             <p className={tx('label', 'check-label-text')}>{examCopy.taskUpTo(task.number, Math.round((task.responseSeconds ?? 0) / 60)).toUpperCase()}</p>
             <CourseText as="h3" course={language} type="primarySmall">{task.title}</CourseText>
             <CourseText as="p" course={language} type="bodyLarge">{task.instructions}</CourseText>
-            {asksForCard(task) && card === undefined ? (
-              <div className="check-pills">
+            {asksForCard(task) ? (
+              <div className="check-pills" role="group" aria-label={copy.taskLabel(task.number)}>
                 {task.passages.map((entry, i) => (
                   <button key={entry.id} type="button" className={tx('button', 'check-chip-btn')} aria-label={entry.title ?? copy.promptChoiceLabel(i + 1)}
-                    onClick={() => { ctx.change({ choices: { ...state.choices, [task.id]: entry.id }, options: { ...state.options, [task.id]: [] } }); }}>
+                    aria-pressed={card?.id === entry.id}
+                    onClick={() => {
+                      if (card?.id === entry.id) return;
+                      ctx.change({ choices: { ...state.choices, [task.id]: entry.id }, options: { ...state.options, [task.id]: [] } });
+                    }}>
                     <CourseText as="span" course={language} type="button">{entry.title ?? copy.promptChoiceLabel(i + 1)}</CourseText>
                   </button>
                 ))}

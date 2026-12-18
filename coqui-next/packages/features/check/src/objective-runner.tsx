@@ -231,7 +231,9 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
   const upper = exam || !listening || (task.kind !== 'threeOptions' && task.kind !== 'pictureOptions' && opts.length > 3);
   const picturesIn = opts.some(({ picture }) => picture !== undefined);
   const grid = !exam && (opts.length >= 10 || picturesIn);
-  const letters = exam && (task.kind === 'match' || task.kind === 'optionBank') && opts.length > 4;
+  // The five-column grid is only for bare letter buttons; full answers keep a single column that fits the phone.
+  const letters = exam && (task.kind === 'match' || task.kind === 'optionBank') && opts.length > 4
+    && opts.every((option) => option.picture === undefined && (option.text === undefined || option.text === ''));
 
   const dockFooter = exam ? (
     <PillPair backLabel={copy.back} onBack={back} nextLabel={page < items.length - 1 ? copy.next
@@ -283,7 +285,7 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
             {item.prompt === '' ? null : <CourseText as="p" course={ctx.language} type="lessonPrompt">{item.prompt}</CourseText>}
             {item.picture === undefined ? null : <Picture path={item.picture} resolve={ctx.picture} size={96} />}
             {multi ? <p className={tx('bodySmall', 'check-label-text')}>{copy.chooseCountOf(item.selectCount, opts.length)}</p> : null}
-            <div className="check-options" data-grid={grid} data-letters={letters} role={multi ? 'group' : 'radiogroup'}>
+            <div className="check-options" data-grid={grid} data-letters={letters} role="group" aria-label={multi ? copy.chooseCountOf(item.selectCount, opts.length) : copy.answerChoicesLabel}>
               {opts.map((option, position) => (
                 <OptionCard key={option.id} option={option} tile={picturesIn}
                   letter={exam ? option.label ?? letterFor(position, true) : letterFor(position, upper)}
