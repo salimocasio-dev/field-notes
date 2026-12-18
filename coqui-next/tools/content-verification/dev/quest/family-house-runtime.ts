@@ -225,7 +225,13 @@ export function playHouse(candidate: HouseCandidate, spatial: HouseSpatial, proo
         if (runtime.serialize(next) === runtime.serialize(snapshot)) throw new Error('Witness action made no progress.');
         if (quest && step) {
           const currentIndex = stepAfter(snapshot, activeIndex, -1);
-          const alreadyPlaying = view.playback !== null;
+          const alreadyPlaying = view.playback?.kind === 'response';
+          const interaction = action.event;
+          const playsObjective = interaction.type === 'tap' || interaction.type === 'talkTo' ||
+            interaction.type === 'giveProp' || interaction.type === 'useHeld' || interaction.type === 'choice' ||
+            interaction.type === 'speechRecognized' || interaction.type === 'speechUnavailable' ||
+            interaction.type === 'advanceTime' || interaction.type === 'useDoor' &&
+            interaction.doorId === step.targetEntityId;
           const nextView = runtime.view(next);
           const progressed = stepAfter(next, activeIndex, currentIndex) > currentIndex ||
             nextView.quests[activeIndex]?.status === 'completed';
@@ -234,8 +240,9 @@ export function playHouse(candidate: HouseCandidate, spatial: HouseSpatial, proo
             : stepAfter(next, activeIndex, currentIndex);
           if (selected.has(quest.questId)) {
             for (const skippedStep of quest.steps.slice(skippedFrom, skippedTo)) skipped.add(skippedStep.stepId);
-            if (!alreadyPlaying && (view.roomId === step.targetRoomId || nextView.roomId === step.targetRoomId) ||
-                progressed || (!alreadyPlaying && movementAnchor && step.targetEntityId === movementAnchor.entityId)) {
+            if (progressed || !alreadyPlaying && playsObjective &&
+                (view.roomId === step.targetRoomId || nextView.roomId === step.targetRoomId ||
+                  movementAnchor?.entityId === step.targetEntityId)) {
               const saved = checkedRestore(runtime, snapshot);
               restored += 1;
               const key = JSON.stringify([step.stepId, view.roomId, snapshot.context.fields, snapshot.context.heldPropIds,
@@ -252,7 +259,6 @@ export function playHouse(candidate: HouseCandidate, spatial: HouseSpatial, proo
           const freshDraw = draw !== undefined && drawState !== snapshot.context.draws[draw.key];
           if (freshDraw && drawState !== undefined) drawCoverage.add(`${step.stepId}/${drawState}`);
           if (step.trigger.kind === 'choice' && progressed) {
-            const interaction = action.event;
             const selectedOption = snapshot.context.dialogue?.optionId ??
               ((interaction.type === 'choice' || interaction.type === 'speechRecognized') ? interaction.optionId
                 : interaction.type === 'tap' ? step.trigger.options.find(({ entityIds }) => entityIds.includes(interaction.entityId))?.optionId : undefined);
