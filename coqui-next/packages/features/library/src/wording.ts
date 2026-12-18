@@ -101,6 +101,7 @@ export const LibraryWording = {
   removeBody: "It goes off your shelf and off this device, with your place in it.",
   removeButton: "Remove",
   removeFromLibrary: "Remove from library",
+  removeHint: "Press and hold, or press Delete, to remove from library.",
   removeFailed: "Couldn't remove it. Try again.",
   wordNoMeaning: "No meaning for this word in the course yet.",
   wordNoRecording: "No recording for this word yet.",
@@ -117,7 +118,6 @@ export const LibraryWording = {
   emptyLibraryTitle: "Your library is waiting",
   emptyLibraryBody: "Add a book, article, PDF, or write your own story to read here.",
   readAction: "Read",
-  lockedLabel: "Locked",
   pageCountLabel(pages: number): string {
     return pages === 1 ? "1 page" : `${String(pages)} pages`;
   },
@@ -281,7 +281,6 @@ export const ReaderTexts = {
   readingHelpersLabel: "Reading helpers",
   underlineLearningWords: "Underline words I'm still learning",
   lightUpSentence: "Light up the sentence being read",
-  playbackSpeedLabel: "Speed",
   chaptersTitle: "Chapters",
   listenAction: "Listen",
   pauseAction: "Pause",

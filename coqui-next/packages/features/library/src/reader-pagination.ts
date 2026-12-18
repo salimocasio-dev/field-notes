@@ -1,5 +1,6 @@
 import { type Language, languageTokens } from "@coqui/contracts";
 import { ReaderDocument, type ReaderChapterDoc, type ReaderSettings } from "./reader-model.ts";
+import { type PageMeasurer, packSlice, wordEnds } from "./reader-measured-pack.ts";
 import { PERSONAL_BOOK_PREFIX, type ReadingText } from "./reading.ts";
 
 export interface PageParagraphSlice {
@@ -67,6 +68,17 @@ function measureChapterHeaderHeight(
   return height;
 }
 
+function measureRenderedHeader(
+  chapter: ReaderChapterDoc,
+  contentWidth: number,
+  measure: (label: string | null, title: string, width: number) => number,
+): number {
+  const label = chapter.label?.trim() ?? "";
+  const title = chapter.title.trim();
+  if (label === "" && title === "") return 0;
+  return measure(label === "" ? null : label, title, contentWidth);
+}
+
 function wrapLineStarts(text: string, charsPerLine: number): number[] {
   const starts: number[] = [0];
   if (text.length <= charsPerLine) return starts;
@@ -99,10 +111,15 @@ export interface PaginateDocumentInput {
   readonly settings: ReaderSettings;
   readonly language: Language;
   readonly textScale?: number | undefined;
+  /**
+   * Measure the rendered text instead of estimating it from character counts. The reader passes its
+   * hidden measuring element; without one (tests, first paint) the estimate is used.
+   */
+  readonly measurer?: PageMeasurer | undefined;
 }
 
 export function paginateDocument(input: PaginateDocumentInput): ReaderPage[] {
-  const { doc, contentWidth, contentHeight, settings, language } = input;
+  const { doc, contentWidth, contentHeight, settings, language, measurer } = input;
   const textScale = input.textScale ?? 1.0;
   if (contentWidth <= 0 || contentHeight <= 0 || doc.chapters.length === 0) {
     return [];
@@ -117,15 +134,23 @@ export function paginateDocument(input: PaginateDocumentInput): ReaderPage[] {
       : settings.bodyLineHeight) * textScale;
   const charAdvance = fontSize * (language.script === "Arab" ? 0.54 : 0.5);
   const charsPerLine = Math.max(14, Math.floor(contentWidth / Math.max(6, charAdvance)));
-  const paragraphGap = fontSize * 0.65;
+  // The page sets paragraphs flush, so measured pages have no gap; the estimate keeps its own.
+  const paragraphGap = measurer === undefined ? fontSize * 0.65 : 0;
   const dropCapLinesExtra = 2;
+  const MEASURED_SAFETY_PX = 2;
 
   const pages: ReaderPage[] = [];
+  // Word boundaries are found once per paragraph; the last page-limited slice guesses the next fit.
+  const endsCache = new Map<string, readonly number[]>();
+  let hintChars: number | null = null;
 
   for (let chapterIdx = 0; chapterIdx < doc.chapters.length; chapterIdx += 1) {
     const chapter = doc.chapters[chapterIdx];
     if (chapter === undefined) continue;
-    const headerHeight = measureChapterHeaderHeight(chapter, contentWidth, language);
+    const headerHeight =
+      measurer?.chapterHeaderHeight !== undefined
+        ? measureRenderedHeader(chapter, contentWidth, measurer.chapterHeaderHeight.bind(measurer))
+        : measureChapterHeaderHeight(chapter, contentWidth, language);
 
     if (chapter.paragraphs.length === 0) {
       pages.push({
@@ -165,7 +190,6 @@ export function paginateDocument(input: PaginateDocumentInput): ReaderPage[] {
           availableHeight -= paragraphGap;
         }
 
-        const remainingText = paragraphText.slice(charOffset);
         const dropCap = isDropCapEligible({
           paragraphIndex: pIdx,
           charStart: charOffset,
@@ -173,32 +197,67 @@ export function paginateDocument(input: PaginateDocumentInput): ReaderPage[] {
           language,
         });
         const hasIndent = pIdx > 0 && charOffset === 0;
-        const lineStarts = wrapLineStarts(
-          remainingText,
-          hasIndent ? Math.max(12, charsPerLine - 3) : charsPerLine,
-        );
-        const linesAvailable = Math.floor(availableHeight / Math.max(1, lineHeight));
-        const minNeededLines = dropCap ? Math.min(lineStarts.length, dropCapLinesExtra) : 1;
-
-        if (linesAvailable < minNeededLines) {
-          if (slices.length > 0 || (isFirstPageOfChapter && headerHeight > 0)) {
-            break;
-          }
-        }
-
-        const fitLines = Math.max(1, Math.min(lineStarts.length, Math.max(1, linesAvailable)));
-        const nextLineRelStart =
-          fitLines < lineStarts.length ? lineStarts[fitLines] : remainingText.length;
-        const rawEnd = charOffset + (nextLineRelStart ?? remainingText.length);
-        let sliceEnd = Math.max(charOffset + 1, Math.min(paragraphText.length, rawEnd));
-        while (sliceEnd > charOffset + 1 && sliceEnd < paragraphText.length && paragraphText.charAt(sliceEnd - 1) === " ") {
-          sliceEnd -= 1;
-        }
-
+        let sliceEnd: number;
+        let besideEnd: number | null;
+        let usedHeight: number;
         const firstEnd = dropCap ? firstGraphemeEnd(paragraphText) : 0;
-        const besideEnd = dropCap
-          ? (lineStarts[Math.min(2, lineStarts.length)] ?? sliceEnd)
-          : null;
+
+        if (measurer !== undefined) {
+          const endsKey = `${String(chapterIdx)}:${String(pIdx)}`;
+          let ends = endsCache.get(endsKey);
+          if (ends === undefined) {
+            ends = wordEnds(paragraphText, 0);
+            endsCache.set(endsKey, ends);
+          }
+          const packed = packSlice({
+            text: paragraphText,
+            ends,
+            hintChars,
+            start: charOffset,
+            measurer,
+            available: availableHeight - MEASURED_SAFETY_PX,
+            width: contentWidth,
+            hasIndent,
+            textSize: fontSize,
+            lineHeight,
+            face: settings.font,
+            dropCap: dropCap
+              ? { firstEnd, size: settings.dropCapFontSize, lineHeight: settings.dropCapLineHeight }
+              : null,
+            force: slices.length === 0 && !(isFirstPageOfChapter && headerHeight > 0),
+          });
+          if (packed === null) break;
+          if (packed.end < paragraphText.length) hintChars = packed.end - charOffset;
+          sliceEnd = packed.end;
+          besideEnd = packed.besideEnd;
+          usedHeight = packed.height;
+        } else {
+          const remainingText = paragraphText.slice(charOffset);
+          const lineStarts = wrapLineStarts(
+            remainingText,
+            hasIndent ? Math.max(12, charsPerLine - 3) : charsPerLine,
+          );
+          const linesAvailable = Math.floor(availableHeight / Math.max(1, lineHeight));
+          const minNeededLines = dropCap ? Math.min(lineStarts.length, dropCapLinesExtra) : 1;
+
+          if (linesAvailable < minNeededLines) {
+            if (slices.length > 0 || (isFirstPageOfChapter && headerHeight > 0)) {
+              break;
+            }
+          }
+
+          const fitLines = Math.max(1, Math.min(lineStarts.length, Math.max(1, linesAvailable)));
+          const nextLineRelStart =
+            fitLines < lineStarts.length ? lineStarts[fitLines] : remainingText.length;
+          const rawEnd = charOffset + (nextLineRelStart ?? remainingText.length);
+          sliceEnd = Math.max(charOffset + 1, Math.min(paragraphText.length, rawEnd));
+          while (sliceEnd > charOffset + 1 && sliceEnd < paragraphText.length && paragraphText.charAt(sliceEnd - 1) === " ") {
+            sliceEnd -= 1;
+          }
+          besideEnd = dropCap ? (lineStarts[Math.min(2, lineStarts.length)] ?? sliceEnd) : null;
+          usedHeight =
+            fitLines * lineHeight + (dropCap ? Math.max(0, 2 - fitLines) * lineHeight : 0);
+        }
 
         slices.push({
           chapterIndex: chapterIdx,
@@ -211,8 +270,6 @@ export function paginateDocument(input: PaginateDocumentInput): ReaderPage[] {
           hasIndent,
         });
 
-        const usedHeight =
-          fitLines * lineHeight + (dropCap ? Math.max(0, 2 - fitLines) * lineHeight : 0);
         availableHeight -= usedHeight;
 
         if (sliceEnd >= paragraphText.length) {

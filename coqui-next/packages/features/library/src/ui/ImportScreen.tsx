@@ -1,12 +1,9 @@
 import { type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { courseLanguage } from "@coqui/contracts";
 import {
-  CourseText,
   NocheIcon,
-  NocheIconButton,
   NocheNextButton,
   NocheOutlineButton,
-  NochePill,
   NocheScreen,
   NocheSheet,
   typeClass,
@@ -24,28 +21,21 @@ import { parseWebPageAddress, sharedWebAddress } from "../parsers/web-page-parse
 import type { ReadingStore } from "../reading.ts";
 import { useLibraryServices } from "../services.ts";
 import { LibraryWording } from "../wording.ts";
+import {
+  AddingNowCard,
+  ImportErrorCard,
+  ReadyBookCard,
+  SourceTile,
+} from "./ImportCards.tsx";
+import { SectionLabel } from "./LibraryPieces.tsx";
 import "./library.css";
+import "./import.css";
 
 export interface ImportScreenProps {
   readonly store: ReadingStore;
   readonly isWeb?: boolean;
   readonly onOpenBook: (bookId: string) => void;
   readonly onClose: () => void;
-}
-
-function stepDetailFor(job: ImportJobState): string {
-  if (job.step === 1) {
-    return job.webPage ? LibraryWording.stepOpeningPageDetail : LibraryWording.stepOpeningDetail;
-  }
-  if (job.step === 2) {
-    if (job.pagesDone !== undefined && job.pagesDone !== null && job.pagesTotal !== undefined && job.pagesTotal !== null && job.pagesTotal > 0) {
-      return job.scannedPages
-        ? LibraryWording.stepReadingScannedPagesDetail(job.pagesDone, job.pagesTotal)
-        : LibraryWording.stepReadingPagesDetail(job.pagesDone, job.pagesTotal);
-    }
-    return LibraryWording.stepReadingDetail;
-  }
-  return LibraryWording.stepCheckingDetail;
 }
 
 function PasteTextSheet({
@@ -370,168 +360,115 @@ export function ImportScreen({
     }
   }, [filePicker, nextJobId, runPickedFile]);
 
-  const totalSkippedScanned = ready.reduce(
-    (sum, item) => sum + item.skippedScannedPages,
-    0,
-  );
-
   return (
     <NocheScreen>
-      <div className="library-home" data-testid="import-screen">
-        <header className="library-header">
-          <div className="library-row-gap">
-            <NocheIconButton
-              icon="back"
-              label={LibraryWording.importClose}
-              onPress={onClose}
-            />
-            <h1 className={typeClass("pageTitle")}>{LibraryWording.importTitle}</h1>
-          </div>
+      <div
+        className="library-import library-root"
+        data-testid="import-screen"
+        dir={language.direction === "rtl" ? "rtl" : "ltr"}
+      >
+        <header className="library-import-header">
+          <button
+            type="button"
+            className="noche-pressable library-import-close"
+            aria-label={LibraryWording.importClose}
+            onClick={onClose}
+          >
+            <NocheIcon icon="close" size={24} strokeWidth={2.4} />
+          </button>
+          <h1 className={`library-import-title ${typeClass("pageTitle")}`}>
+            {LibraryWording.importTitle}
+          </h1>
         </header>
 
-        <p className={`library-muted-note ${typeClass("bodySmall")}`}>
-          {LibraryWording.importIntro(SUPPORTED_IMPORT_FORMATS)}
-        </p>
+        <div className="library-import-scroll">
+          <p className={`library-import-intro ${typeClass("body")}`}>
+            {LibraryWording.importIntro(SUPPORTED_IMPORT_FORMATS)}
+          </p>
 
-        <section className="library-empty-card">
-          <div className="library-row-gap">
-            <NocheNextButton
-              label={LibraryWording.chooseFileButton}
-              onPress={() => {
-                void handleChooseFiles();
-              }}
-            />
-            <NochePill
+          {jobs.length > 0 ? (
+            <section className="library-import-section" aria-label={LibraryWording.addingNowHeading}>
+              <SectionLabel text={LibraryWording.addingNowHeading} bottomGap={12} />
+              {jobs.map((job) => (
+                <AddingNowCard key={job.id} job={job} />
+              ))}
+            </section>
+          ) : null}
+
+          {ready.length > 0 ? (
+            <section className="library-import-section" aria-label={LibraryWording.readyHeading}>
+              <SectionLabel text={LibraryWording.readyHeading} bottomGap={12} />
+              {ready.map((item) => (
+                <ReadyBookCard
+                  key={item.book.id}
+                  item={item}
+                  course={uiCourse}
+                  isWeb={isWeb}
+                  onOpen={() => {
+                    onOpenBook(item.book.id);
+                  }}
+                />
+              ))}
+            </section>
+          ) : null}
+
+          {errors.length > 0 ? (
+            <section
+              className="library-import-section"
+              data-gap={ready.length > 0 || jobs.length > 0 ? "small" : "large"}
+              aria-live="polite"
+            >
+              {errors.map((err) => (
+                <ImportErrorCard
+                  key={err.id}
+                  error={err}
+                  onDismiss={() => {
+                    setErrors((prev) => prev.filter((item) => item.id !== err.id));
+                  }}
+                />
+              ))}
+            </section>
+          ) : null}
+        </div>
+
+        <footer className="library-import-foot">
+          <div className="library-import-tiles">
+            <SourceTile
+              icon="clipboard"
               label={LibraryWording.pasteTextTile}
-              leading={<NocheIcon icon="clipboard" size={16} />}
               onPress={() => {
                 setPasteOpen(true);
               }}
             />
-            <NochePill
+            <SourceTile
+              icon="link"
               label={LibraryWording.webPageTile}
-              leading={<NocheIcon icon="link" size={16} />}
               onPress={() => {
                 setWebAddressError(null);
                 setWebOpen(true);
               }}
             />
-            <NochePill
+            <SourceTile
+              icon="video"
               label={LibraryWording.youTubeTile}
-              leading={<NocheIcon icon="videoPlay" size={16} />}
               onPress={() => {
                 appNavigator.go({ type: "videosRoute" });
               }}
             />
           </div>
-          <span className={`library-muted-note ${typeClass("label")}`}>
-            {LibraryWording.shareLine}
-          </span>
-        </section>
-
-        {jobs.length > 0 ? (
-          <section className="library-stack-gap" aria-label={LibraryWording.addingNowHeading}>
-            <h2 className={typeClass("cardTitle")}>{LibraryWording.addingNowHeading}</h2>
-            {jobs.map((job) => (
-              <div key={job.id} className="library-import-step" data-testid={`import-job:${job.id}`}>
-                <div className="library-stack-gap" style={{ flex: 1 }}>
-                  <div className="library-row-between">
-                    <span className={typeClass("rowTitle")}>{job.fileName}</span>
-                    <span className={`library-muted-note ${typeClass("label")}`}>
-                      {job.byteSize > 0
-                        ? `${LibraryWording.stepOfTotal(job.step)} · ${LibraryWording.formatFileSize(job.byteSize)}`
-                        : LibraryWording.stepOfTotal(job.step)}
-                    </span>
-                  </div>
-                  <span className={`library-muted-note ${typeClass("bodySmall")}`}>
-                    {stepDetailFor(job)}
-                  </span>
-                  <div className="library-progress-track" aria-hidden="true">
-                    <div
-                      className="library-progress-fill"
-                      style={{ width: `${String(Math.round(((job.step - 1 + job.stepProgress) / 3) * 100))}%` }}
-                    />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </section>
-        ) : null}
-
-        {errors.length > 0 ? (
-          <section className="library-stack-gap" aria-live="polite">
-            {errors.map((err) => (
-              <div key={err.id} className="library-empty-card" role="alert">
-                <div className="library-row-between">
-                  <span className={typeClass("rowTitle")}>{err.fileName}</span>
-                  <NocheIconButton
-                    icon="close"
-                    label={LibraryWording.importClose}
-                    onPress={() => {
-                      setErrors((prev) => prev.filter((item) => item.id !== err.id));
-                    }}
-                  />
-                </div>
-                <p className={`library-muted-note ${typeClass("bodySmall")}`}>{err.reason}</p>
-              </div>
-            ))}
-          </section>
-        ) : null}
-
-        {totalSkippedScanned > 0 ? (
-          <div className="library-import-warning" role="status" data-testid="import-scanned-warning">
-            <span className={typeClass("bodySmall")}>
-              {LibraryWording.skippedScannedPagesWarning(totalSkippedScanned, { isWeb })}
-            </span>
-          </div>
-        ) : null}
-
-        {ready.length > 0 ? (
-          <section className="library-stack-gap" aria-label={LibraryWording.readyHeading}>
-            <h2 className={typeClass("cardTitle")}>{LibraryWording.readyHeading}</h2>
-            {ready.map((item) => {
-              const formatLabel = item.book.format ?? LibraryWording.formatTxt;
-              const pages = item.book.estimatedPages ?? 1;
-              const chaptersCount = item.book.chapters?.length ?? null;
-              return (
-                <div key={item.book.id} className="library-empty-card" data-testid={`imported-book:${item.book.id}`}>
-                  <div className="library-row-between">
-                    <div className="library-stack-gap">
-                      <CourseText course={uiCourse} type="cardTitle" as="h3">
-                        {item.book.title}
-                      </CourseText>
-                      <span className={`library-muted-note ${typeClass("label")}`}>
-                        {LibraryWording.bookMetaLine({
-                          format: formatLabel,
-                          pages,
-                          chapters: chaptersCount,
-                        })}
-                      </span>
-                    </div>
-                    <NocheOutlineButton
-                      label={LibraryWording.readAction}
-                      onPress={() => {
-                        onOpenBook(item.book.id);
-                      }}
-                    />
-                  </div>
-                  <div className="library-progress-track" aria-hidden="true">
-                    <div
-                      className="library-progress-fill"
-                      style={{ width: `${String(item.coverage.percent)}%` }}
-                    />
-                  </div>
-                  <span
-                    className={typeClass("bodySmall")}
-                    aria-label={LibraryWording.coverageSemanticLabel(item.coverage.percent)}
-                  >
-                    {item.coverage.headline} {item.coverage.phrase}
-                  </span>
-                </div>
-              );
-            })}
-          </section>
-        ) : null}
+          <NocheNextButton
+            label={LibraryWording.chooseFileButton}
+            small
+            onPress={() => {
+              void handleChooseFiles();
+            }}
+          />
+          {shareInbox ? (
+            <p className={`library-import-share ${typeClass("bodySmall")}`}>
+              {LibraryWording.shareLine}
+            </p>
+          ) : null}
+        </footer>
 
         <PasteTextSheet
           open={pasteOpen}

@@ -1,0 +1,259 @@
+/* @coqui/feature-library: the import screen. A 64 header, a scrolling body, and a pinned foot. */
+
+.library-import {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+  padding-inline: var(--library-pad-start) var(--library-pad-end);
+}
+
+.library-import-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 64px;
+  /* The close disc sits 4 from the edge, not 16. */
+  margin-inline-start: -12px;
+}
+
+.library-import-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--noche-size-touch);
+  height: var(--noche-size-touch);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--noche-text);
+  cursor: pointer;
+}
+
+.library-import-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--noche-text);
+}
+
+.library-import-scroll {
+  flex: 1;
+  min-height: 0;
+  padding-block-end: 16px;
+  overflow-y: auto;
+}
+
+.library-import-intro {
+  margin: 0;
+  color: var(--noche-label);
+}
+
+.library-import-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-block-start: 24px;
+}
+
+.library-import-section > .library-section-label {
+  padding-block-end: 0;
+}
+
+.library-import-section[data-gap="small"] {
+  margin-block-start: 12px;
+}
+
+.library-import-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 16px;
+  border: 1px solid var(--noche-line);
+  border-radius: var(--noche-size-card);
+  background-color: var(--noche-panel);
+  color: var(--noche-text);
+  text-align: start;
+}
+
+.library-import-card-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.library-import-card-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-import-card-size {
+  flex: none;
+  letter-spacing: 0;
+  color: var(--noche-label);
+  white-space: nowrap;
+}
+
+.library-import-dashes {
+  display: flex;
+  gap: 4px;
+}
+
+.library-import-dashes > .library-progress {
+  flex: 1;
+}
+
+.library-import-step-line {
+  margin: 0;
+  color: var(--noche-label);
+}
+
+.library-import-step-strong {
+  font-weight: 700;
+  color: var(--noche-text);
+}
+
+.library-import-ready {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 16px;
+  cursor: pointer;
+}
+
+.library-import-ready > .library-cover {
+  flex: none;
+  width: 60px;
+  height: 84px;
+}
+
+.library-import-ready:focus-visible {
+  outline: 2px solid var(--noche-text);
+  outline-offset: 2px;
+}
+
+.library-import-ready-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.library-import-ready-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--noche-text);
+}
+
+.library-import-ready-meta,
+.library-import-ready-coverage {
+  color: var(--noche-label);
+}
+
+.library-import-ready-body > .library-progress {
+  margin-block: 8px 4px;
+}
+
+.library-import-ready-warning {
+  margin-block-start: 8px;
+  color: var(--noche-text);
+}
+
+.library-import-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border: 1px solid var(--noche-text);
+  border-radius: var(--noche-size-card);
+  color: var(--noche-text);
+}
+
+.library-import-error-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.library-import-error-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.library-import-error-reason {
+  color: var(--noche-label);
+}
+
+.library-import-error-close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--noche-text);
+  cursor: pointer;
+}
+
+.library-import-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  padding-block: 12px 24px;
+}
+
+.library-import-tiles {
+  display: flex;
+  gap: 8px;
+}
+
+.library-source-tile {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 64px;
+  padding: 0 4px;
+  border: 1px solid var(--noche-line);
+  border-radius: var(--noche-size-tile);
+  background-color: var(--noche-panel);
+  color: var(--noche-text);
+  cursor: pointer;
+}
+
+.library-source-tile-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.library-import-share {
+  margin: 0;
+  text-align: center;
+  color: var(--noche-label);
+}

@@ -322,6 +322,23 @@ export interface ReadingPlace {
   readonly chapterIndex?: number | null | undefined;
   readonly paragraphIndex?: number | null | undefined;
   readonly charOffset?: number | null | undefined;
+  /** What the saved anchor is: a chapter heading or body text. Missing (older places) means text. */
+  readonly anchorKind?: "heading" | "text" | null | undefined;
+  /** Saved from the end card (the learner finished this read). Missing in older places. */
+  readonly atEnd?: boolean | null | undefined;
+}
+
+/**
+ * A finished book opens at the beginning only when it was left on the end card. An earlier completion
+ * (the finished badge) with a re-read in progress restores that place on any width. Places saved before
+ * `atEnd` existed fall back to the last-page rule.
+ */
+export function opensAtBeginning(place: ReadingPlace): boolean {
+  if (!place.finished) return false;
+  if (place.atEnd !== undefined && place.atEnd !== null) return place.atEnd;
+  return (
+    place.totalPages !== undefined && place.totalPages !== null && place.page >= place.totalPages - 1
+  );
 }
 
 export function makeReadingPlace(fields: Partial<ReadingPlace> = {}): ReadingPlace {
@@ -334,6 +351,8 @@ export function makeReadingPlace(fields: Partial<ReadingPlace> = {}): ReadingPla
     chapterIndex: fields.chapterIndex ?? null,
     paragraphIndex: fields.paragraphIndex ?? null,
     charOffset: fields.charOffset ?? null,
+    anchorKind: fields.anchorKind ?? null,
+    atEnd: fields.atEnd ?? null,
   };
 }
 
@@ -973,6 +992,10 @@ export class ReadingStore {
           rawCharOffset >= 0
             ? rawCharOffset
             : null;
+        const rawKind = rec["anchorKind"];
+        const anchorKind = rawKind === "heading" || rawKind === "text" ? rawKind : null;
+        const rawAtEnd = rec["atEnd"];
+        const atEnd = typeof rawAtEnd === "boolean" ? rawAtEnd : null;
         return {
           page,
           words: new Set(words.filter((w): w is string => typeof w === "string")),
@@ -982,6 +1005,8 @@ export class ReadingStore {
           chapterIndex,
           paragraphIndex,
           charOffset,
+          anchorKind,
+          atEnd,
         };
       }
     }
@@ -1015,6 +1040,12 @@ export class ReadingStore {
     if (place.charOffset !== undefined && place.charOffset !== null) {
       payload["charOffset"] = place.charOffset;
     }
+    if (place.anchorKind !== undefined && place.anchorKind !== null) {
+      payload["anchorKind"] = place.anchorKind;
+    }
+    if (place.atEnd !== undefined && place.atEnd !== null) {
+      payload["atEnd"] = place.atEnd;
+    }
     const encoded = JSON.stringify(payload);
 
     return this.enqueue(async () => {
@@ -1035,11 +1066,7 @@ export class ReadingStore {
 
   async markOpened(id: string, now: number): Promise<void> {
     const existing = this.place(id);
-    const restartFromBeginning =
-      existing.finished &&
-      existing.totalPages !== undefined &&
-      existing.totalPages !== null &&
-      existing.page >= existing.totalPages - 1;
+    const restartFromBeginning = opensAtBeginning(existing);
     await this.savePlace(id, {
       page: restartFromBeginning ? 0 : existing.page,
       words: existing.words,
@@ -1049,6 +1076,8 @@ export class ReadingStore {
       chapterIndex: restartFromBeginning ? null : (existing.chapterIndex ?? null),
       paragraphIndex: restartFromBeginning ? null : (existing.paragraphIndex ?? null),
       charOffset: restartFromBeginning ? null : (existing.charOffset ?? null),
+      anchorKind: restartFromBeginning ? null : (existing.anchorKind ?? null),
+      atEnd: restartFromBeginning ? false : (existing.atEnd ?? null),
     });
     await this.clearNew(id);
   }

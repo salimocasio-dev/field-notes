@@ -217,7 +217,7 @@ export {
   type ReaderSettingsSheetProps,
 } from "./ui/ReaderSettingsSheet.tsx";
 export {
-  WordMeaningBubble,
-  type WordMeaningBubbleProps,
-} from "./ui/WordMeaningBubble.tsx";
+  ReaderWordBubble,
+  type ReaderWordBubbleProps,
+} from "./ui/ReaderWordBubble.tsx";
 export { ImportScreen, type ImportScreenProps } from "./ui/ImportScreen.tsx";

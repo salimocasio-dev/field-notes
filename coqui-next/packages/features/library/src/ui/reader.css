@@ -1,0 +1,514 @@
+/* @coqui/feature-library: the reader. Palettes are the Noche tokens; no raw colours or font sizes. */
+
+.library-reader {
+  --library-reader-ground: var(--noche-lesson-ground);
+  --library-reader-body: var(--noche-night-text);
+  --library-reader-heading: var(--noche-text);
+  --library-reader-label: var(--noche-lesson-label);
+  --library-reader-rule: var(--noche-lesson-border);
+  --library-reader-lit: var(--noche-lit-sentence);
+  --library-reader-track: var(--noche-lesson-line);
+  --library-reader-icon: var(--noche-night-text);
+  --library-reader-bubble-fill: var(--noche-text);
+  --library-reader-bubble-text: var(--noche-lesson-ground);
+  --library-reader-shadow: 0.45;
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+  background-color: var(--library-reader-ground);
+  color: var(--library-reader-body);
+}
+
+.library-reader--sepia {
+  --library-reader-ground: var(--noche-sepia-page);
+  --library-reader-body: var(--noche-sepia-text);
+  --library-reader-heading: var(--noche-sepia-text);
+  --library-reader-label: var(--noche-sepia-label);
+  --library-reader-rule: var(--noche-sepia-rule);
+  --library-reader-lit: var(--noche-sepia-lit);
+  --library-reader-track: var(--noche-sepia-rule);
+  --library-reader-icon: var(--noche-sepia-text);
+  --library-reader-bubble-fill: var(--noche-sepia-text);
+  --library-reader-bubble-text: var(--noche-sepia-page);
+  --library-reader-shadow: 0.25;
+}
+
+.library-reader--day {
+  --library-reader-ground: var(--noche-day-page);
+  --library-reader-body: var(--noche-day-text);
+  --library-reader-heading: var(--noche-day-text);
+  --library-reader-label: var(--noche-day-label);
+  --library-reader-rule: var(--noche-day-rule);
+  --library-reader-lit: var(--noche-day-lit);
+  --library-reader-track: var(--noche-day-rule);
+  --library-reader-icon: var(--noche-day-text);
+  --library-reader-bubble-fill: var(--noche-day-text);
+  --library-reader-bubble-text: var(--noche-day-page);
+  --library-reader-shadow: 0.2;
+}
+
+/* Top bar: 56 high, 4 at the sides. */
+.library-reader-topbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  height: 56px;
+  padding-inline: 4px;
+}
+
+.library-reader-back,
+.library-reader-aa,
+.library-reader-disc {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--noche-size-touch);
+  height: var(--noche-size-touch);
+  min-width: var(--noche-size-touch);
+  min-height: var(--noche-size-touch);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--library-reader-icon);
+  cursor: pointer;
+}
+
+.library-reader-disc {
+  border: 1px solid var(--library-reader-rule);
+}
+
+.library-reader-disc[aria-disabled="true"] {
+  color: var(--library-reader-rule);
+  cursor: default;
+}
+
+.library-reader-aa[data-open="true"] {
+  background-color: var(--library-reader-icon);
+  color: var(--library-reader-ground);
+}
+
+.library-reader-book-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  letter-spacing: 1.2px;
+  color: var(--library-reader-label);
+}
+
+.library-reader[dir="rtl"] .library-reader-book-title {
+  letter-spacing: 0;
+}
+
+.library-reader-forward {
+  display: inline-flex;
+  transform: scaleX(-1);
+}
+
+.library-reader[dir="rtl"] .library-reader-forward {
+  transform: none;
+}
+
+/* The page area: pagination measures it, taps and swipes turn it. */
+.library-reader-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+/* The pager measures every page to fit. If a page still overflows (a font that arrived late), it
+   scrolls inside the page; text is never cut off. */
+.library-reader-page {
+  box-sizing: border-box;
+  height: 100%;
+  padding-inline: 28px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.library-reader-page::-webkit-scrollbar {
+  display: none;
+}
+
+/* The hidden element the pager measures text in. It matches the page's own width and styles. */
+.library-reader-measure {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.library-reader-measure > p {
+  margin: 0;
+}
+
+.library-reader-measure > span {
+  position: absolute;
+  font-size: var(--library-drop-size);
+  white-space: nowrap;
+}
+
+.library-reader-pageview {
+  display: flex;
+  flex-direction: column;
+}
+
+.library-reader-chapter {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding-block-start: 20px;
+}
+
+.library-reader-chapter-label {
+  letter-spacing: 1.68px;
+  color: var(--library-reader-label);
+}
+
+.library-reader-chapter-title {
+  margin: 8px 0 0;
+  color: var(--library-reader-heading);
+}
+
+.library-reader-chapter-label + .library-reader-chapter-title {
+  margin-block-start: 8px;
+}
+
+.library-reader-chapter-rule {
+  display: block;
+  width: 32px;
+  height: 1px;
+  margin-block: 20px 24px;
+  background-color: var(--library-reader-rule);
+}
+
+.library-reader-paragraph {
+  margin: 0;
+  font-size: var(--library-reader-font-size);
+  line-height: var(--library-reader-line-height);
+  color: var(--library-reader-body);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.library-reader-paragraph[data-indent="true"] {
+  text-indent: 1.4em;
+}
+
+.library-reader-dropcap-row {
+  display: flex;
+  align-items: flex-start;
+}
+
+.library-reader-dropcap-row > .library-reader-paragraph {
+  flex: 1;
+}
+
+.library-dropcap {
+  flex: none;
+  padding: 4px 4px 0 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: var(--library-reader-heading);
+  font-size: var(--library-drop-size);
+  line-height: var(--library-drop-line);
+  cursor: pointer;
+}
+
+.library-reader[dir="rtl"] .library-dropcap {
+  padding: 4px 0 0 4px;
+}
+
+.library-dropcap[data-selected="true"] {
+  background-color: var(--noche-listening);
+  color: var(--library-reader-ground);
+  border-radius: 6px;
+}
+
+/* Words are buttons that read as text. */
+.library-word {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.library-word:focus-visible {
+  outline: 2px solid var(--noche-listening);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+
+.library-word--new {
+  text-decoration: underline solid var(--noche-listening) 2px;
+  text-underline-offset: 3px;
+}
+
+.library-word--learning {
+  text-decoration: underline dotted var(--library-reader-label) 2px;
+  text-underline-offset: 3px;
+}
+
+.library-word--lit {
+  background-color: var(--library-reader-lit);
+}
+
+.library-word--selected {
+  background-color: var(--noche-listening);
+  color: var(--library-reader-ground);
+  border-radius: 6px;
+  padding-inline: 4px;
+  margin-inline: -4px;
+}
+
+/* Footer */
+.library-reader-footer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 8px 16px 16px;
+}
+
+.library-reader-nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.library-reader-progress {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.library-reader-progress-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--library-reader-label);
+  white-space: nowrap;
+}
+
+.library-reader-counter {
+  color: var(--library-reader-label);
+}
+
+.library-reader-minutes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--library-reader-label);
+}
+
+.library-reader-progress .library-progress {
+  background-color: var(--library-reader-track);
+}
+
+.library-reader-playback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+  margin-block-start: 20px;
+}
+
+.library-reader-speed {
+  font-weight: 700;
+  line-height: 1;
+  color: var(--library-reader-icon);
+}
+
+.library-play-disc {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--noche-size-disc);
+  height: var(--noche-size-disc);
+  min-width: var(--noche-size-disc);
+  min-height: var(--noche-size-disc);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background-color: var(--noche-next);
+  color: var(--noche-on-accent);
+  cursor: pointer;
+}
+
+.library-play-mark {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.library-play-mark[data-on="true"] {
+  display: flex;
+}
+
+/* Word bubble: pinned to the tapped word. Hidden until it has been measured and placed. */
+.library-bubble {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  box-sizing: border-box;
+  width: max-content;
+  padding: 10px 14px 10px 12px;
+  border-radius: var(--noche-size-tile);
+  background-color: var(--library-reader-bubble-fill);
+  color: var(--library-reader-bubble-text);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--noche-ground) calc(var(--library-reader-shadow) * 100%), transparent);
+}
+
+.library-bubble[data-placed="false"] {
+  visibility: hidden;
+}
+
+.library-bubble[data-silent="true"] {
+  padding-inline-start: 14px;
+}
+
+.library-bubble-pointer {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background-color: var(--library-reader-bubble-fill);
+  transform: rotate(45deg);
+}
+
+.library-bubble[data-side="above"] .library-bubble-pointer {
+  bottom: -6px;
+  inset-inline-start: calc(var(--library-bubble-pointer, 24px) - 6px);
+}
+
+.library-bubble[data-side="below"] .library-bubble-pointer {
+  top: -6px;
+  inset-inline-start: calc(var(--library-bubble-pointer, 24px) - 6px);
+}
+
+.library-bubble[data-side="beside-end"] .library-bubble-pointer {
+  inset-inline-start: -6px;
+  top: calc(var(--library-bubble-pointer, 24px) - 6px);
+}
+
+.library-bubble[data-side="beside-start"] .library-bubble-pointer {
+  inset-inline-end: -6px;
+  top: calc(var(--library-bubble-pointer, 24px) - 6px);
+}
+
+.library-bubble-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.library-bubble-header[data-static="true"] {
+  flex-wrap: wrap;
+  cursor: default;
+}
+
+.library-bubble-meaning {
+  margin: 0;
+}
+
+.library-bubble-meaning--none {
+  opacity: 0.75;
+}
+
+.library-bubble-silent,
+.library-bubble-status {
+  opacity: 0.75;
+}
+
+.library-bubble-pill {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--noche-size-pill);
+  background-color: var(--library-reader-bubble-text);
+  color: var(--library-reader-bubble-fill);
+  cursor: pointer;
+}
+
+.library-bubble-link {
+  min-height: 40px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.library-bubble-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.library-bubble-ask-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.library-bubble-ask-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.library-bubble-input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--library-reader-bubble-text);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+}
+
+.library-fin-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  padding: 32px 0;
+  text-align: center;
+}

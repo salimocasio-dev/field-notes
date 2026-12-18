@@ -40,7 +40,48 @@ import {
   TextReader,
   createInProcessIsolatedDocumentParser,
 } from "../src/index.ts";
+import type * as DomMeasurerModule from "../src/ui/reader-dom-measurer.ts";
+import { ReaderParagraph } from "../src/reading.ts";
 import { createPrefixedKeyValueStore } from "../src/services.ts";
+import { STORY_PLOTS, readingWords, LibraryWording } from "../src/index.ts";
+import { nocheStableHash } from "../src/ui/LibraryCover.tsx";
+
+/** A reflow lab: jsdom has no layout, so the stage size and the measurer are the test's to set. */
+const lab = vi.hoisted((): { on: boolean; width: number; height: number; header: number; fail: "none" | "create" | "measure"; observers: (() => void)[] } => ({
+  on: false,
+  width: 393,
+  height: 560,
+  header: 0,
+  fail: "none",
+  observers: [],
+}));
+vi.mock("../src/ui/reader-dom-measurer.ts", async (importOriginal) => {
+  const actual = await importOriginal<typeof DomMeasurerModule>();
+  return {
+    ...actual,
+    createDomMeasurer: (...args: Parameters<typeof actual.createDomMeasurer>) => {
+      if (!lab.on) return actual.createDomMeasurer(...args);
+      if (lab.fail === "create") throw new Error("probe failed");
+      return {
+        measurer: {
+          // Ten px a character, wrapped to the page's width, whole lines.
+          textHeight: (text: string, o: { width: number; lineHeight: number }) =>
+            (lab.fail === "measure" ? failMeasure() : 0) +
+            // A hidden or collapsed stage measures as zero, as in a browser.
+            (lab.width === 0 || lab.height === 0 ? -1e9 : 0) +
+            Math.max(1, Math.ceil((text.length * 10) / Math.max(40, o.width))) * o.lineHeight,
+          dropCapWidth: () => 40,
+          ...(lab.header > 0 ? { chapterHeaderHeight: () => lab.header } : {}),
+        },
+        dispose: () => undefined,
+      };
+    },
+  };
+});
+
+function failMeasure(): number {
+  throw new Error("getBoundingClientRect failed");
+}
 
 class MemoryFiles implements BookFileStore {
   private readonly map = new Map<string, string>();
@@ -804,5 +845,906 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
     expect(h3.heardCalls).toEqual(["hola"]);
     expect(h3.addLearningMinutes).toHaveBeenCalledTimes(1);
     unmount3();
+  });
+
+  it("shelves every readable course book enabled and unlocked, hides unreadable ones, and keeps one plus on the pill", async () => {
+    const mk = (id: string, title: string, readable: boolean): Book =>
+      ({ id, title, readable, pages: [{ clips: ["c1"] }] }) as unknown as Book;
+    const h = makeHarness({
+      books: [mk("course-a", "Cuento A", true), mk("course-hidden", "Oculto Libro", false), mk("course-b", "Cuento B", true)],
+    });
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    await store.add({ now: 100, title: "Mi Libro Propio", body: "Hola casa.", generated: false });
+
+    const { container } = render(
+      <CoquiProvider services={h.services}>
+        <ReadingHome store={store} onOpenBook={vi.fn()} onOpenImport={vi.fn()} />
+      </CoquiProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.getByText("Cuento B")).toBeInTheDocument();
+    });
+
+    const bookButtons = [
+      ...container.querySelectorAll<HTMLButtonElement>('[data-testid="library-books-shelf"] button[data-testid^="library-book:"]'),
+    ];
+    expect(bookButtons.length).toBe(3);
+    expect(bookButtons.filter((button) => button.disabled)).toHaveLength(0);
+    expect(container.querySelector('[data-locked="true"] [data-testid^="library-book:"]')).toBeNull();
+    expect(container.querySelector('[data-testid="library-books-shelf"] [data-locked]')).toBeNull();
+    expect(screen.queryByText("Oculto Libro")).toBeNull();
+    // The learner's own book first, then the course books in place order.
+    expect(bookButtons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Mi Libro Propio",
+      "Cuento A",
+      "Cuento B",
+    ]);
+
+    const pill = screen.getByRole("button", { name: LibraryWording.addYourOwnPill });
+    expect(pill.textContent.split("+").length - 1).toBe(1);
+
+    // Covers pick blue or plum from the stable hash.
+    for (const id of ["course-a", "course-b"]) {
+      const cover = screen.getByTestId(`library-cover:${id}`);
+      expect(cover.getAttribute("data-tone")).toBe(nocheStableHash(id) % 2 === 0 ? "blue" : "plum");
+    }
+  });
+
+  it("opens the remove sheet from a long press, the context menu and Delete, with no visible Remove button", async () => {
+    const h = makeHarness();
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    const saved = await store.add({ now: 100, title: "Para Quitar", body: "Hola casa.", generated: false });
+    render(
+      <CoquiProvider services={h.services}>
+        <ReadingHome store={store} onOpenBook={vi.fn()} onOpenImport={vi.fn()} />
+      </CoquiProvider>,
+    );
+    const cover = await screen.findByTestId(`library-book:${saved.id}`);
+    expect(screen.queryByRole("button", { name: LibraryWording.removeButton })).toBeNull();
+    expect(cover.getAttribute("aria-describedby")).not.toBeNull();
+
+    fireEvent.contextMenu(cover);
+    expect(await screen.findByText(LibraryWording.removeBookTitle)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: LibraryWording.cancel }).at(-1) as HTMLElement);
+    await waitFor(() => {
+      expect(screen.queryByText(LibraryWording.removeBookTitle)).toBeNull();
+    });
+
+    fireEvent.keyDown(cover, { key: "Delete" });
+    expect(await screen.findByText(LibraryWording.removeBookTitle)).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: LibraryWording.cancel }).at(-1) as HTMLElement);
+    await waitFor(() => {
+      expect(screen.queryByText(LibraryWording.removeBookTitle)).toBeNull();
+    });
+
+    fireEvent.pointerDown(cover, { clientX: 10, clientY: 10, button: 0 });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+    });
+    expect(await screen.findByText(LibraryWording.removeBookTitle)).toBeInTheDocument();
+    fireEvent.pointerUp(cover);
+    fireEvent.click(screen.getByRole("button", { name: LibraryWording.removeButton }));
+    await waitFor(() => {
+      expect(screen.queryByTestId(`library-book:${saved.id}`)).toBeNull();
+    });
+  });
+
+  it("keeps the learner on home after writing a story, with the new story first on its shelf", async () => {
+    const plot = STORY_PLOTS[0];
+    expect(plot).toBeDefined();
+    if (!plot) return;
+    const body = plot.beats.map((beat) => beat[0] ?? "").join("\n");
+    const known = readingWords(body, SPANISH).map((w) => ({
+      w,
+      oida: 1,
+      primera: 0,
+      ear: { etapa: 4, bien: 4, mal: 0, espera: 0, rev: 0, racha: 0 },
+      mouth: { etapa: 0, bien: 0, mal: 0, espera: 0, rev: 0, racha: 0 },
+      read: { etapa: 0, bien: 0, mal: 0, espera: 0, rev: 0, racha: 0 },
+    })) as unknown as WordRecord[];
+    const h = makeHarness({ words: known, cefr: "A2" });
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    const onOpenBook = vi.fn();
+    render(
+      <CoquiProvider services={h.services}>
+        <ReadingHome store={store} onOpenBook={onOpenBook} onOpenImport={vi.fn()} />
+      </CoquiProvider>,
+    );
+    const slot = await screen.findByRole("button", { name: LibraryWording.newStoryOpen });
+    fireEvent.click(slot);
+    fireEvent.click(await screen.findByRole("button", { name: LibraryWording.writeStoryAction }));
+    await waitFor(() => {
+      const shelf = screen.getByTestId("library-stories-shelf");
+      expect(shelf.querySelectorAll('button[data-testid^="library-book:"]').length).toBe(1);
+    });
+    expect(onOpenBook).not.toHaveBeenCalled();
+    expect(screen.getByTestId("library-home")).toBeInTheDocument();
+    const first = screen
+      .getByTestId("library-stories-shelf")
+      .querySelector('button[data-testid^="library-book:"]');
+    expect(first?.getAttribute("aria-label")).toContain(plot.title);
+  });
+
+  it("turns pages with the discs, the arrow keys, the edge taps and a swipe, and cycles the speed disc", async () => {
+    const courseBook: Book = {
+      id: "turn-book",
+      title: "Libro Para Pasar",
+      readable: true,
+      pages: [{ clips: ["c1"] }],
+    } as unknown as Book;
+    const h = makeHarness({
+      books: [courseBook],
+      clips: [{ id: "c1", who: "n", text: "hola", habla: null, startMs: 0, endMs: 1_000, url: "" }],
+      pairs: [{ word: "hola", say: "c1", hear: "c1" }],
+    });
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    const body = Array.from(
+      { length: 40 },
+      (_, idx) => `Párrafo ${String(idx + 1)}: hola casa grande con jardín bonito para leer despacio.`,
+    ).join("\n\n");
+    const saved = await store.add({ now: 100, title: "Libro Largo Dos", body, generated: false });
+    const doc = ReaderDocument.fromPersonal(saved);
+    const audioDoc = ReaderDocument.fromCourseBook(
+      courseBook,
+      { clips: { c1: { text: "hola" } } },
+      h.services.courseCatalog,
+    );
+
+    const { unmount } = render(
+      <CoquiProvider services={h.services}>
+        <TextReader document={doc} store={store} onClose={vi.fn()} />
+      </CoquiProvider>,
+    );
+    const counter = (): string => screen.getByTestId("reader-page-counter").textContent;
+    expect(counter()).toMatch(/^1 \//);
+    expect(screen.getByRole("button", { name: "Previous page" })).toHaveAttribute("aria-disabled", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(counter()).toMatch(/^2 \//);
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    expect(counter()).toMatch(/^3 \//);
+    fireEvent.keyDown(window, { key: "ArrowLeft" });
+    expect(counter()).toMatch(/^2 \//);
+    fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+    expect(counter()).toMatch(/^1 \//);
+
+    // The outer fifth of either edge turns the page.
+    const stage = document.querySelector<HTMLElement>(".library-reader-stage");
+    expect(stage).not.toBeNull();
+    if (!stage) return;
+    vi.spyOn(stage, "getBoundingClientRect").mockReturnValue({
+      left: 0, top: 0, right: 400, bottom: 600, width: 400, height: 600, x: 0, y: 0, toJSON: () => ({}),
+    });
+    fireEvent.click(stage, { clientX: 390, clientY: 300 });
+    expect(counter()).toMatch(/^2 \//);
+    fireEvent.click(stage, { clientX: 10, clientY: 300 });
+    expect(counter()).toMatch(/^1 \//);
+    fireEvent.click(stage, { clientX: 200, clientY: 300 });
+    expect(counter()).toMatch(/^1 \//);
+
+    // A horizontal swipe to the left reads forward.
+    fireEvent.pointerDown(stage, { clientX: 300, clientY: 300 });
+    fireEvent.pointerUp(stage, { clientX: 100, clientY: 305 });
+    expect(counter()).toMatch(/^2 \//);
+    unmount();
+
+    // The speed disc steps 0.9 -> 1 -> 0.75 -> 0.9 on a book with a recording.
+    const store2 = new ReadingStore(h.kv, h.bookFiles);
+    render(
+      <CoquiProvider services={h.services}>
+        <TextReader document={audioDoc} store={store2} onClose={vi.fn()} />
+      </CoquiProvider>,
+    );
+    const speed = screen.getByTestId("reader-speed");
+    expect(speed.textContent).toBe("0.9×");
+    fireEvent.click(speed);
+    expect(screen.getByTestId("reader-speed").textContent).toBe("1×");
+    fireEvent.click(screen.getByTestId("reader-speed"));
+    expect(screen.getByTestId("reader-speed").textContent).toBe("0.75×");
+    fireEvent.click(screen.getByTestId("reader-speed"));
+    expect(screen.getByTestId("reader-speed").textContent).toBe("0.9×");
+    // Speed is no longer a row of the settings sheet.
+    fireEvent.click(screen.getByRole("button", { name: "Text and page" }));
+    expect(screen.queryByText("Speed")).toBeNull();
+  });
+
+  it("anchors a word bubble to the tapped word, plays its clip from the speaker, and shows no-audio text otherwise", async () => {
+    const h = makeHarness();
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    const saved = await store.add({ now: 100, title: "Burbuja", body: "Hola casa tranquila.", generated: false });
+    render(
+      <CoquiProvider services={h.services}>
+        <TextReader document={ReaderDocument.fromPersonal(saved)} store={store} onClose={vi.fn()} />
+      </CoquiProvider>,
+    );
+    fireEvent.click(screen.getAllByRole("button", { name: "Hola" })[0] as HTMLElement);
+    const bubble = await screen.findByTestId("reader-word-bubble");
+    expect(bubble).toHaveTextContent("hello");
+    expect(bubble.getAttribute("data-side")).not.toBeNull();
+    expect(bubble.style.left).not.toBe("");
+    const before = h.clipPlayer.calls.filter((c) => c.kind === "playAtRate").length;
+    fireEvent.click(screen.getByRole("button", { name: "Hear Hola" }));
+    await waitFor(() => {
+      expect(h.clipPlayer.calls.filter((c) => c.kind === "playAtRate").length).toBe(before + 1);
+    });
+
+    // A tap that is not on a word clears the selection first.
+    const stage = document.querySelector<HTMLElement>(".library-reader-stage");
+    if (stage) fireEvent.click(stage, { clientX: 200, clientY: 300 });
+    await waitFor(() => {
+      expect(screen.queryByTestId("reader-word-bubble")).toBeNull();
+    });
+
+    // A word with no recording says so.
+    fireEvent.click(screen.getAllByRole("button", { name: "casa" })[0] as HTMLElement);
+    const quiet = await screen.findByTestId("reader-word-bubble");
+    expect(quiet).toHaveTextContent(LibraryWording.wordNoRecording);
+  });
+
+  it("draws the video title and meta under each card and swaps a failed thumbnail for the panel fallback", async () => {
+    const h = makeHarness();
+    const extras: LibraryExtraServices = {
+      bibliotecaStorage: h.kv,
+      videoShelf: {
+        shelf: {
+          hasSaved: true,
+          cards: [
+            {
+              id: "aBcDeFgHiJk",
+              kind: "video",
+              title: "Un video de cocina",
+              thumbnailVideoId: "aBcDeFgHiJk",
+              openVideoId: "aBcDeFgHiJk",
+              playlistId: null,
+              durationSeconds: 300,
+              watchedSeconds: 60,
+              suggested: false,
+            },
+            {
+              id: "pl1",
+              kind: "playlist",
+              title: "Lista de verbos",
+              thumbnailVideoId: null,
+              openVideoId: "aBcDeFgHiJk",
+              playlistId: "pl1",
+              videoCount: 4,
+              watchedCount: 1,
+              suggested: false,
+            },
+          ],
+        },
+        changes: { subscribe: () => () => undefined },
+      },
+    };
+    render(
+      <CoquiProvider services={h.services}>
+        <LibraryScreen route={{ type: "tabRoute", tab: "library" }} extras={extras} />
+      </CoquiProvider>,
+    );
+    const card = await screen.findByTestId("library-video:aBcDeFgHiJk");
+    expect(card).toHaveTextContent("Un video de cocina");
+    expect(screen.getByTestId("library-video:pl1")).toHaveTextContent("Lista de verbos");
+    expect(card.querySelector(".library-video-meta")?.textContent).not.toBe("");
+
+    // The picture fails (the app's CSP does this today): the panel fallback replaces it.
+    const image = screen.getByTestId("library-video-thumb:aBcDeFgHiJk");
+    expect(screen.queryByTestId("library-video-thumb-fallback:aBcDeFgHiJk")).toBeNull();
+    fireEvent.error(image);
+    expect(screen.queryByTestId("library-video-thumb:aBcDeFgHiJk")).toBeNull();
+    expect(screen.getByTestId("library-video-thumb-fallback:aBcDeFgHiJk")).toBeInTheDocument();
+    // A card with no picture at all starts on the fallback, and a playlist shows the play mark in it.
+    const playlistFallback = screen.getByTestId("library-video-thumb-fallback:pl1");
+    expect(playlistFallback.querySelector(".library-video-play")).not.toBeNull();
+    expect(document.querySelector('[data-testid="library-videos-shelf"] img')).toBeNull();
+  });
+
+  it("keeps the story titles visible: the Stories shelf grows with its tiles", async () => {
+    const h = makeHarness();
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    await store.add({ now: 100, title: "Primer Cuento", body: "Hola casa.", generated: true });
+    await store.add({ now: 200, title: "Segundo Cuento", body: "Hola mundo.", generated: true });
+    render(
+      <CoquiProvider services={h.services}>
+        <ReadingHome store={store} onOpenBook={vi.fn()} onOpenImport={vi.fn()} />
+      </CoquiProvider>,
+    );
+    await screen.findByText("Segundo Cuento");
+    expect(screen.getByText("Primer Cuento")).toBeInTheDocument();
+    const scroller = screen.getByTestId("library-stories-scroll");
+    // Not clipped at the 132px of the tiles: the row is at least that tall and as tall as its titles.
+    expect(scroller.getAttribute("data-grow")).toBe("true");
+    expect(scroller.querySelectorAll(".library-story-title")).toHaveLength(2);
+    expect(screen.getByTestId("library-stories-shelf").querySelector(".library-shelf-plank-at-top")).not.toBeNull();
+  });
+
+  it("replays only the current sentence's clip with Sentence again, then stops", async () => {
+    const courseBook: Book = {
+      id: "again-book",
+      title: "Libro Otra Vez",
+      readable: true,
+      pages: [{ clips: ["c1", "c2", "c3"] }],
+    } as unknown as Book;
+    const clips = ["c1", "c2", "c3"].map((id, i) => ({
+      id, who: "n", text: ["Uno.", "Dos.", "Tres."][i] ?? "", habla: null, startMs: 0, endMs: 1_000, url: "",
+    }));
+    const h = makeHarness({ books: [courseBook], clips, pairs: [] });
+    const doc = ReaderDocument.fromCourseBook(
+      courseBook,
+      { clips: { c1: { text: "Uno." }, c2: { text: "Dos." }, c3: { text: "Tres." } } },
+      h.services.courseCatalog,
+    );
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    render(
+      <CoquiProvider services={h.services}>
+        <TextReader document={doc} store={store} onClose={vi.fn()} />
+      </CoquiProvider>,
+    );
+    const played = (): string[] =>
+      h.clipPlayer.calls.flatMap((c) => (c.kind === "playAtRate" ? [c.clipId] : []));
+    // Listen reads sentence one and two, and is in the middle of sentence three.
+    h.clipPlayer.outcomes.push(true, true, "pending");
+    fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+    await waitFor(() => {
+      expect(played()).toEqual(["c1", "c2", "c3"]);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Repeat sentence" }));
+    await waitFor(() => {
+      expect(played()).toEqual(["c1", "c2", "c3", "c3"]);
+    });
+    await new Promise((r) => setTimeout(r, 100));
+    // It played clip three alone and did not carry on from the first sentence.
+    expect(played()).toEqual(["c1", "c2", "c3", "c3"]);
+  });
+
+  describe("reflow keeps the place", () => {
+    const savedLab = {
+      client: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth"),
+      clientH: Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight"),
+      ro: (globalThis as { ResizeObserver?: unknown }).ResizeObserver,
+    };
+    const setStage = (width: number, height?: number): void => {
+      lab.width = width;
+      if (height !== undefined) lab.height = height;
+      act(() => {
+        for (const fire of lab.observers) fire();
+      });
+    };
+    const startLab = (): void => {
+      lab.on = true;
+      lab.width = 393;
+      lab.height = 560;
+      lab.header = 0;
+      lab.fail = "none";
+      lab.observers.length = 0;
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.classList.contains("library-reader-stage") ? lab.width : 0;
+        },
+      });
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", {
+        configurable: true,
+        get(this: HTMLElement) {
+          return this.classList.contains("library-reader-stage") ? lab.height : 0;
+        },
+      });
+      (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
+        constructor(private readonly cb: () => void) {
+          lab.observers.push(cb);
+        }
+        observe(): void {}
+        disconnect(): void {
+          const at = lab.observers.indexOf(this.cb);
+          if (at >= 0) lab.observers.splice(at, 1);
+        }
+        unobserve(): void {}
+      };
+    };
+    const stopLab = (): void => {
+      lab.on = false;
+      if (savedLab.client) Object.defineProperty(HTMLElement.prototype, "clientWidth", savedLab.client);
+      else Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
+      if (savedLab.clientH) Object.defineProperty(HTMLElement.prototype, "clientHeight", savedLab.clientH);
+      else Reflect.deleteProperty(HTMLElement.prototype, "clientHeight");
+      (globalThis as { ResizeObserver?: unknown }).ResizeObserver = savedLab.ro;
+    };
+    const counter = (): { n: number; total: number } => {
+      const m = /^(\d+) \/ (\d+)/.exec(screen.getByTestId("reader-page-counter").textContent);
+      return { n: Number(m?.[1]), total: Number(m?.[2]) };
+    };
+
+    it("cycling the width without turning a page never moves the reading place", async () => {
+      startLab();
+      try {
+        const h = makeHarness();
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const body = Array.from({ length: 3_000 }, () => "mamá").join(" ");
+        const saved = await store.add({ now: 1, title: "Mamá", body, generated: false });
+        const doc = ReaderDocument.fromPersonal(saved);
+        render(
+          <CoquiProvider services={h.services}>
+            <TextReader document={doc} store={store} onClose={vi.fn()} />
+          </CoquiProvider>,
+        );
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThan(5);
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        const anchored = store.place(doc.id);
+        expect(anchored.charOffset ?? 0).toBeGreaterThan(0);
+        for (let round = 0; round < 3; round += 1) {
+          setStage(423);
+          setStage(393);
+        }
+        const after = store.place(doc.id);
+        expect(after.charOffset).toBe(anchored.charOffset);
+        expect(after.paragraphIndex).toBe(anchored.paragraphIndex);
+        expect(counter().n).toBe(3);
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        expect(store.place(doc.id).charOffset ?? 0).toBeGreaterThan(anchored.charOffset ?? 0);
+      } finally {
+        stopLab();
+      }
+    });
+
+    it("playback that outlives a reflow keeps the counter and the saved page inside the new layout", async () => {
+      startLab();
+      try {
+        const word = "palabra ";
+        const text = (n: number): string => `${String(n)} ${word.repeat(70).trim()}.`;
+        const courseBook: Book = {
+          id: "reflow-book",
+          title: "Libro Reflow",
+          readable: true,
+          pages: [{ clips: ["c1", "c2"] }],
+        } as unknown as Book;
+        const clips = ["c1", "c2"].map((id, i) => ({
+          id, who: "n", text: text(i + 1), habla: null, startMs: 0, endMs: 1_000, url: "",
+        }));
+        const h = makeHarness({ books: [courseBook], clips, pairs: [] });
+        const doc = ReaderDocument.fromCourseBook(
+          courseBook,
+          { clips: { c1: { text: text(1) }, c2: { text: text(2) } } },
+          h.services.courseCatalog,
+        );
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        render(
+          <CoquiProvider services={h.services}>
+            <TextReader document={doc} store={store} onClose={vi.fn()} />
+          </CoquiProvider>,
+        );
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThan(1);
+        });
+        const narrowTotal = counter().total;
+        h.clipPlayer.outcomes.push("pending");
+        fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+        await waitFor(() => {
+          expect(h.clipPlayer.calls.some((c) => c.kind === "playAtRate")).toBe(true);
+        });
+        // Mid clip one the page widens: the whole text now fits fewer pages.
+        setStage(1280);
+        const wideTotal = counter().total;
+        expect(wideTotal).toBeLessThan(narrowTotal);
+        const first = h.clipPlayer.calls.find((c) => c.kind === "playAtRate");
+        act(() => {
+          if (first && "finish" in first) first.finish(true);
+        });
+        await waitFor(() => {
+          expect(h.clipPlayer.calls.filter((c) => c.kind === "playAtRate")).toHaveLength(2);
+        });
+        const { n, total } = counter();
+        expect(total).toBe(wideTotal);
+        expect(n).toBeGreaterThanOrEqual(1);
+        expect(n).toBeLessThanOrEqual(total);
+        const place = store.place(doc.id);
+        expect(place.page).toBeLessThan(total);
+        expect(place.totalPages).toBe(total);
+      } finally {
+        stopLab();
+      }
+    });
+
+    it("narrowing during the last clip shows and saves the page of that clip, and it stays lit", async () => {
+      startLab();
+      try {
+        lab.width = 1280;
+        const word = "palabra ";
+        const ids = ["c1", "c2", "c3", "c4"];
+        const text = (n: number): string => `${String(n)} ${word.repeat(60).trim()}.`;
+        const courseBook: Book = {
+          id: "pato-book",
+          title: "Libro Pato",
+          readable: true,
+          pages: ids.map((id) => ({ clips: [id] })),
+        } as unknown as Book;
+        const clips = ids.map((id, i) => ({
+          id, who: "n", text: text(i + 1), habla: null, startMs: 0, endMs: 1_000, url: "",
+        }));
+        const h = makeHarness({ books: [courseBook], clips, pairs: [] });
+        const doc = ReaderDocument.fromCourseBook(
+          courseBook,
+          { clips: Object.fromEntries(ids.map((id, i) => [id, { text: text(i + 1) }])) },
+          h.services.courseCatalog,
+        );
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        render(
+          <CoquiProvider services={h.services}>
+            <TextReader document={doc} store={store} onClose={vi.fn()} />
+          </CoquiProvider>,
+        );
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThanOrEqual(1);
+        });
+        const wideTotal = counter().total;
+        h.clipPlayer.outcomes.push(true, true, true, "pending");
+        fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+        await waitFor(() => {
+          expect(h.clipPlayer.calls.filter((c) => c.kind === "playAtRate")).toHaveLength(4);
+        });
+        setStage(393);
+        expect(counter().total).toBeGreaterThan(wideTotal);
+        const shown = (): string =>
+          [...document.querySelectorAll(".library-reader-pageview .library-word--lit")]
+            .map((el) => el.textContent)
+            .join(" ");
+        // The last clip's page is shown, lit, and saved: paragraph 3, not the page before.
+        expect(shown()).toContain("palabra");
+        expect(document.querySelector(".library-reader-pageview")?.textContent).toContain("4 palabra");
+        expect(store.place(doc.id).paragraphIndex).toBe(3);
+        const pageWhileReading = counter().n;
+        const last = h.clipPlayer.calls.filter((c) => c.kind === "playAtRate")[3];
+        act(() => {
+          if (last && "finish" in last) last.finish(true);
+        });
+        await waitFor(() => {
+          expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+        });
+        // After playback ends the sentence stays lit and keeps its page through another reflow.
+        setStage(423);
+        expect(document.querySelector(".library-reader-pageview")?.textContent).toContain("4 palabra");
+        expect(shown()).toContain("palabra");
+        expect(store.place(doc.id).paragraphIndex).toBe(3);
+        expect(pageWhileReading).toBeGreaterThan(0);
+      } finally {
+        stopLab();
+      }
+    });
+
+    it("a heading-only page of chapter 2 keeps the chapter and the bookmark through a resize", async () => {
+      startLab();
+      try {
+        lab.height = 150;
+        lab.header = 130;
+        const h = makeHarness();
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const para = (n: number): ReaderParagraph =>
+          new ReaderParagraph([{ id: `s${String(n)}`, text: `${String(n)} ${"hola ".repeat(25).trim()}.`, clipId: null }]);
+        const doc = new ReaderDocument(
+          "chapters-doc",
+          "Capitulos",
+          [
+            { label: "1", title: "Uno", paragraphs: [para(1), para(2)] },
+            { label: "2", title: "Dos", paragraphs: [para(3), para(4)] },
+            { label: "3", title: "Tres", paragraphs: [para(5)] },
+          ],
+          false,
+        );
+        render(
+          <CoquiProvider services={h.services}>
+            <TextReader document={doc} store={store} onClose={vi.fn()} />
+          </CoquiProvider>,
+        );
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThan(3);
+        });
+        const words = (): number => document.querySelectorAll(".library-reader-pageview .library-word").length;
+        // The first page of every chapter is only its heading.
+        expect(words()).toBe(0);
+        for (let i = 0; i < 40 && store.place(doc.id).chapterIndex !== 1; i += 1) {
+          fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        }
+        expect(store.place(doc.id).chapterIndex).toBe(1);
+        expect(words()).toBe(0);
+        const mark = store.place(doc.id);
+        expect([mark.paragraphIndex, mark.charOffset]).toEqual([0, 0]);
+        const before = counter();
+        setStage(423);
+        expect(store.place(doc.id).chapterIndex).toBe(1);
+        expect(words()).toBe(0);
+        expect(counter().n).toBe(before.n);
+        setStage(393);
+        expect(store.place(doc.id).chapterIndex).toBe(1);
+        expect(words()).toBe(0);
+      } finally {
+        stopLab();
+      }
+    });
+
+    it("saves nothing from the estimate: a measured book reopens twice on the same place and credits only the shown page", async () => {
+      startLab();
+      try {
+        lab.height = 300;
+        const h = makeHarness({ cefr: "A2" });
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const body = `${"sol ".repeat(100)}estrella ${"luna ".repeat(80)}`.trim();
+        const saved = await store.add({ now: 1, title: "Sol", body, generated: false });
+        const doc = ReaderDocument.fromPersonal(saved);
+        const open = (): ReturnType<typeof render> =>
+          render(
+            <CoquiProvider services={h.services}>
+              <TextReader document={doc} store={store} onClose={vi.fn()} />
+            </CoquiProvider>,
+          );
+        let view = open();
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThanOrEqual(3);
+        });
+        // First open: page 1 is shown and saved; "estrella" is on a later page and is not credited.
+        expect(counter().n).toBe(1);
+        expect(store.place(doc.id).words.has("sol")).toBe(true);
+        expect(store.place(doc.id).words.has("estrella")).toBe(false);
+        const total = counter().total;
+        // Finish the book, read again, advance to page 2.
+        for (let i = 0; i < total; i += 1) {
+          fireEvent.click(screen.getByRole("button", { name: /^(Next page|Finish book)$/ }));
+        }
+        fireEvent.click(await screen.findByRole("button", { name: "Read again" }));
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        expect(counter().n).toBe(2);
+        const place = store.place(doc.id);
+        expect(place.page).toBe(1);
+        expect(place.charOffset ?? 0).toBeGreaterThan(0);
+        view.unmount();
+        for (let reopen = 0; reopen < 2; reopen += 1) {
+          view = open();
+          await waitFor(() => {
+            expect(counter().total).toBe(total);
+          });
+          expect(counter().n).toBe(2);
+          const again = store.place(doc.id);
+          expect([again.page, again.totalPages, again.chapterIndex, again.paragraphIndex, again.charOffset]).toEqual([
+            place.page, place.totalPages, place.chapterIndex, place.paragraphIndex, place.charOffset,
+          ]);
+          view.unmount();
+        }
+      } finally {
+        stopLab();
+      }
+    });
+
+    it("chapter 2's heading page survives a resize and a reopen, and an old place with no kind restores as text", async () => {
+      startLab();
+      try {
+        lab.height = 150;
+        lab.header = 130;
+        const h = makeHarness();
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const para = (n: number): ReaderParagraph =>
+          new ReaderParagraph([{ id: `s${String(n)}`, text: `${String(n)} ${"hola ".repeat(25).trim()}.`, clipId: null }]);
+        const doc = new ReaderDocument(
+          "kind-doc",
+          "Tipos",
+          [
+            { label: "1", title: "Uno", paragraphs: [para(1), para(2)] },
+            { label: "2", title: "Dos", paragraphs: [para(3), para(4)] },
+          ],
+          false,
+        );
+        const open = (): ReturnType<typeof render> =>
+          render(
+            <CoquiProvider services={h.services}>
+              <TextReader document={doc} store={store} onClose={vi.fn()} />
+            </CoquiProvider>,
+          );
+        const words = (): number => document.querySelectorAll(".library-reader-pageview .library-word").length;
+        let view = open();
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThan(3);
+        });
+        for (let i = 0; i < 40 && store.place(doc.id).chapterIndex !== 1; i += 1) {
+          fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        }
+        expect(words()).toBe(0);
+        expect(store.place(doc.id).anchorKind).toBe("heading");
+        setStage(423);
+        const before = counter().n;
+        view.unmount();
+        view = open();
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThan(3);
+        });
+        // Same chapter-2 heading page after the reopen, still a heading anchor.
+        expect(words()).toBe(0);
+        expect(counter().n).toBe(before);
+        expect(store.place(doc.id).chapterIndex).toBe(1);
+        expect(store.place(doc.id).anchorKind).toBe("heading");
+        view.unmount();
+
+        // A place saved before the kind existed (no kind) restores as text.
+        await h.kv.write(`place:${doc.id}`, JSON.stringify({ page: 0, words: [], totalPages: 5, chapterIndex: 1, paragraphIndex: 1, charOffset: 0 }));
+        const oldStore = new ReadingStore(h.kv, h.bookFiles);
+        expect(oldStore.place(doc.id).anchorKind).toBeNull();
+        render(
+          <CoquiProvider services={h.services}>
+            <TextReader document={doc} store={oldStore} onClose={vi.fn()} />
+          </CoquiProvider>,
+        );
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThan(3);
+        });
+        expect(document.querySelector(".library-reader-pageview")?.textContent).toContain("4 hola");
+        expect(oldStore.place(doc.id).anchorKind).toBe("text");
+      } finally {
+        stopLab();
+      }
+    });
+
+    const estrellaBody = `${"sol ".repeat(100)}estrella ${"luna ".repeat(80)}`.trim();
+    const openLab = (h: ReturnType<typeof makeHarness>, store: ReadingStore, doc: ReaderDocument): ReturnType<typeof render> =>
+      render(
+        <CoquiProvider services={h.services}>
+          <TextReader document={doc} store={store} onClose={vi.fn()} />
+        </CoquiProvider>,
+      );
+    const placeOf = (store: ReadingStore, id: string): (number | null | undefined)[] => {
+      const p = store.place(id);
+      return [p.page, p.totalPages, p.chapterIndex, p.paragraphIndex, p.charOffset];
+    };
+
+    it("a reader mounted at 0x0 stays read-only until it is revealed, then opens on the saved place and credits only the shown page", async () => {
+      startLab();
+      try {
+        lab.width = 0;
+        lab.height = 0;
+        const h = makeHarness({ cefr: "A2" });
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const saved = await store.add({ now: 1, title: "Sol", body: estrellaBody, generated: false });
+        const doc = ReaderDocument.fromPersonal(saved);
+        let view = openLab(h, store, doc);
+        // Hidden: nothing saved, nothing credited.
+        expect(store.place(doc.id).words.size).toBe(0);
+        expect(store.place(doc.id).chapterIndex ?? null).toBeNull();
+        setStage(393, 300);
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThanOrEqual(3);
+        });
+        expect(counter().n).toBe(1);
+        expect(store.place(doc.id).words.has("sol")).toBe(true);
+        expect(store.place(doc.id).words.has("estrella")).toBe(false);
+        const total = counter().total;
+        for (let i = 0; i < total; i += 1) {
+          fireEvent.click(screen.getByRole("button", { name: /^(Next page|Finish book)$/ }));
+        }
+        fireEvent.click(await screen.findByRole("button", { name: "Read again" }));
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        const place = placeOf(store, doc.id);
+        expect(place[4] ?? 0).toBeGreaterThan(0);
+        view.unmount();
+        // Reopened hidden, then revealed, twice: the place never moves.
+        for (let reopen = 0; reopen < 2; reopen += 1) {
+          lab.width = 0;
+          lab.height = 0;
+          view = openLab(h, store, doc);
+          expect(placeOf(store, doc.id)).toEqual(place);
+          setStage(393, 300);
+          await waitFor(() => {
+            expect(counter().n).toBe(2);
+          });
+          expect(placeOf(store, doc.id)).toEqual(place);
+          view.unmount();
+        }
+      } finally {
+        stopLab();
+      }
+    });
+
+    it("a stage collapsed to zero height keeps the counter and never enters Fin", async () => {
+      startLab();
+      try {
+        lab.height = 300;
+        const h = makeHarness({ cefr: "A2" });
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const saved = await store.add({ now: 1, title: "Sol", body: estrellaBody, generated: false });
+        const doc = ReaderDocument.fromPersonal(saved);
+        openLab(h, store, doc);
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThanOrEqual(3);
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        const before = counter();
+        expect(before.n).toBe(2);
+        const placeBefore = placeOf(store, doc.id);
+        setStage(393, 0);
+        expect(counter()).toEqual(before);
+        fireEvent.keyDown(window, { key: "ArrowRight" });
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        expect(screen.queryByTestId("reader-fin-screen")).toBeNull();
+        expect(h.markRead).not.toHaveBeenCalled();
+        expect(store.place(doc.id).finished).toBe(false);
+        expect(placeOf(store, doc.id)).toEqual(placeBefore);
+        setStage(393, 300);
+        expect(screen.queryByTestId("reader-fin-screen")).toBeNull();
+        expect(counter()).toEqual(before);
+      } finally {
+        stopLab();
+      }
+    });
+
+    it("an earlier completion does not make a reread reopen at the start: 1280 then 393 keeps the place", async () => {
+      startLab();
+      try {
+        lab.height = 300;
+        const h = makeHarness({ cefr: "A2" });
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const saved = await store.add({ now: 1, title: "Sol", body: estrellaBody, generated: false });
+        const doc = ReaderDocument.fromPersonal(saved);
+        let view = openLab(h, store, doc);
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThanOrEqual(3);
+        });
+        const total = counter().total;
+        for (let i = 0; i < total; i += 1) {
+          fireEvent.click(screen.getByRole("button", { name: /^(Next page|Finish book)$/ }));
+        }
+        expect(store.place(doc.id).finished).toBe(true);
+        fireEvent.click(await screen.findByRole("button", { name: "Read again" }));
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        const place = placeOf(store, doc.id);
+        expect(place[4] ?? 0).toBeGreaterThan(0);
+        expect(store.place(doc.id).finished).toBe(true);
+        view.unmount();
+        lab.width = 1280;
+        lab.height = 560;
+        view = openLab(h, store, doc);
+        await waitFor(() => {
+          expect(counter().total).toBe(1);
+        });
+        expect(store.place(doc.id).charOffset).toBe(place[4]);
+        view.unmount();
+        lab.width = 393;
+        lab.height = 300;
+        view = openLab(h, store, doc);
+        await waitFor(() => {
+          expect(counter().total).toBe(total);
+        });
+        expect(counter().n).toBe(2);
+        expect(placeOf(store, doc.id)).toEqual(place);
+        view.unmount();
+      } finally {
+        stopLab();
+      }
+    });
+
+    it("a measurer that throws never aborts the mount; the estimate is read-only and the next resize retries", async () => {
+      for (const fail of ["create", "measure"] as const) {
+        startLab();
+        try {
+          lab.height = 300;
+          lab.fail = fail;
+          const h = makeHarness({ cefr: "A2" });
+          const store = new ReadingStore(h.kv, h.bookFiles);
+          const saved = await store.add({ now: 1, title: "Sol", body: estrellaBody, generated: false });
+          const doc = ReaderDocument.fromPersonal(saved);
+          const view = openLab(h, store, doc);
+          expect(screen.getByTestId("reader-page-counter")).toBeInTheDocument();
+          expect(store.place(doc.id).words.size).toBe(0);
+          fireEvent.keyDown(window, { key: "ArrowRight" });
+          expect(screen.queryByTestId("reader-fin-screen")).toBeNull();
+          expect(store.place(doc.id).chapterIndex ?? null).toBeNull();
+          lab.fail = "none";
+          setStage(423, 300);
+          await waitFor(() => {
+            expect(store.place(doc.id).words.has("sol")).toBe(true);
+          });
+          expect(counter().n).toBe(1);
+          expect(store.place(doc.id).words.has("estrella")).toBe(false);
+          view.unmount();
+        } finally {
+          stopLab();
+        }
+      }
+    });
   });
 });
