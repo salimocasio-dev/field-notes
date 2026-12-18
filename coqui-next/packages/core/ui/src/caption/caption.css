@@ -1,6 +1,6 @@
-/* Words keep their natural width and each tappable word is a real 48 by 48 box of its own, so no two
-   hit areas overlap. The caption is a centred, wrapping row, as in Flutter. The real spaces stay in
-   the text for copying; a flex row does not draw them, the 3.5 px padding of each word is the gap. */
+/* Each word keeps its natural width and a separate hit area at least 48 px tall.
+   Real spaces stay in the text for copying. Flex skips them, so the 3.5 px padding
+   on each side of a word supplies the gap. */
 .noche-caption {
   display: flex;
   flex-wrap: wrap;
@@ -13,6 +13,8 @@
 /* Two rows stay visible and the rest scrolls inside, so no word is lost. */
 .noche-caption[data-overflow="true"] {
   max-block-size: 96px;
+  /* Keep short words clear of overlay scrollbars and the rows centred in both directions. */
+  padding-inline: 16px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
@@ -34,7 +36,6 @@
 
 .noche-caption__word {
   appearance: none;
-  min-inline-size: 48px;
   margin: 0;
   border: 0;
   background: none;

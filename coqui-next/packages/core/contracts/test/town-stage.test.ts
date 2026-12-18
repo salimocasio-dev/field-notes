@@ -92,6 +92,24 @@ test.each<[number, number, number]>([
 describe('validateTownStageSnapshot', () => {
   test.each<[string, Partial<TownStageSnapshot>]>([
     ['the base snapshot', {}],
+    [
+      'an npc with its own look',
+      {
+        actors: [
+          player,
+          {
+            ...npc,
+            appearance: makeCharacterAppearance({
+              bodyId: 'body_2',
+              skinToneId: 'skin_2',
+              hairId: 'hair_2',
+              hairColorId: 'hair_black',
+              accentColorId: 'accent_2',
+            }),
+          },
+        ],
+      },
+    ],
     ['an overview', { camera: { mode: 'overview' } }],
     ['focus on an item', { camera: { mode: 'focus', target: { kind: 'item', id: 'cup' } } }],
     ['focus on a doorway', { camera: { mode: 'focus', target: { kind: 'doorway', id: 'door' } } }],
@@ -128,11 +146,6 @@ describe('validateTownStageSnapshot', () => {
       'a player with no look',
       { actors: [{ ...player, appearance: null }, npc] },
       'player actor "me" has no appearance',
-    ],
-    [
-      'an npc with a player look',
-      { actors: [player, { ...npc, appearance: player.appearance }] },
-      'npc actor "mama" has an appearance',
     ],
     [
       'an actor nowhere',

@@ -63,6 +63,8 @@ export interface FamilyHouseTransition {
   readonly check: { readonly itemId: string; readonly passed: boolean } | null;
   readonly spoken: string | null;
   readonly turnUsed: string | null;
+  /** The step that handled the input if settling interrupted audio changed the step first. */
+  readonly actionStep?: FamilyHouseStep;
 }
 
 export interface FamilyHouseEntropy {
@@ -244,6 +246,13 @@ function allowedEdge(state: FamilyHouseState, edge: HouseEdge): boolean {
     Object.entries(edge.when ?? {}).every(([key, value]) => state.fields[key] === value);
 }
 
+export function activeFamilyHouseDoorTarget(context: FamilyHouseContext, state: FamilyHouseState): string | null {
+  const current = spec(context, state.step);
+  if (state.room !== current.room) return nextFamilyHouseDoor(context, state.room, current.room)?.id ?? null;
+  const edge = current.edges.find((edge) => edge.on.kind === 'door' && allowedEdge(state, edge));
+  return edge?.on.kind === 'door' ? edge.on.ids[0] ?? null : null;
+}
+
 function transition(
   state: FamilyHouseState, met: readonly string[] = [], check: FamilyHouseTransition['check'] = null, spoken: string | null = null,
   turnUsed: string | null = null,
@@ -409,13 +418,50 @@ function handleTurn(
   });
 }
 
+function settleAction(
+  context: FamilyHouseContext, action: FamilyHouseTransition, entropy: FamilyHouseEntropy,
+): FamilyHouseTransition {
+  if (action.state.beats.length > 0) return action;
+  const settled = settle(context, action.state, entropy);
+  return { ...action, state: settled.state, met: [...action.met, ...settled.met] };
+}
+
+function interruptFamilyHouseBeats(
+  context: FamilyHouseContext, state: FamilyHouseState, input: FamilyHouseInput, entropy: FamilyHouseEntropy,
+): FamilyHouseTransition | null {
+  if (input.kind !== 'prop' && input.kind !== 'npc' && input.kind !== 'door' &&
+      input.kind !== 'choice' && input.kind !== 'useHeld') return null;
+  if (state.phase === 'turn' && liveTurn(context, state)) return null;
+
+  const settled = settle(context, { ...state, beats: [] }, entropy);
+  if (settled.state.phase === 'turn' && settled.state.beats.length > 0) return null;
+  const ready = { ...settled.state, beats: [] };
+  const action = applyAction(context, ready, input, entropy);
+  if (action === null) return null;
+  // Judge the tap against the settled state so a hint or replay cannot claim progress made by settling.
+  const next = action.state;
+  if (next.step === ready.step && next.phase === ready.phase && next.heldItemId === ready.heldItemId &&
+      next.room === ready.room) return null;
+
+  const result = settleAction(context, action, entropy);
+  const enteredElige = state.phase !== 'turn' && ready.phase === 'turn' &&
+    spec(context, ready.step).turn?.kind === 'elige' && (input.kind === 'npc' || input.kind === 'prop');
+  const eligeSlot = enteredElige ? slotForStep(context.houseTurns, ready.step)?.id : undefined;
+  return {
+    ...result, met: [...settled.met, ...result.met],
+    check: result.check ?? settled.check, spoken: result.spoken ?? settled.spoken,
+    turnUsed: result.turnUsed ?? eligeSlot ?? settled.turnUsed,
+    ...(ready.step === state.step ? {} : { actionStep: ready.step }),
+  };
+}
+
 export function reduceFamilyHouse(
   context: FamilyHouseContext, state: FamilyHouseState, input: FamilyHouseInput, entropy: FamilyHouseEntropy = { draw: 'GP', ballsSwapped: false },
 ): FamilyHouseTransition | null {
   if (state.step === 'q15Done') return null;
   const waiting = state.beats[0];
   if (waiting !== undefined) {
-    if (input.kind !== 'played') return null;
+    if (input.kind !== 'played') return interruptFamilyHouseBeats(context, state, input, entropy);
     const playback = familyHouseBeat(context, waiting);
     if (playback === null || input.lineKey !== playback.lineKey || input.clipId !== playback.clipId) return null;
     return settle(context, { ...state, beats: state.beats.slice(1) }, entropy);
@@ -423,9 +469,7 @@ export function reduceFamilyHouse(
   if (input.kind === 'played') return null;
   const action = (['speech', 'timeout', 'speechUnavailable'].includes(input.kind)
     ? handleTurn(context, state, input, entropy) : null) ?? applyAction(context, state, input, entropy);
-  if (action === null || action.state.beats.length > 0) return action;
-  const settled = settle(context, action.state, entropy);
-  return { ...action, state: settled.state, met: [...action.met, ...settled.met] };
+  return action === null ? null : settleAction(context, action, entropy);
 }
 
 /** The host must commit a real day advance before reporting sleep as landed. */
