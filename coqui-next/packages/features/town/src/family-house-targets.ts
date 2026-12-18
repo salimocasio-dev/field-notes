@@ -81,27 +81,42 @@ const TARGET_TO_FAMILY_HOUSE_PROP: Readonly<Record<string, string>> = {
   front_juice: 'porch_table_juice',
   ta_fh_front_drinking_glass: 'porch_chair_empty_glass',
   front_drinking_glass: 'porch_chair_empty_glass',
+  porch_chair_empty_glass: 'porch_chair_empty_glass',
   ta_fh_front_chair: 'porch_chair_kid',
   front_chair_1: 'porch_chair_kid',
+  porch_chair_kid: 'porch_chair_kid',
   ta_fh_front_chair_2: 'porch_chair_mama',
   front_chair_2: 'porch_chair_mama',
+  porch_chair_mama: 'porch_chair_mama',
   ta_fh_living_table: 'living_table',
   living_coffee_table_prop: 'living_table',
   ta_fh_living_chair: 'living_chair',
   living_chair_prop: 'living_chair',
   ta_fh_living_sofa: 'living_sofa',
   living_sofa_prop: 'living_sofa',
+  living_empty_glass: 'living_empty_glass',
   ta_fh_kitchen_banana: 'kitchen_guineo',
   kitchen_banana: 'kitchen_guineo',
   ta_fh_patio_flower: 'patio_flowers',
   patio_flower_prop: 'patio_flowers',
   ta_fh_patio_ball: 'patio_ball_big',
+  patio_ball_big: 'patio_ball_big',
+  patio_ball_small: 'patio_ball_small',
   ta_fh_bathroom_soap: 'bathroom_sink',
   ta_fh_bathroom_shower: 'bathroom_sink',
   bath_vanity_cabinet: 'bathroom_sink',
+  bath_vanity_sink: 'bathroom_sink',
   ta_fh_bedroom_bed: 'bedroom_bed',
   bedroom_bed_prop: 'bedroom_bed',
 };
+
+export function porchEmptyGlassAnchorId(
+  script: Readonly<Record<string, unknown>>,
+): 'porch_chair_empty_glass_on_chair' | 'porch_chair_empty_glass' {
+  return script['porchChairEmptyGlass'] === 'on_chair'
+    ? 'porch_chair_empty_glass_on_chair'
+    : 'porch_chair_empty_glass';
+}
 
 /** The scene prop a bound target sits on, or undefined when the room scene lacks it. */
 export function bindingAnchorProp(
@@ -220,6 +235,9 @@ export function resolveFamilyHouseTargetInput(
       return { kind: 'prop', id: binding.id };
     }
   }
+  if (targetId === 'patio_ball_prop') {
+    return { kind: 'prop', id: 'patio_ball_big' };
+  }
   const mappedById = TARGET_TO_FAMILY_HOUSE_PROP[targetId];
   if (mappedById !== undefined) {
     return { kind: 'prop', id: mappedById };
@@ -247,22 +265,30 @@ export function extraFamilyHouseRoomTargets(
   switch (roomId) {
     case FAMILY_HOUSE_ROOMS.front: {
       const targets: FamilyHouseRoomTarget[] = [...FAMILY_HOUSE_FRONT_PORCH_BINDINGS];
-      if (script['porchUmbrella'] === 'on_chair' || familyHouse.step === 'q14CheckVaso') {
+      if (
+        script['porchUmbrella'] === 'on_chair' ||
+        (familyHouse.step === 'q14CheckVaso' && script['porchUmbrella'] === undefined)
+      ) {
         targets.push({
           id: 'porch_umbrella',
           itemId: null,
-          sceneAnchorPropId: 'front_chair_1',
+          interactionAnchorId: 'porch_umbrella',
         });
       }
       return targets;
     }
     case FAMILY_HOUSE_ROOMS.living:
-      if (script['livingEmptyGlass'] === 'on_sofa' || familyHouse.step === 'q11NeedMessy') {
+      if (
+        script['livingEmptyGlass'] === 'on_sofa' ||
+        (familyHouse.step === 'q11NeedMessy' &&
+          script['livingEmptyGlass'] === undefined &&
+          familyHouse.heldItemId !== 'item_drinking_glass')
+      ) {
         return [
           {
             id: 'living_empty_glass',
             itemId: 'item_drinking_glass',
-            sceneAnchorPropId: 'living_sofa_prop',
+            interactionAnchorId: 'living_empty_glass',
           },
         ];
       }
@@ -272,8 +298,7 @@ export function extraFamilyHouseRoomTargets(
         {
           id: 'patio_ball_small',
           itemId: 'adj_small',
-          sceneAnchorPropId: 'patio_ball_big',
-          offsetX: 0.65,
+          interactionAnchorId: 'patio_ball_small',
         },
       ];
     case FAMILY_HOUSE_ROOMS.bathroom:
@@ -281,8 +306,8 @@ export function extraFamilyHouseRoomTargets(
         {
           id: 'bathroom_sink',
           itemId: 'item_soap',
+          interactionAnchorId: 'bathroom_sink',
           spotKey: 'sink',
-          sceneAnchorPropId: 'bath_vanity_cabinet',
         },
       ];
     default:

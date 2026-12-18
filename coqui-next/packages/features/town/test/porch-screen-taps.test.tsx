@@ -138,7 +138,10 @@ async function buildRig(width: number, height: number): Promise<Rig> {
     createRenderer: renderNothing,
     sceneResolver: (id) => getTownScene(id),
   }).create(document.createElement('div'), {
-    initial: snapshotFor('normal', spawn),
+    initial:
+      porchMode.value === 'floor'
+        ? { ...snapshotFor('normal', spawn), items: [] }
+        : snapshotFor('normal', spawn),
     viewport: { width, height, devicePixelRatio: 1 },
     quality: MOBILE_TOWN_STAGE_QUALITY,
     assets: (id) => id,
