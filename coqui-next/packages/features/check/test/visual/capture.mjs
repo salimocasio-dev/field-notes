@@ -18,6 +18,7 @@ async function runAction(driver, action) {
   const [kind, a, b] = action;
   switch (kind) {
     case 'tap': return driver.tap(a, b ?? {});
+    case 'scrollDock': return driver.scrollDock?.(a);
     case 'whenShown': {
       // Only when `a` shows within a moment (a confirm sheet that some tasks raise), run the actions in `b`.
       const shown = await driver.waitFor(a, { timeout: 2500 }).then(() => true, () => false);
@@ -58,6 +59,14 @@ async function auditScreen(page) {
       const control = !el.classList.contains('check-dock');
       if (control && (box.width < 43.5 || box.height < 43.5)) small.push(`${name} ${box.width.toFixed(1)}x${box.height.toFixed(1)}`);
       if ((box.right > view.clientWidth + 1 || box.left < -1) && !scrolls(el)) wide.push(`${name} spans ${box.left.toFixed(0)}..${box.right.toFixed(0)} of ${String(view.clientWidth)}`);
+    }
+    // A new question must be readable: its prompt inside the viewport, and the dock at the top.
+    const question = globalThis.document.querySelector('.check-question');
+    const dock = globalThis.document.querySelector('.check-dock');
+    if (question !== null) {
+      const box = question.getBoundingClientRect();
+      if (box.top < 0 || box.bottom > view.clientHeight) wide.push(`question prompt outside the viewport (${box.top.toFixed(0)}..${box.bottom.toFixed(0)} of ${String(view.clientHeight)})`);
+      if (dock !== null && dock.scrollTop > 1) wide.push(`dock scrolled to ${String(dock.scrollTop)}, not 0`);
     }
     return { small, wide };
   });

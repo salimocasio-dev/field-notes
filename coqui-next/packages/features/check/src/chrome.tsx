@@ -43,12 +43,13 @@ export function UnavailablePage({ title, message, back }: { readonly title: stri
 }
 
 /** The 56 high top bar of a runner: close, the skill and the part, the clock. */
-export function RunnerTopBar({ skillUpper, subtitle, clock, onClose, clockLabel = copy.timeLeft }: {
+export function RunnerTopBar({ skillUpper, subtitle, clock, onClose, clockLabel = copy.timeLeft, focusKey }: {
   readonly skillUpper: string; readonly subtitle: string; readonly clock: string; readonly onClose: () => void;
-  readonly clockLabel?: string;
+  readonly clockLabel?: string; readonly focusKey?: string;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => { heading.current?.focus(); }, [subtitle]);
+  // Once when the screen, the part or the phase changes (never on a clock tick).
+  useLayoutEffect(() => { heading.current?.focus(); }, [subtitle, focusKey]);
   return (
     <header className="check-topbar">
       <NocheIconButton icon="close" label={copy.leaveTheTest} onPress={onClose} />
@@ -77,14 +78,14 @@ export function SegmentedTaskProgress({ total, current }: { readonly total: numb
 }
 
 /** A runner: top bar, the task strip, and the body. */
-export function RunnerScaffold({ skillUpper, subtitle, clock, total, current, onClose, wide = false, clockLabel, children }: {
+export function RunnerScaffold({ skillUpper, subtitle, clock, total, current, onClose, wide = false, clockLabel, focusKey, children }: {
   readonly skillUpper: string; readonly subtitle: string; readonly clock: string; readonly total: number; readonly current: number;
-  readonly onClose: () => void; readonly wide?: boolean; readonly clockLabel?: string; readonly children: ReactNode;
+  readonly onClose: () => void; readonly wide?: boolean; readonly clockLabel?: string; readonly focusKey?: string; readonly children: ReactNode;
 }) {
   return (
     <CheckPage wide={wide}>
       <RunnerTopBar skillUpper={skillUpper} subtitle={subtitle} clock={clock} onClose={onClose}
-        {...(clockLabel === undefined ? {} : { clockLabel })} />
+        {...(clockLabel === undefined ? {} : { clockLabel })} {...(focusKey === undefined ? {} : { focusKey })} />
       <SegmentedTaskProgress total={total} current={current} />
       <div className="check-runner-body">{children}</div>
     </CheckPage>

@@ -560,3 +560,6 @@ textarea.check-field { flex: none; min-block-size: 150px; }
 .check-form-grid > .check-editor:not([data-short="true"]) { grid-column: 1 / -1; }
 .check-field-meta { display: flex; justify-content: space-between; }
 .check-form-grid textarea.check-field { min-block-size: 64px; }
+
+.check-question { display: flex; flex-direction: column; gap: 8px; }
+.check-question:focus { outline: none; }

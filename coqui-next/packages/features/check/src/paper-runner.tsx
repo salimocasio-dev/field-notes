@@ -173,7 +173,7 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
   const clock = timeText(preparing ? Math.max(0, run.paper.prepSeconds * 1000 - prepElapsed(run.paper, state, run.services.clock.nowMs())) : remainingMs(run));
   return (
     <RunnerScaffold skillUpper={skillUpper} subtitle={subtitle} clock={clock} total={run.paper.tasks.length}
-      current={phase === 'sound' || phase === 'mic' ? 0 : taskIndex + 1} onClose={askLeave}>
+      current={phase === 'sound' || phase === 'mic' ? 0 : taskIndex + 1} onClose={askLeave} focusKey={phase}>
       {storageError ? <p role="alert" className={tx('bodySmall', 'check-error')}>{copy.storageError}</p> : null}
       {phase === 'sound' ? <SoundGate services={media} unlock={unlock} clip={soundClip} speaking={speaking} leave={leave} ready={() => {
         setAudioReady(unlockAudio(media.clipPlayer));

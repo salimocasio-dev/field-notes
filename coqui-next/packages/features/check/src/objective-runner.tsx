@@ -1,5 +1,5 @@
 import { NocheIcon } from '@coqui/ui';
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ContextCard, DockPill, PillPair, ScrollFooterLayout } from './chrome.tsx';
 import {
   AudioBars, Card, CourseText, LetterBadge, Outline, Picture, ProgressBar, Segmented, letterFor, tx,
@@ -169,6 +169,20 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
   const page = Math.max(0, Math.min(saved.pageIndex, items.length - 1));
   const item = items[page];
   const [passageOverride, setPassage] = useState<string>();
+  const dock = useRef<HTMLDivElement>(null);
+  const question = useRef<HTMLDivElement>(null);
+  const shown = useRef<string | undefined>(undefined);
+  const itemKey = item === undefined ? undefined : `${String(saved.taskIndex)}:${item.id}`;
+  useEffect(() => {
+    // A new question (Next or Back): both scroll areas start at the top, and the keyboard starts at the new prompt.
+    if (shown.current !== undefined && itemKey !== undefined && shown.current !== itemKey) {
+      if (dock.current !== null) dock.current.scrollTop = 0;
+      const area = dock.current?.closest('.check-runner-body')?.querySelector('.check-scroll');
+      if (area instanceof HTMLElement) area.scrollTop = 0;
+      question.current?.focus({ preventScroll: true });
+    }
+    shown.current = itemKey;
+  }, [itemKey]);
   if (item === undefined) return null;
   const nextTaskAllowed = saved.taskIndex < run.paper.tasks.length - 1;
   const opts = run.mode === 'level' ? orderedOptionsForTask(task, run.seed).get(item.id) ?? [] : optionsFor(task, item);
@@ -273,7 +287,7 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
         {context}
         {!exam ? task.items.filter((entry) => entry.isExample).map((entry) => <ExampleCallout key={entry.id} item={entry} task={task} ctx={ctx} />) : null}
       </ScrollFooterLayout>
-      <div className="check-dock">
+      <div className="check-dock" ref={dock}>
         {item.isExample ? (
           <>
             <ExampleCallout item={item} task={task} ctx={ctx} />
@@ -281,9 +295,11 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
           </>
         ) : (
           <>
-            <p className={tx('label', 'check-label-text')} aria-live="polite">{unit}</p>
-            {item.prompt === '' ? null : <CourseText as="p" course={ctx.language} type="lessonPrompt">{item.prompt}</CourseText>}
-            {item.picture === undefined ? null : <Picture path={item.picture} resolve={ctx.picture} size={96} />}
+            <div className="check-question" ref={question} tabIndex={-1}>
+              <p className={tx('label', 'check-label-text')} aria-live="polite">{unit}</p>
+              {item.prompt === '' ? null : <CourseText as="p" course={ctx.language} type="lessonPrompt">{item.prompt}</CourseText>}
+              {item.picture === undefined ? null : <Picture path={item.picture} resolve={ctx.picture} size={96} />}
+            </div>
             {multi ? <p className={tx('bodySmall', 'check-label-text')}>{copy.chooseCountOf(item.selectCount, opts.length)}</p> : null}
             <div className="check-options" data-grid={grid} data-letters={letters} role="group" aria-label={multi ? copy.chooseCountOf(item.selectCount, opts.length) : copy.answerChoicesLabel}>
               {opts.map((option, position) => (

@@ -699,14 +699,66 @@ test('a level skill that is left and opened again starts its clock from the save
   expect(screen.getByRole('timer').getAttribute('aria-label')).toBe(clockLabel(limitMs - 300000));
 });
 
-test('the exam entrance and the paper show the same time left after time away', async () => {
+test('the exam entrance keeps the minutes left of the running paper live while it stays mounted', async () => {
+  vi.useFakeTimers();
   const hosted = host();
   seedExam(hosted, [], 'reading');
-  hosted.clock.advance(3 * 60000);
   await mount(hosted, stageRoute);
-  expect(screen.getByText(examCopy.minutesLeft(Math.ceil((paperFor(examForm, 'reading').timeLimitSeconds - 180) / 60)))).toBeTruthy();
+  const limit = paperFor(examForm, 'reading').timeLimitSeconds;
+  expect(screen.getByText(examCopy.minutesLeft(Math.ceil(limit / 60)))).toBeTruthy();
+  await tick(hosted, 3 * 60000);
+  expect(screen.getByText(examCopy.minutesLeft(Math.ceil((limit - 180) / 60)))).toBeTruthy();
   press(examCopy.continuePaper('Reading'));
-  expect(screen.getByRole('timer').getAttribute('aria-label')).toBe(clockLabel(paperFor(examForm, 'reading').timeLimitSeconds * 1000 - 180000));
+  expect(screen.getByRole('timer').getAttribute('aria-label')).toBe(clockLabel(limit * 1000 - 180000));
+});
+
+test('the exam entrance refreshes the minutes left when the page returns to the foreground', async () => {
+  const hosted = host();
+  seedExam(hosted, [], 'reading');
+  await mount(hosted, stageRoute);
+  const limit = paperFor(examForm, 'reading').timeLimitSeconds;
+  hosted.clock.advance(5 * 60000);
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')); await Promise.resolve(); });
+  expect(screen.getByText(examCopy.minutesLeft(Math.ceil((limit - 300) / 60)))).toBeTruthy();
+});
+
+test('Next and Back start the new question at the top of the dock and move focus to its prompt', async () => {
+  const hosted = host();
+  await mount(hosted, levelRoute);
+  card('Reading');
+  const dock = document.querySelector<HTMLElement>('.check-dock');
+  if (dock === null) throw new Error('No dock.');
+  dock.scrollTop = 120;
+  press(copy.next);
+  const prompt = document.querySelector<HTMLElement>('.check-question');
+  expect(prompt).not.toBeNull();
+  expect(document.activeElement).toBe(prompt);
+  expect(document.querySelector<HTMLElement>('.check-dock')?.scrollTop).toBe(0);
+  press(copy.backOne);
+  expect(document.activeElement).toBe(document.querySelector('.check-question'));
+});
+
+test('pressing Start task 2 moves focus to the top-bar heading once, and clock ticks do not move it again', async () => {
+  vi.useFakeTimers();
+  const hosted = host();
+  await mount(hosted, levelRoute);
+  card('Reading');
+  const first = paperFor(levelForm, 'reading').tasks[0];
+  if (first === undefined) throw new Error('Missing task.');
+  // Right answers keep the skill going (a wrong run ends it early).
+  for (const item of first.items.filter((entry) => !entry.isExample)) {
+    const right = item.options.find((option) => option.id === item.answerKey.correctOptionId);
+    const label = right?.text ?? right?.label ?? '';
+    fireEvent.click(screen.getAllByRole('button').find((button) => (button.getAttribute('aria-label') ?? '').endsWith(label)) as HTMLElement);
+    press(screen.queryByRole('button', { name: copy.finishTask }) === null ? copy.next : copy.finishTask);
+  }
+  confirm(copy.finishTask);
+  press(copy.startTask(2));
+  const heading = screen.getByRole('heading', { level: 1 });
+  expect(document.activeElement).toBe(heading);
+  (screen.getAllByRole('button')[0] as HTMLElement).focus();
+  await tick(hosted, 3000);
+  expect(document.activeElement).not.toBe(heading);
 });
 
 test('the speaking preparation keeps the topic choices open after one is picked', async () => {

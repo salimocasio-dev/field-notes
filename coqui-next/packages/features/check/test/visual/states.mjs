@@ -85,6 +85,20 @@ function examSkim(skill, { answer = true } = {}) {
   return actions;
 }
 
+/** After the worked example(s) of a stage exam task: the dock is scrolled down, then Next and Back must each show the new
+ *  question from its top (the capture fails when the prompt is out of the viewport or the dock is not at the top). */
+function examQuestionNav(skill, number) {
+  const task = taskOf(stageExamFixture, skill, number);
+  const scored = task.items.filter((item) => !item.isExample).length;
+  const examples = task.items.length - scored;
+  const toFirst = Array.from({ length: examples }, () => ['tap', 'Next']);
+  return {
+    toFirst: [...toFirst, ['wait', `Question 1 of ${String(scored)}`]],
+    next: [['scrollDock', 600], ['tap', 'Next', { expect: `Question 2 of ${String(scored)}` }]],
+    back: [['scrollDock', 600], ['tap', 'Back', { expect: `Question 1 of ${String(scored)}` }]],
+  };
+}
+
 const level = (name, ...actions) => ({ scenario: 'level', steps: [{ state: name, do: actions }] });
 const exam = (name, ...actions) => ({ scenario: 'exam', steps: [{ state: name, do: actions }] });
 
@@ -131,6 +145,29 @@ journeys.push(
   exam('exam-listening-task-3', startReading, ...examSkim('reading'), ['wait', 'Reading is finished.'],
     ['tap', 'Next paper: Listening'], ['wait', 'Sound test'], ['tap', 'I can hear it: start'],
     ...examTask('listening', 0), ...examTask('listening', 1), ['wait', 'Task 3 of 4']),
+  (() => {
+    const nav = examQuestionNav('reading', 2);
+    return {
+      scenario: 'exam',
+      steps: [
+        { do: [startReading, ...examTask('reading', 0), ['wait', 'Task 2 of 4'], ...nav.toFirst] },
+        { state: 'exam-reading-task-2-next', do: nav.next },
+        { state: 'exam-reading-task-2-back', do: nav.back },
+      ],
+    };
+  })(),
+  (() => {
+    const nav = examQuestionNav('listening', 3);
+    return {
+      scenario: 'exam',
+      steps: [
+        { do: [startReading, ...examSkim('reading'), ['wait', 'Reading is finished.'], ['tap', 'Next paper: Listening'], ['wait', 'Sound test'],
+          ['tap', 'I can hear it: start'], ...examTask('listening', 0), ...examTask('listening', 1), ['wait', 'Task 3 of 4'], ...nav.toFirst] },
+        { state: 'exam-listening-task-3-next', do: nav.next },
+        { state: 'exam-listening-task-3-back', do: nav.back },
+      ],
+    };
+  })(),
   exam('exam-leave-sheet', startReading, ['wait', 'Example'], ['tap', 'Leave the test'], ['wait', 'Leave the exam?']),
   {
     scenario: 'exam',

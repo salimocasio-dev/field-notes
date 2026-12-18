@@ -1,12 +1,12 @@
 import type { AppNavigator } from '@coqui/contracts';
 import type { CheckSkill, StageExamResult } from '@coqui/progress';
-import { useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { CheckPage, RunnerScaffold, SkillEndView } from './chrome.tsx';
 import { type PictureResolver } from './components.tsx';
 import { ExamEntrance, ExamPaperEnd, ExamResultScreen } from './exam-screens.tsx';
 import { examPassed } from './exam-scoring.ts';
 import { currentPaper, examPaper, freshExam, type ExamSession } from './exam-session.ts';
-import { unlockAudio } from './media.ts';
+import { assessmentTiming, unlockAudio } from './media.ts';
 import { paperFor, scoredItems, string, type LevelCheckTest, type StageExamTest } from './models.ts';
 import { countTaskAnswered, paperQuestionCount } from './objective.ts';
 import { PaperRunner, type PaperEnd } from './paper-runner.tsx';
@@ -106,6 +106,18 @@ export function StageFlow({ test, services, audio, navigator, picture, soundClip
   const [outcome, setOutcome] = useState<StageExamResult>();
   const { store } = services;
   useLayoutEffect(() => { setSession(recoverExam(test, services)); }, [test, store]);
+  // While the entrance is on screen, the minutes left of a running paper are re-derived from the live clock on a
+  // ticker and when the page comes back to the foreground.
+  const [, refresh] = useState(0);
+  const onEntrance = view.screen === 'start';
+  useEffect(() => {
+    if (!onEntrance) return undefined;
+    const bump = () => { refresh((n) => n + 1); };
+    const timer = setInterval(bump, assessmentTiming.tick);
+    const visible = () => { if (globalThis.document.visibilityState === 'visible') bump(); };
+    globalThis.document.addEventListener('visibilitychange', visible);
+    return () => { clearInterval(timer); globalThis.document.removeEventListener('visibilitychange', visible); };
+  }, [onEntrance]);
   const startScreen = () => {
     if (session !== null && currentPaper(session) === undefined) setSession(freshExam(test, services.clock.nowMs()));
     setView({ screen: 'start' });

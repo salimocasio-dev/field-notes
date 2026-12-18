@@ -82,7 +82,7 @@ function Dock({ main, task, ctx, fields, children }: {
   }
   const line = exam
     ? `${examCopy.wordCount(words)}${range === undefined ? '' : ` · ${examCopy.wordRange(range.min, range.max)}`}`
-    : `${String(words)} ${range === undefined ? (words === 1 ? 'word' : 'words') : copy.wordCountRecommended(words, range.min, range.max)}`;
+    : range === undefined ? examCopy.wordCount(words) : `${String(words)} ${copy.wordCountRecommended(words, range.min, range.max)}`;
   return (
     <div className="check-dock">
       {main === undefined || exam ? null : <p className={tx('bodySmall', 'check-label-text')} aria-live="off">{line}</p>}
