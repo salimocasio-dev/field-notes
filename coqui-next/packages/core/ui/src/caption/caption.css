@@ -28,7 +28,7 @@
   justify-content: center;
   max-inline-size: 100%;
   /* 48, or taller when the line (Arabic at 28 px) plus the highlight needs more: the box holds its text. */
-  block-size: max(48px, calc(1lh + 6px));
+  block-size: max(var(--noche-size-touch), calc(1lh + 6px));
   padding-block: 0;
   padding-inline: 3.5px;
   text-align: center;
@@ -47,6 +47,22 @@
   touch-action: manipulation;
 }
 
+/* Bring the labels to the shared edge of the two rows. The buttons themselves
+   stay disjoint, so a tap on either side of that edge belongs to its own row. */
+.noche-caption [data-caption-row="first"] {
+  align-items: flex-end;
+}
+
+.noche-caption [data-caption-row="second"] {
+  align-items: flex-start;
+}
+
+/* Allow for the highlight padding and underline while keeping the extra
+   leading of taller scripts. The smallest labels still get a 28 px pitch. */
+.noche-caption [data-caption-row] .noche-caption__text {
+  line-height: max(22px, 1lh - 8px);
+}
+
 /* The highlight reaches 3.5 px past the letters, into the word's own padding. A word longer than the
    row ends in an ellipsis inside its box. */
 .noche-caption__text {
@@ -57,7 +73,12 @@
   margin-inline: -3.5px;
   padding-block: 2px;
   padding-inline: 3.5px;
-  overflow: hidden;
+  /* Keep the ellipsis, but let stacked Arabic vowel marks paint beyond the line box.
+     Unlike hidden, clip leaves the other axis visible. */
+  overflow-x: clip;
+  overflow-y: visible;
+  /* The word owns the tap, even where a neighbouring label paints over its edge. */
+  pointer-events: none;
   text-overflow: ellipsis;
   white-space: nowrap;
   border-block-end: 2px solid transparent;

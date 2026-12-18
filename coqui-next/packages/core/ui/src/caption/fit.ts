@@ -14,10 +14,11 @@ export function stepsFrom(size: CaptionSize): readonly number[] {
   return captionFitSteps.filter((step) => step <= captionStartSize[size]);
 }
 
+const rowTop = (word: HTMLElement): number => Math.round(word.offsetTop / 4);
+
 /** How many rows the words take, counted by their distinct top edges. */
 export function rowsOf(words: readonly HTMLElement[]): number {
-  const tops = new Set(words.map((word) => Math.round(word.offsetTop / 4)));
-  return tops.size;
+  return new Set(words.map(rowTop)).size;
 }
 
 /**
@@ -27,11 +28,22 @@ export function rowsOf(words: readonly HTMLElement[]): number {
  */
 export function fitCaption(element: HTMLElement, size: CaptionSize): number {
   const words = [...element.querySelectorAll<HTMLElement>("[data-word]")];
+  // A refit can move the break, unwrap the caption or switch it to scrolling.
+  for (const word of words) delete word.dataset["captionRow"];
   element.dataset["overflow"] = "false";
   const steps = stepsFrom(size);
   for (const step of steps) {
     element.dataset["fit"] = String(step);
-    if (rowsOf(words) <= captionMaxRows) return step;
+    const rows = rowsOf(words);
+    if (rows > captionMaxRows) continue;
+    if (rows === 2) {
+      // Read all positions before changing alignment so we only lay out once.
+      const tops = words.map(rowTop);
+      words.forEach((word, index) => {
+        word.dataset["captionRow"] = tops[index] === tops[0] ? "first" : "second";
+      });
+    }
+    return step;
   }
   const smallest = steps.at(-1) ?? 14;
   element.dataset["fit"] = String(smallest);

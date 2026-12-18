@@ -109,6 +109,7 @@ const meets = (one: DOMRect, two: DOMRect): boolean =>
 export interface Scan {
   words: { text: string; width: number; textWidth: number }[];
   gaps: number[];
+  rowPitch: number;
   minV: number;
   intersect: boolean;
   textInside: boolean;
@@ -125,6 +126,7 @@ function scanWords(holder: Element | null): Scan {
   const words = [...(holder?.querySelectorAll<HTMLElement>("button[data-word]") ?? [])];
   const widths: Scan["words"] = [];
   const gaps: number[] = [];
+  const textTops: number[] = [];
   let previous: DOMRect | undefined;
   let intersect = false;
   let textInside = true;
@@ -133,6 +135,7 @@ function scanWords(holder: Element | null): Scan {
     const label = word.querySelector(".noche-caption__text");
     if (!label) throw new Error("missing caption text");
     const letters = textRect(label);
+    textTops.push(letters.top);
     widths.push({ text: word.textContent, width: box.width, textWidth: letters.width });
     if (previous && Math.abs(previous.top - letters.top) < 0.5) {
       // In reading order the next word can be on either side.
@@ -147,6 +150,7 @@ function scanWords(holder: Element | null): Scan {
   return {
     words: widths,
     gaps,
+    rowPitch: Math.max(...textTops) - Math.min(...textTops),
     minV: Math.min(...words.map((word) => {
       word.scrollIntoView({ block: "center", behavior: "instant" });
       return reach(word, "v");
@@ -488,7 +492,22 @@ function mountSheetKeys(fixed: boolean): void {
 
 const target = document.getElementById("result");
 const query = new URLSearchParams(window.location.search);
-if (query.has("sheetkeys")) {
+if (query.has("vowels")) {
+  const mount = document.getElementById("app");
+  if (!mount) throw new Error("no mount");
+  const words = make("كُلَّ تُفَّاحَة السَّلَامُ يَوْمٍ كُلَّ تُفَّاحَة السَّلَامُ يَوْمٍ".split(" "));
+  flushSync(() => {
+    createRoot(mount).render(
+      <NocheRoot dir="rtl">
+        {sizes.map((size) => (
+          <div key={size} style={{ inlineSize: size === "line" ? 310 : 267 }}>
+            <NocheCaption course={ar} words={words} size={size} />
+          </div>
+        ))}
+      </NocheRoot>,
+    );
+  });
+} else if (query.has("sheetkeys")) {
   mountSheetKeys(query.get("sheetkeys") === "fixed");
 } else if (query.has("entrance")) {
   runEntrance().then(
