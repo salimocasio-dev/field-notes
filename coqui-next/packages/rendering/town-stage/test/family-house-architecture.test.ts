@@ -9,6 +9,7 @@ import {
   DisposableRegistry,
   disposePbrTextures,
   ThreeTownStage,
+  worldPointToLayout,
   type StageSceneDescriptor,
   type StageScenePropPlacement,
 } from '../src/index.ts';
@@ -693,6 +694,24 @@ describe('Family House full colonial architecture & PBR pipeline', () => {
       requestId: 'focus-glass',
       target: { kind: 'item', id: 'living_empty_glass' },
     });
+    expect(events).toContain('completed:focus-glass:');
+
+    // Remove living_empty_glass from snapshot -> linked sofa prop must NOT satisfy lookup
+    stage.apply(
+      makeTestSnapshot({
+        sceneId: 'family_house_living',
+        items: [{ id: 'ta_fh_living_sofa', state: 'normal', position: null }],
+      }),
+    );
+    await flushMicrotasks();
+    expect(internals.dynamicItems.get('living_empty_glass')).toBeUndefined();
+    expect(stage.projectTargetToScreen({ kind: 'item', id: 'living_empty_glass' })).toBeNull();
+    stage.send({
+      type: 'focusCamera',
+      requestId: 'focus-glass-removed',
+      target: { kind: 'item', id: 'living_empty_glass' },
+    });
+    expect(events).toContain('rejected:focus-glass-removed:unknownTarget');
 
     stage.apply(
       makeTestSnapshot({
@@ -723,9 +742,24 @@ describe('Family House full colonial architecture & PBR pipeline', () => {
       requestId: 'focus-umbrella',
       target: { kind: 'item', id: 'porch_umbrella' },
     });
-    expect(events.some((e) => e.endsWith(':unknownTarget'))).toBe(false);
-    expect(events).toContain('completed:focus-glass:');
     expect(events).toContain('completed:focus-umbrella:');
+
+    // Remove porch_umbrella from snapshot -> linked chair prop must NOT satisfy lookup
+    stage.apply(
+      makeTestSnapshot({
+        sceneId: 'family_house_front',
+        items: [{ id: 'ta_fh_front_chair', state: 'normal', position: null }],
+      }),
+    );
+    await flushMicrotasks();
+    expect(internals.dynamicItems.get('porch_umbrella')).toBeUndefined();
+    expect(stage.projectTargetToScreen({ kind: 'item', id: 'porch_umbrella' })).toBeNull();
+    stage.send({
+      type: 'focusCamera',
+      requestId: 'focus-umbrella-removed',
+      target: { kind: 'item', id: 'porch_umbrella' },
+    });
+    expect(events).toContain('rejected:focus-umbrella-removed:unknownTarget');
     stage.dispose();
   });
 
@@ -757,31 +791,63 @@ describe('Family House full colonial architecture & PBR pipeline', () => {
       const mount = document.createElement('div');
       const mock = createMockRendererHandle();
       const base = makeRichFamilyHouseDescriptor(`family_house_${interiorKey}`);
-      const desc: StageSceneDescriptor =
-        interiorKey === 'living'
-          ? {
-              ...base,
-              doorways: [
-                {
-                  id: 'door_to_front',
-                  targetKind: 'room',
-                  targetRoomId: 'family_house_front',
-                  direction: 'south',
-                  labelKey: 'sign_family_front',
-                  position: { x: 0, y: 0, z: 3.45 },
-                  rotationY: 0,
-                  walkTo: { x: 0, y: 0, z: 2.65 },
-                  arrival: { x: 0, y: 0, z: 2.15 },
-                  hitBox: { minX: -0.7, minY: 0, minZ: 3.1, maxX: 0.7, maxY: 0.4, maxZ: 3.7 },
-                },
-              ],
-            }
-          : base;
+      const southZ = base.shell.halfD - 0.15;
+      const southDoorId = interiorKey === 'living' ? 'door_to_front' : 'door_to_living';
+      const desc: StageSceneDescriptor = {
+        ...base,
+        spawn: { x: 0, y: 0, z: base.shell.halfD - 1.15 },
+        doorways: [
+          {
+            id: southDoorId,
+            targetKind: 'room',
+            targetRoomId: interiorKey === 'living' ? 'family_house_front' : 'family_house_living',
+            direction: 'south',
+            labelKey: interiorKey === 'living' ? 'sign_family_front' : 'sign_family_living',
+            position: { x: 0, y: 0, z: southZ },
+            rotationY: 0,
+            walkTo: { x: 0, y: 0, z: southZ - 0.77 },
+            arrival: { x: 0, y: 0, z: southZ - 1.07 },
+            hitBox: {
+              minX: -0.725,
+              minY: 0,
+              minZ: southZ - 0.655,
+              maxX: 0.725,
+              maxY: 0.35,
+              maxZ: southZ + 0.295,
+            },
+            isFrontThreshold: true,
+          },
+        ],
+      };
 
+      const spawnPt = worldPointToLayout(desc.floorSpace, desc.spawn);
       const stage = new ThreeTownStage(
         mount,
         {
-          initial: makeTestSnapshot({ sceneId: desc.id }),
+          initial: makeTestSnapshot({
+            sceneId: desc.id,
+            reducedMotion: true,
+            camera: { mode: 'follow', actorId: 'player' },
+            actors: [
+              {
+                id: 'player',
+                kind: 'player',
+                position: spawnPt,
+                heading: 0,
+                animation: 'idle',
+                appearance: {
+                  sex: 'female',
+                  bodyId: 'body_kid_overalls_walking',
+                  skinToneId: 'skin_warm',
+                  hairId: 'hair_curly_afro',
+                  hairColorId: 'hair_dark_brown',
+                  primaryColorId: 'shirt_teal',
+                  accentColorId: 'accent_gold',
+                  gearIds: [],
+                },
+              },
+            ],
+          }),
           viewport: DEFAULT_VIEWPORT,
           quality: { maxPixelRatio: 1.5, shadows: false, floatEnvironmentMaps: false },
           assets: () => '/missing.glb',
@@ -796,10 +862,10 @@ describe('Family House full colonial architecture & PBR pipeline', () => {
       await stage.initialize();
       await flushMicrotasks();
 
-      const southDoorId = interiorKey === 'living' ? 'door_to_front' : 'door_to_living';
       expect(stage.getOcclusionState().hiddenWalls).toContain('south');
       const internals = stage as unknown as {
         readonly builtScene: ReturnType<typeof buildSceneFromDescriptor> | null;
+        readonly camera?: THREE.PerspectiveCamera | null;
       };
       const southDoor = internals.builtScene?.doorwaysById.get(southDoorId);
       expect(southDoor?.visualGroup.visible).toBe(false);
@@ -813,6 +879,25 @@ describe('Family House full colonial architecture & PBR pipeline', () => {
         if (obj instanceof THREE.Mesh && obj.visible) matMeshes += 1;
       });
       expect(matMeshes).toBeGreaterThan(0);
+
+      // Center-tap on the south floor doormat with follow camera at spawn hits doorway (not floor)
+      if (!doormatGroup || !internals.camera) {
+        throw new Error(`Expected doormatGroup and camera in ${interiorKey}`);
+      }
+      doormatGroup.updateMatrixWorld(true);
+      internals.camera.updateMatrixWorld(true);
+      const matBox = new THREE.Box3().setFromObject(doormatGroup);
+      const matCenter = new THREE.Vector3();
+      matBox.getCenter(matCenter);
+      const projected = new THREE.Vector3(matCenter.x, matBox.max.y, matCenter.z).project(
+        internals.camera,
+      );
+      const screenX = (projected.x * 0.5 + 0.5) * DEFAULT_VIEWPORT.width;
+      const screenY = (-projected.y * 0.5 + 0.5) * DEFAULT_VIEWPORT.height;
+      expect(stage.pickTargetAtScreenPos(screenX, screenY)).toEqual({
+        kind: 'doorway',
+        id: southDoorId,
+      });
       stage.dispose();
     }
   });

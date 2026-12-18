@@ -74,22 +74,27 @@ export function resolveStagePropEntry(
   builtScene: BuiltScene,
   descriptor: StageSceneDescriptor,
   itemId: string,
+  options: { readonly allowInactiveAlias?: boolean } = {},
 ): { readonly prop: BuiltPropEntry; readonly isAliasOrLink: boolean } | null {
   const direct = builtScene.propsById.get(itemId);
   if (direct) {
     return { prop: direct, isAliasOrLink: false };
   }
+  if (SURFACE_PLACED_DYNAMIC_ITEMS.has(itemId)) {
+    return null;
+  }
+  const allowInactive = options.allowInactiveAlias === true;
   const linkedId = descriptor.interactionAnchors?.[itemId]?.linkedPlacementId;
   if (linkedId) {
     const linked = builtScene.propsById.get(linkedId);
-    if (linked) {
+    if (linked && (allowInactive || linked.resolvedTargetId === itemId)) {
       return { prop: linked, isAliasOrLink: true };
     }
   }
   const aliasId = FAMILY_HOUSE_ITEM_PROP_ALIASES[itemId];
   if (aliasId) {
     const aliased = builtScene.propsById.get(aliasId);
-    if (aliased) {
+    if (aliased && (allowInactive || aliased.resolvedTargetId === itemId)) {
       return { prop: aliased, isAliasOrLink: true };
     }
   }
@@ -184,11 +189,13 @@ export function reconcileItemsState(
   let guidedFloorY = 0.03;
 
   for (const itemView of snapshot.items) {
-    const resolved = resolveStagePropEntry(builtScene, descriptor, itemView.id);
+    const resolved = resolveStagePropEntry(builtScene, descriptor, itemView.id, {
+      allowInactiveAlias: true,
+    });
     const shouldSpawnIndependentDynamic =
       resolved !== null &&
       resolved.isAliasOrLink &&
-      (seenProps.has(resolved.prop) || SURFACE_PLACED_DYNAMIC_ITEMS.has(itemView.id));
+      seenProps.has(resolved.prop);
 
     if (resolved && !shouldSpawnIndependentDynamic) {
       const { prop, isAliasOrLink } = resolved;

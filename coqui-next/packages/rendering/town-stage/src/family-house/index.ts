@@ -26,13 +26,13 @@ import {
 import { buildFamilyHouseBathroom } from './bathroom.ts';
 import { buildFamilyHouseBedroom } from './bedroom.ts';
 import { buildFamilyHouseFront, type BespokeRoomBuildResult, FRONT_WINDOW_X } from './front.ts';
-
-export { FRONT_WINDOW_X };
 import { buildFamilyHouseKitchen } from './kitchen.ts';
 import { buildFamilyHouseLiving } from './living.ts';
 import { createFamilyHouseMaterials, srgbTone } from './materials.ts';
 import { buildFamilyHousePatio } from './patio.ts';
 import { buildColonialPortalVisual, markHitDisabled, setShadowFlags } from './shared.ts';
+
+export { FRONT_WINDOW_X };
 
 export const ALL_FAMILY_HOUSE_ROOM_KEYS = [
   'front',

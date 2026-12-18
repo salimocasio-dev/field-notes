@@ -700,7 +700,8 @@ export function buildColonialPortalVisual(
     addBox(visualGroup, reg, 1.14, 0.28, 0.07, signMat, 0, 2.54, 0.08, true, true, shadowsEnabled);
 
     const matTex = createThresholdMatMaterial(reg, doormatLabelEs);
-    addBox(floorDoormatGroup, reg, 1.04, 0.018, 0.52, matTex, 0, 0.01, 0.34, false, true, shadowsEnabled);
+    const matLocalZ = doorway.direction === 'south' ? -0.26 : 0.34;
+    addBox(floorDoormatGroup, reg, 1.04, 0.018, 0.52, matTex, 0, 0.01, matLocalZ, false, true, shadowsEnabled);
   }
 
   return { visualGroup, panelPivot, highlightMaterial: highlightMat, floorDoormatGroup };
