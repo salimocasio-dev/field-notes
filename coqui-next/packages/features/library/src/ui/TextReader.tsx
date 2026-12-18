@@ -223,7 +223,7 @@ export function TextReader({
       setFontState("loading");
       void waitForReaderFonts(settings.font, langObj.script).then((result) => {
         if (!active) return;
-        setFontState(result);
+        setFontState((prev) => (prev === "loaded" ? "loaded" : result));
         setFontsTick((tick) => tick + 1);
       });
     }
@@ -410,10 +410,13 @@ export function TextReader({
       const clampedPage = Math.max(0, Math.min(nextPage, Math.max(0, pages.length - 1)));
       const existing = store.place(doc.id);
       const trackWords = tracksReading(progressStore);
-      if (trackWords && canCreditWordsRef.current) {
-        for (const sliceText of shownSliceTexts(doc, pages, clampedPage, layoutValidRef.current)) {
-          for (const word of readingWords(sliceText, langObj)) {
-            metWordsRef.current.add(word);
+      if (canCreditWordsRef.current && !showFinRef.current && finishedOverride !== true) {
+        creditedAfterLoadRef.current = true;
+        if (trackWords) {
+          for (const sliceText of shownSliceTexts(doc, pages, clampedPage, layoutValidRef.current)) {
+            for (const word of readingWords(sliceText, langObj)) {
+              metWordsRef.current.add(word);
+            }
           }
         }
       }
@@ -478,7 +481,7 @@ export function TextReader({
   useEffect(() => {
     if (!layoutValid) return;
     const first = prevPagesRef.current === null;
-    const needsLoadCredit = canCreditWords && !creditedAfterLoadRef.current;
+    const needsLoadCredit = canCreditWords && !creditedAfterLoadRef.current && !showFinRef.current;
     if (!first && prevPagesRef.current === pages && !needsLoadCredit) return;
     prevPagesRef.current = pages;
     const change = first
@@ -494,7 +497,7 @@ export function TextReader({
     applyPosition(change.position);
     // The first ready layout saves the place for the page actually shown (the open). After that, a
     // pure reflow that left the anchor where it was saves nothing unless fonts just finished loading.
-    if (first || change.anchorChanged || needsLoadCredit) {
+    if (!showFinRef.current && (first || change.anchorChanged || needsLoadCredit)) {
       if (canCreditWords) creditedAfterLoadRef.current = true;
       persistPlace(change.position.pageIndex);
     }

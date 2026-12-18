@@ -1972,6 +1972,322 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
       }
     });
 
+    it("never downgrades loaded fontState to failed if a slow fonts.load() rejects after loadingdone", async () => {
+      startLab();
+      const savedFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+      try {
+        lab.width = 393;
+        lab.height = 300;
+        let rejectLoad!: (err: Error) => void;
+        const loadPromise = new Promise<FontFace[]>((_resolve, reject) => {
+          rejectLoad = reject;
+        });
+        const listeners = new Set<() => void>();
+        let fontStatus: FontFaceSetLoadStatus = "loading";
+        let fontLoaded = false;
+        Object.defineProperty(document, "fonts", {
+          configurable: true,
+          value: {
+            get status() {
+              return fontStatus;
+            },
+            ready: Promise.resolve(),
+            check: () => fontLoaded,
+            load: () => loadPromise,
+            addEventListener: (_type: string, cb: () => void) => {
+              listeners.add(cb);
+            },
+            removeEventListener: (_type: string, cb: () => void) => {
+              listeners.delete(cb);
+            },
+          },
+        });
+
+        const h = makeHarness({ cefr: "A2" });
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const body = `${"camino ".repeat(50)}${"estrella ".repeat(20)}luna`.trim();
+        const saved = await store.add({ now: 1, title: "Carrera Fuentes", body, generated: false });
+        const doc = ReaderDocument.fromPersonal(saved);
+        openLab(h, store, doc);
+
+        // loadingdone verifies fonts before the slow load() promise settles.
+        await act(async () => {
+          fontStatus = "loaded";
+          fontLoaded = true;
+          for (const cb of listeners) cb();
+          await Promise.resolve();
+        });
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThanOrEqual(2);
+          expect(store.place(doc.id).words.has("camino")).toBe(true);
+        });
+
+        // Slow load() rejects afterward -> fontState stays "loaded", so turning pages still credits words.
+        await act(async () => {
+          rejectLoad(new Error("late rejection"));
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        const total = counter().total;
+        for (let i = 1; i < total; i += 1) {
+          fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        }
+        expect(store.place(doc.id).words.has("luna")).toBe(true);
+      } finally {
+        if (savedFonts) Object.defineProperty(document, "fonts", savedFonts);
+        else Reflect.deleteProperty(document, "fonts");
+        stopLab();
+      }
+    });
+
+    it("defers word credit and preserves atEnd when fonts recover via loadingdone on Fin, then credits only the visible page on Previous or Read again", async () => {
+      for (const exitAction of ["previous", "readAgain"] as const) {
+        startLab();
+        const savedFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+        try {
+          lab.width = 393;
+          lab.height = 300;
+          const listeners = new Set<() => void>();
+          let fontLoaded = false;
+          Object.defineProperty(document, "fonts", {
+            configurable: true,
+            value: {
+              status: "loaded" as FontFaceSetLoadStatus,
+              ready: Promise.resolve(),
+              check: () => fontLoaded,
+              load: () => Promise.reject(new Error("network font failure")),
+              addEventListener: (_type: string, cb: () => void) => {
+                listeners.add(cb);
+              },
+              removeEventListener: (_type: string, cb: () => void) => {
+                listeners.delete(cb);
+              },
+            },
+          });
+
+          const h = makeHarness({ cefr: "A2" });
+          const store = new ReadingStore(h.kv, h.bookFiles);
+          const body = `${"camino ".repeat(50)}${"bosque ".repeat(25)}estrella luna`.trim();
+          const saved = await store.add({ now: 1, title: `Fin LoadingDone ${exitAction}`, body, generated: false });
+          const doc = ReaderDocument.fromPersonal(saved);
+          let view = openLab(h, store, doc);
+
+          await act(async () => {
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+          await waitFor(() => {
+            expect(counter().total).toBeGreaterThanOrEqual(3);
+          });
+          expect(store.place(doc.id).words.size).toBe(0);
+
+          // Advance through all pages to reach Fin while fonts are failed.
+          const total = counter().total;
+          for (let i = 0; i < total; i += 1) {
+            fireEvent.click(screen.getByRole("button", { name: /^(Next page|Finish book)$/ }));
+          }
+          expect(screen.getByTestId("reader-fin-screen")).toBeInTheDocument();
+          expect(store.place(doc.id).atEnd).toBe(true);
+          expect(store.place(doc.id).words.size).toBe(0);
+
+          // Fonts recover via loadingdone while Fin is showing: Fin stays, zero words credited, atEnd stays true.
+          await act(async () => {
+            fontLoaded = true;
+            for (const cb of listeners) cb();
+            await Promise.resolve();
+          });
+          expect(screen.getByTestId("reader-fin-screen")).toBeInTheDocument();
+          expect(store.place(doc.id).words.size).toBe(0);
+          expect(store.place(doc.id).atEnd).toBe(true);
+
+          // Unmount & reopen while still atEnd -> must reopen at page 1 / N, not at the end.
+          view.unmount();
+          view = openLab(h, store, doc);
+          await waitFor(() => {
+            expect(counter().total).toBeGreaterThanOrEqual(3);
+          });
+          expect(counter().n).toBe(1);
+          view.unmount();
+
+          // Re-run reaching Fin and leaving via Previous or Read again after loadingdone recovery.
+          const h2 = makeHarness({ cefr: "A2" });
+          const store2 = new ReadingStore(h2.kv, h2.bookFiles);
+          const saved2 = await store2.add({ now: 2, title: `Fin Leave ${exitAction}`, body, generated: false });
+          const doc2 = ReaderDocument.fromPersonal(saved2);
+          fontLoaded = false;
+          const view2 = openLab(h2, store2, doc2);
+          await act(async () => {
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+          await waitFor(() => {
+            expect(counter().total).toBeGreaterThanOrEqual(3);
+          });
+          const total2 = counter().total;
+          for (let i = 0; i < total2; i += 1) {
+            fireEvent.click(screen.getByRole("button", { name: /^(Next page|Finish book)$/ }));
+          }
+          expect(store2.place(doc2.id).atEnd).toBe(true);
+          expect(store2.place(doc2.id).words.size).toBe(0);
+
+          await act(async () => {
+            fontLoaded = true;
+            for (const cb of listeners) cb();
+            await Promise.resolve();
+          });
+          expect(store2.place(doc2.id).atEnd).toBe(true);
+          expect(store2.place(doc2.id).words.size).toBe(0);
+
+          if (exitAction === "previous") {
+            fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+            expect(screen.queryByTestId("reader-fin-screen")).toBeNull();
+            expect(store2.place(doc2.id).atEnd).toBe(false);
+            expect(counter().n).toBe(counter().total);
+            expect(store2.place(doc2.id).words.has("luna")).toBe(true);
+            expect(store2.place(doc2.id).words.has("estrella")).toBe(true);
+            expect(store2.place(doc2.id).words.has("camino")).toBe(false);
+          } else {
+            fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+            expect(screen.queryByTestId("reader-fin-screen")).toBeNull();
+            expect(store2.place(doc2.id).atEnd).toBe(false);
+            expect(counter().n).toBe(1);
+            expect(store2.place(doc2.id).words.has("camino")).toBe(true);
+            expect(store2.place(doc2.id).words.has("estrella")).toBe(false);
+            expect(store2.place(doc2.id).words.has("luna")).toBe(false);
+          }
+          view2.unmount();
+        } finally {
+          if (savedFonts) Object.defineProperty(document, "fonts", savedFonts);
+          else Reflect.deleteProperty(document, "fonts");
+          stopLab();
+        }
+      }
+    });
+
+    it("defers word credit and preserves atEnd when fonts recover via 300x200 stage resize on Fin, then credits only the visible page on Previous or Read again", async () => {
+      for (const exitAction of ["previous", "readAgain"] as const) {
+        startLab();
+        const savedFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+        try {
+          lab.width = 393;
+          lab.height = 300;
+          let fontLoaded = false;
+          Object.defineProperty(document, "fonts", {
+            configurable: true,
+            value: {
+              status: "loaded" as FontFaceSetLoadStatus,
+              ready: Promise.resolve(),
+              check: () => fontLoaded,
+              load: () => Promise.reject(new Error("network font failure")),
+              addEventListener: vi.fn(),
+              removeEventListener: vi.fn(),
+            },
+          });
+
+          const h = makeHarness({ cefr: "A2" });
+          const store = new ReadingStore(h.kv, h.bookFiles);
+          const body = `${"camino ".repeat(50)}${"bosque ".repeat(25)}estrella luna`.trim();
+          const saved = await store.add({ now: 1, title: `Fin Resize ${exitAction}`, body, generated: false });
+          const doc = ReaderDocument.fromPersonal(saved);
+          let view = openLab(h, store, doc);
+
+          await act(async () => {
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+          await waitFor(() => {
+            expect(counter().total).toBeGreaterThanOrEqual(3);
+          });
+          const total = counter().total;
+          for (let i = 0; i < total; i += 1) {
+            fireEvent.click(screen.getByRole("button", { name: /^(Next page|Finish book)$/ }));
+          }
+          expect(screen.getByTestId("reader-fin-screen")).toBeInTheDocument();
+          expect(store.place(doc.id).atEnd).toBe(true);
+          expect(store.place(doc.id).words.size).toBe(0);
+
+          // Flip check() -> true and resize stage to 300x200 so resize recovery runs while Fin is showing.
+          fontLoaded = true;
+          setStage(300, 200);
+          await act(async () => {
+            await Promise.resolve();
+            await Promise.resolve();
+          });
+          expect(screen.getByTestId("reader-fin-screen")).toBeInTheDocument();
+          expect(store.place(doc.id).words.size).toBe(0);
+          expect(store.place(doc.id).atEnd).toBe(true);
+
+          if (exitAction === "previous") {
+            // Also verify reopening before leaving Fin opens at page 1 / N.
+            view.unmount();
+            view = openLab(h, store, doc);
+            await waitFor(() => {
+              expect(counter().total).toBeGreaterThanOrEqual(3);
+            });
+            expect(counter().n).toBe(1);
+            expect(store.place(doc.id).atEnd).toBe(false);
+            view.unmount();
+
+            // Fresh run to test Previous after 300x200 resize recovery on Fin.
+            const h2 = makeHarness({ cefr: "A2" });
+            const store2 = new ReadingStore(h2.kv, h2.bookFiles);
+            const saved2 = await store2.add({ now: 2, title: "Fin Resize Prev", body, generated: false });
+            const doc2 = ReaderDocument.fromPersonal(saved2);
+            fontLoaded = false;
+            lab.width = 393;
+            lab.height = 300;
+            const view2 = openLab(h2, store2, doc2);
+            await act(async () => {
+              await Promise.resolve();
+              await Promise.resolve();
+            });
+            await waitFor(() => {
+              expect(counter().total).toBeGreaterThanOrEqual(3);
+            });
+            const total2 = counter().total;
+            for (let i = 0; i < total2; i += 1) {
+              fireEvent.click(screen.getByRole("button", { name: /^(Next page|Finish book)$/ }));
+            }
+            fontLoaded = true;
+            setStage(300, 200);
+            await act(async () => {
+              await Promise.resolve();
+              await Promise.resolve();
+            });
+            expect(store2.place(doc2.id).words.size).toBe(0);
+            expect(store2.place(doc2.id).atEnd).toBe(true);
+
+            fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+            expect(screen.queryByTestId("reader-fin-screen")).toBeNull();
+            expect(store2.place(doc2.id).atEnd).toBe(false);
+            expect(counter().n).toBeGreaterThanOrEqual(total2);
+            const visibleWords = new Set(
+              Array.from(
+                document.querySelectorAll<HTMLElement>(".library-reader-pageview .library-word, .library-reader-pageview .library-dropcap"),
+              ).map((el) => (el.getAttribute("aria-label") ?? el.textContent).trim().toLowerCase()),
+            );
+            expect(visibleWords.size).toBeGreaterThan(0);
+            expect(store2.place(doc2.id).words).toEqual(visibleWords);
+            expect(store2.place(doc2.id).words.has("camino")).toBe(false);
+            view2.unmount();
+          } else {
+            fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+            expect(screen.queryByTestId("reader-fin-screen")).toBeNull();
+            expect(store.place(doc.id).atEnd).toBe(false);
+            expect(counter().n).toBe(1);
+            expect(store.place(doc.id).words.has("camino")).toBe(true);
+            expect(store.place(doc.id).words.has("estrella")).toBe(false);
+            expect(store.place(doc.id).words.has("luna")).toBe(false);
+            view.unmount();
+          }
+        } finally {
+          if (savedFonts) Object.defineProperty(document, "fonts", savedFonts);
+          else Reflect.deleteProperty(document, "fonts");
+          stopLab();
+        }
+      }
+    });
+
     it("keeps footer spacer height on Fin, hides playback buttons, and saves the last page on Previous from Fin", async () => {
       startLab();
       try {
