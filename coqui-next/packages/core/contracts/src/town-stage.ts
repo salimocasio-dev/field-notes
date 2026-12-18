@@ -42,7 +42,11 @@ export interface TownStageActorView {
   readonly heading: number;
   /** The animation playing now. */
   readonly animation: TownStageAnimation;
-  /** The player's look: set for the player, null for npcs. */
+  /**
+   * The actor's look. Required for the player. Optional for npcs: the stage uses it
+   * when the scene has no authored anchor for that npc; null means the scene's authored
+   * anchor or the fallback figure.
+   */
   readonly appearance: CharacterAppearance | null;
 }
 
@@ -268,7 +272,7 @@ function uniqueIds(
  * - an empty `sceneId`;
  * - two actors, two items or two doorways with one id;
  * - more than one player actor;
- * - a player actor without an appearance, or an npc actor with one;
+ * - a player actor without an appearance;
  * - an actor position or heading, or an item position, that is not finite;
  * - a camera that follows a missing actor, or focuses a missing actor, item or doorway
  *   or a point that is not finite.
@@ -289,9 +293,6 @@ export function validateTownStageSnapshot(snapshot: TownStageSnapshot): readonly
   for (const actor of snapshot.actors) {
     if (actor.kind === 'player' && actor.appearance === null) {
       problems.push(`player actor "${actor.id}" has no appearance`);
-    }
-    if (actor.kind === 'npc' && actor.appearance !== null) {
-      problems.push(`npc actor "${actor.id}" has an appearance`);
     }
     if (!finitePoint(actor.position)) problems.push(`actor "${actor.id}" position is not finite`);
     if (!Number.isFinite(actor.heading)) {
