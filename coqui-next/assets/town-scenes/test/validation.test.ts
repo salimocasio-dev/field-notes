@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ACTIVE_TOWN_SCENE_IDS,
   convertTownRoom,
+  EXTENDED_MODEL_CATALOG,
   FAMILY_HOUSE_ROOM_IDS,
   getTownScene,
   HELD_PROP_MAX_TRIANGLES,
@@ -30,6 +31,11 @@ interface ProvenanceModel {
 
 interface ProvenanceManifest {
   readonly models: readonly ProvenanceModel[];
+  readonly extendedModels: readonly ProvenanceModel[];
+}
+
+interface AssetPipelineProfile {
+  readonly models: Readonly<Record<string, { readonly input: 'spike' | 'original' }>>;
 }
 
 interface StarterAssetsManifest {
@@ -50,25 +56,39 @@ interface StarterAssetsManifest {
 }
 
 describe('Model catalog provenance & scene spatial/asset-budget validation', () => {
-  it('matches all 75 starter models and mobile limits against model-provenance.json & starter-assets.json', async () => {
+  it('matches the exact 73 spike starter and 29 extended IDs and preserves mobile limits', async () => {
     const provenance = await readRepoJson<ProvenanceManifest>(
       'coqui-next/assets/manifests/model-provenance.json',
     );
     const starterAssets = await readRepoJson<StarterAssetsManifest>(
       'coqui-next/assets/manifests/starter-assets.json',
     );
+    const profile = await readRepoJson<AssetPipelineProfile>(
+      'coqui-next/tools/asset-pipeline/profile.json',
+    );
+    const spikeIds = Object.entries(profile.models)
+      .filter(([, model]) => model.input === 'spike')
+      .map(([id]) => id);
 
-    expect(Object.keys(STARTER_MODEL_CATALOG)).toHaveLength(starterAssets.modelCount);
     expect(provenance.models).toHaveLength(75);
-    expect(Object.keys(MODEL_CATALOG)).toHaveLength(104);
+    expect(starterAssets.modelCount).toBe(provenance.models.length);
+    expect(spikeIds).toHaveLength(73);
+    expect(Object.keys(STARTER_MODEL_CATALOG).sort()).toEqual(spikeIds.sort());
+    expect(provenance.extendedModels).toHaveLength(29);
+    expect(Object.keys(EXTENDED_MODEL_CATALOG).sort()).toEqual(
+      provenance.extendedModels.map(({ id }) => id).sort(),
+    );
+    expect(Object.keys(MODEL_CATALOG)).toHaveLength(102);
 
-    for (const model of provenance.models) {
-      const entry = STARTER_MODEL_CATALOG[model.id];
-      expect(entry).toBeDefined();
-      if (entry === undefined) continue;
+    const provenanceById = new Map(provenance.models.map((model) => [model.id, model]));
+    for (const [id, entry] of Object.entries(STARTER_MODEL_CATALOG)) {
+      const model = provenanceById.get(id);
+      if (model === undefined) throw new Error(`Missing starter provenance for ${id}`);
       expect(entry.triangles).toBe(model.triangles);
       const maxEdge = Math.max(...model.textures.flat());
       expect(entry.maxTextureEdge).toBe(maxEdge);
+    }
+    for (const entry of Object.values(MODEL_CATALOG)) {
       expect(entry.maxTextureEdge).toBeLessThanOrEqual(starterAssets.mobile.maxTextureEdge);
     }
 

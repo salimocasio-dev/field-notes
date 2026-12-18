@@ -13,6 +13,8 @@ import {
   filterActiveTownLayout,
   filterActiveTownRooms,
   getTownScene,
+  MODEL_CATALOG,
+  resolveItemModelId,
   resolveSceneIdForSave,
   SCENE_MODEL_INVENTORY,
   TOWN_SCENES,
@@ -116,6 +118,58 @@ describe('Town scenes conversion & retired fort filtering', () => {
         expect(overlayIds.has(ov.id)).toBe(true);
       }
     }
+  });
+
+  it('uses shipped substitutes in every affected registered and dynamically converted placement', async () => {
+    const converted = buildActiveTownScenes(await loadAllSpanishRooms());
+    const replacements = [
+      ['bank_lobby', 'ta_bank_form', 'prop_folders', { targetMaxDim: 0.28 }],
+      ['clinic_reception', 'ta_clinic_appointment', 'prop_folders', { targetMaxDim: 0.28 }],
+      ['clinic_reception', 'ta_clinic_prescription', 'prop_folders', { targetMaxDim: 0.28 }],
+      ['garage_bay', 'ta_garage_driver_license', 'prop_folders', { targetMaxDim: 0.28 }],
+      ['pharmacy_counter', 'ta_pharmacy_prescription', 'prop_folders', { targetMaxDim: 0.28 }],
+      ['workplace_office', 'ta_office_contract', 'prop_folders', { targetMaxDim: 0.28 }],
+      ['family_house_living', 'ta_fh_living_paper', 'prop_folders', { targetMaxDim: 0.26 }],
+      ['family_house_bedroom', 'ta_fh_bedroom_electricity', 'prop_desk_lamp', { targetHeight: 0.24 }],
+    ] as const;
+
+    for (const scenes of [TOWN_SCENES, converted]) {
+      for (const [roomId, touchAreaId, modelId, scale] of replacements) {
+        const prop = scenes[roomId]?.props.find((placement) => placement.touchAreaId === touchAreaId);
+        expect(prop, `${roomId}:${touchAreaId}`).toMatchObject({
+          modelId,
+          displayKind: 'glb',
+          interactive: true,
+          ...scale,
+        });
+      }
+
+      for (const scene of Object.values(scenes)) {
+        for (const prop of scene.props) {
+          if (prop.modelId !== null) {
+            expect(Object.hasOwn(MODEL_CATALOG, prop.modelId), `${scene.id}:${prop.id}`).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
+  it('resolves unavailable explicit props through item aliases and keeps valid explicit IDs first', () => {
+    for (const id of ['prop_clipboard', 'prop_lightbulb']) {
+      expect(Object.hasOwn(MODEL_CATALOG, id)).toBe(false);
+      expect(resolveItemModelId(null, id)).toBeNull();
+    }
+
+    const paperwork = [
+      'item_appointment', 'item_prescription', 'item_driver_license',
+      'item_form', 'item_contract', 'item_paper',
+    ];
+    for (const itemId of paperwork) {
+      expect(resolveItemModelId(itemId, 'prop_clipboard'), itemId).toBe('prop_folders');
+      expect(resolveItemModelId(itemId, 'prop_bills_mail'), itemId).toBe('prop_bills_mail');
+    }
+    expect(resolveItemModelId('item_electricity', 'prop_lightbulb')).toBe('prop_desk_lamp');
+    expect(resolveItemModelId('item_electricity', 'prop_phone')).toBe('prop_phone');
   });
 
   it('preserves canonical doorways on family_house_front, family_house_living, and colmado_interior', () => {

@@ -11,7 +11,7 @@ export const MOBILE_SCENE_GUARDRAILS: MobileSceneGuardrails = Object.freeze({
   maxDrawCalls: 60,
 });
 
-/** All 75 starter pack models with exact triangle & texture limits from model-provenance.json. */
+/** The 73 spike starter GLBs with exact triangle and texture limits from model-provenance.json. */
 export const STARTER_MODEL_CATALOG: Readonly<Record<string, ModelAssetEntry>> = {
   ani_cat: { id: 'ani_cat', pack: 'starter', category: 'animals', triangles: 1157, maxTextureEdge: 512, drawCalls: 1 },
   ani_coqui: { id: 'ani_coqui', pack: 'starter', category: 'animals', triangles: 1159, maxTextureEdge: 512, drawCalls: 1 },
@@ -49,7 +49,6 @@ export const STARTER_MODEL_CATALOG: Readonly<Record<string, ModelAssetEntry>> = 
   prop_bucket: { id: 'prop_bucket', pack: 'starter', category: 'props', triangles: 696, maxTextureEdge: 512, drawCalls: 1 },
   prop_butter: { id: 'prop_butter', pack: 'starter', category: 'props', triangles: 773, maxTextureEdge: 512, drawCalls: 1 },
   prop_cheese: { id: 'prop_cheese', pack: 'starter', category: 'props', triangles: 672, maxTextureEdge: 512, drawCalls: 1 },
-  prop_clipboard: { id: 'prop_clipboard', pack: 'starter', category: 'props', triangles: 676, maxTextureEdge: 512, drawCalls: 1 },
   prop_clothes_rack: { id: 'prop_clothes_rack', pack: 'starter', category: 'props', triangles: 1658, maxTextureEdge: 512, drawCalls: 1 },
   prop_coffee_bag: { id: 'prop_coffee_bag', pack: 'starter', category: 'props', triangles: 882, maxTextureEdge: 512, drawCalls: 1 },
   prop_cooking_pot: { id: 'prop_cooking_pot', pack: 'starter', category: 'props', triangles: 671, maxTextureEdge: 512, drawCalls: 1 },
@@ -65,7 +64,6 @@ export const STARTER_MODEL_CATALOG: Readonly<Record<string, ModelAssetEntry>> = 
   prop_houseplant: { id: 'prop_houseplant', pack: 'starter', category: 'props', triangles: 1388, maxTextureEdge: 512, drawCalls: 1 },
   prop_keys: { id: 'prop_keys', pack: 'starter', category: 'props', triangles: 684, maxTextureEdge: 512, drawCalls: 1 },
   prop_laptop: { id: 'prop_laptop', pack: 'starter', category: 'props', triangles: 735, maxTextureEdge: 512, drawCalls: 1 },
-  prop_lightbulb: { id: 'prop_lightbulb', pack: 'starter', category: 'props', triangles: 600, maxTextureEdge: 512, drawCalls: 1 },
   prop_mailbox: { id: 'prop_mailbox', pack: 'starter', category: 'props', triangles: 760, maxTextureEdge: 512, drawCalls: 1 },
   prop_milk_carton: { id: 'prop_milk_carton', pack: 'starter', category: 'props', triangles: 673, maxTextureEdge: 512, drawCalls: 1 },
   prop_mirror_stand: { id: 'prop_mirror_stand', pack: 'starter', category: 'props', triangles: 1138, maxTextureEdge: 512, drawCalls: 1 },
@@ -168,7 +166,12 @@ const ITEM_MODEL_ALIASES: Readonly<Record<string, string | null>> = {
   item_cell_phone: 'prop_phone',
   item_computer: 'prop_laptop',
   item_book: 'prop_folders',
-  item_paper: 'prop_clipboard',
+  item_paper: 'prop_folders',
+  item_appointment: 'prop_folders',
+  item_prescription: 'prop_folders',
+  item_driver_license: 'prop_folders',
+  item_form: 'prop_folders',
+  item_contract: 'prop_folders',
   item_flower: 'prop_houseplant',
   item_music: 'prop_radio',
   item_song: 'prop_radio',
@@ -202,7 +205,7 @@ const ITEM_MODEL_ALIASES: Readonly<Record<string, string | null>> = {
   item_park_bench: 'ext_park_bench',
   item_menu: 'prop_menu_board',
   item_utility_bill: 'prop_bills_mail',
-  item_electricity: 'prop_lightbulb',
+  item_electricity: 'prop_desk_lamp',
   item_soap: 'prop_toothbrush_soap',
   item_tooth: 'prop_toothbrush_soap',
   item_fish_animal: null,

@@ -347,7 +347,7 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
         ],
       },
       spawn: vec3(0, 0, 2.68),
-      walkBounds: { minX: -2.95, maxX: 2.95, minZ: -1.52, maxZ: 3.15 },
+      walkBounds: { minX: -3.25, maxX: 3.25, minZ: -1.52, maxZ: 3.15 },
       elevationZones: [
         {
           id: 'front_porch_deck',
@@ -562,11 +562,11 @@ export function buildFamilyHouseLivingScene(layout?: TownRoomLayout): TownSceneD
       id: 'living_paper',
       touchAreaId: 'ta_fh_living_paper',
       itemId: 'item_paper',
-      modelId: 'prop_clipboard',
+      modelId: 'prop_folders',
       position: vec3(-1.46, cTop, 0.05),
       targetMaxDim: 0.26,
       surfaceGroup: 'living_coffee_table',
-      size: [0.18, 0.26, 0.05],
+      size: [0.27 * (0.26 / 0.28), 0.22 * (0.26 / 0.28), 0.26],
       walkTo: vec3(-2.04, 0, 0.22),
       faceTarget: vec3(-1.46, cTop, 0.05),
       beaconPos: vec3(-1.46, cTop + 0.52, 0.05),
