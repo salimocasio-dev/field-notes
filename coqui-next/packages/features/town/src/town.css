@@ -200,9 +200,10 @@
 }
 
 /* The choices scroll here. The padding keeps a focus ring from being cut at the box's edge. The
-   end padding is two fades deep: scrolled to the end, the last row stops a clear step above the
-   fade and above Start, never under either. A row brought into view by the keyboard stops clear
-   of the fade too. */
+   end padding is deeper than the fade: scrolled to the end, the last row stops a clear step above
+   the fade and above Start, never under either. A row brought into view by the keyboard stops
+   clear of the fade too. Where the screen draws a scroll bar, it is a thin quiet one: a second
+   sign that the list goes on (the bottom colours and the gear are below the first screenful). */
 .town-creator-options {
   display: flex;
   flex: 1 1 auto;
@@ -214,20 +215,23 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-padding-block: 8px 56px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--noche-line) transparent;
 }
 
-/* The box's bottom edge fades out, so a cut-off row reads as "there is more below". At the end
-   of the list the fade lies over the box's own padding, never over a choice. */
+/* The box's bottom edge fades out to the ground, deep enough to lie over most of a row and solid
+   at its foot, so a cut-off row reads as "there is more below". At the end of the list the fade
+   lies over the box's own padding, never over a choice. */
 .town-creator-options::after {
   content: "";
   position: sticky;
   /* The sticky edge is the box's content edge; the fade belongs at the edge of what is drawn. */
   inset-block-end: -56px;
   flex: none;
-  block-size: 28px;
+  block-size: 40px;
   /* Takes no room of its own: it cancels the gap before it and lies in the padding. */
-  margin-block: -16px -28px;
-  background: linear-gradient(to bottom, transparent, var(--noche-ground));
+  margin-block: -16px -40px;
+  background: linear-gradient(to bottom, transparent, var(--noche-ground) 85%);
   pointer-events: none;
 }
 
@@ -954,6 +958,13 @@
    stacked along the bottom centre lie right over them and whoever they talk to. So the tip and
    the dock form one narrow column in the bottom corner at the start side instead. */
 @media (min-width: 900px) {
+  /* With the line and the mic in the corner, nothing lies over the middle of the picture, so the
+     scene is no longer drawn taller than the screen: on a wide, low window that cut the roof and
+     the top of the door and window off. A phone and a narrow window keep the lift. */
+  .town-stage-canvas {
+    --town-stage-lift: 0px;
+  }
+
   .town-dock,
   .town-tip-banner {
     align-self: flex-start;
@@ -1189,7 +1200,21 @@
 }
 
 .town-room-switcher__meta {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
   color: var(--noche-listening);
+}
+
+/* A room the story does not lead to yet: quieter, with a lock, as a closed place on the town map.
+   It still answers a pick. */
+.town-room-switcher__tile[data-locked="true"] {
+  border-style: dashed;
+  color: var(--noche-label);
+}
+
+.town-room-switcher__tile[data-locked="true"] .town-room-switcher__meta {
+  color: var(--noche-label);
 }
 
 /* --- Town Map --- */

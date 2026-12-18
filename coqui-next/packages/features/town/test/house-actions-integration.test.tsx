@@ -1037,7 +1037,9 @@ describe('Family House actions integration', () => {
       const switcher = screen.getByRole('dialog', { name: TOWN_WORDING.housePlanTitle });
       const livingLabel = resolveRoomLabel(pack, FAMILY_HOUSE_ROOMS.living, 'family_house');
       const roomBtn = within(switcher).getByRole('button', {
-        name: TOWN_WORDING.housePlanRoomSemantic(livingLabel, { isCurrent: false }),
+        // Mid-drink on the porch the living room is closed: the pick is turned down, and the sip
+        // is still put away first.
+        name: TOWN_WORDING.housePlanRoomSemantic(livingLabel, { isCurrent: false, isLocked: true }),
       });
       fireEvent.click(roomBtn);
       await flush();

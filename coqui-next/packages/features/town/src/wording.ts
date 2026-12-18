@@ -388,8 +388,12 @@ export const TOWN_WORDING = {
     return `${roomName}. What is in this room`;
   },
 
-  housePlanRoomSemantic(roomName: string, options: { readonly isCurrent: boolean }): string {
-    return options.isCurrent ? `${roomName}, current room` : `Walk to ${roomName}`;
+  housePlanRoomSemantic(
+    roomName: string,
+    options: { readonly isCurrent: boolean; readonly isLocked?: boolean },
+  ): string {
+    if (options.isCurrent) return `${roomName}, current room`;
+    return options.isLocked === true ? `${roomName}, opens later` : `Walk to ${roomName}`;
   },
 
   lockedPlaceSemantic(name: string): string {

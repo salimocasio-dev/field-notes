@@ -71,7 +71,7 @@ import {
 } from './labels.ts';
 import { FirstQuestTipBanner, ringTipKey, TownQuestSheet } from './quest-sheet.tsx';
 import { hasRoomCues, RoomCues, type RoomCuesProps } from './hud-parts.tsx';
-import { guideActorNpcId } from './family-house-targets.ts';
+import { familyHouseOpenRoomIds, guideActorNpcId } from './family-house-targets.ts';
 import { silentLineHoldMs } from './line-pacing.ts';
 import { RoomHud } from './room-hud.tsx';
 import { RoomSwitcherDrawer } from './room-switcher.tsx';
@@ -323,11 +323,14 @@ export function TownRoomScreen({
     activeActionItemIds,
     transientVesselIds,
     restoreCarriedDrink,
+    hasPendingHandTransfer,
+    handTransfersSettled,
   } = useHouseActionController({
     stageHandleRef,
     activeRoomId,
     running,
-    onCarriedDrinkRestored: carried.onCarriedDrinkRestored,
+    onTakenInHand: carried.onTakenInHand,
+    onHandTransferCutShort: carried.onHandTransferCutShort,
   });
 
   const readHouseActionSnapshot = useCallback((): {
@@ -552,7 +555,15 @@ export function TownRoomScreen({
     ],
   );
 
-  useCarriedDrinkRestore(carried, activeRoomId, running, stageSnapshot, restoreCarriedDrink);
+  const isPlayerWalking = useCallback(
+    (): boolean => stageHandleRef.current?.isPlayerWalking() ?? false,
+    [],
+  );
+  const carriedDrinkGate = useMemo(
+    () => ({ restoreCarriedDrink, hasPendingHandTransfer, handTransfersSettled, isPlayerWalking }),
+    [restoreCarriedDrink, hasPendingHandTransfer, handTransfersSettled, isPlayerWalking],
+  );
+  useCarriedDrinkRestore(carried, activeRoomId, running, stageSnapshot, carriedDrinkGate);
 
   // Sync Family House beat playback to ClipPlayer + dispatch 'played'.
   // Quiet mode only disables the microphone; audio always plays (docs 28, 32, 34).
@@ -948,10 +959,37 @@ export function TownRoomScreen({
     [handleDoorwayArrive, haptics],
   );
 
+  // The house map marks the rooms the story does not lead to yet, and a pick of one is turned down
+  // there and then. Once the quests are done (and anywhere that is not the Family House) every
+  // room is open to walk to.
+  const lockedRoomIds = useMemo((): ReadonlySet<string> | undefined => {
+    if (familyHouse === null || familyHouse.step === 'q15Done' || activeRoomId === null) {
+      return undefined;
+    }
+    const open = familyHouseOpenRoomIds(
+      pack,
+      activeRoomId,
+      FAMILY_HOUSE_GRAPH[familyHouse.step].room,
+      familyHouse.doorTarget,
+    );
+    const building = snapshot.currentBuildingId;
+    return new Set(
+      Object.values(pack.rooms)
+        .filter((room) => room.buildingId === building && !open.has(room.id))
+        .map((room) => room.id),
+    );
+  }, [activeRoomId, familyHouse, pack, snapshot.currentBuildingId]);
+
   const handleSelectRoomFromSwitcher = useCallback(
     (roomId: string) => {
       if (roomId === activeRoomId) return;
       cancelHouseActions();
+      // A room the map marks closed: the learner is told, and stays. Its doors are not tried, so a
+      // pick can never stand in for a knock on a door the step asks for.
+      if (lockedRoomIds?.has(roomId) === true) {
+        showRoomOpensLater(roomId);
+        return;
+      }
       if (familyHouse !== null && familyHouse.step !== 'q15Done' && activeRoomId !== null) {
         const hops = shortestFamilyHouseDoorPath(pack, activeRoomId, roomId);
         let movedAny = false;
@@ -989,6 +1027,7 @@ export function TownRoomScreen({
       familyHouse,
       localHouseDeps,
       localHouseRunner,
+      lockedRoomIds,
       nativeFamilyHouse,
       pack,
       resetPlayerIfRoomChanged,
@@ -1239,6 +1278,7 @@ export function TownRoomScreen({
         onDoorwayArrive={handleDoorwayArrive}
         onActionEvent={handleActionEvent}
         onStageHands={carried.onStageHands}
+        onPlayerWalkEnd={carried.onPlayerWalkEnd}
         transientItemIds={transientVesselIds}
       />
 
@@ -1384,6 +1424,7 @@ export function TownRoomScreen({
         buildingId={snapshot.currentBuildingId}
         currentRoomId={activeRoomId}
         questTargetRoomId={questInfo?.targetRoomId ?? null}
+        lockedRoomIds={lockedRoomIds}
         onSelectRoom={handleSelectRoomFromSwitcher}
         onOpenRoomTargets={() => {
           setRoomSwitcherOpen(false);

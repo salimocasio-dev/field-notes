@@ -632,11 +632,17 @@ describe('(C) Creator swatches', () => {
     expect(preview).toMatch(/block-size: clamp\(168px, 26vh, 340px\)/);
     const options = cssRule('.town-creator-options');
     expect(options).toMatch(/overflow-y: auto/);
-    // Twice the fade's depth under the last row, so it stops above the fade and above Start.
+    // More than the fade's depth under the last row, so it stops above the fade and above Start.
     expect(options).toMatch(/padding: 4px 4px 56px/);
     expect(options).toMatch(/scroll-padding-block: 8px 56px/);
+    // The list says it goes on: a quiet scroll bar where one is drawn, and a fade to the ground
+    // at the box's foot, deep enough to lie over a cut-off row.
+    expect(options).toMatch(/scrollbar-color: var\(--noche-line\) transparent/);
     const fade = cssRule('.town-creator-options::after');
-    expect(fade).toMatch(/block-size: 28px/);
+    expect(fade).toMatch(/position: sticky/);
+    expect(fade).toMatch(/block-size: 40px/);
+    expect(fade).toMatch(/margin-block: -16px -40px/);
+    expect(fade).toMatch(/linear-gradient\(to bottom, transparent, var\(--noche-ground\) 85%\)/);
     expect(fade).toMatch(/inset-block-end: -56px/);
     expect(fade).toMatch(/pointer-events: none/);
   });
@@ -815,6 +821,8 @@ describe('(E) The house map lists the rooms in the order of the house', () => {
       HOUSE_ORDER.map((roomId) =>
         TOWN_WORDING.housePlanRoomSemantic(resolveRoomLabel(m.pack, roomId, 'family_house'), {
           isCurrent: roomId === FRONT,
+          // This step is on the porch: every other room opens later, and says so.
+          isLocked: roomId !== FRONT,
         }),
       ),
     );
@@ -831,8 +839,13 @@ describe('(E) The house map lists the rooms in the order of the house', () => {
     if (kitchen === undefined) throw new Error('no kitchen row');
     fireEvent.click(kitchen);
     await waitFor(() => {
-      expect(screen.getByRole('status')).toBeInTheDocument();
+      expect(document.querySelector('.town-locked-notice')).toHaveTextContent(
+        TOWN_WORDING.roomOpensLaterHint(resolveRoomLabel(m.pack, FAMILY_HOUSE_ROOMS.kitchen, 'family_house')),
+      );
     });
+    expect(document.querySelector('.town-locked-notice')).toHaveAttribute('role', 'status');
     expect(m.env.townEngine.state.currentRoomId).toBe(FRONT);
+    // And the pick did not stand in for the knock this step asks for.
+    expect(m.step()).toBe('q1TapDoor');
   });
 });

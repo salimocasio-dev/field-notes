@@ -58,6 +58,8 @@ export interface StageViewHandle {
    * scene. With no stage to walk on, the tap acts at once.
    */
   tapTarget(target: TownStageTarget): void;
+  /** The learner is on their way somewhere: a walk the stage was asked for has not ended yet. */
+  isPlayerWalking(): boolean;
 }
 
 /**
@@ -84,6 +86,8 @@ export interface StageViewProps {
   readonly onDoorwayArrive: (doorwayId: string) => void;
   readonly onActionEvent?: ((event: TownActionEvent) => void) | undefined;
   readonly onStageHands?: ((change: StageHandsChange) => void) | undefined;
+  /** A walk of the learner's is over: they got there, or the stage called it off. */
+  readonly onPlayerWalkEnd?: (() => void) | undefined;
   readonly transientItemIds?: ReadonlySet<string> | undefined;
 }
 
@@ -330,6 +334,7 @@ interface MountedStageProps {
   readonly onDoorwayArrive: (doorwayId: string) => void;
   readonly onActionEvent?: ((event: TownActionEvent) => void) | undefined;
   readonly onStageHands?: ((change: StageHandsChange) => void) | undefined;
+  readonly onPlayerWalkEnd?: (() => void) | undefined;
   readonly onContextLostChange: (lost: boolean) => void;
   readonly onFatalError: () => void;
   readonly handleOutRef: React.RefObject<TownStageSessionHandle | null>;
@@ -349,6 +354,7 @@ function MountedStage({
   onDoorwayArrive,
   onActionEvent,
   onStageHands,
+  onPlayerWalkEnd,
   onContextLostChange,
   onFatalError,
   handleOutRef,
@@ -388,6 +394,8 @@ function MountedStage({
     active,
     onActionEvent,
     onAttached: (sceneId) => {
+      // Walks asked of a stage that is gone are never answered: nobody is walking on this one.
+      walksRef.current.clear();
       onStageHands?.({ kind: 'emptied', canHold: stage.actionSupport() !== null, sceneId });
     },
     onEvent: (event: TownStageEvent) => {
@@ -465,6 +473,7 @@ function MountedStage({
         const pending = walksRef.current.get(event.requestId);
         walksRef.current.delete(event.requestId);
         if (pending === undefined) return;
+        onPlayerWalkEnd?.();
         // A walk asked for in another room (the room changed under it) no longer means anything.
         if (pending.roomId !== snapshot.roomId) return;
         // Still what the learner last asked for? A later tap of any kind takes that away.
@@ -603,6 +612,7 @@ export function StageView({
   onDoorwayArrive,
   onActionEvent,
   onStageHands,
+  onPlayerWalkEnd,
   transientItemIds,
 }: StageViewProps) {
   const [mount, setMount] = useState<HTMLElement | null>(null);
@@ -711,6 +721,9 @@ export function StageView({
           target,
         );
       },
+      isPlayerWalking(): boolean {
+        return walksRef.current.size > 0;
+      },
     }),
     [fatalError, onDoorwayArrive, onTargetTap, snapshot],
   );
@@ -748,6 +761,7 @@ export function StageView({
           onDoorwayArrive={onDoorwayArrive}
           onActionEvent={onActionEvent}
           onStageHands={onStageHands}
+          onPlayerWalkEnd={onPlayerWalkEnd}
           onContextLostChange={setContextLost}
           onFatalError={() => {
             setFatalError(true);

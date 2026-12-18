@@ -67,6 +67,32 @@ export function shortestFamilyHouseDoorPath(
   return [];
 }
 
+/**
+ * The Family House rooms the learner can walk to right now, the one they are in among them. While
+ * a quest is on, the story opens one way only: toward the room the step is set in. In that room no
+ * other room is open (a door the step asks for there is knocked on, opened or closed, not walked
+ * through). `doorTargetId` is the door the story accepts now (the one that glows). Every other
+ * room answers a pick with "opens later".
+ */
+export function familyHouseOpenRoomIds(
+  pack: TownPack,
+  currentRoomId: string,
+  stepRoomId: string,
+  doorTargetId: string | null,
+): ReadonlySet<string> {
+  const open = new Set<string>([currentRoomId]);
+  if (currentRoomId === stepRoomId || doorTargetId === null) return open;
+  const door = pack.rooms[currentRoomId]?.doorways.find((d) => d.id === doorTargetId);
+  if (door === undefined || door.targetKind !== 'room' || door.targetRoomId === null) return open;
+  // Every room from the open door on to the step's room can be picked: a pick walks the doors in
+  // turn.
+  open.add(door.targetRoomId);
+  for (const hop of shortestFamilyHouseDoorPath(pack, door.targetRoomId, stepRoomId)) {
+    open.add(hop.nextRoomId);
+  }
+  return open;
+}
+
 export interface ScriptedFamilyHouseNpc {
   readonly npcId: string;
   readonly spotKey: string;

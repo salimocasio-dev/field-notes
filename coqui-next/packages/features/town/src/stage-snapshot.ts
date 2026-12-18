@@ -113,11 +113,18 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
     const seenActors = new Set<string>([PLAYER_ACTOR_ID]);
     const roomSpots = roomId === null ? undefined : pack.rooms[roomId]?.spots;
     const pushNpcActor = (npcId: string, fallbackIndex: number, spotKey?: string): void => {
-      if (seenActors.has(npcId) || pack.npcs[npcId] === undefined) return;
+      const npc = pack.npcs[npcId];
+      if (seenActors.has(npcId) || npc === undefined) return;
       seenActors.add(npcId);
       const roomSpot = spotKey !== undefined ? roomSpots?.[spotKey] : undefined;
       const standPoint = spotKey !== undefined ? familyHouseStandPoint(roomId, spotKey) : null;
       const anchor = scene.npcs.find((candidate) => candidate.npcId === npcId);
+      // The stage dresses a person from the scene's own entry for them when it has one, found by
+      // the person's id or the entry's own. Only someone the scene has no entry for (the pet and
+      // the spouses on the patio) is dressed from the pack: sent for the others too, it would
+      // repaint the look the scene gave them (Abuela's apron in the kitchen).
+      const authoredLook =
+        anchor !== undefined || scene.npcs.some((candidate) => candidate.id === npcId);
       const position =
         standPoint !== null
           ? standPoint
@@ -137,7 +144,7 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
         position,
         heading: headingOf(anchor?.rotationY ?? 0),
         animation,
-        appearance: null,
+        appearance: authoredLook ? null : toStageAppearance(npc.appearance),
       });
     };
 

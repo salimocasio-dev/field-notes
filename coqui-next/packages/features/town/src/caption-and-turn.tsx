@@ -94,7 +94,13 @@ export function CaptionAndTurnDock({
 }: CaptionAndTurnDockProps) {
   const [micPhase, setMicPhase] = useState<'ready' | 'listening' | 'thinking'>('ready');
   const [captionWordsBox, setCaptionWordsBox] = useState<HTMLElement | null>(null);
-  useWordMeaningWatch(captionWordsBox, onWordMeaningOpenChange);
+  // A word's meaning opens over the line, where what is held is named: the two never share the
+  // spot. What is held (and its Drink or Eat) is back as soon as the meaning closes.
+  const [wordMeaningOpen, setWordMeaningOpen] = useState(false);
+  useWordMeaningWatch(captionWordsBox, (open) => {
+    setWordMeaningOpen(open);
+    onWordMeaningOpenChange?.(open);
+  });
   const mountedRef = useRef(true);
 
   useEffect(() => {
@@ -233,7 +239,7 @@ export function CaptionAndTurnDock({
         </p>
       ) : null}
 
-      {showHeldBar && heldItemLabel !== null ? (
+      {showHeldBar && heldItemLabel !== null && !wordMeaningOpen ? (
         <div className="town-held-pill" data-testid="town-held-pill">
           <CourseText course={course} type="buttonStrong">
             {heldItemLabel}

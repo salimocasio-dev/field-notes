@@ -19,6 +19,11 @@ export interface RoomSwitcherDrawerProps {
   readonly buildingId: string;
   readonly currentRoomId: string | null;
   readonly questTargetRoomId: string | null;
+  /**
+   * The rooms the story does not lead to yet. Each is marked with a lock, so the learner can tell
+   * before they pick one. A pick still answers: they are told it opens later, and stay put.
+   */
+  readonly lockedRoomIds?: ReadonlySet<string> | undefined;
   readonly onSelectRoom: (roomId: string) => void;
   /** Opens the list of people, things and doors of the room the learner is in. */
   readonly onOpenRoomTargets?: (() => void) | undefined;
@@ -61,6 +66,7 @@ export function RoomSwitcherDrawer({
   buildingId,
   currentRoomId,
   questTargetRoomId,
+  lockedRoomIds,
   onSelectRoom,
   onOpenRoomTargets,
   onClose,
@@ -96,6 +102,7 @@ export function RoomSwitcherDrawer({
         {buildingRooms.map((room) => {
           const isCurrent = room.id === currentRoomId;
           const isQuestTarget = room.id === questTargetRoomId && !isCurrent;
+          const isLocked = !isCurrent && !isQuestTarget && lockedRoomIds?.has(room.id) === true;
           const roomLabel = resolveRoomLabel(pack, room.id, buildingId);
           return (
             <li key={room.id} className="town-room-switcher__row">
@@ -105,8 +112,9 @@ export function RoomSwitcherDrawer({
                 data-room={room.id}
                 data-current={isCurrent ? 'true' : 'false'}
                 data-target={isQuestTarget ? 'true' : 'false'}
+                data-locked={isLocked ? 'true' : 'false'}
                 aria-current={isCurrent ? 'location' : undefined}
-                aria-label={TOWN_WORDING.housePlanRoomSemantic(roomLabel, { isCurrent })}
+                aria-label={TOWN_WORDING.housePlanRoomSemantic(roomLabel, { isCurrent, isLocked })}
                 onClick={() => {
                   onSelectRoom(room.id);
                   onClose();
@@ -122,6 +130,8 @@ export function RoomSwitcherDrawer({
                     <span className={typeClass('labelStrong')}>
                       {TOWN_WORDING.questCardActiveLabel}
                     </span>
+                  ) : isLocked ? (
+                    <NocheIcon icon="lock" size={16} />
                   ) : null}
                 </span>
               </button>
