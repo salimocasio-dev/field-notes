@@ -56,10 +56,6 @@ describe('planFamilyHouseActions', () => {
       { kind: 'played', lineKey: 'q06_3_u1', clipId: 'clip_1' },
       { kind: 'timeout' },
       { kind: 'speechUnavailable' },
-      {
-        kind: 'speech',
-        result: { alternatives: ['agua'], error: null, msToSound: 100, confidence: 0.9 },
-      },
       { kind: 'door', id: 'door_to_living' },
     ];
     for (const input of ignored) {
@@ -222,6 +218,40 @@ describe('planFamilyHouseActions', () => {
     });
     expect(decline.start).toEqual([]);
     expect(decline.releaseSustainedKeys).toEqual([]);
+
+    const acceptSpeech = plan({
+      before: makeState('q6JuiceOffer', { phase: 'turn' }),
+      after: makeState('q6DrinkJuice', { heldItemId: 'item_juice', script: { q06ChoseYes: true } }),
+      input: {
+        kind: 'speech',
+        result: { alternatives: ['sí'], error: null, msToSound: 100, confidence: 0.95 },
+      },
+      availableActorIds: new Set(['player', 'abuela', 'mama']),
+      availableItemIds: new Set(['ta_fh_front_juice']),
+    });
+    expect(acceptSpeech.start[0]).toMatchObject({
+      gateFollowUp: false,
+      request: {
+        action: 'handOff',
+        actor: { kind: 'actor', id: 'abuela' },
+        partner: { kind: 'actor', id: 'player' },
+        target: { kind: 'actor', id: 'player' },
+        vessel: { kind: 'item', id: 'ta_fh_front_juice' },
+      },
+    });
+
+    const declineSpeech = plan({
+      before: makeState('q6JuiceOffer', { phase: 'turn' }),
+      after: makeState('q6JuiceOffer', { phase: 'settle', script: { q06ChoseYes: false } }),
+      input: {
+        kind: 'speech',
+        result: { alternatives: ['no'], error: null, msToSound: 100, confidence: 0.95 },
+      },
+      availableActorIds: new Set(['player', 'abuela', 'mama']),
+      availableItemIds: new Set(['ta_fh_front_juice']),
+    });
+    expect(declineSpeech.start).toEqual([]);
+    expect(declineSpeech.releaseSustainedKeys).toEqual([]);
   });
 
   it('plans Q7 glass pickup/place and Q9 eat + another guineo accept vs decline', () => {
@@ -268,6 +298,38 @@ describe('planFamilyHouseActions', () => {
       availableItemIds: new Set(['ta_fh_kitchen_banana']),
     });
     expect(anotherNo.start).toEqual([]);
+
+    const anotherSpeechYes = plan({
+      before: makeState('q9AnotherGuineo', { phase: 'turn' }),
+      after: makeState('q9EatSecondGuineo', {
+        heldItemId: 'item_banana',
+        script: { q09ChoseAnother: true },
+      }),
+      input: {
+        kind: 'speech',
+        result: { alternatives: ['sí'], error: null, msToSound: 100, confidence: 0.95 },
+      },
+      availableActorIds: new Set(['player', 'abuela']),
+      availableItemIds: new Set(['ta_fh_kitchen_banana']),
+    });
+    expect(anotherSpeechYes.start[0]?.request).toMatchObject({
+      action: 'handOff',
+      actor: { kind: 'actor', id: 'abuela' },
+      partner: { kind: 'actor', id: 'player' },
+      vessel: { kind: 'item', id: 'ta_fh_kitchen_banana' },
+    });
+
+    const anotherSpeechNo = plan({
+      before: makeState('q9AnotherGuineo', { phase: 'turn' }),
+      after: makeState('q10PickGuineo', { script: { q09ChoseAnother: false } }),
+      input: {
+        kind: 'speech',
+        result: { alternatives: ['no'], error: null, msToSound: 100, confidence: 0.95 },
+      },
+      availableActorIds: new Set(['player', 'abuela']),
+      availableItemIds: new Set(['ta_fh_kitchen_banana']),
+    });
+    expect(anotherSpeechNo.start).toEqual([]);
   });
 
   it('plans Q10 cross-room carried vessel handoffs to Papi', () => {
@@ -339,9 +401,15 @@ describe('planFamilyHouseActions', () => {
       availableActorIds: new Set(['player', 'mama']),
       availableItemIds: new Set(['ta_fh_living_table']),
     });
-    expect(placeLivingGlass.start[0]?.request).toMatchObject({
-      action: 'place',
-      target: { kind: 'item', id: 'ta_fh_living_table' },
+    expect(placeLivingGlass.start[0]).toMatchObject({
+      requiredItemIds: ['ta_fh_living_table', 'living_empty_glass'],
+      transientItemIds: ['living_empty_glass'],
+      request: {
+        action: 'place',
+        target: { kind: 'item', id: 'ta_fh_living_table' },
+        vessel: { kind: 'item', id: 'living_empty_glass' },
+        contacts: [{ id: 'setDown', effect: 'release', prop: { kind: 'item', id: 'living_empty_glass' } }],
+      },
     });
 
     const kidChair = plan({
@@ -483,6 +551,18 @@ describe('planFamilyHouseActions', () => {
       availableItemIds: new Set(['ta_fh_front_drinking_glass', 'ta_fh_front_table']),
     });
     expect(vaso14.start.map((d) => d.request.action)).toEqual(['place', 'sit']);
+    expect(vaso14.start[0]).toMatchObject({
+      requiredItemIds: ['ta_fh_front_drinking_glass'],
+      request: {
+        action: 'place',
+        target: { kind: 'spot', id: 'porch_side_table' },
+        vessel: null,
+        contacts: [
+          { id: 'grab', effect: 'grab', prop: { kind: 'item', id: 'ta_fh_front_drinking_glass' } },
+          { id: 'release', effect: 'release', prop: { kind: 'item', id: 'ta_fh_front_drinking_glass' } },
+        ],
+      },
+    });
 
     const toma14 = plan({
       before: makeState('q14CheckToma', { heldItemId: 'item_water' }),

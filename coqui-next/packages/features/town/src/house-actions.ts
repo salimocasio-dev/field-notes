@@ -156,7 +156,6 @@ function isIgnoredInput(input: HouseActionInput): boolean {
   return (
     input.kind === 'played' ||
     input.kind === 'timeout' ||
-    input.kind === 'speech' ||
     input.kind === 'speechUnavailable' ||
     input.kind === 'door'
   );
@@ -428,7 +427,8 @@ export function planFamilyHouseActions(
       if (
         after.step === 'q6DrinkJuice' &&
         after.heldItemId === 'item_juice' &&
-        ((input.kind === 'choice' && input.option === 'yes') ||
+        (input.kind === 'speech' ||
+          (input.kind === 'choice' && input.option === 'yes') ||
           (input.kind === 'npc' && input.id === 'abuela'))
       ) {
         builder.pushHandOff('abuela', 'player', juiceId('porch_juice_glass_full'));
@@ -531,7 +531,8 @@ export function planFamilyHouseActions(
       if (
         after.step === 'q9EatSecondGuineo' &&
         after.heldItemId === 'item_banana' &&
-        ((input.kind === 'choice' && input.option === 'yes') ||
+        (input.kind === 'speech' ||
+          (input.kind === 'choice' && input.option === 'yes') ||
           input.kind === 'prop' ||
           input.kind === 'npc')
       ) {
@@ -563,11 +564,7 @@ export function planFamilyHouseActions(
       return builder.build();
 
     case 'q11NeedMessy': {
-      const livingGlassId = pickItemId(
-        availableItemIds,
-        ['living_empty_glass', before.heldPropId ?? 'item_drinking_glass'],
-        'living_empty_glass',
-      );
+      const livingGlassId = 'living_empty_glass';
       if (
         before.heldItemId === null &&
         after.heldItemId === 'item_drinking_glass' &&
@@ -580,7 +577,7 @@ export function planFamilyHouseActions(
         after.script['livingEmptyGlass'] === 'on_table'
       ) {
         const tableId = pickItemId(availableItemIds, LIVING_TABLE_IDS, 'ta_fh_living_table');
-        builder.pushPlace(before.heldPropId ?? livingGlassId, tableId);
+        builder.pushPlace(livingGlassId, tableId);
       }
       return builder.build();
     }
@@ -685,8 +682,21 @@ export function planFamilyHouseActions(
         after.phase === 'resolve' &&
         after.script['porchChairEmptyGlass'] === 'on_table'
       ) {
-        const tableId = pickItemId(availableItemIds, PORCH_TABLE_IDS, 'ta_fh_front_table');
-        builder.pushPlace(porchGlassId('item_drinking_glass'), tableId);
+        const glassId = porchGlassId('ta_fh_front_drinking_glass');
+        const glassProp = itemRef(glassId);
+        builder.push({
+          action: 'place',
+          mode: 'oneShot',
+          roomId,
+          actor: PLAYER_ACTOR,
+          target: { kind: 'spot', id: 'porch_side_table' },
+          vessel: null,
+          contacts: [
+            { id: 'grab', effect: 'grab', prop: glassProp },
+            { id: 'release', effect: 'release', prop: glassProp },
+          ],
+          requiredItemIds: [glassId],
+        });
         if (availableActorIds.has('mama')) {
           builder.pushSit('mama', 'porch_chair_mama', 'mama');
         }

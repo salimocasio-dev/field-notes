@@ -35,6 +35,7 @@ interface TrackedActionItems {
 }
 
 const EMPTY_STRING_SET: ReadonlySet<string> = new Set<string>();
+const HOUSE_ACTION_GATE_TIMEOUT_MS = 4500;
 
 function buildSetFromTracked(
   tracked: ReadonlyMap<string, TrackedActionItems>,
@@ -145,6 +146,17 @@ export function useHouseActionController({
       cancelAll();
     }
   }, [running, cancelAll]);
+
+  useEffect(() => {
+    if (blockingActionId === null) return undefined;
+    const actionId = blockingActionId;
+    const timer = setTimeout(() => {
+      clearBlocking(actionId);
+    }, HOUSE_ACTION_GATE_TIMEOUT_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [blockingActionId, clearBlocking]);
 
   const nextActionId = useCallback(
     (action: FamilyHouseActionName, step: FamilyHouseStep): string => {

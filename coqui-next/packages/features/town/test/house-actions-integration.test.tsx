@@ -2,8 +2,10 @@
 import {
   createTownActionLedger,
   parseTownSave,
+  slotForStep,
   TOWN_ACTION_CONTRACT_VERSION,
   townActionRejection,
+  townItemProgressKey,
   townSaveToJson,
   type TownActionDegradation,
   type TownActionEvent,
@@ -341,6 +343,17 @@ function makeHouseSave(opts: {
   };
 }
 
+function beatClipId(pack: Awaited<ReturnType<typeof loadActiveSpanishTownPack>>, beat: string): string {
+  const rule = pack.dialogueRules.find(
+    (r) =>
+      r.criteria['quest'] === 'house_v4' &&
+      r.criteria['room'] === 'family_house_v4' &&
+      (r.criteria['beat'] === `${beat}_boy` || r.criteria['beat'] === beat),
+  );
+  if (rule?.clipId == null) throw new Error(`Missing clipId for beat ${beat}`);
+  return rule.clipId;
+}
+
 function drainPendingAudio(env: ReturnType<typeof createTownTestEnv>, from = 0): number {
   const calls = env.host.clipPlayer.calls;
   for (let i = from; i < calls.length; i += 1) {
@@ -351,6 +364,7 @@ function drainPendingAudio(env: ReturnType<typeof createTownTestEnv>, from = 0):
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -390,17 +404,24 @@ describe('Family House actions integration', () => {
       actor: { kind: 'actor', id: 'player' },
       vessel: { kind: 'item', id: 'ta_fh_front_water' },
     });
-    // While sip is running, q6JuiceOffer beats and choices are held back.
+    // While sip is running, q06_3_u1 plays during the sip, while q6JuiceOffer prompt (q06_4_u1) and choices wait.
+    const sipClipId = beatClipId(pack, 'q06_3_u1');
+    const offerClipId = beatClipId(pack, 'q06_4_u1');
     expect(screen.queryByTestId('town-house-choices')).toBeNull();
-    expect(env.host.clipPlayer.calls.some((c) => 'clipId' in c && c.clipId.includes('q06_3'))).toBe(false);
+    expect(env.host.clipPlayer.calls.some((c) => 'clipId' in c && c.clipId === sipClipId)).toBe(true);
+    let cursor = drainPendingAudio(env, 0);
+    await flush();
+    expect(screen.queryByTestId('town-house-choices')).toBeNull();
+    expect(env.host.clipPlayer.calls.some((c) => 'clipId' in c && c.clipId === offerClipId)).toBe(false);
 
     // Finish the water sip -> q6JuiceOffer audio, caption, and choices appear.
     act(() => {
       stage.finishAction(drinkReq.actionId);
     });
     await flush();
+    expect(env.host.clipPlayer.calls.some((c) => 'clipId' in c && c.clipId === offerClipId)).toBe(true);
 
-    let cursor = drainPendingAudio(env, 0);
+    cursor = drainPendingAudio(env, cursor);
     await flush();
     cursor = drainPendingAudio(env, cursor);
     await flush();
@@ -436,7 +457,7 @@ describe('Family House actions integration', () => {
     await flush();
     const juiceSip = stage.requests.find((r) => r.action === 'drink' && r.actionId !== drinkReq.actionId);
     expect(juiceSip?.vessel?.id).toBe('ta_fh_front_juice');
-  });
+  }, 20_000);
 
   it('skips juice handoff and drink motion when learner declines at q6JuiceOffer', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -743,7 +764,7 @@ describe('Family House actions integration', () => {
       action: 'washHands',
       target: { kind: 'spot', id: 'bathroom_sink' },
     });
-  });
+  }, 20_000);
 
   it('degrades cleanly on clipMissing, unsupportedAction, reducedMotion, and plain FakeTownStage', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -871,7 +892,7 @@ describe('Family House actions integration', () => {
       expect.objectContaining({ type: 'accepted', presentation: 'settled', degraded: ['reducedMotion'] }),
     );
     expect(screen.getByTestId('town-house-choices')).toBeInTheDocument();
-  });
+  }, 20_000);
 
   it('cancels active sip cleanly when leaving via map, room switcher, active={false}, or unmount', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -1033,7 +1054,7 @@ describe('Family House actions integration', () => {
       expect(must(resumeFactory.stages[0], 'resumedStage').requests).toEqual([]);
       expect(screen.getByTestId('town-house-choices')).toBeInTheDocument();
     }
-  });
+  }, 20_000);
 
   it('resolves living glass, sofa, patio balls, and porch chair glass independently from scene interaction anchors', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -1156,5 +1177,224 @@ describe('Family House actions integration', () => {
       kind: 'prop',
       id: 'porch_chair_kid',
     });
-  });
+  }, 20_000);
+
+  it('keeps audio playback stable without restarting mid-line when an action finishes (q3GiveAbuela1)', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const factory = new ActionFakeTownStageFactory({ autoComplete: false });
+    const save = makeHouseSave({
+      step: 'q3GiveAbuela1',
+      roomId: FAMILY_HOUSE_ROOMS.front,
+      heldItemId: 'item_water',
+      heldPropId: 'porch_water_glass_full',
+      heldLiquidId: 'water',
+      scriptState: { abuelaAt: 'porch' },
+    });
+    const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+    env.host.clipPlayer.outcomes.shift = () => 'pending';
+
+    renderWithCoqui(
+      { ...env.services, townStageFactory: factory },
+      <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+    );
+    await flush();
+
+    const stage = must(factory.stages[0], 'stage');
+    const callsBeforeHandoff = env.host.clipPlayer.calls.length;
+
+    act(() => {
+      stage.emitTap({ kind: 'actor', id: 'abuela' });
+    });
+    await flush();
+
+    const handOffReq = must(stage.requests.find((r) => r.action === 'handOff'), 'handOffReq');
+    const postHandoffClips = env.host.clipPlayer.calls
+      .slice(callsBeforeHandoff)
+      .filter((c) => 'clipId' in c);
+    expect(postHandoffClips).toHaveLength(1);
+    const firstClipCall = must(postHandoffClips[0], 'firstClip');
+    const firstClipId = 'clipId' in firstClipCall ? firstClipCall.clipId : '';
+
+    // Finish the handOff action while the first line is still playing -> must NOT restart clipPlayer.play.
+    act(() => {
+      stage.finishAction(handOffReq.actionId);
+    });
+    await flush();
+
+    const callsForFirstClip = env.host.clipPlayer.calls.filter(
+      (c) => 'clipId' in c && c.clipId === firstClipId,
+    );
+    expect(callsForFirstClip).toHaveLength(1);
+  }, 20_000);
+
+  it('triggers handOff for spoken acceptance at q6JuiceOffer and no action on spoken decline or miss', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const slot = must(
+      pack.houseTurns != null ? slotForStep(pack.houseTurns, 'q6JuiceOffer') : null,
+      'q6JuiceOffer slot',
+    );
+    const coreItemIds = slot.options.map((option) => option.coreItemId);
+    const seedOpenForSpeaking = (progress: ReturnType<typeof createTownTestEnv>['progressStore']) => {
+      for (const itemId of coreItemIds) {
+        const item = pack.items[itemId];
+        if (item === undefined) continue;
+        const key = townItemProgressKey(item);
+        progress.markMet(key);
+        progress.answer(key, 'ear', { ok: true });
+        progress.answer(key, 'ear', { ok: true });
+        progress.answer(key, 'mouth', { ok: true });
+      }
+    };
+
+    // 1. Spoken miss & spoken decline -> zero actions
+    {
+      const factory = new ActionFakeTownStageFactory({ autoComplete: true });
+      const save = makeHouseSave({
+        step: 'q6JuiceOffer',
+        phase: 'turn',
+        roomId: FAMILY_HOUSE_ROOMS.front,
+        scriptState: {
+          abuelaAt: 'porch',
+          abuelaHeldItemId: 'item_juice',
+          firstHouseVisitDone: true,
+          lapPlan: [slot.id],
+        },
+      });
+      const env = createTownTestEnv({
+        pack,
+        initialSave: save,
+        withFamilyHouse: true,
+        seedProgress: seedOpenForSpeaking,
+      });
+      const view = renderWithCoqui(
+        { ...env.services, townStageFactory: factory },
+        <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+      );
+      await flush();
+
+      const stage = must(factory.stages[0], 'stage');
+      const micBtn = within(screen.getByTestId('town-mic-wrap')).getByRole('button', {
+        name: /Microphone/i,
+      });
+
+      env.host.speechListener.outcomes.push({
+        alternatives: ['banana'],
+        error: null,
+        msToSound: 100,
+        confidence: 0.9,
+      });
+      fireEvent.click(micBtn);
+      await flush();
+      expect(stage.requests).toEqual([]);
+
+      env.host.speechListener.outcomes.push({
+        alternatives: ['no'],
+        error: null,
+        msToSound: 100,
+        confidence: 0.95,
+      });
+      fireEvent.click(micBtn);
+      await flush();
+      expect(stage.requests).toEqual([]);
+      view.unmount();
+    }
+
+    // 2. Spoken acceptance -> Abuela hands off juice to player
+    {
+      const factory = new ActionFakeTownStageFactory({ autoComplete: true });
+      const save = makeHouseSave({
+        step: 'q6JuiceOffer',
+        phase: 'turn',
+        roomId: FAMILY_HOUSE_ROOMS.front,
+        scriptState: {
+          abuelaAt: 'porch',
+          abuelaHeldItemId: 'item_juice',
+          firstHouseVisitDone: true,
+          lapPlan: [slot.id],
+        },
+      });
+      const env = createTownTestEnv({
+        pack,
+        initialSave: save,
+        withFamilyHouse: true,
+        seedProgress: seedOpenForSpeaking,
+      });
+      const view = renderWithCoqui(
+        { ...env.services, townStageFactory: factory },
+        <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+      );
+      await flush();
+
+      const stage = must(factory.stages[0], 'stage');
+      const micBtn = within(screen.getByTestId('town-mic-wrap')).getByRole('button', {
+        name: /Microphone/i,
+      });
+      env.host.speechListener.outcomes.push({
+        alternatives: ['sí'],
+        error: null,
+        msToSound: 100,
+        confidence: 0.95,
+      });
+      fireEvent.click(micBtn);
+      await flush();
+
+      expect(stage.requests).toHaveLength(1);
+      expect(stage.requests[0]).toMatchObject({
+        action: 'handOff',
+        actor: { kind: 'actor', id: 'abuela' },
+        partner: { kind: 'actor', id: 'player' },
+        target: { kind: 'actor', id: 'player' },
+        vessel: { kind: 'item', id: 'ta_fh_front_juice' },
+      });
+      view.unmount();
+    }
+  }, 20_000);
+
+  it('releases q6DrinkWater follow-up gate after 4.5s safety timeout if stage drops ended', async () => {
+    vi.useFakeTimers();
+    const pack = await loadActiveSpanishTownPack();
+    const sipClipId = beatClipId(pack, 'q06_3_u1');
+    const offerClipId = beatClipId(pack, 'q06_4_u1');
+    const factory = new ActionFakeTownStageFactory({ autoComplete: false });
+    const save = makeHouseSave({
+      step: 'q6DrinkWater',
+      roomId: FAMILY_HOUSE_ROOMS.front,
+      heldItemId: 'item_water',
+      heldPropId: 'porch_water_glass_full',
+      heldLiquidId: 'water',
+      heldCanDrink: true,
+      scriptState: { abuelaAt: 'porch' },
+    });
+    const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+    env.host.clipPlayer.outcomes.shift = () => 'pending';
+
+    renderWithCoqui(
+      { ...env.services, townStageFactory: factory },
+      <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
+    );
+    await flush();
+
+    fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.drinkActionSemantic }));
+    await flush();
+
+    // q06_3_u1 plays immediately during sip, and finishes before stage emits ended.
+    expect(env.host.clipPlayer.calls.some((c) => 'clipId' in c && c.clipId === sipClipId)).toBe(true);
+    drainPendingAudio(env, 0);
+    await flush();
+
+    // q06_4_u1 and choices remain gated before 4.5s.
+    expect(env.host.clipPlayer.calls.some((c) => 'clipId' in c && c.clipId === offerClipId)).toBe(false);
+    expect(screen.queryByTestId('town-house-choices')).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4500);
+    });
+    await flush();
+
+    // Safety timeout releases the gate even though stage never emitted ended.
+    expect(env.host.clipPlayer.calls.some((c) => 'clipId' in c && c.clipId === offerClipId)).toBe(true);
+    drainPendingAudio(env, 0);
+    await flush();
+    expect(screen.getByTestId('town-house-choices')).toBeInTheDocument();
+  }, 20_000);
 });

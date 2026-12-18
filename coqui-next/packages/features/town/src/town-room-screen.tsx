@@ -262,7 +262,14 @@ export function TownRoomScreen({
   const activeRoomId = resolveActiveRoomId(pack, snapshot);
   const roomLayout = activeRoomId !== null ? pack.rooms[activeRoomId] : undefined;
 
-  const houseActions = useHouseActionController({
+  const {
+    recordAcceptedTransition,
+    cancelAll: cancelHouseActions,
+    handleActionEvent,
+    isFollowUpGated,
+    activeActionItemIds,
+    transientVesselIds,
+  } = useHouseActionController({
     stageHandleRef,
     activeRoomId,
     running,
@@ -311,7 +318,7 @@ export function TownRoomScreen({
       const availableItemIds = new Set(
         postRoomSnapshot.items.filter((item) => item.state !== 'hidden').map((item) => item.id),
       );
-      houseActions.recordAcceptedTransition({
+      recordAcceptedTransition({
         before,
         after: afterSnapshot.stateView,
         input,
@@ -319,17 +326,23 @@ export function TownRoomScreen({
         availableItemIds,
       });
     },
-    [engine, houseActions, pack, readHouseActionSnapshot, reducedMotion],
+    [engine, pack, readHouseActionSnapshot, recordAcceptedTransition, reducedMotion],
   );
 
   const dispatchFamilyHouseInput = useCallback(
     (cue: object, input: FamilyHouseInput): boolean => {
-      const before = readHouseActionSnapshot()?.stateView ?? null;
+      const shouldPlanAction =
+        (stageHandleRef.current?.actionSupport() ?? null) !== null &&
+        input.kind !== 'played' &&
+        input.kind !== 'timeout' &&
+        input.kind !== 'speechUnavailable' &&
+        input.kind !== 'door';
+      const before = shouldPlanAction ? (readHouseActionSnapshot()?.stateView ?? null) : null;
       const handled =
         nativeFamilyHouse !== null
           ? nativeFamilyHouse.dispatchFamilyHouse(cue, input)
           : localHouseRunner.apply(localHouseDeps, cue, input);
-      if (handled) {
+      if (handled && shouldPlanAction) {
         notifyHouseActionTransition(before, input);
       }
       return handled;
@@ -356,13 +369,16 @@ export function TownRoomScreen({
 
   const commitFamilyHouseBedtime = useCallback(
     (cue: object): void => {
-      const before = readHouseActionSnapshot()?.stateView ?? null;
+      const shouldPlanAction = (stageHandleRef.current?.actionSupport() ?? null) !== null;
+      const before = shouldPlanAction ? (readHouseActionSnapshot()?.stateView ?? null) : null;
       if (nativeFamilyHouse !== null) {
         nativeFamilyHouse.commitFamilyHouseSleep(cue);
       } else {
         localHouseRunner.sleep(localHouseDeps, cue);
       }
-      notifyHouseActionTransition(before, { kind: 'sleep' });
+      if (shouldPlanAction) {
+        notifyHouseActionTransition(before, { kind: 'sleep' });
+      }
     },
     [
       localHouseDeps,
@@ -436,7 +452,7 @@ export function TownRoomScreen({
         familyHouse,
         highlightedItemIds,
         hiddenItemIds,
-        activeActionItemIds: houseActions.activeActionItemIds,
+        activeActionItemIds,
         activeSpeakerId,
       }),
     [
@@ -447,7 +463,7 @@ export function TownRoomScreen({
       familyHouse,
       highlightedItemIds,
       hiddenItemIds,
-      houseActions.activeActionItemIds,
+      activeActionItemIds,
       activeSpeakerId,
     ],
   );
@@ -458,10 +474,11 @@ export function TownRoomScreen({
   const playbackLineKey = familyHouse?.playback?.lineKey ?? null;
   const playbackClipId = familyHouse?.playback?.clipId ?? null;
   const playbackSpeakerId = familyHouse?.playback?.speakerId ?? null;
+  const blockPlaybackForAction = isFollowUpGated && playbackLineKey !== 'q06_3_u1';
   useEffect(() => {
     if (
       !running ||
-      houseActions.isFollowUpGated ||
+      blockPlaybackForAction ||
       playbackCue === null ||
       playbackLineKey === null ||
       playbackClipId === null ||
@@ -512,7 +529,7 @@ export function TownRoomScreen({
     snapshot.appearance.sex,
     clipPlayer,
     running,
-    houseActions.isFollowUpGated,
+    blockPlaybackForAction,
   ]);
 
   // Settle and task-help timeouts for Family House steps (e.g. q12SofiaPlays settle, q1TapDoor help).
@@ -525,7 +542,7 @@ export function TownRoomScreen({
   useEffect(() => {
     if (
       !running ||
-      houseActions.isFollowUpGated ||
+      isFollowUpGated ||
       playbackCue === null ||
       fhStep === null ||
       !fhWaitsForTimeout ||
@@ -557,7 +574,7 @@ export function TownRoomScreen({
     isListeningSpeech,
     reducedMotion,
     running,
-    houseActions.isFollowUpGated,
+    isFollowUpGated,
   ]);
 
   // Play prompt audio even in quiet mode (quiet mode mutes only the mic).
@@ -681,14 +698,14 @@ export function TownRoomScreen({
   );
 
   const handleOpenMap = useCallback(() => {
-    houseActions.cancelAll();
+    cancelHouseActions();
     onOpenMap();
-  }, [houseActions, onOpenMap]);
+  }, [cancelHouseActions, onOpenMap]);
 
   const handleOpenCloset = useCallback(() => {
-    houseActions.cancelAll();
+    cancelHouseActions();
     onOpenCloset();
-  }, [houseActions, onOpenCloset]);
+  }, [cancelHouseActions, onOpenCloset]);
 
   const handleDoorwayArrive = useCallback(
     (doorwayId: string) => {
@@ -698,7 +715,7 @@ export function TownRoomScreen({
         handleOpenMap();
         return;
       }
-      houseActions.cancelAll();
+      cancelHouseActions();
       if (familyHouse !== null) {
         const handled = dispatchFamilyHouseInput(familyHouse.cue, {
           kind: 'door',
@@ -719,11 +736,11 @@ export function TownRoomScreen({
       }
     },
     [
+      cancelHouseActions,
       dispatchFamilyHouseInput,
       engine,
       familyHouse,
       handleOpenMap,
-      houseActions,
       roomLayout?.doorways,
       snapshot.currentBuildingId,
     ],
@@ -744,7 +761,7 @@ export function TownRoomScreen({
   const handleSelectRoomFromSwitcher = useCallback(
     (roomId: string) => {
       if (roomId === activeRoomId) return;
-      houseActions.cancelAll();
+      cancelHouseActions();
       if (familyHouse !== null && familyHouse.step !== 'q15Done' && activeRoomId !== null) {
         const hops = shortestFamilyHouseDoorPath(pack, activeRoomId, roomId);
         let movedAny = false;
@@ -775,10 +792,10 @@ export function TownRoomScreen({
     },
     [
       activeRoomId,
+      cancelHouseActions,
       dispatchFamilyHouseInput,
       engine,
       familyHouse,
-      houseActions,
       localHouseDeps,
       localHouseRunner,
       nativeFamilyHouse,
@@ -966,10 +983,10 @@ export function TownRoomScreen({
 
   const dockedFamilyHouse = useMemo(
     () =>
-      familyHouse !== null && houseActions.isFollowUpGated
+      familyHouse !== null && isFollowUpGated
         ? { ...familyHouse, choices: [] as const }
         : familyHouse,
-    [familyHouse, houseActions.isFollowUpGated],
+    [familyHouse, isFollowUpGated],
   );
 
   return (
@@ -983,8 +1000,8 @@ export function TownRoomScreen({
         stageHandleRef={stageHandleRef}
         onTargetTap={handleTargetTap}
         onDoorwayArrive={handleDoorwayArrive}
-        onActionEvent={houseActions.handleActionEvent}
-        transientItemIds={houseActions.transientVesselIds}
+        onActionEvent={handleActionEvent}
+        transientItemIds={transientVesselIds}
       />
 
       <RoomHud
