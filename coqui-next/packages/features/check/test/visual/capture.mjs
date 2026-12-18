@@ -28,6 +28,21 @@ async function runAction(driver, action) {
   }
 }
 
+/** Visible controls under 44 x 44 CSS px (the Noche touch size), as "name WxH". */
+async function smallControls(page) {
+  return page.evaluate(() => {
+    const picked = globalThis.document.querySelectorAll('button, a[href], [role="button"], [role="tab"], [role="radio"], input:not([type="hidden"]), select');
+    return [...picked].flatMap((el) => {
+      const box = el.getBoundingClientRect();
+      const style = globalThis.getComputedStyle(el);
+      if (box.width === 0 || box.height === 0 || style.visibility === 'hidden') return [];
+      if (box.width >= 43.5 && box.height >= 43.5) return [];
+      const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40);
+      return [`${name} ${box.width.toFixed(1)}x${box.height.toFixed(1)}`];
+    });
+  });
+}
+
 /** Runs one journey on a fresh page; shoots every wanted state it reaches. Returns { state: 'ok' | message }. */
 export async function runJourney({ browser, journey, target, baseUrl, viewport, outDir, only }) {
   const results = {};
@@ -56,6 +71,11 @@ export async function runJourney({ browser, journey, target, baseUrl, viewport, 
       for (const action of step.do) await runAction(driver, action);
       if (wanted(step)) {
         await driver.shot(join(outDir, `${step.state}.png`));
+        if (target === 'next') {
+          const small = await smallControls(page);
+          if (small.length > 0) console.warn(`  [tap-size] ${step.state} @${String(viewport.width)}: ${small.join('; ')}`);
+          writeFileSync(join(outDir, `${step.state}.taps.txt`), small.join('\n'));
+        }
         results[step.state] = 'ok';
       }
     } catch (error) {

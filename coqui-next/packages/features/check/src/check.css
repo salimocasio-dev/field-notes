@@ -113,7 +113,7 @@
 .check-footer__link { display: flex; justify-content: center; }
 .check-quiet-link {
   min-block-size: var(--noche-size-touch);
-  padding-inline: 16px;
+  padding: 10px 16px 12px;
   border: 0;
   background: none;
   color: var(--noche-text);
@@ -352,13 +352,15 @@
   padding: 4px;
   background: var(--noche-chip);
   border-radius: 24px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .check-segmented__tab {
-  flex: 1 1 auto;
-  min-inline-size: 0;
+  flex: 1 0 auto;
   white-space: nowrap;
-  min-block-size: 40px;
-  padding-inline: 8px;
+  min-block-size: var(--noche-size-touch);
+  min-inline-size: var(--noche-size-touch);
+  padding-inline: 12px;
   color: var(--noche-label);
   background: none;
   border: 0;
@@ -517,7 +519,7 @@
   background: linear-gradient(to right, transparent 50%, var(--noche-line) 50% 75%, transparent 75%), var(--noche-ground); }
 .check-range__bar > span { display: block; block-size: 100%; background: var(--noche-other); border-radius: 4px; }
 .check-range > span { position: absolute; inset-block-end: 0; transform: translateX(-50%); }
-.check-accents { display: grid; grid-template-columns: repeat(9, 1fr); gap: 8px; }
+.check-accents { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--noche-size-touch), 1fr)); gap: 8px; }
 .check-accent { min-inline-size: 0; background: var(--noche-ground); border: 1px solid var(--noche-line); border-radius: 12px; }
 textarea.check-field { flex: none; min-block-size: 150px; }
 
@@ -549,4 +551,3 @@ textarea.check-field { flex: none; min-block-size: 150px; }
 .check-form-grid > .check-editor:not([data-short="true"]) { grid-column: 1 / -1; }
 .check-field-meta { display: flex; justify-content: space-between; }
 .check-form-grid textarea.check-field { min-block-size: 64px; }
-.check-footer .check-quiet-link { min-block-size: 32px; }
