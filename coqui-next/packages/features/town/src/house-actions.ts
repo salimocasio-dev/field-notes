@@ -1,0 +1,728 @@
+import {
+  TOWN_ACTION_CONTRACT_VERSION,
+  validateTownActionRequest,
+  type TownActionActorRef,
+  type TownActionContact,
+  type TownActionMode,
+  type TownActionPropRef,
+  type TownActionRequest,
+  type TownActionTarget,
+} from '@coqui/contracts';
+import type { FamilyHouseInput, FamilyHouseStep } from '@coqui/world';
+
+export const FAMILY_HOUSE_ACTION_NAMES = [
+  'pickUp',
+  'place',
+  'handOff',
+  'drink',
+  'eat',
+  'water',
+  'playBall',
+  'sit',
+  'washHands',
+  'bedtime',
+] as const;
+
+export type FamilyHouseActionName = (typeof FAMILY_HOUSE_ACTION_NAMES)[number];
+
+export const FAMILY_HOUSE_MAPPED_ACTION_STEPS: readonly FamilyHouseStep[] = [
+  'q3PickWater1',
+  'q3GiveAbuela1',
+  'q3PickWater2',
+  'q3GiveAbuela2',
+  'q4PickJuice',
+  'q4GiveAbuela',
+  'q4PickJuiceMama',
+  'q4GiveMamaJuice',
+  'q4PickWaterMama',
+  'q4GiveMamaWater',
+  'q5PickWater1',
+  'q5WaterBig',
+  'q5PickWater2',
+  'q5WaterSmall',
+  'q6DrinkWater',
+  'q6JuiceOffer',
+  'q6DrinkJuice',
+  'q7PickGlass',
+  'q7PutGlass',
+  'q9TakeGuineo',
+  'q9EatGuineo',
+  'q9AnotherGuineo',
+  'q9EatSecondGuineo',
+  'q10PickGuineo',
+  'q10GivePapaGuineo',
+  'q10GoFrontJuice',
+  'q10GivePapaJuice',
+  'q11NeedMessy',
+  'q11SitKidChair',
+  'q11MamaChair',
+  'q11KidSofa',
+  'q12GoFrontWater',
+  'q12WaterFlowers',
+  'q12Ball1',
+  'q12Ball2',
+  'q12Ball3',
+  'q13WashHands',
+  'q13TakeEat',
+  'q14NeedTired',
+  'q14NeedThirstJuice',
+  'q14CheckVaso',
+  'q14CheckToma',
+  'q15CheckSeSienta',
+  'q15NeedMessySelf',
+  'q15SleepBed',
+] as const;
+
+export type HouseActionInput = FamilyHouseInput | { readonly kind: 'sleep' };
+
+export interface HouseActionStateView {
+  readonly step: FamilyHouseStep;
+  readonly phase: string;
+  readonly roomId: string | null;
+  readonly heldItemId: string | null;
+  readonly heldPropId: string | null;
+  readonly script: Readonly<Record<string, unknown>>;
+}
+
+export interface HouseActionTransitionContext {
+  readonly before: HouseActionStateView;
+  readonly after: HouseActionStateView;
+  readonly input: HouseActionInput;
+  readonly availableActorIds: ReadonlySet<string>;
+  readonly availableItemIds: ReadonlySet<string>;
+}
+
+export interface HouseActionDirective {
+  readonly request: TownActionRequest;
+  readonly gateFollowUp: boolean;
+  readonly sustainedKey: string | null;
+  readonly requiredItemIds: readonly string[];
+  readonly transientItemIds: readonly string[];
+}
+
+export interface HouseActionPlan {
+  readonly releaseSustainedKeys: readonly string[];
+  readonly start: readonly HouseActionDirective[];
+}
+
+const EMPTY_PLAN: HouseActionPlan = { releaseSustainedKeys: [], start: [] };
+const PLAYER_ACTOR: TownActionActorRef = { kind: 'actor', id: 'player' };
+const WATER_IDS = ['ta_fh_front_water', 'front_water', 'porch_table_water'] as const;
+const JUICE_IDS = ['ta_fh_front_juice', 'front_juice', 'porch_table_juice'] as const;
+const BANANA_IDS = ['ta_fh_kitchen_banana', 'kitchen_banana', 'kitchen_guineo'] as const;
+const PORCH_GLASS_IDS = [
+  'ta_fh_front_drinking_glass',
+  'front_drinking_glass',
+  'porch_chair_empty_glass',
+] as const;
+const PORCH_TABLE_IDS = ['ta_fh_front_table', 'front_bistro_table', 'porch_side_table'] as const;
+const LIVING_TABLE_IDS = ['ta_fh_living_table', 'living_coffee_table_prop', 'living_table'] as const;
+
+function actorRef(id: string): TownActionActorRef {
+  return { kind: 'actor', id };
+}
+
+function itemRef(id: string): TownActionPropRef {
+  return { kind: 'item', id };
+}
+
+function pickItemId(
+  available: ReadonlySet<string>,
+  candidates: readonly string[],
+  fallback: string,
+): string {
+  return candidates.find((id) => available.has(id)) ?? fallback;
+}
+
+function hasRelevantFieldChange(
+  before: Readonly<Record<string, unknown>>,
+  after: Readonly<Record<string, unknown>>,
+): boolean {
+  const keys = [
+    'plantSmall1',
+    'plantSmall2',
+    'livingEmptyGlass',
+    'kitchenGuineo',
+    'porchChairEmptyGlass',
+    'bedroomBed',
+    'playerSeatId',
+    'mamaSeatId',
+    'papaLivingSeatId',
+  ];
+  return keys.some((key) => before[key] !== after[key]);
+}
+
+function isIgnoredInput(input: HouseActionInput): boolean {
+  return (
+    input.kind === 'played' ||
+    input.kind === 'timeout' ||
+    input.kind === 'speech' ||
+    input.kind === 'speechUnavailable' ||
+    input.kind === 'door'
+  );
+}
+
+interface BuildDirectiveOptions {
+  readonly action: FamilyHouseActionName;
+  readonly mode: TownActionMode;
+  readonly roomId: string;
+  readonly actor: TownActionActorRef;
+  readonly target: TownActionTarget | null;
+  readonly vessel: TownActionPropRef | null;
+  readonly partner?: TownActionActorRef | null;
+  readonly contacts: readonly TownActionContact[];
+  readonly gateFollowUp?: boolean;
+  readonly sustainedKey?: string | null;
+  readonly requiredItemIds?: readonly string[];
+}
+
+function createPlanBuilder(
+  context: HouseActionTransitionContext,
+  roomId: string,
+  nextActionId: (action: FamilyHouseActionName, step: FamilyHouseStep) => string,
+) {
+  const releaseSustainedKeys: string[] = [];
+  const start: HouseActionDirective[] = [];
+
+  const push = (opts: BuildDirectiveOptions): void => {
+    if (opts.actor.kind === 'actor' && !context.availableActorIds.has(opts.actor.id)) return;
+    if (
+      opts.partner != null &&
+      opts.partner.kind === 'actor' &&
+      !context.availableActorIds.has(opts.partner.id)
+    ) {
+      return;
+    }
+    const request: TownActionRequest = {
+      version: TOWN_ACTION_CONTRACT_VERSION,
+      actionId: nextActionId(opts.action, context.before.step),
+      action: opts.action,
+      mode: opts.mode,
+      roomId,
+      actor: opts.actor,
+      target: opts.target,
+      vessel: opts.vessel,
+      gear: [],
+      partner: opts.partner ?? null,
+      contacts: opts.contacts,
+    };
+    if (validateTownActionRequest(request).length > 0) return;
+
+    const required = new Set<string>(opts.requiredItemIds ?? []);
+    if (request.target?.kind === 'item') required.add(request.target.id);
+    if (request.vessel !== null) required.add(request.vessel.id);
+    for (const contact of request.contacts) {
+      if (contact.prop !== null) required.add(contact.prop.id);
+    }
+    const requiredItemIds = [...required];
+    const transientItemIds = requiredItemIds.filter((id) => !context.availableItemIds.has(id));
+    start.push({
+      request,
+      gateFollowUp: opts.gateFollowUp ?? false,
+      sustainedKey: opts.sustainedKey ?? null,
+      requiredItemIds,
+      transientItemIds,
+    });
+  };
+
+  const pushPickUp = (itemId: string): void => {
+    const prop = itemRef(itemId);
+    push({
+      action: 'pickUp',
+      mode: 'oneShot',
+      roomId,
+      actor: PLAYER_ACTOR,
+      target: prop,
+      vessel: null,
+      contacts: [{ id: 'grab', effect: 'grab', prop }],
+    });
+  };
+
+  const pushHandOff = (giverId: string, receiverId: string, vesselId: string): void => {
+    const prop = itemRef(vesselId);
+    push({
+      action: 'handOff',
+      mode: 'oneShot',
+      roomId,
+      actor: actorRef(giverId),
+      partner: actorRef(receiverId),
+      target: actorRef(receiverId),
+      vessel: prop,
+      contacts: [{ id: 'transfer', effect: 'handOff', prop }],
+    });
+  };
+
+  const pushConsume = (
+    action: 'drink' | 'eat',
+    contactId: string,
+    vesselId: string,
+    gateFollowUp = false,
+  ): void => {
+    const prop = itemRef(vesselId);
+    push({
+      action,
+      mode: 'oneShot',
+      roomId,
+      actor: PLAYER_ACTOR,
+      target: null,
+      vessel: prop,
+      contacts: [{ id: contactId, effect: 'touch', prop }],
+      gateFollowUp,
+    });
+  };
+
+  const pushWater = (vesselId: string, plantId: string): void => {
+    push({
+      action: 'water',
+      mode: 'oneShot',
+      roomId,
+      actor: PLAYER_ACTOR,
+      target: itemRef(plantId),
+      vessel: itemRef(vesselId),
+      contacts: [{ id: 'pour', effect: 'touch', prop: itemRef(plantId) }],
+    });
+  };
+
+  const pushPlace = (vesselId: string, surfaceId: string): void => {
+    const vessel = itemRef(vesselId);
+    push({
+      action: 'place',
+      mode: 'oneShot',
+      roomId,
+      actor: PLAYER_ACTOR,
+      target: itemRef(surfaceId),
+      vessel,
+      contacts: [{ id: 'setDown', effect: 'release', prop: vessel }],
+    });
+  };
+
+  const pushSit = (actorId: string, spotId: string, sustainedKey: string): void => {
+    push({
+      action: 'sit',
+      mode: 'sustained',
+      roomId,
+      actor: actorRef(actorId),
+      target: { kind: 'spot', id: spotId },
+      vessel: null,
+      contacts: [{ id: 'seat', effect: 'touch', prop: null }],
+      sustainedKey,
+    });
+  };
+
+  const build = (): HouseActionPlan => ({ releaseSustainedKeys, start });
+
+  return {
+    release: (...keys: string[]) => {
+      releaseSustainedKeys.push(...keys);
+    },
+    push,
+    pushPickUp,
+    pushHandOff,
+    pushConsume,
+    pushWater,
+    pushPlace,
+    pushSit,
+    build,
+  };
+}
+
+/**
+ * Pure planner translating accepted Family House transitions (post-guard, post-reduce) into
+ * contract-valid `TownActionRequest` directives. Returns an empty plan for wrong taps,
+ * hint-only beats, replays, choices declined, and non-physical inputs.
+ */
+export function planFamilyHouseActions(
+  context: HouseActionTransitionContext,
+  nextActionId: (action: FamilyHouseActionName, step: FamilyHouseStep) => string,
+): HouseActionPlan {
+  const { before, after, input, availableActorIds, availableItemIds } = context;
+  if (isIgnoredInput(input)) return EMPTY_PLAN;
+
+  const progressed =
+    before.step !== after.step ||
+    before.phase !== after.phase ||
+    before.heldItemId !== after.heldItemId ||
+    hasRelevantFieldChange(before.script, after.script);
+  if (!progressed) return EMPTY_PLAN;
+
+  const roomId = after.roomId ?? before.roomId;
+  if (roomId === null || roomId === '') return EMPTY_PLAN;
+
+  const builder = createPlanBuilder(context, roomId, nextActionId);
+  const waterId = (fallback = 'ta_fh_front_water'): string =>
+    pickItemId(availableItemIds, WATER_IDS, fallback);
+  const juiceId = (fallback = 'ta_fh_front_juice'): string =>
+    pickItemId(availableItemIds, JUICE_IDS, fallback);
+  const bananaId = (fallback = 'ta_fh_kitchen_banana'): string =>
+    pickItemId(availableItemIds, BANANA_IDS, fallback);
+  const porchGlassId = (fallback = 'ta_fh_front_drinking_glass'): string =>
+    pickItemId(availableItemIds, PORCH_GLASS_IDS, fallback);
+
+  switch (before.step) {
+    case 'q3PickWater1':
+    case 'q3PickWater2':
+    case 'q4PickWaterMama':
+    case 'q5PickWater1':
+    case 'q5PickWater2':
+    case 'q12GoFrontWater':
+      if (after.heldItemId === 'item_water') builder.pushPickUp(waterId());
+      return builder.build();
+
+    case 'q4PickJuice':
+    case 'q4PickJuiceMama':
+    case 'q10GoFrontJuice':
+      if (after.heldItemId === 'item_juice') builder.pushPickUp(juiceId());
+      return builder.build();
+
+    case 'q7PickGlass':
+      if (after.heldItemId === 'item_drinking_glass') builder.pushPickUp(porchGlassId());
+      return builder.build();
+
+    case 'q9TakeGuineo':
+    case 'q10PickGuineo':
+      if (after.heldItemId === 'item_banana') builder.pushPickUp(bananaId());
+      return builder.build();
+
+    case 'q3GiveAbuela1':
+    case 'q3GiveAbuela2':
+      if (before.heldItemId === 'item_water' && after.heldItemId === null) {
+        builder.pushHandOff('player', 'abuela', waterId(before.heldPropId ?? 'porch_water_glass_full'));
+      }
+      return builder.build();
+
+    case 'q4GiveAbuela':
+      if (before.heldItemId === 'item_juice' && after.heldItemId === null) {
+        builder.pushHandOff('player', 'abuela', juiceId(before.heldPropId ?? 'porch_juice_glass_full'));
+      }
+      return builder.build();
+
+    case 'q4GiveMamaJuice':
+      if (before.heldItemId === 'item_juice' && after.heldItemId === null) {
+        builder.pushHandOff('player', 'mama', juiceId(before.heldPropId ?? 'porch_juice_glass_full'));
+      }
+      return builder.build();
+
+    case 'q4GiveMamaWater':
+      if (before.heldItemId === 'item_water' && after.heldItemId === null) {
+        builder.pushHandOff('player', 'mama', waterId(before.heldPropId ?? 'porch_water_glass_full'));
+      }
+      return builder.build();
+
+    case 'q6DrinkWater':
+      if (
+        input.kind === 'useHeld' &&
+        before.heldItemId === 'item_water' &&
+        after.step === 'q6JuiceOffer' &&
+        after.heldItemId === null
+      ) {
+        builder.pushConsume(
+          'drink',
+          'sip',
+          waterId(before.heldPropId ?? 'porch_water_glass_full'),
+          true,
+        );
+      }
+      return builder.build();
+
+    case 'q6JuiceOffer':
+      if (
+        after.step === 'q6DrinkJuice' &&
+        after.heldItemId === 'item_juice' &&
+        ((input.kind === 'choice' && input.option === 'yes') ||
+          (input.kind === 'npc' && input.id === 'abuela'))
+      ) {
+        builder.pushHandOff('abuela', 'player', juiceId('porch_juice_glass_full'));
+      }
+      return builder.build();
+
+    case 'q6DrinkJuice':
+      if (
+        input.kind === 'useHeld' &&
+        before.heldItemId === 'item_juice' &&
+        after.heldItemId === null
+      ) {
+        builder.pushConsume('drink', 'sip', juiceId(before.heldPropId ?? 'porch_juice_glass_full'));
+      }
+      return builder.build();
+
+    case 'q14NeedThirstJuice':
+      if (after.step === 'q14CheckSilla') {
+        builder.pushConsume('drink', 'sip', juiceId('porch_juice_glass_full'));
+      }
+      return builder.build();
+
+    case 'q14CheckToma':
+      if (
+        input.kind === 'useHeld' &&
+        before.heldItemId === 'item_water' &&
+        after.step === 'q14AbuelaRests' &&
+        after.heldItemId === null
+      ) {
+        builder.pushConsume(
+          'drink',
+          'sip',
+          waterId(before.heldPropId ?? 'porch_water_glass_full'),
+        );
+      }
+      return builder.build();
+
+    case 'q5WaterBig':
+      if (before.heldItemId === 'item_water' && after.heldItemId === null) {
+        const plantId = pickItemId(
+          availableItemIds,
+          ['ta_fh_front_plant_big', 'decor_porch_plant', 'plant_big_planter'],
+          'decor_porch_plant',
+        );
+        builder.pushWater(waterId(before.heldPropId ?? 'porch_water_glass_full'), plantId);
+      }
+      return builder.build();
+
+    case 'q5WaterSmall':
+      if (before.heldItemId === 'item_water' && after.heldItemId === null) {
+        const tappedPot2 = input.kind === 'prop' && input.id === 'plant_small_pot_2';
+        const pot2Watered =
+          after.script['plantSmall2'] === 'watered' && before.script['plantSmall2'] !== 'watered';
+        const plantId =
+          tappedPot2 || pot2Watered
+            ? pickItemId(
+                availableItemIds,
+                ['ta_fh_front_plant_small_2', 'decor_street_planter_r', 'plant_small_pot_2'],
+                'decor_street_planter_r',
+              )
+            : pickItemId(
+                availableItemIds,
+                ['ta_fh_front_plant_small_1', 'decor_street_planter_l', 'plant_small_pot_1'],
+                'decor_street_planter_l',
+              );
+        builder.pushWater(waterId(before.heldPropId ?? 'porch_water_glass_full'), plantId);
+      }
+      return builder.build();
+
+    case 'q12WaterFlowers':
+      if (before.heldItemId === 'item_water' && after.heldItemId === null) {
+        const flowerId = pickItemId(
+          availableItemIds,
+          ['ta_fh_patio_flower', 'patio_flower_prop', 'patio_flowers'],
+          'ta_fh_patio_flower',
+        );
+        builder.pushWater(before.heldPropId ?? 'porch_water_glass_full', flowerId);
+      }
+      return builder.build();
+
+    case 'q7PutGlass':
+      if (before.heldItemId === 'item_drinking_glass' && after.heldItemId === null) {
+        const tableId = pickItemId(availableItemIds, PORCH_TABLE_IDS, 'ta_fh_front_table');
+        builder.pushPlace(porchGlassId(before.heldPropId ?? 'item_drinking_glass'), tableId);
+      }
+      return builder.build();
+
+    case 'q9EatGuineo':
+    case 'q9EatSecondGuineo':
+      if (
+        input.kind === 'useHeld' &&
+        before.heldItemId === 'item_banana' &&
+        after.heldItemId === null
+      ) {
+        builder.pushConsume('eat', 'bite', bananaId(before.heldPropId ?? 'item_banana'));
+      }
+      return builder.build();
+
+    case 'q9AnotherGuineo':
+      if (
+        after.step === 'q9EatSecondGuineo' &&
+        after.heldItemId === 'item_banana' &&
+        ((input.kind === 'choice' && input.option === 'yes') ||
+          input.kind === 'prop' ||
+          input.kind === 'npc')
+      ) {
+        builder.pushHandOff('abuela', 'player', bananaId('item_banana'));
+      }
+      return builder.build();
+
+    case 'q10GivePapaGuineo':
+      if (
+        input.kind === 'npc' &&
+        input.id === 'papa' &&
+        before.heldItemId === 'item_banana' &&
+        after.heldItemId === null &&
+        after.script['kitchenGuineo'] === 'given'
+      ) {
+        builder.pushHandOff('player', 'papa', before.heldPropId ?? 'item_banana');
+      }
+      return builder.build();
+
+    case 'q10GivePapaJuice':
+      if (
+        input.kind === 'npc' &&
+        input.id === 'papa' &&
+        before.heldItemId === 'item_juice' &&
+        after.heldItemId === null
+      ) {
+        builder.pushHandOff('player', 'papa', before.heldPropId ?? 'porch_juice_glass_full');
+      }
+      return builder.build();
+
+    case 'q11NeedMessy': {
+      const livingGlassId = pickItemId(
+        availableItemIds,
+        ['living_empty_glass', before.heldPropId ?? 'item_drinking_glass'],
+        'living_empty_glass',
+      );
+      if (
+        before.heldItemId === null &&
+        after.heldItemId === 'item_drinking_glass' &&
+        after.script['livingEmptyGlass'] === 'held'
+      ) {
+        builder.pushPickUp(livingGlassId);
+      } else if (
+        before.heldItemId === 'item_drinking_glass' &&
+        after.heldItemId === null &&
+        after.script['livingEmptyGlass'] === 'on_table'
+      ) {
+        const tableId = pickItemId(availableItemIds, LIVING_TABLE_IDS, 'ta_fh_living_table');
+        builder.pushPlace(before.heldPropId ?? livingGlassId, tableId);
+      }
+      return builder.build();
+    }
+
+    case 'q11SitKidChair':
+      if (after.step === 'q11MamaChair') {
+        builder.pushSit('player', 'living_chair_seat', 'player');
+      }
+      return builder.build();
+
+    case 'q11MamaChair':
+      if (after.step === 'q11KidSofa') {
+        builder.release('player');
+        builder.pushSit('mama', 'living_chair_seat', 'mama');
+      }
+      return builder.build();
+
+    case 'q11KidSofa':
+      if (after.step === 'q12GoFrontWater') {
+        builder.release('player');
+        builder.pushSit('player', 'living_sofa', 'player');
+        if (availableActorIds.has('papa')) {
+          builder.pushSit('papa', 'living_papa_sofa_seat', 'papa');
+        }
+      }
+      return builder.build();
+
+    case 'q12Ball1':
+    case 'q12Ball2':
+    case 'q12Ball3':
+      if (before.step !== after.step && input.kind === 'prop') {
+        const ballId =
+          input.id === 'patio_ball_small'
+            ? pickItemId(availableItemIds, ['patio_ball_small'], 'patio_ball_small')
+            : pickItemId(
+                availableItemIds,
+                ['ta_fh_patio_ball', 'patio_ball_big', 'patio_ball_prop'],
+                'ta_fh_patio_ball',
+              );
+        builder.push({
+          action: 'playBall',
+          mode: 'oneShot',
+          roomId,
+          actor: PLAYER_ACTOR,
+          target: itemRef(ballId),
+          vessel: null,
+          contacts: [{ id: 'kick', effect: 'touch', prop: itemRef(ballId) }],
+        });
+      }
+      return builder.build();
+
+    case 'q13WashHands':
+    case 'q15NeedMessySelf':
+      if (before.step !== after.step) {
+        builder.push({
+          action: 'washHands',
+          mode: 'oneShot',
+          roomId,
+          actor: PLAYER_ACTOR,
+          target: { kind: 'spot', id: 'bathroom_sink' },
+          vessel: null,
+          contacts: [{ id: 'wash', effect: 'touch', prop: null }],
+        });
+      }
+      return builder.build();
+
+    case 'q13TakeEat':
+      if (
+        before.heldItemId === null &&
+        after.heldItemId === 'item_banana' &&
+        after.script['kitchenGuineo'] === 'held'
+      ) {
+        if (input.kind === 'npc' && availableActorIds.has('abuela')) {
+          builder.pushHandOff('abuela', 'player', bananaId('item_banana'));
+        } else {
+          builder.pushPickUp(bananaId('item_banana'));
+        }
+      } else if (
+        input.kind === 'useHeld' &&
+        before.heldItemId === 'item_banana' &&
+        after.heldItemId === null &&
+        after.script['kitchenGuineo'] === 'eaten'
+      ) {
+        builder.pushConsume('eat', 'bite', bananaId(before.heldPropId ?? 'item_banana'));
+      }
+      return builder.build();
+
+    case 'q14NeedTired':
+      if (after.step === 'q14CheckCasa' && input.kind === 'prop') {
+        const spotId =
+          input.id === 'porch_chair_mama' || input.id === 'porch_chair_2'
+            ? 'porch_chair_mama'
+            : 'porch_chair_kid';
+        builder.pushSit('player', spotId, 'player');
+      }
+      return builder.build();
+
+    case 'q14CheckVaso':
+      if (
+        input.kind === 'prop' &&
+        before.phase === 'task' &&
+        after.phase === 'resolve' &&
+        after.script['porchChairEmptyGlass'] === 'on_table'
+      ) {
+        const tableId = pickItemId(availableItemIds, PORCH_TABLE_IDS, 'ta_fh_front_table');
+        builder.pushPlace(porchGlassId('item_drinking_glass'), tableId);
+        if (availableActorIds.has('mama')) {
+          builder.pushSit('mama', 'porch_chair_mama', 'mama');
+        }
+      }
+      return builder.build();
+
+    case 'q15CheckSeSienta':
+      if (after.step === 'q15NeedMessySelf' && input.kind === 'prop') {
+        const spotId = input.id === 'living_sofa' ? 'living_sofa' : 'living_chair_seat';
+        builder.pushSit('player', spotId, 'player');
+      }
+      return builder.build();
+
+    case 'q15SleepBed':
+      if (
+        input.kind === 'prop' &&
+        before.phase !== 'sleep' &&
+        after.phase === 'sleep' &&
+        after.script['bedroomBed'] === 'tucked_in'
+      ) {
+        builder.push({
+          action: 'bedtime',
+          mode: 'sustained',
+          roomId,
+          actor: PLAYER_ACTOR,
+          target: { kind: 'spot', id: 'bedroom_bed' },
+          vessel: null,
+          contacts: [{ id: 'tuckIn', effect: 'touch', prop: null }],
+          sustainedKey: 'player',
+        });
+      } else if (input.kind === 'sleep' && after.step === 'q15Done') {
+        builder.release('player', 'mama', 'papa');
+      }
+      return builder.build();
+
+    default:
+      return EMPTY_PLAN;
+  }
+}

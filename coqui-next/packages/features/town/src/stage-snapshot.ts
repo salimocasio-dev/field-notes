@@ -15,6 +15,7 @@ import {
 import { prepareActiveTownPack } from '@coqui/town-overlays';
 import {
   buildActiveTownScenes,
+  getSceneInteractionAnchor,
   getTownScene,
   isRetiredTownRoom,
   worldPointToLayout,
@@ -24,6 +25,8 @@ import { roomCast, type FamilyHouseView } from '@coqui/world';
 import { toStageAppearance } from './creator-catalog.ts';
 import {
   extraFamilyHouseRoomTargets,
+  porchEmptyGlassAnchorId,
+  readHouseScriptState,
   scriptedFamilyHouseNpcs,
 } from './family-house-targets.ts';
 
@@ -57,6 +60,7 @@ export interface BuildTownStageSnapshotInput {
   readonly familyHouse?: FamilyHouseView | null;
   readonly highlightedItemIds?: ReadonlySet<string>;
   readonly hiddenItemIds?: ReadonlySet<string>;
+  readonly activeActionItemIds?: ReadonlySet<string>;
   readonly activeSpeakerId?: string | null;
 }
 
@@ -70,6 +74,7 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
     familyHouse = null,
     highlightedItemIds,
     hiddenItemIds,
+    activeActionItemIds,
     activeSpeakerId = null,
   } = input;
 
@@ -136,9 +141,15 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       pushNpcActor(npc.id, index);
     });
 
+    const houseScript = readHouseScriptState(worldFlags);
     const seenItems = new Map<string, number>();
     const stateOf = (isHidden: boolean, isHighlighted: boolean): TownStageItemView['state'] =>
       isHidden ? 'hidden' : isHighlighted ? 'highlighted' : 'normal';
+    const isItemHidden = (ids: readonly (string | null | undefined)[]): boolean => {
+      const presentIds = ids.filter((id): id is string => id != null && id !== '');
+      if (presentIds.some((id) => activeActionItemIds?.has(id) === true)) return false;
+      return presentIds.some((id) => hiddenItemIds?.has(id) === true);
+    };
     const STATE_RANK: Readonly<Record<TownStageItemView['state'], number>> = {
       normal: 0,
       highlighted: 1,
@@ -149,15 +160,22 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       const itemId = prop.touchAreaId ?? prop.id;
       if (seenItems.has(itemId)) continue;
       seenItems.set(itemId, items.length);
-      const isHidden =
-        hiddenItemIds?.has(itemId) === true ||
-        (prop.itemId !== null && hiddenItemIds?.has(prop.itemId) === true);
+      const isHidden = isItemHidden([itemId, prop.itemId]);
       const isHighlighted =
         highlightedItemIds?.has(itemId) === true ||
         (prop.itemId !== null && highlightedItemIds?.has(prop.itemId) === true);
+      let position: TownPoint | null = null;
+      if (
+        roomId === 'family_house_front' &&
+        itemId === 'ta_fh_front_drinking_glass' &&
+        porchEmptyGlassAnchorId(houseScript) === 'porch_chair_empty_glass_on_chair'
+      ) {
+        const anchor = getSceneInteractionAnchor(scene, 'porch_chair_empty_glass_on_chair');
+        position = anchor !== null ? worldPointToLayout(scene.floorSpace, anchor.contact) : null;
+      }
       items.push({
         id: itemId,
-        position: null,
+        position,
         state: stateOf(isHidden, isHighlighted),
       });
     }
@@ -169,72 +187,95 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       if (extra.bindsToAnchorProp === true && anchorProp !== undefined) {
         // The target IS the real prop: report the prop's own stage id, never a positioned box.
         const stageId = anchorProp.touchAreaId ?? anchorProp.id;
+        const candidateIds = [
+          extra.id,
+          extra.itemId,
+          anchorProp.id,
+          anchorProp.touchAreaId,
+          anchorProp.itemId,
+        ];
         const hit = (set: ReadonlySet<string> | undefined): boolean =>
-          set !== undefined &&
-          (set.has(extra.id) ||
-            (extra.itemId !== null && set.has(extra.itemId)) ||
-            set.has(anchorProp.id) ||
-            (anchorProp.touchAreaId !== null && set.has(anchorProp.touchAreaId)) ||
-            (anchorProp.itemId !== null && set.has(anchorProp.itemId)));
-        const state = stateOf(hit(hiddenItemIds), hit(highlightedItemIds));
+          set !== undefined && candidateIds.some((id) => id != null && set.has(id));
+        const isHidden = isItemHidden(candidateIds);
+        const isHighlighted = hit(highlightedItemIds);
+        const state = stateOf(isHidden, isHighlighted);
         const existingIndex = seenItems.get(stageId);
         if (existingIndex === undefined) {
           seenItems.set(stageId, items.length);
           items.push({ id: stageId, position: null, state });
         } else {
           const existing = items[existingIndex];
-          if (existing !== undefined && STATE_RANK[state] > STATE_RANK[existing.state]) {
+          if (existing !== undefined) {
+            if (existing.state === 'hidden' && !isHidden && hit(activeActionItemIds)) {
+              items[existingIndex] = { ...existing, state: isHighlighted ? 'highlighted' : 'normal' };
+            } else if (STATE_RANK[state] > STATE_RANK[existing.state]) {
+              items[existingIndex] = { ...existing, state };
+            }
+          }
+        }
+        continue;
+      }
+      const isHidden = isItemHidden([extra.id, extra.itemId]);
+      const isHighlighted =
+        highlightedItemIds?.has(extra.id) === true ||
+        (extra.itemId !== null && highlightedItemIds?.has(extra.itemId) === true);
+      const state = stateOf(isHidden, isHighlighted);
+      const existingIndex = seenItems.get(extra.id);
+      if (existingIndex !== undefined) {
+        const existing = items[existingIndex];
+        if (existing !== undefined) {
+          const keepActionVisible =
+            activeActionItemIds?.has(extra.id) === true ||
+            (extra.itemId !== null && activeActionItemIds?.has(extra.itemId) === true);
+          if (existing.state === 'hidden' && !isHidden && keepActionVisible) {
+            items[existingIndex] = { ...existing, state: isHighlighted ? 'highlighted' : 'normal' };
+          } else if (STATE_RANK[state] > STATE_RANK[existing.state]) {
             items[existingIndex] = { ...existing, state };
           }
         }
         continue;
       }
-      if (seenItems.has(extra.id)) continue;
       seenItems.set(extra.id, items.length);
-      const isHidden =
-        hiddenItemIds?.has(extra.id) === true ||
-        (extra.itemId !== null && hiddenItemIds?.has(extra.itemId) === true);
-      const isHighlighted =
-        highlightedItemIds?.has(extra.id) === true ||
-        (extra.itemId !== null && highlightedItemIds?.has(extra.itemId) === true);
+      const interactionAnchor = getSceneInteractionAnchor(
+        scene,
+        extra.interactionAnchorId ?? extra.id,
+      );
       const spot = extra.spotKey !== undefined ? roomSpots?.[extra.spotKey] : undefined;
       const basePos =
-        spot !== undefined
-          ? { x: spot.x, y: spot.y }
-          : anchorProp !== undefined
-            ? worldPointToLayout(scene.floorSpace, {
-                x: anchorProp.position.x + (extra.offsetX ?? 0),
-                z: anchorProp.position.z,
-              })
-            : worldPointToLayout(scene.floorSpace, {
-                x: scene.spawn.x + (extra.offsetX ?? 0.5),
-                z: scene.spawn.z,
-              });
+        interactionAnchor !== null
+          ? worldPointToLayout(scene.floorSpace, interactionAnchor.contact)
+          : spot !== undefined
+            ? { x: spot.x, y: spot.y }
+            : anchorProp !== undefined
+              ? worldPointToLayout(scene.floorSpace, {
+                  x: anchorProp.position.x + (extra.offsetX ?? 0),
+                  z: anchorProp.position.z,
+                })
+              : worldPointToLayout(scene.floorSpace, {
+                  x: scene.spawn.x + (extra.offsetX ?? 0.5),
+                  z: scene.spawn.z,
+                });
       items.push({
         id: extra.id,
         position: basePos,
-        state: stateOf(isHidden, isHighlighted),
+        state,
       });
     }
+    if (activeActionItemIds !== undefined) {
+      for (const id of activeActionItemIds) {
+        if (seenItems.has(id)) continue;
+        seenItems.set(id, items.length);
+        items.push({ id, position: null, state: 'normal' });
+      }
+    }
 
-    const rawHouseFlag = worldFlags['quest.family_house'];
-    const houseScript =
-      typeof rawHouseFlag === 'object' &&
-      rawHouseFlag !== null &&
-      !Array.isArray(rawHouseFlag) &&
-      typeof (rawHouseFlag as Readonly<Record<string, unknown>>)['scriptState'] === 'object' &&
-      (rawHouseFlag as Readonly<Record<string, unknown>>)['scriptState'] !== null
-        ? ((rawHouseFlag as Readonly<Record<string, unknown>>)['scriptState'] as Readonly<
-            Record<string, unknown>
-          >)
-        : null;
     const seenDoorways = new Set<string>();
     for (const doorway of scene.doorways) {
       if (seenDoorways.has(doorway.id)) continue;
       seenDoorways.add(doorway.id);
       const isOpen =
         doorway.id === 'door_to_living' &&
-        (worldFlags['porchDoor'] === 'open' || houseScript?.['porchDoor'] === 'open');
+        (worldFlags['porchDoor'] === 'open' || houseScript['porchDoor'] === 'open');
       doorways.push({
         id: doorway.id,
         open: isOpen,

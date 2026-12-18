@@ -1,5 +1,8 @@
 import {
   MOBILE_TOWN_STAGE_QUALITY,
+  type TownActionEvent,
+  type TownActionRequest,
+  type TownActionSupport,
   type TownPack,
   type TownPoint,
   type TownRoomLayout,
@@ -12,12 +15,12 @@ import {
 } from '@coqui/contracts';
 import { getTownScene, worldPointToLayout } from '@coqui/town-scenes';
 import { CourseText, NocheIcon, typeClass, useReducedMotion } from '@coqui/ui';
-import { useTownStage, type TownStageHandle } from '@coqui/wiring';
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { boundPropAtPoint } from './bound-prop-tap.ts';
 import { resolveItemLabel, resolveRoomLabel } from './labels.ts';
 import { PLAYER_ACTOR_ID } from './stage-snapshot.ts';
 import { usePageVisible } from './use-page-visible.ts';
+import { useTownStageSession, type TownStageSessionHandle } from './use-town-stage-session.ts';
 import { TOWN_WORDING } from './wording.ts';
 
 export interface StageFallbackTarget {
@@ -27,6 +30,11 @@ export interface StageFallbackTarget {
 
 export interface StageViewHandle {
   send(command: TownStageCommand): boolean;
+  actionSupport(): TownActionSupport | null;
+  startAction(request: TownActionRequest): boolean;
+  releaseAction(actionId: string): boolean;
+  cancelAction(actionId: string): boolean;
+  cancelAllActions(): void;
   walkToDoorway(doorwayId: string): void;
   resetPlayerPosition(): void;
 }
@@ -40,6 +48,8 @@ export interface StageViewProps {
   readonly stageHandleRef?: Ref<StageViewHandle>;
   readonly onTargetTap: (target: TownStageTarget) => void;
   readonly onDoorwayArrive: (doorwayId: string) => void;
+  readonly onActionEvent?: ((event: TownActionEvent) => void) | undefined;
+  readonly transientItemIds?: ReadonlySet<string> | undefined;
 }
 
 function useContainerViewport(mount: HTMLElement | null): TownStageViewport | null {
@@ -77,9 +87,10 @@ interface MountedStageProps {
   readonly playerAtRef: React.RefObject<{ roomId: string | null; point: TownPoint | null }>;
   readonly onTargetTap: (target: TownStageTarget) => void;
   readonly onDoorwayArrive: (doorwayId: string) => void;
+  readonly onActionEvent?: ((event: TownActionEvent) => void) | undefined;
   readonly onContextLostChange: (lost: boolean) => void;
   readonly onFatalError: () => void;
-  readonly handleOutRef: React.RefObject<TownStageHandle | null>;
+  readonly handleOutRef: React.RefObject<TownStageSessionHandle | null>;
   readonly walksRef: React.RefObject<
     Map<string, { readonly kind: 'point'; readonly point: TownPoint } | { readonly kind: 'doorway'; readonly doorwayId: string }>
   >;
@@ -95,6 +106,7 @@ function MountedStage({
   playerAtRef,
   onTargetTap,
   onDoorwayArrive,
+  onActionEvent,
   onContextLostChange,
   onFatalError,
   handleOutRef,
@@ -125,10 +137,11 @@ function MountedStage({
     [snapshotWithPosition, viewport, assets],
   );
 
-  const stage = useTownStage({
+  const stage = useTownStageSession({
     mount,
     options,
     active,
+    onActionEvent,
     onEvent: (event: TownStageEvent) => {
       if (event.type === 'tap') {
         commandSeqRef.current += 1;
@@ -198,7 +211,7 @@ function MountedStage({
     },
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     handleOutRef.current = stage;
     return () => {
       if (handleOutRef.current === stage) {
@@ -219,6 +232,8 @@ export function StageView({
   stageHandleRef,
   onTargetTap,
   onDoorwayArrive,
+  onActionEvent,
+  transientItemIds,
 }: StageViewProps) {
   const [mount, setMount] = useState<HTMLElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -235,7 +250,7 @@ export function StageView({
     playerAtRef.current = { roomId: snapshot.roomId, point: null };
   }
 
-  const stageHandle = useRef<TownStageHandle | null>(null);
+  const stageHandle = useRef<TownStageSessionHandle | null>(null);
   const walksRef = useRef(
     new Map<
       string,
@@ -249,6 +264,21 @@ export function StageView({
     () => ({
       send(command: TownStageCommand): boolean {
         return stageHandle.current?.send(command) ?? false;
+      },
+      actionSupport(): TownActionSupport | null {
+        return stageHandle.current?.actionSupport() ?? null;
+      },
+      startAction(request: TownActionRequest): boolean {
+        return stageHandle.current?.startAction(request) ?? false;
+      },
+      releaseAction(actionId: string): boolean {
+        return stageHandle.current?.releaseAction(actionId) ?? false;
+      },
+      cancelAction(actionId: string): boolean {
+        return stageHandle.current?.cancelAction(actionId) ?? false;
+      },
+      cancelAllActions(): void {
+        stageHandle.current?.cancelAllActions();
       },
       walkToDoorway(doorwayId: string): void {
         if (fatalError || stageHandle.current === null) {
@@ -314,6 +344,7 @@ export function StageView({
           playerAtRef={playerAtRef}
           onTargetTap={onTargetTap}
           onDoorwayArrive={onDoorwayArrive}
+          onActionEvent={onActionEvent}
           onContextLostChange={setContextLost}
           onFatalError={() => {
             setFatalError(true);
@@ -386,6 +417,7 @@ export function StageView({
               .filter(
                 (item) =>
                   item.state !== 'hidden' &&
+                  transientItemIds?.has(item.id) !== true &&
                   !(roomLayout?.touchAreas ?? []).some((area) => area.id === item.id),
               )
               .map((item) => {

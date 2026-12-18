@@ -3,6 +3,7 @@
 export interface FamilyHouseRoomTarget {
   readonly id: string;
   readonly itemId: string | null;
+  readonly interactionAnchorId?: string;
   readonly sceneAnchorPropId?: string;
   readonly spotKey?: string;
   readonly offsetX?: number;
