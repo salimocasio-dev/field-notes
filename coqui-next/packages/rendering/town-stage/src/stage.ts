@@ -28,7 +28,7 @@ import { GlbAssetLoader } from './glb-loader.ts';
 import { DisposableRegistry } from './materials.ts';
 import type { RoomNavController } from './nav-locomotion.ts';
 import { OcclusionManager } from './occlusion.ts';
-import { pickTargetAtScreenPos } from './raycast.ts';
+import { canvasPoint, pickTargetAtScreenPos } from './raycast.ts';
 import { updateCharacterAnimation } from './rigging.ts';
 import {
   buildSceneFromDescriptor,
@@ -411,6 +411,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (this.disposed || this.contextLost || !this.canvas) return;
     if (event.target !== this.canvas || this.pointerDownPos) return;
     if (event.isTrusted) this.canvas.setPointerCapture(event.pointerId);
+    this.beacon?.press(event, this.canvas, this.viewport, this.camera, this.raycaster);
     this.pointerDownPos = { x: event.clientX, y: event.clientY, id: event.pointerId };
     this.pointerLastPos = { x: event.clientX, y: event.clientY };
     this.pointerDragged = false;
@@ -453,10 +454,8 @@ export class ThreeTownStage implements ThreeTownStageController {
     const moveDist = Math.hypot(event.clientX - start.x, event.clientY - start.y);
     if (wasDragged || moveDist >= 10) return;
 
-    const rect = this.canvas.getBoundingClientRect();
-    const localX = rect.width > 0 ? event.clientX - rect.left : event.clientX;
-    const localY = rect.height > 0 ? event.clientY - rect.top : event.clientY;
-    const picked = this.pickAtScreenInternal(localX, localY);
+    const { x, y } = canvasPoint(event, this.canvas, this.viewport);
+    const picked = this.beacon?.release(this.currentDescriptor?.floorSpace) ?? this.pickAtScreenInternal(x, y);
     if (!picked) return;
     // The host first tests the true floor hit against bound props. Only a
     // walkTo sent in response to the tap should snap through solid furniture.

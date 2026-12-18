@@ -466,7 +466,14 @@ export function projectStageTarget(
       obj = actor.hitProxy;
     }
   } else if (target.kind === 'doorway') {
-    obj = builtScene.doorwaysById.get(target.id)?.hitProxy ?? null;
+    const entry = builtScene.doorwaysById.get(target.id);
+    obj = entry?.hitProxy ?? null;
+    // Project the authored center, independent of the threshold tap margin.
+    if (entry?.spec.isFrontThreshold) {
+      const b = entry.spec.hitBox;
+      obj = new THREE.Object3D();
+      obj.position.set((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2);
+    }
   } else if (target.kind === 'item') {
     obj =
       dynamicItems.get(target.id)?.hitProxy ??

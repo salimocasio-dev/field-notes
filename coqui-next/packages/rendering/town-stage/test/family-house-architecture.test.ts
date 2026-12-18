@@ -258,7 +258,7 @@ describe('Family House full colonial architecture & PBR pipeline', () => {
     expect(Math.abs(rightPivot?.rotation.y ?? 99)).toBeLessThan(0.1);
 
     expect(buildFamilyHouseScene(makeTestSceneDescriptor('town_park'), () => null, reg, undefined, undefined, {
-      createHitProxy: () => new THREE.Mesh(),
+      createDoorwayProxy: () => new THREE.Mesh(),
       buildFloorYFn: () => () => 0,
       configureInteractiveVisualGroup: () => undefined,
       resolveDoorwayWallSide: () => 'north',

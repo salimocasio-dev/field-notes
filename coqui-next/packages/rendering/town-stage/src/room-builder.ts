@@ -410,6 +410,25 @@ function resolveDoorwayWallSide(
   return best.side;
 }
 
+function createDoorwayProxy(spec: StageSceneDoorway, registry: DisposableRegistry): THREE.Mesh {
+  // A room return mat is offset from its authored navigation box. Cover
+  // both the strip and the full pulsing halo (0.56 m × 1.26 at peak).
+  // The map exit retains its deliberately narrow street walk boundary.
+  const box = spec.hitBox;
+  const { x, y, z } = spec.position;
+  const mat = spec.isFrontThreshold && spec.targetKind === 'room' && box.maxY - box.minY < 1;
+  return createHitProxy(
+    mat ? {
+      minX: Math.min(box.minX, x - 0.76), maxX: Math.max(box.maxX, x + 0.76),
+      minY: Math.min(box.minY, y), maxY: Math.max(box.maxY, y + 0.66),
+      minZ: Math.min(box.minZ, z - 0.72), maxZ: Math.max(box.maxZ, z + 0.72),
+    } : box,
+    { kind: 'doorway', id: spec.id },
+    2,
+    registry,
+  );
+}
+
 function buildDoorway(
   spec: StageSceneDoorway,
   wallSide: CutawayWallSide,
@@ -520,12 +539,7 @@ function buildDoorway(
   }
   group.add(visualGroup);
 
-  const hitProxy = createHitProxy(
-    spec.hitBox,
-    { kind: 'doorway', id: spec.id },
-    2,
-    registry,
-  );
+  const hitProxy = createDoorwayProxy(spec, registry);
   group.add(hitProxy);
 
   return {
@@ -898,6 +912,9 @@ function buildPropEntry(
     3,
     registry,
   );
+  // The room vocabulary marker spans a patch of floor, not a solid
+  // object behind the player. Keep it tappable on exposed floor only.
+  if (spec.id.endsWith('_room_space')) getUserData(hitProxy)['floorMarker'] = true;
   if (!spec.interactive) {
     getUserData(hitProxy)['hitDisabled'] = true;
   }
@@ -976,7 +993,7 @@ export function buildSceneFromDescriptor(
     paletteOverrides,
     options,
     {
-      createHitProxy,
+      createDoorwayProxy,
       buildFloorYFn,
       configureInteractiveVisualGroup,
       resolveDoorwayWallSide,

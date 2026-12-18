@@ -1,9 +1,10 @@
-import type { TownStageTarget } from '@coqui/contracts';
+import type { TownStageTarget, TownStageViewport } from '@coqui/contracts';
 import * as THREE from 'three';
 import { disposeGeometryBoundsTree, prepareMeshForBvh } from './bvh-raycast.ts';
 import { resolveBeaconColors } from './palette.ts';
+import { canvasPoint, worldPointToLayout } from './raycast.ts';
 import type { RiggedCharacter } from './rigging.ts';
-import { getUserData, HITBOX_LAYER, type StageVec3 } from './types.ts';
+import { getUserData, HITBOX_LAYER, type StageFloorSpaceMapping, type StageVec3 } from './types.ts';
 
 /**
  * Glowing golden diamond chevron + pulsing concentric ground halo highlighting
@@ -21,6 +22,9 @@ export class GuideBeacon {
   private readonly baseAnchor = new THREE.Vector3();
   private actor: RiggedCharacter | null = null;
   private floorY = 0.03;
+  private elapsedSec = 0;
+  private target: Exclude<TownStageTarget, { kind: 'point' }> | null = null;
+  private pressed = false;
 
   constructor() {
     this.group.visible = false;
@@ -52,6 +56,7 @@ export class GuideBeacon {
     this.hitProxy = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.42), this.diamondMat);
     this.hitProxy.layers.set(HITBOX_LAYER);
     prepareMeshForBvh(this.hitProxy);
+    getUserData(this.hitProxy)['isHitProxy'] = true;
     getUserData(this.hitProxy)['isGuide'] = true;
     this.group.add(this.hitProxy);
 
@@ -92,9 +97,12 @@ export class GuideBeacon {
     this.actor = actor;
     const data = getUserData(this.hitProxy);
     const active = pos !== null && target !== undefined;
+    const next = active ? (typeof target === 'string' ? { kind: 'doorway' as const, id: target } : target) : null;
+    if (!next || this.target?.kind !== next.kind || this.target.id !== next.id) this.pressed = false;
+    this.target = next;
     data['hitDisabled'] = !active;
     if (active) {
-      data['stageTarget'] = typeof target === 'string' ? { kind: 'doorway', id: target } : target;
+      data['stageTarget'] = next;
     } else {
       delete data['stageTarget'];
     }
@@ -105,10 +113,29 @@ export class GuideBeacon {
     this.baseAnchor.set(pos.x, pos.y, pos.z);
     this.floorY = floorY;
     this.group.visible = true;
-    this.update(0, reducedMotion);
+    this.update(this.elapsedSec, reducedMotion);
+  }
+
+  // A camera can still be settling from an orbit when the next tap
+  // starts. Remember only a direct guide hit, never a drag or a stale target.
+  press(event: PointerEvent, canvas: HTMLCanvasElement, viewport: TownStageViewport,
+    camera: THREE.Camera | null, ray: THREE.Raycaster): void {
+    this.pressed = false;
+    if (!this.target || !this.group.visible || !camera) return;
+    const { x, y } = canvasPoint(event, canvas, viewport);
+    ray.layers.set(HITBOX_LAYER);
+    ray.setFromCamera(new THREE.Vector2(2 * x / viewport.width - 1, 1 - 2 * y / viewport.height), camera);
+    this.pressed = ray.intersectObject(this.hitProxy, false).length > 0;
+  }
+
+  release(space: StageFloorSpaceMapping | undefined) {
+    if (!this.pressed || !this.target || !space) return null;
+    this.pressed = false;
+    return { target: this.target, floorPoint: worldPointToLayout(space, this.baseAnchor) };
   }
 
   update(elapsedSec: number, reducedMotion = false): void {
+    this.elapsedSec = elapsedSec;
     if (!this.group.visible) return;
     if (this.actor) {
       const { root, headBone } = this.actor;
@@ -119,6 +146,7 @@ export class GuideBeacon {
     const bob = reducedMotion ? 0 : Math.sin(elapsedSec * 3.1) * 0.1;
     this.diamond.position.set(this.baseAnchor.x, this.baseAnchor.y + bob, this.baseAnchor.z);
     this.hitProxy.position.copy(this.diamond.position);
+    this.hitProxy.updateWorldMatrix(true, false);
     this.diamond.rotation.y = reducedMotion ? 0 : elapsedSec * 1.45;
     if (reducedMotion) {
       this.innerHalo.position.set(this.baseAnchor.x, this.floorY, this.baseAnchor.z);

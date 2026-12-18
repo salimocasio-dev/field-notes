@@ -214,6 +214,8 @@ describe('Character model ID resolution, skull-fitted hair, and grounding AO (#1
     buildFamilyHouseBathroomScene(), buildFamilyHouseBedroomScene(), buildFamilyHousePatioScene(),
   ])('preloads and builds visiting family members in $id', async (descriptor) => {
     const cast = {
+      spouse_f: ['body_casual_skirt_walking', 'hair_wavy_mid'],
+      spouse_m: ['body_work_shirt_walking', 'hair_wavy_mid'],
       mama: ['body_casual_skirt_walking', 'hair_wavy_mid'],
       papa: ['body_work_shirt_walking', 'hair_side_part'],
       abuela: [descriptor.id === 'family_house_kitchen' ? 'body_apron_walking' : 'body_cardigan_walking', 'hair_bun'],
@@ -487,4 +489,90 @@ describe('Character model ID resolution, skull-fitted hair, and grounding AO (#1
     expect(mock.stats.activeMaterials.size).toBe(0);
     expect(mock.stats.activeTextures.size).toBe(0);
   });
+});
+
+it('keeps the frog hairless, grounded and independently pickable before and after preload', async () => {
+  const room = buildFamilyHousePatioScene();
+  const loader = new GlbAssetLoader({ assets: (id) => id, loadGltf: () => Promise.resolve(makeHairGltf()) });
+  const registry = new DisposableRegistry();
+  const built = buildSceneFromDescriptor(room, () => null, registry);
+  const scene = new THREE.Scene();
+  const actors = new Map<string, ActorState>();
+  const visitors = ['coqui_mascota', 'spouse_f', 'spouse_m'];
+  const snapshot = makeTestSnapshot({
+    actors: visitors.map((id) => ({
+      id, kind: 'npc', position: { x: 100, y: 240 }, heading: 0, animation: 'idle', appearance: null,
+    })),
+  });
+  const update = () => reconcileActorsState(scene, built, room, snapshot, actors, loader, 0, true, () => undefined);
+  const ids = collectSceneAssetIds(room, snapshot);
+  expect(ids).toContain('ani_coqui');
+  expect(ids).not.toContain('none');
+  expect(collectSceneAssetIds(room, { ...snapshot, actors: snapshot.actors.map((view) => ({
+    ...view, appearance: { ...DEFAULT_APPEARANCE, bodyId: 'ani_coqui' },
+  })) })).not.toContain(DEFAULT_APPEARANCE.hairId);
+  for (const loaded of [false, true]) {
+    if (loaded) await loader.preload(ids);
+    update();
+    for (const actor of actors.values()) {
+      expect(actor.rig.fallbackLimbs).toBeNull();
+      expect(actor.rig.isFallback).toBe(!loaded);
+    }
+    const frog = actors.get('coqui_mascota');
+    if (!frog) throw new Error('No frog');
+    expect(frog.rig.headBone).toBeNull();
+    expect(new THREE.Box3().setFromObject(frog.hitProxy).getSize(new THREE.Vector3()).y).toBeCloseTo(0.34);
+    const box = new THREE.Box3();
+    frog.rig.root.traverse((child) => {
+      if (child instanceof THREE.Mesh && !child.userData['hitDisabled'] && child !== frog.hitProxy) {
+        box.expandByObject(child, true);
+      }
+    });
+    expect(box.min.y).toBeCloseTo(frog.position.y);
+    expect(box.max.y - box.min.y).toBeCloseTo(0.29);
+  }
+  for (const actor of actors.values()) actor.registry.disposeAll();
+  registry.disposeAll();
+  loader.dispose();
+});
+
+it('rebuilds for skin and gear alone, anchors all gear to bones and disposes it on removal', async () => {
+  const room = makeTestSceneDescriptor();
+  const loader = new GlbAssetLoader({ assets: (id) => id, loadGltf: () => Promise.resolve(makeRigGltf(0.16, 0.3)) });
+  const registry = new DisposableRegistry();
+  const scene = new THREE.Scene();
+  const built = buildSceneFromDescriptor(room, () => null, registry);
+  const actors = new Map<string, ActorState>();
+  const update = (skinToneId: string, gearIds: string[]) => {
+    const snapshot = makeTestSnapshot({ actors: [{
+      kind: 'player', id: 'player', heading: 0, animation: 'idle', position: { x: 100, y: 240 },
+      appearance: { ...DEFAULT_APPEARANCE, skinToneId, gearIds, hairId: 'none' },
+    }] });
+    const { missingAssetIds } = reconcileActorsState(scene, built, room, snapshot, actors, loader, 0, true, () => undefined);
+    expect(missingAssetIds).toEqual([]);
+    return actors.get('player')?.rig;
+  };
+  await loader.preload([DEFAULT_APPEARANCE.bodyId]);
+  const first = update('skin_light', []);
+  const second = update('skin_deep', []);
+  expect(second).not.toBe(first);
+  const ids = ['acc_glasses', 'acc_cap', 'acc_backpack'];
+  const equipped = update('skin_deep', ids);
+  expect(equipped).not.toBe(second);
+  expect(update('skin_deep', ids)).toBe(equipped);
+  let disposed = 0;
+  for (const id of ids) {
+    const mesh = equipped?.root.getObjectByName('gear:' + id);
+    if (!(mesh instanceof THREE.Mesh) || !(mesh.material instanceof THREE.Material) ||
+        !(mesh.geometry instanceof THREE.BufferGeometry)) throw new Error(id);
+    expect(mesh.parent).toBe(id === 'acc_backpack' ? equipped?.spineBone : equipped?.headBone);
+    expect(mesh.userData['hitDisabled']).toBe(true);
+    mesh.geometry.addEventListener('dispose', () => { disposed++; });
+    mesh.material.addEventListener('dispose', () => { disposed++; });
+  }
+  update('skin_deep', []);
+  expect(disposed).toBe(6);
+  for (const actor of actors.values()) actor.registry.disposeAll();
+  loader.dispose();
+  registry.disposeAll();
 });
