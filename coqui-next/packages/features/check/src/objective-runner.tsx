@@ -174,16 +174,32 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
   const question = useRef<HTMLDivElement>(null);
   const shown = useRef<string | undefined>(undefined);
   const itemKey = item === undefined ? undefined : `${String(saved.taskIndex)}:${item.id}`;
+  // A tap on a gap of a fill-gap passage must leave the passage where it is.
+  const gapTapped = useRef(false);
+  const fillGap = task.kind === 'fillGap' && run.mode === 'level';
   useEffect(() => {
-    // A new question (Next or Back): both scroll areas start at the top, and the keyboard starts at the new prompt.
+    // A new question (Next, Back or a gap): the dock starts at the top and the keyboard starts at the new prompt.
     if (shown.current !== undefined && itemKey !== undefined && shown.current !== itemKey) {
       if (dock.current !== null) dock.current.scrollTop = 0;
       const area = dock.current?.closest('.check-runner-body')?.querySelector('.check-scroll');
-      if (area instanceof HTMLElement) area.scrollTop = 0;
+      if (area instanceof HTMLElement) {
+        if (!fillGap) area.scrollTop = 0;
+        else if (!gapTapped.current) {
+          // Next / Back in a fill-gap task: scroll the passage only as far as the active gap needs (no animation).
+          const gap = area.querySelector('.check-gap[aria-pressed="true"]');
+          if (gap instanceof HTMLElement) {
+            const box = area.getBoundingClientRect();
+            const at = gap.getBoundingClientRect();
+            if (at.top < box.top) area.scrollTop -= box.top - at.top;
+            else if (at.bottom > box.bottom) area.scrollTop += at.bottom - box.bottom;
+          }
+        }
+      }
       question.current?.focus({ preventScroll: true });
     }
+    gapTapped.current = false;
     shown.current = itemKey;
-  }, [itemKey]);
+  }, [itemKey, fillGap]);
   if (item === undefined) return null;
   const nextTaskAllowed = saved.taskIndex < run.paper.tasks.length - 1;
   const opts = run.mode === 'level' ? orderedOptionsForTask(task, run.seed).get(item.id) ?? [] : optionsFor(task, item);
@@ -276,7 +292,7 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
       )}
       <ContextCard passage={passage} resolve={ctx.picture} language={ctx.language} titleAsLabel
         {...(!exam && task.kind === 'fillGap' ? { bodyNode: <GapPassage passage={passage} task={task} items={items} page={page}
-          goTo={(index) => { goTo(saved.taskIndex, index); }} ctx={ctx} /> } : {})} />
+          goTo={(index) => { gapTapped.current = index !== page; goTo(saved.taskIndex, index); }} ctx={ctx} /> } : {})} />
     </>
   );
 
@@ -300,10 +316,10 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
               <LetterGrid task={task} item={item} options={opts} chosen={chosenId} onChoose={choose} />
             </>
           ) : item.isExample ? (
-            <>
+            <div className="check-question" ref={question} tabIndex={-1}>
               <ExampleCallout item={item} task={task} ctx={ctx} />
               {exam ? <p className={tx('bodySmall', 'check-label-text')}>{examCopy.exampleLabel}</p> : null}
-            </>
+            </div>
           ) : (
             <>
               <div className="check-question" ref={question} tabIndex={-1}>

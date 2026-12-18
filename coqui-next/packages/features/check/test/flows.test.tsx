@@ -855,3 +855,35 @@ test('an exam match task shows every shared option as a card, and compact letter
   expect(keys[1]?.getAttribute('aria-pressed')).toBe('true');
   expect(document.querySelectorAll('.check-match-card[data-selected="true"]')).toHaveLength(1);
 });
+
+test('going back to the worked example moves focus to the example, not to the page', async () => {
+  const hosted = host();
+  const checkStore = new CheckStore(hosted.progress, hosted.keyValueStore, 'es');
+  const now = hosted.clock.nowMs();
+  const fresh = freshExam(examForm, now);
+  checkStore.saveExamSession(withExamPaper(fresh, 'reading', { ...examPaper(fresh, 'reading'), startedAtMs: now, taskIndex: 0, pageIndex: 1 }));
+  await mount(hosted, stageRoute);
+  press(examCopy.continuePaper('Reading'));
+  press(copy.back);
+  expect(screen.getByText(examCopy.exampleLabel)).toBeTruthy();
+  const target = document.querySelector('.check-question');
+  expect(target).not.toBeNull();
+  expect(document.activeElement).toBe(target);
+});
+
+test('a tap on a gap leaves the fill-gap passage where it is', async () => {
+  const hosted = host();
+  const checkStore = new CheckStore(hosted.progress, hosted.keyValueStore, 'es');
+  const now = hosted.clock.nowMs();
+  checkStore.saveInProgress({
+    skill: 'reading', testId: levelForm.id, taskIndex: 3, itemIndex: 0, answers: {}, startedAtMs: now, updatedAtMs: now, elapsedSeconds: 0,
+  });
+  await mount(hosted, levelRoute);
+  card('Reading');
+  const area = document.querySelector<HTMLElement>('.check-scroll');
+  if (area === null) throw new Error('No passage area.');
+  area.scrollTop = 150;
+  fireEvent.click(screen.getByRole('button', { name: copy.gapOf(3, 8) }));
+  expect(screen.getByRole('button', { name: copy.gapOf(3, 8) }).getAttribute('aria-pressed')).toBe('true');
+  expect(area.scrollTop).toBe(150);
+});

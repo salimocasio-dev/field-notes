@@ -103,6 +103,14 @@ export class NextDriver {
     }, pixels);
   }
 
+  /** Scrolls the passage area (the part above the dock). */
+  async scrollPassage(pixels) {
+    await this.page.evaluate((by) => {
+      const area = globalThis.document.querySelector('.check-scroll');
+      if (area !== null) area.scrollTop = by;
+    }, pixels);
+  }
+
   async reveal(text) {
     const item = await this.locate(text);
     if (item) await item.scrollIntoViewIfNeeded();

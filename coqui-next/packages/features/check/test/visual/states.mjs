@@ -109,6 +109,13 @@ export const journeys = [
   level('level-reading-gap', reading, ['wait', 'Question 1 of 5'], ...levelTask('reading', 1, { right: true }), ['tap', 'Start task 2'],
     ...levelTask('reading', 2, { right: true }), ['tap', 'Start task 3'], ...levelTask('reading', 3, { right: true }), ['tap', 'Start task 4'],
     ['wait', 'Gap 1 of 8']),
+  // The passage must stay put on a gap tap, and Back to an earlier gap keeps that gap in view.
+  level('level-reading-gap-tap', reading, ['wait', 'Question 1 of 5'], ...levelTask('reading', 1, { right: true }), ['tap', 'Start task 2'],
+    ...levelTask('reading', 2, { right: true }), ['tap', 'Start task 3'], ...levelTask('reading', 3, { right: true }), ['tap', 'Start task 4'],
+    ['wait', 'Gap 1 of 8'], ['scrollPassage', 400], ['tap', '4'], ['wait', 'Gap 4 of 8']),
+  level('level-reading-gap-back', reading, ['wait', 'Question 1 of 5'], ...levelTask('reading', 1, { right: true }), ['tap', 'Start task 2'],
+    ...levelTask('reading', 2, { right: true }), ['tap', 'Start task 3'], ...levelTask('reading', 3, { right: true }), ['tap', 'Start task 4'],
+    ['wait', 'Gap 1 of 8'], ['scrollPassage', 400], ['tap', '4'], ['wait', 'Gap 4 of 8'], ['tap', 'Back one'], ['wait', 'Gap 3 of 8']),
   level('level-listening-sound-test', listening, ['wait', 'Sample audio playing']),
   level('level-listening-task', listening, hearIt, recordingOver),
   level('level-writing-task', writing, ['wait', 'Your answer, in Spanish']),

@@ -18,6 +18,7 @@ async function runAction(driver, action) {
   const [kind, a, b] = action;
   switch (kind) {
     case 'tap': return driver.tap(a, b ?? {});
+    case 'scrollPassage': return driver.scrollPassage?.(a);
     case 'scrollDock': return driver.scrollDock?.(a);
     case 'whenShown': {
       // Only when `a` shows within a moment (a confirm sheet that some tasks raise), run the actions in `b`.
@@ -71,6 +72,16 @@ async function auditScreen(page) {
           const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30);
           wide.push(`footer control "${name}" not fully in the viewport (${box.left.toFixed(0)},${box.top.toFixed(0)} to ${box.right.toFixed(0)},${box.bottom.toFixed(0)} of ${String(view.clientWidth)}x${String(view.clientHeight)})`);
         }
+      }
+    }
+    // The selected gap of a fill-gap passage stays inside the passage scroller after a tap or Back.
+    const gap = globalThis.document.querySelector('.check-scroll .check-gap[aria-pressed="true"]');
+    const scroller = globalThis.document.querySelector('.check-scroll');
+    if (gap !== null && scroller !== null) {
+      const at = gap.getBoundingClientRect();
+      const box = scroller.getBoundingClientRect();
+      if (at.top < box.top - 1 || at.bottom > box.bottom + 1) {
+        wide.push(`selected gap outside the passage scroller (gap ${at.top.toFixed(0)}..${at.bottom.toFixed(0)}, scroller ${box.top.toFixed(0)}..${box.bottom.toFixed(0)})`);
       }
     }
     // A new question must be readable: its prompt inside the viewport, and the dock at the top.
