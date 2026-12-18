@@ -350,7 +350,7 @@ export function reconcileActorsState(
   spatialIndex?: FloorPartitionedSpatialIndex,
   shadowsEnabled = false,
   isActionControlled?: (actorId: string) => boolean,
-  reentering = false,
+  reentryNav: RoomNavController | null = null,
 ): { readonly missingAssetIds: readonly string[] } {
   const keepIds = new Set(snapshot.actors.map((a) => a.id));
   const missingAssets = new Set<string>();
@@ -445,19 +445,25 @@ export function reconcileActorsState(
       // On return from the map, even an unchanged spawn is authoritative.
       if (!controlled && actor.activeWalkRequestId === null) {
         const prev = actor.snapshotPosition;
-        if (reentering || !prev || Math.hypot(worldPos.x - prev.x, worldPos.z - prev.z) > 0.01) {
+        // A visibility resume also reactivates the room. A repeated tap can
+        // still be off-mesh after the first echo has consumed the request.
+        const restore = reentryNav && actor.kind === 'player'
+          ? reentryNav.snapWalkGoal(worldPos, descriptor.walkBounds) : worldPos;
+        const reset = reentryNav && restore &&
+          Math.hypot(restore.x - actor.position.x, restore.z - actor.position.z) > 0.01;
+        if (reset || !prev || Math.hypot(worldPos.x - prev.x, worldPos.z - prev.z) > 0.01) {
           // After completion the host echoes the requested tap. Keep the
           // reached navmesh position when that tap was off the walkable floor.
           const request = actor.snappedWalkRequest;
-          if (request?.x !== view.position.x || request.y !== view.position.y) {
-            actor.position = worldPos;
+          if (restore && (request?.x !== view.position.x || request.y !== view.position.y)) {
+            actor.position = { ...restore, y: builtScene.getFloorY(restore.x, restore.z) };
           }
           delete actor.snappedWalkRequest;
           actor.navNodeRef = null;
           actor.navOffMeshCrossing = null;
         }
         const prevYaw = actor.snapshotYaw;
-        if (reentering || prevYaw === undefined || Math.abs(shortestAngleDiff(prevYaw, yaw)) > 0.01) {
+        if (reset || prevYaw === undefined || Math.abs(shortestAngleDiff(prevYaw, yaw)) > 0.01) {
           actor.yaw = yaw;
         }
       }

@@ -763,7 +763,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.spatialIndex,
       this.quality.shadows,
       (actorId) => this.actionRunner.isActorControlled(actorId),
-      reentering,
+      reentering ? this.navController : null,
     );
     const { guidedPos, guidedFloorY } = reconcileItemsState(
       this.scene,
@@ -778,10 +778,11 @@ export class ThreeTownStage implements ThreeTownStageController {
     reconcileDoorwaysState(this.builtScene, snapshot);
     const door = this.builtScene.doorways.find((entry) => entry.highlighted)?.spec;
     if (!guidedPos && door) {
-      // Frame the full doorway, but keep its marker below the roof on the approach side.
+      // Mark low thresholds directly. Stand clear of walls and porch roofs on tall doors.
       this.guidedPos = { ...door.position, y: door.hitBox.maxY + 0.25 };
-      const y = Math.min(this.guidedPos.y, door.walkTo.y + 1.7);
-      this.beacon?.setTarget({ ...door.walkTo, y }, door.walkTo.y + 0.03, reduced);
+      const anchor = door.isFrontThreshold ? door.position : door.walkTo;
+      const y = Math.min(this.guidedPos.y, anchor.y + 1.7);
+      this.beacon?.setTarget({ ...anchor, y }, anchor.y + 0.03, reduced, door.id);
     } else {
       this.guidedPos = guidedPos;
       this.beacon?.setTarget(guidedPos, guidedFloorY, reduced);

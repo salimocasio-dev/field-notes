@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { resolveBeaconColors } from './palette.ts';
-import { getUserData, type StageVec3 } from './types.ts';
+import { getUserData, HITBOX_LAYER, type StageVec3 } from './types.ts';
 
 /**
  * Glowing golden diamond chevron + pulsing concentric ground halo highlighting
@@ -62,7 +62,20 @@ export class GuideBeacon {
     this.group.add(this.outerHalo);
   }
 
-  setTarget(pos: StageVec3 | null, floorY = 0.03, reducedMotion = false): void {
+  setTarget(pos: StageVec3 | null, floorY = 0.03, reducedMotion = false, doorId?: string): void {
+    // Pick the animated mesh itself. Item guides and both floor rings stay passive.
+    const data = getUserData(this.diamond);
+    const pickDoor = pos !== null && doorId !== undefined;
+    getUserData(this.group)['hitDisabled'] = !pickDoor;
+    data['hitDisabled'] = !pickDoor;
+    data['isDoorGuide'] = pickDoor;
+    if (pickDoor) {
+      data['stageTarget'] = { kind: 'doorway', id: doorId };
+      this.diamond.layers.enable(HITBOX_LAYER);
+    } else {
+      delete data['stageTarget'];
+      this.diamond.layers.disable(HITBOX_LAYER);
+    }
     if (!pos) {
       this.group.visible = false;
       return;

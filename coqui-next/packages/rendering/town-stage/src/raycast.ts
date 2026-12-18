@@ -155,6 +155,11 @@ export function pickTargetAtScreenPos(
     readonly point: THREE.Vector3;
   }
   const hitByKey = new Map<string, CandidateHit>();
+  let guide: CandidateHit | undefined;
+  let firstVisualDistance = Infinity;
+  let centeredDoor: CandidateHit | undefined;
+  let doorCenterDistance = Infinity;
+  let playerCenterDistance = Infinity;
 
   for (const hit of hits) {
     let ptr: THREE.Object3D | null = hit.object;
@@ -199,15 +204,28 @@ export function pickTargetAtScreenPos(
       (existing.isProxy && !isProxy) ||
       (existing.isProxy === isProxy && hit.distance < existing.distance);
 
-    if (shouldReplace) {
-      hitByKey.set(key, {
-        target: resolvedTarget,
-        distance: hit.distance,
-        priority,
-        isProxy,
-        isPlayerActor: isPlayerActor || (existing?.isPlayerActor ?? false),
-        point: hit.point.clone(),
-      });
+    const candidate = {
+      target: resolvedTarget,
+      distance: hit.distance,
+      priority,
+      isProxy,
+      isPlayerActor: isPlayerActor || (existing?.isPlayerActor ?? false),
+      point: hit.point,
+    };
+    if (shouldReplace) hitByKey.set(key, candidate);
+    if (!isProxy) {
+      firstVisualDistance = Math.min(firstVisualDistance, hit.distance);
+      if (getUserData(hit.object)['isDoorGuide'] === true) guide = candidate;
+    } else if (resolvedTarget.kind === 'doorway' || isPlayerActor) {
+      // A cutaway wall can leave two invisible door boxes under one tap.
+      const center = hit.object.getWorldPosition(new THREE.Vector3());
+      const distance = raycaster.ray.distanceSqToPoint(center);
+      if (isPlayerActor) {
+        playerCenterDistance = distance;
+      } else if (distance < doorCenterDistance) {
+        doorCenterDistance = distance;
+        centeredDoor = candidate;
+      }
     }
   }
 
@@ -242,6 +260,16 @@ export function pickTargetAtScreenPos(
         if (nearbyRealItem) {
           winner = nearbyRealItem;
         }
+      }
+    }
+    // A visible diamond owns its pixels. Break proxy ties by proximity
+    // to the ray, including a threshold in front of the player's feet.
+    if (guide && guide.distance <= firstVisualDistance) {
+      winner = guide;
+    } else if (centeredDoor && winner?.isProxy) {
+      const playerBehind = winner.isPlayerActor && centeredDoor.distance < winner.distance;
+      if (winner.target.kind === 'doorway' || (playerBehind && doorCenterDistance < playerCenterDistance)) {
+        winner = centeredDoor;
       }
     }
     if (winner) {
