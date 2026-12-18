@@ -737,4 +737,150 @@ describe('Family House measured interaction anchors and placements (#1736)', () 
       expect(actualModels).toEqual(SCENE_MODEL_INVENTORY[roomId]);
     }
   });
+
+  it('binds front-porch table & planters as interactive 3D targets with unblocked tabletop props (#1834)', () => {
+    const front = requireScene('family_house_front');
+    const porchBindings: ReadonlyArray<{
+      readonly propId: string;
+      readonly anchorId: string;
+      readonly touchAreaId: string;
+      readonly itemId: string;
+    }> = [
+      {
+        propId: 'front_bistro_table',
+        anchorId: 'porch_side_table',
+        touchAreaId: 'ta_fh_front_table',
+        itemId: 'item_table',
+      },
+      {
+        propId: 'decor_porch_plant',
+        anchorId: 'plant_big_planter',
+        touchAreaId: 'ta_fh_front_plant_big',
+        itemId: 'item_flower',
+      },
+      {
+        propId: 'decor_street_planter_l',
+        anchorId: 'plant_small_pot_1',
+        touchAreaId: 'ta_fh_front_plant_small_1',
+        itemId: 'item_flower',
+      },
+      {
+        propId: 'decor_street_planter_r',
+        anchorId: 'plant_small_pot_2',
+        touchAreaId: 'ta_fh_front_plant_small_2',
+        itemId: 'item_flower',
+      },
+    ];
+
+    const seenTouchAreas = new Set<string>();
+    for (const binding of porchBindings) {
+      const prop = requireProp(front, binding.propId);
+      const anchor = requireAnchor(front, binding.anchorId);
+
+      expect(prop.interactive, binding.propId).toBe(true);
+      expect(prop.touchAreaId, binding.propId).toBe(binding.touchAreaId);
+      expect(prop.itemId, binding.propId).toBe(binding.itemId);
+      expect(seenTouchAreas.has(binding.touchAreaId), binding.touchAreaId).toBe(false);
+      seenTouchAreas.add(binding.touchAreaId);
+
+      if (prop.walkTo === null) {
+        throw new Error(`Expected non-null walkTo for "${binding.propId}".`);
+      }
+      expect(pointBlocked(prop.walkTo.x, prop.walkTo.z, front.walkBounds, front.obstacles)).toBe(false);
+      expect(
+        findPath(
+          { x: front.spawn.x, z: front.spawn.z },
+          { x: prop.walkTo.x, z: prop.walkTo.z },
+          front.walkBounds,
+          front.obstacles,
+        ).reachable,
+      ).toBe(true);
+
+      expect(anchor.kind).toBe('prop');
+      expect(anchor.linkedPlacementId).toBe(binding.propId);
+      expect(anchor.touchAreaId).toBe(binding.touchAreaId);
+      expect(anchor.itemId).toBe(binding.itemId);
+      expect(anchor.approach).toEqual(prop.walkTo);
+      expect(anchor.facing).toEqual(prop.faceTarget);
+    }
+
+    for (const propId of ['front_juice', 'front_water', 'front_drinking_glass', 'front_bistro_table']) {
+      expect(firstBlockingPropFromCamera(front, propId), propId).toBeNull();
+    }
+  });
+
+  it('keeps all Q0-Q15 Family House quest targets grounded with reachable interaction anchors (#1834)', () => {
+    const front = requireScene('family_house_front');
+    const living = requireScene('family_house_living');
+    const kitchen = requireScene('family_house_kitchen');
+    const patio = requireScene('family_house_patio');
+    const bathroom = requireScene('family_house_bathroom');
+    const bedroom = requireScene('family_house_bedroom');
+
+    const frontTableTopY = requireProp(front, 'front_bistro_table').bounds3d.maxY;
+    const kitchenCounterTopY = requireProp(kitchen, 'kitchen_counter_main_support').bounds3d.maxY;
+    const bathVanityTopY = requireProp(bathroom, 'bath_vanity_cabinet').bounds3d.maxY;
+
+    const questTargets: ReadonlyArray<{
+      readonly scene: TownSceneDescriptor;
+      readonly anchorId: string;
+      readonly expectedKind: 'door' | 'prop' | 'seat';
+      readonly expectedMinY: number;
+    }> = [
+      { scene: front, anchorId: 'door_to_living', expectedKind: 'door', expectedMinY: 0.16 },
+      { scene: front, anchorId: 'porch_shutters', expectedKind: 'prop', expectedMinY: 1.2 },
+      { scene: front, anchorId: 'porch_side_table', expectedKind: 'prop', expectedMinY: 0.16 },
+      { scene: front, anchorId: 'plant_big_planter', expectedKind: 'prop', expectedMinY: 0.16 },
+      { scene: front, anchorId: 'plant_small_pot_1', expectedKind: 'prop', expectedMinY: 0 },
+      { scene: front, anchorId: 'plant_small_pot_2', expectedKind: 'prop', expectedMinY: 0 },
+      { scene: front, anchorId: 'porch_table_water', expectedKind: 'prop', expectedMinY: frontTableTopY },
+      { scene: front, anchorId: 'porch_table_juice', expectedKind: 'prop', expectedMinY: frontTableTopY },
+      { scene: front, anchorId: 'porch_chair_empty_glass', expectedKind: 'prop', expectedMinY: frontTableTopY },
+      { scene: living, anchorId: 'living_sofa', expectedKind: 'seat', expectedMinY: 0 },
+      { scene: living, anchorId: 'living_empty_glass', expectedKind: 'prop', expectedMinY: 0 },
+      { scene: living, anchorId: 'living_table', expectedKind: 'prop', expectedMinY: 0 },
+      { scene: living, anchorId: 'living_chair', expectedKind: 'prop', expectedMinY: 0 },
+      { scene: kitchen, anchorId: 'kitchen_guineo', expectedKind: 'prop', expectedMinY: kitchenCounterTopY },
+      { scene: kitchen, anchorId: 'kitchen_dining_table', expectedKind: 'prop', expectedMinY: 0 },
+      { scene: patio, anchorId: 'patio_flowers', expectedKind: 'prop', expectedMinY: 0 },
+      { scene: patio, anchorId: 'patio_ball_big', expectedKind: 'prop', expectedMinY: 0 },
+      { scene: patio, anchorId: 'patio_ball_small', expectedKind: 'prop', expectedMinY: 0 },
+      { scene: bathroom, anchorId: 'bathroom_sink', expectedKind: 'prop', expectedMinY: bathVanityTopY },
+      { scene: bedroom, anchorId: 'bedroom_bed', expectedKind: 'seat', expectedMinY: 0 },
+    ];
+
+    for (const target of questTargets) {
+      const anchor = requireAnchor(target.scene, target.anchorId);
+      expect(anchor.kind, `${target.scene.id}.${target.anchorId}`).toBe(target.expectedKind);
+      expect(anchor.linkedPlacementId, `${target.scene.id}.${target.anchorId}`).not.toBeNull();
+
+      if (anchor.kind === 'door') {
+        const door = target.scene.doorways.find((d) => d.id === anchor.linkedPlacementId);
+        if (!door) throw new Error(`Missing door "${anchor.linkedPlacementId ?? 'null'}"`);
+        expect(door.hitBox.minY).toBeGreaterThanOrEqual(0);
+        expect(door.hitBox.minY).toBeCloseTo(target.expectedMinY, 3);
+      } else {
+        const prop = requireProp(target.scene, anchor.linkedPlacementId ?? '');
+        expect(prop.bounds3d.minY, `${target.scene.id}.${target.anchorId} minY`).toBeGreaterThanOrEqual(0);
+        expect(prop.bounds3d.minY, `${target.scene.id}.${target.anchorId} elevation`).toBeCloseTo(
+          target.expectedMinY,
+          3,
+        );
+      }
+
+      expect(
+        pointBlocked(anchor.approach.x, anchor.approach.z, target.scene.walkBounds, target.scene.obstacles),
+        `${target.scene.id}.${target.anchorId} approach blocked`,
+      ).toBe(false);
+      expect(
+        findPath(
+          { x: target.scene.spawn.x, z: target.scene.spawn.z },
+          { x: anchor.approach.x, z: anchor.approach.z },
+          target.scene.walkBounds,
+          target.scene.obstacles,
+        ).reachable,
+        `${target.scene.id}.${target.anchorId} unreachable`,
+      ).toBe(true);
+    }
+  });
 });
