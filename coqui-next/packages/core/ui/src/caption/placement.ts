@@ -30,6 +30,17 @@ export interface PlacementInput {
 
 const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value));
 
+/** Point at the word's column, but clear every visible row of the caption, including when it scrolls. */
+export function popoverAnchor(word: Box, caption?: Box): Box {
+  if (!caption || caption.bottom <= caption.top) return word;
+  return {
+    left: word.left,
+    right: word.right,
+    top: Math.min(word.top, caption.top),
+    bottom: Math.max(word.bottom, caption.bottom),
+  };
+}
+
 /**
  * Where a popover goes by its anchor inside the area: centred on it, `margin` from the sides, `gap`
  * from the anchor. Above when it fits there, else below when it fits there. When neither side fits it

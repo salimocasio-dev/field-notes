@@ -72,7 +72,7 @@ function expectBeside({ popover, word }: Entrance): void {
   expect(centre).toBeLessThanOrEqual(popover.r);
 }
 
-suite("layout in headless Chrome at 360 px", () => {
+suite("layout in headless Chrome", () => {
   let dir = "";
   let server: Server | undefined;
   let port = 0;
@@ -344,6 +344,82 @@ suite("layout in headless Chrome at 360 px", () => {
   it("the fonts load", () => {
     expect(result.fonts.loaded).toBeGreaterThan(0);
   });
+
+  it.each([
+    ["ltr", 393, 852], ["rtl", 393, 852],
+    ["ltr", 1280, 800], ["rtl", 1280, 800],
+  ] as const)("keeps the popover clear of both caption rows (%s, %i × %i)", async (dir, width, height) => {
+    const browser = await chromium.launch({ executablePath: chrome ?? "", args: onCi ? ["--no-sandbox"] : [] });
+    try {
+      const page = await browser.newPage({ viewport: { width, height }, hasTouch: width === 393 });
+      await page.goto(`http://127.0.0.1:${String(port)}/?caption=${dir}`);
+      await page.evaluate(async () => { await document.fonts.ready; });
+      const caption = page.locator('.noche-caption[data-overflow="false"]');
+      const first = caption.locator('button[data-caption-row="first"]');
+      const second = caption.locator('button[data-caption-row="second"]');
+      expect(await caption.getAttribute("dir")).toBe(dir);
+      expect(await first.count()).toBeGreaterThan(0);
+      expect(await second.count()).toBeGreaterThan(0);
+      const word = second.last();
+      if (width === 393) await word.tap();
+      else await word.click();
+      const popover = page.locator("[data-noche-popover]");
+      await popover.waitFor();
+      await page.evaluate(async () => { await document.fonts.ready; });
+      const button = await word.boundingBox();
+      if (!button) throw new Error("missing tapped word");
+      const centre = button.x + button.width / 2;
+      await expect.poll(async () => {
+        const rect = await popover.boundingBox();
+        return rect ? Math.abs(rect.x + rect.width / 2 - centre) : Infinity;
+      }).toBeLessThan(1);
+      const box = await popover.boundingBox();
+      const tail = await popover.locator(".noche-popover__tail").boundingBox();
+      if (!box || !tail) throw new Error("missing popover or tail");
+      const tops = await first.evaluateAll((words) => words.map((w) => w.getBoundingClientRect().top));
+      for (const top of tops) {
+        expect(box.y + box.height).toBeLessThanOrEqual(top);
+        expect(tail.y + tail.height).toBeLessThanOrEqual(top);
+      }
+      expect(Math.abs(tail.x + tail.width / 2 - centre)).toBeLessThan(2);
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+
+      // With no space above, even a tap on the first row must clear the last row.
+      await page.keyboard.press("Escape");
+      await caption.evaluate((element) => { element.scrollIntoView(); });
+      await first.first().click();
+      const below = await popover.boundingBox();
+      if (!below) throw new Error("missing flipped popover");
+      expect(below.y).toBeGreaterThanOrEqual(await caption.evaluate((element) => element.getBoundingClientRect().bottom));
+      expect(below.y + below.height).toBeLessThanOrEqual(height);
+
+      // Widen just the caption while open. The popover must follow it back to one row.
+      if (width === 1280) {
+        await caption.evaluate((element) => {
+          element.style.maxInlineSize = "none";
+          element.style.inlineSize = "560px";
+        });
+        await expect.poll(() => second.count()).toBe(0);
+        const bottom = await caption.evaluate((element) => element.getBoundingClientRect().bottom);
+        await expect.poll(async () => (await popover.boundingBox())?.y).toBeCloseTo(bottom + 8, 0);
+      }
+
+      // Scroll within the two-row box. Hidden rows must not push the popover off screen.
+      await page.keyboard.press("Escape");
+      await page.evaluate(() => { window.scrollTo(0, 0); });
+      const scrolling = page.locator('.noche-caption[data-overflow="true"]');
+      await scrolling.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+      await scrolling.locator("button[data-word]").last().click();
+      const scrolled = await popover.boundingBox();
+      if (!scrolled) throw new Error("missing popover after scrolling");
+      const top = await scrolling.evaluate((element) => element.getBoundingClientRect().top);
+      expect(Math.abs(top - scrolled.y - scrolled.height - 8)).toBeLessThan(1);
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
 
   it("keeps wrapped Arabic vowel marks visible and taps in their own row at each size", async () => {
     const browser = await chromium.launch({ executablePath: chrome ?? "", args: onCi ? ["--no-sandbox"] : [] });

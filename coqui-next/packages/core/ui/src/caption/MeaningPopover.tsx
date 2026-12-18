@@ -1,11 +1,11 @@
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, Ref } from "react";
 import { createPortal } from "react-dom";
 import { NocheIcon } from "../icons/NocheIcon.tsx";
 import { courseAttributes } from "../language/course.ts";
 import type { CourseLanguage } from "../language/course.ts";
 import { typeClass } from "../tokens/type.ts";
-import { popoverPlacementFor } from "./placement.ts";
+import { popoverAnchor, popoverPlacementFor } from "./placement.ts";
 import type { PopoverPlacement } from "./placement.ts";
 import "./popover.css";
 
@@ -39,35 +39,41 @@ export function MeaningPopover({ anchor, word, meaning, course, meaningLanguage,
   const box = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<PopoverPlacement | undefined>(undefined);
 
-  const place = useCallback(() => {
-    const element = box.current;
-    if (!element) return;
-    const rect = anchor.getBoundingClientRect();
-    const next = popoverPlacementFor({
-      anchor: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
-      popover: { width: element.offsetWidth, height: element.offsetHeight },
-      area: { width: document.documentElement.clientWidth, height: window.innerHeight },
-    });
-    setPlacement((previous) =>
-      previous && previous.x === next.x && previous.y === next.y && previous.above === next.above && previous.tailX === next.tailX ? previous : next,
-    );
-  }, [anchor]);
-
   // Measured before the browser paints: the popover is never seen at the wrong place.
   useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return undefined;
+    const caption = anchor.closest(".noche-caption");
+    const place = (): void => {
+      const next = popoverPlacementFor({
+        anchor: popoverAnchor(anchor.getBoundingClientRect(), caption?.getBoundingClientRect()),
+        popover: { width: element.offsetWidth, height: element.offsetHeight },
+        area: { width: document.documentElement.clientWidth, height: window.innerHeight },
+      });
+      setPlacement((previous) =>
+        previous && previous.x === next.x && previous.y === next.y && previous.above === next.above && previous.tailX === next.tailX ? previous : next,
+      );
+    };
+
     place();
+    // Late fonts and caption refits can move the word without a window resize.
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(place);
+    observer?.observe(element);
+    observer?.observe(anchor);
+    if (caption) observer?.observe(caption);
     window.addEventListener("resize", place);
     document.addEventListener("scroll", place, true);
     // An ancestor that slid in, a sheet, has reached its place.
     document.addEventListener("animationend", place, true);
     document.addEventListener("animationcancel", place, true);
     return () => {
+      observer?.disconnect();
       window.removeEventListener("resize", place);
       document.removeEventListener("scroll", place, true);
       document.removeEventListener("animationend", place, true);
       document.removeEventListener("animationcancel", place, true);
     };
-  }, [place, word, meaning]);
+  }, [anchor, word, meaning]);
 
   const position: CSSProperties = placement
     ? { left: placement.x, top: placement.y }
