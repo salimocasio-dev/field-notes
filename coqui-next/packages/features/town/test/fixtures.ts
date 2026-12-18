@@ -1,7 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { TownPackLoader, type LoadedTownPack } from '@coqui/content';
+import {
+  loadFamilyHouseQuests,
+  TownPackLoader,
+  type LoadedFamilyHouseQuests,
+  type LoadedTownPack,
+} from '@coqui/content';
 import {
   parseTownSave,
   type TownCommand,
@@ -90,12 +95,31 @@ const SCRIPTED_PROP_IDS: FamilyHouseOptions['scriptedPropIds'] = {
 };
 
 let cachedPack: LoadedTownPack | null = null;
+const questLoads = new WeakMap<LoadedTownPack, Promise<LoadedFamilyHouseQuests>>();
+const loadedQuests = new WeakMap<LoadedTownPack, LoadedFamilyHouseQuests>();
+
+/** The Family House quest pack for a Town pack. It compiles Ink, so each pack loads it once. */
+export function loadTestFamilyHouseQuests(pack: LoadedTownPack): Promise<LoadedFamilyHouseQuests> {
+  let load = questLoads.get(pack);
+  if (load === undefined) {
+    load = loadFamilyHouseQuests(readRepoText, pack).then((quests) => {
+      loadedQuests.set(pack, quests);
+      return quests;
+    });
+    questLoads.set(pack, load);
+  }
+  return load;
+}
 
 export async function loadActiveSpanishTownPack(): Promise<LoadedTownPack> {
-  if (cachedPack !== null) return cachedPack;
+  if (cachedPack !== null) {
+    await loadTestFamilyHouseQuests(cachedPack);
+    return cachedPack;
+  }
   const loaded = await new TownPackLoader(readRepoText).load('es');
   const active = prepareActiveTownPack(loaded);
   cachedPack = active;
+  await loadTestFamilyHouseQuests(active);
   return cachedPack;
 }
 
@@ -224,6 +248,7 @@ export function createTownTestEnv(options: TownTestEnvOptions) {
 
   const spaces = new Map<string, KeyValueStore>([['town', townSpaceStore]]);
 
+  const familyHouseQuests = loadedQuests.get(options.pack);
   const services: CoquiServices = {
     courseCatalog,
     language: SPANISH,
@@ -251,6 +276,7 @@ export function createTownTestEnv(options: TownTestEnvOptions) {
       return created;
     },
     townPack: options.pack,
+    ...(familyHouseQuests === undefined ? {} : { familyHouseQuests }),
   };
 
   return {

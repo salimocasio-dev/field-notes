@@ -816,8 +816,11 @@ describe('Active prop', () => {
         promptText: '¿Qué quieres?',
       });
     });
-    fireEvent.click(await screen.findByRole('button', { name: /Microphone/i }));
-    expect(availability).toHaveBeenCalledTimes(1);
+    // The house on this screen asks the device once for itself; the mic press asks one more time.
+    const mic = await screen.findByRole('button', { name: /Microphone/i });
+    const askedBefore = availability.mock.calls.length;
+    fireEvent.click(mic);
+    expect(availability).toHaveBeenCalledTimes(askedBefore + 1);
 
     view.rerender(
       <CoquiProvider services={env.services}>

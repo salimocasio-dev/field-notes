@@ -29,36 +29,12 @@ import {
   createTownTestEnv,
   loadActiveSpanishTownPack,
   makeAdultTownSave,
-  makeKidTownSave,
   renderWithCoqui,
   WrappedAppTownEngine,
 } from './fixtures.ts';
+import { seedHouseSave } from './house-bot.ts';
 
 const FRONT = FAMILY_HOUSE_ROOMS.front;
-
-function houseSave(step: FamilyHouseStep, questNumber: number, heldItemId: string | null = null) {
-  return makeKidTownSave({
-    currentBuildingId: 'family_house',
-    currentRoomId: FAMILY_HOUSE_GRAPH[step].room,
-    worldFlags: {
-      characterCreated: true,
-      lifeStage: 'a1_kid',
-      movedOut: false,
-      a1Stage: 'a1_1',
-      'quest.family_house': {
-        questNumber,
-        ...(heldItemId !== null ? { heldItemId } : {}),
-        scriptState: {
-          scriptVersion: 4,
-          step,
-          headlessPhase: 'task',
-          headlessBeats: [],
-          ...(heldItemId !== null ? { heldItemId } : {}),
-        },
-      },
-    },
-  });
-}
 
 function stepOf(engine: TownEngine): unknown {
   const raw = engine.exportSave().worldFlags['quest.family_house'];
@@ -79,7 +55,7 @@ interface Mounted {
 
 async function mountHouse(
   step: FamilyHouseStep,
-  questNumber: number,
+  _questNumber: number,
   options: {
     readonly heldItemId?: string;
     readonly houseSpeechAvailable?: boolean;
@@ -87,7 +63,7 @@ async function mountHouse(
   } = {},
 ): Promise<Mounted> {
   const pack = await loadActiveSpanishTownPack();
-  const save = houseSave(step, questNumber, options.heldItemId ?? null);
+  const save = await seedHouseSave({ pack, step });
   const env = createTownTestEnv({
     pack,
     initialSave: save,

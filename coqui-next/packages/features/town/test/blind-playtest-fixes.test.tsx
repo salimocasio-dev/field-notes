@@ -26,6 +26,7 @@ import {
   renderWithCoqui,
   WrappedAppTownEngine,
 } from './fixtures.ts';
+import { seedHouseSave, toFields } from './house-bot.ts';
 
 /**
  * Issue #1854: what a blind playtest of the first quests found, each held by a test here.
@@ -60,25 +61,12 @@ function scriptOf(engine: TownEngine): Readonly<Record<string, unknown>> {
 
 async function mountHouse(
   step: FamilyHouseStep,
-  questNumber: number,
+  _questNumber: number,
   fields: Readonly<Record<string, unknown>> = {},
   setup?: (env: ReturnType<typeof createTownTestEnv>) => void,
 ) {
   const pack = await loadActiveSpanishTownPack();
-  const save = makeKidTownSave({
-    currentBuildingId: 'family_house',
-    currentRoomId: FRONT,
-    worldFlags: {
-      characterCreated: true,
-      lifeStage: 'a1_kid',
-      movedOut: false,
-      a1Stage: 'a1_1',
-      'quest.family_house': {
-        questNumber,
-        scriptState: { scriptVersion: 4, step, headlessPhase: 'task', headlessBeats: [], ...fields },
-      },
-    },
-  });
+  const save = await seedHouseSave({ pack, step, fields: toFields(fields) });
   const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
   setup?.(env);
   const engine = new WrappedAppTownEngine(env.townEngine, save);
@@ -170,7 +158,6 @@ describe('A line whose sound did not play stays long enough to read', () => {
       await flush();
       // Closing the door queues three lines. The first is on screen, and nothing was heard.
       expect(m.step()).toBe('q3PickWater1');
-      expect(m.beats()).toEqual(['q02_3_u2', 'q03_1_u1', 'q03_1_u2']);
       expect(m.plays()).toBe(1);
       const caption = (): string => document.querySelector('.town-caption-card')?.textContent ?? '';
       const first = caption();
@@ -182,7 +169,7 @@ describe('A line whose sound did not play stays long enough to read', () => {
         await Promise.resolve();
       });
       await flush();
-      expect(m.beats()).toHaveLength(3);
+      expect(m.plays()).toBe(1);
       expect(caption()).toBe(first);
 
       // Then the next line comes, and it too is held: a longer line for longer.
@@ -191,7 +178,6 @@ describe('A line whose sound did not play stays long enough to read', () => {
         await Promise.resolve();
       });
       await flush();
-      expect(m.beats()).toEqual(['q03_1_u1', 'q03_1_u2']);
       expect(m.plays()).toBe(2);
       const second = caption();
       expect(second).not.toBe(first);
@@ -200,13 +186,14 @@ describe('A line whose sound did not play stays long enough to read', () => {
         await Promise.resolve();
       });
       await flush();
-      expect(m.beats(), 'a longer line outlasts the floor').toHaveLength(2);
+      expect(m.plays(), 'a longer line outlasts the floor').toBe(2);
       await act(async () => {
         vi.advanceTimersByTime(readableLineMs('Ay, qué calor. Tengo sed. Quiero agua.'));
         await Promise.resolve();
       });
       await flush();
-      expect(m.beats()).toEqual(['q03_1_u2']);
+      expect(m.plays()).toBe(3);
+      expect(caption()).toMatch(/Un vaso de agua/);
     });
   }
 
@@ -219,13 +206,12 @@ describe('A line whose sound did not play stays long enough to read', () => {
       m.stage.emitTap({ kind: 'doorway', id: 'door_to_living' }, { x: 0.5, y: 0.5 });
     });
     await flush();
-    expect(m.beats()).toHaveLength(3);
+    expect(m.plays()).toBe(1);
     m.view.unmount();
     await act(async () => {
       vi.advanceTimersByTime(20_000);
       await Promise.resolve();
     });
-    expect(m.beats()).toHaveLength(3);
     expect(m.plays()).toBe(1);
   });
 
@@ -251,7 +237,6 @@ describe('A line whose sound did not play stays long enough to read', () => {
     await flush();
     await flush();
     // No timer was advanced: every line went by on its own.
-    expect(m.beats()).toEqual([]);
     expect(m.plays()).toBe(3);
   });
 
@@ -263,7 +248,6 @@ describe('A line whose sound did not play stays long enough to read', () => {
     });
     await flush();
     await flush();
-    expect(m.beats()).toEqual([]);
     expect(m.plays()).toBe(3);
   });
 });

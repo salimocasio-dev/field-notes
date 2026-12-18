@@ -32,10 +32,10 @@ import { PLAYER_ACTOR_ID } from '../src/stage-snapshot.ts';
 import {
   createTownTestEnv,
   loadActiveSpanishTownPack,
-  makeKidTownSave,
   renderWithCoqui,
   WrappedAppTownEngine,
 } from './fixtures.ts';
+import { seedHouseSave } from './house-bot.ts';
 
 /**
  * Issue #1854, Quest 6. Abuela is out on the porch holding the water, and the step moves on only
@@ -110,28 +110,7 @@ function scriptOf(engine: TownEngine): Readonly<Record<string, unknown>> {
 /** The room screen at Quest 6, "Abuela is thirsty": she is on the porch holding the water. */
 async function mountQuestSix() {
   const pack = await loadActiveSpanishTownPack();
-  const save = makeKidTownSave({
-    currentBuildingId: 'family_house',
-    currentRoomId: FRONT,
-    worldFlags: {
-      characterCreated: true,
-      lifeStage: 'a1_kid',
-      movedOut: false,
-      a1Stage: 'a1_1',
-      'quest.family_house': {
-        questNumber: 6,
-        scriptState: {
-          scriptVersion: 4,
-          step: 'q6NeedThirst',
-          headlessPhase: 'task',
-          headlessBeats: [],
-          abuelaAt: 'porch',
-          abuelaHeldItemId: 'item_water',
-          porchTableWater: 'hidden',
-        },
-      },
-    },
-  });
+  const save = await seedHouseSave({ pack, step: 'q6NeedThirst' });
   const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
   const engine = new WrappedAppTownEngine(env.townEngine, save);
   renderWithCoqui(

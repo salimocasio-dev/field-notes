@@ -47,11 +47,6 @@ export {
   type FamilyHouseRoomTarget,
   type ScriptedFamilyHouseNpc,
 } from './family-house-targets.ts';
-export {
-  isFamilyHouseRoomId,
-  LocalFamilyHouseRunner,
-  type LocalFamilyHouseDeps,
-} from './local-family-house.ts';
 
 export interface TownWorldCapabilities {
   readonly isA1KidMode?: boolean;

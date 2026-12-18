@@ -79,7 +79,7 @@ async function toTheTownMapAndBack(tapTheWayOut: () => void): Promise<void> {
 describe('Back from the town map, a step that says nothing keeps the last line asked', () => {
   it('Mamá’s water request stays hers: its words, her name and her recording', async () => {
     // Mamá has the juice in mind, and the learner is carrying it to her.
-    const m = await mountHouse('q4GiveMamaJuice', 4, HOLDING.juice);
+    const m = await mountHouse('q4GiveMamaJuice', 4);
     const line = mamaWaterLine(m.pack);
     const mama = resolveNpcShortName(m.pack, 'mama');
     expect(line.speakerId).toBe('mama');

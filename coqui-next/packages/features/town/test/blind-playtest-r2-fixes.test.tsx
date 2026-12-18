@@ -42,10 +42,10 @@ import { buildTownStageSnapshot, PLAYER_ACTOR_ID } from '../src/stage-snapshot.t
 import {
   createTownTestEnv,
   loadActiveSpanishTownPack,
-  makeKidTownSave,
   renderWithCoqui,
   WrappedAppTownEngine,
 } from './fixtures.ts';
+import { seedHouseSave, toFields } from './house-bot.ts';
 
 /**
  * Issue #1870, the second blind playtest. A player who had never seen the game played the porch
@@ -84,34 +84,13 @@ function scriptOf(engine: TownEngine): Readonly<Record<string, unknown>> {
   return script as Readonly<Record<string, unknown>>;
 }
 
-function houseSave(
-  step: FamilyHouseStep,
-  questNumber: number,
-  fields: Readonly<Record<string, unknown>> = {},
-) {
-  return makeKidTownSave({
-    currentBuildingId: 'family_house',
-    currentRoomId: FRONT,
-    worldFlags: {
-      characterCreated: true,
-      lifeStage: 'a1_kid',
-      movedOut: false,
-      a1Stage: 'a1_1',
-      'quest.family_house': {
-        questNumber,
-        scriptState: { scriptVersion: 4, step, headlessPhase: 'task', headlessBeats: [], ...fields },
-      },
-    },
-  });
-}
-
 async function mountHouse(
   step: FamilyHouseStep,
-  questNumber: number,
+  _questNumber: number,
   fields: Readonly<Record<string, unknown>> = {},
 ) {
   const pack = await loadActiveSpanishTownPack();
-  const save = houseSave(step, questNumber, fields);
+  const save = await seedHouseSave({ pack, step, fields: toFields(fields) });
   const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
   const engine = new WrappedAppTownEngine(env.townEngine, save);
   const view = renderWithCoqui(
@@ -227,11 +206,11 @@ function pointsBehindAColumn(
 /** The snapshot the room gives the stage at a step, built the way the room screen builds it. */
 async function porchSnapshot(
   step: FamilyHouseStep,
-  questNumber: number,
+  _questNumber: number,
   fields: Readonly<Record<string, unknown>>,
 ): Promise<TownStageSnapshot> {
   const pack = await loadActiveSpanishTownPack();
-  const save = houseSave(step, questNumber, fields);
+  const save = await seedHouseSave({ pack, step, fields: toFields(fields) });
   const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
   return buildTownStageSnapshot({
     pack,
@@ -465,7 +444,7 @@ describe('(B) A held drink hides its own glass on the table, never the other one
         heldLiquidId: held.liquid,
         heldCanDrink: false,
       });
-      expect(m.env.townEngine.familyHouse?.heldPropId).toBe(held.propId);
+      expect(scriptOf(m.engine)['heldPropId']).toBe(held.propId);
       const state = (id: string) => m.stage.snapshot.items.find((item) => item.id === id)?.state;
       expect(state(held.gone)).toBe('hidden');
       expect(state(held.stays)).toBeDefined();
