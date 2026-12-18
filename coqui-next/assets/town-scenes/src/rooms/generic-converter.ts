@@ -48,21 +48,6 @@ const DEFAULT_SURFACE_PLACEMENT_SPEC: ModelPlacementSpec = {
   footprint: [0.28, 0.28, 0.28],
 };
 
-const PAPERWORK_ITEMS: ReadonlySet<string> = new Set([
-  'item_appointment',
-  'item_prescription',
-  'item_driver_license',
-  'item_form',
-  'item_contract',
-]);
-
-// Keep paperwork at its existing display scale when using the folders GLB.
-const PAPERWORK_PLACEMENT_SPEC: ModelPlacementSpec = {
-  placement: 'surface',
-  targetMaxDim: 0.28,
-  footprint: [0.28, 0.175, 0.245],
-};
-
 const MODEL_PLACEMENT_SPECS: Readonly<Record<string, ModelPlacementSpec>> = {
   // Floor-standing models (placed at y = 0 with floor obstacle + realistic scale)
   veh_bus: { placement: 'floor', targetMaxDim: 1.9, footprint: [1.9, 1.59, 1.28] },
@@ -106,6 +91,7 @@ const MODEL_PLACEMENT_SPECS: Readonly<Record<string, ModelPlacementSpec>> = {
   prop_bread: { placement: 'surface', targetMaxDim: 0.34, footprint: [0.34, 0.18, 0.22] },
   prop_folders: { placement: 'surface', targetMaxDim: 0.32, footprint: [0.32, 0.2, 0.28] },
   prop_coffee_bag: { placement: 'surface', targetHeight: 0.3, footprint: [0.24, 0.3, 0.22] },
+  prop_clipboard: { placement: 'surface', targetMaxDim: 0.28, footprint: [0.28, 0.18, 0.26] },
   prop_bills_mail: { placement: 'surface', targetMaxDim: 0.28, footprint: [0.28, 0.18, 0.24] },
   prop_soup_bowl: { placement: 'surface', targetMaxDim: 0.26, footprint: [0.26, 0.24, 0.26] },
   prop_bandage_box: { placement: 'surface', targetMaxDim: 0.26, footprint: [0.26, 0.2, 0.22] },
@@ -121,10 +107,7 @@ const MODEL_PLACEMENT_SPECS: Readonly<Record<string, ModelPlacementSpec>> = {
   prop_keys: { placement: 'surface', targetMaxDim: 0.22, footprint: [0.22, 0.22, 0.18] },
 };
 
-function getPlacementSpec(modelId: string, itemId: string | null): ModelPlacementSpec {
-  if (modelId === 'prop_folders' && itemId !== null && PAPERWORK_ITEMS.has(itemId)) {
-    return PAPERWORK_PLACEMENT_SPEC;
-  }
+function getPlacementSpec(modelId: string): ModelPlacementSpec {
   return Object.hasOwn(MODEL_PLACEMENT_SPECS, modelId)
     ? (MODEL_PLACEMENT_SPECS[modelId] ?? DEFAULT_SURFACE_PLACEMENT_SPEC)
     : DEFAULT_SURFACE_PLACEMENT_SPEC;
@@ -744,7 +727,7 @@ export function convertGenericTownRoom(layout: TownRoomLayout): TownSceneDescrip
     if (ta === undefined) continue;
     const modelId = resolveItemModelId(ta.itemId, ta.propId);
     if (modelId !== null) {
-      const spec = getPlacementSpec(modelId, ta.itemId);
+      const spec = getPlacementSpec(modelId);
       const entry: TouchEntry = { index: i, ta, modelId, spec };
       if (spec.placement === 'floor') {
         floorEntries.push(entry);

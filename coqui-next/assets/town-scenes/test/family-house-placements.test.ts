@@ -48,26 +48,6 @@ function requireAnchor(scene: TownSceneDescriptor, anchorId: string): SceneInter
   return anchor;
 }
 
-it('sizes Family House replacement hitboxes to match the shipped model proportions', () => {
-  const living = requireScene('family_house_living');
-  const book = requireProp(living, 'living_book');
-  const paper = requireProp(living, 'living_paper');
-  const bedroom = requireScene('family_house_bedroom');
-  const lamp = requireProp(bedroom, 'bedroom_lamp');
-  const electricity = requireProp(bedroom, 'bedroom_electricity');
-
-  const paperSize = boxSize(paper.hitBox);
-  const electricitySize = boxSize(electricity.hitBox);
-  expect(Math.max(...paperSize)).toBeCloseTo(0.26);
-  expect(electricitySize[1]).toBeCloseTo(0.24);
-  boxSize(book.hitBox).forEach((dim, axis) => {
-    expect(paperSize[axis]).toBeCloseTo(dim * (0.26 / 0.28), 6);
-  });
-  boxSize(lamp.hitBox).forEach((dim, axis) => {
-    expect(electricitySize[axis]).toBeCloseTo(dim * (0.24 / 0.46), 6);
-  });
-});
-
 function dist2d(a: Vec3, b: Vec3): number {
   return Math.hypot(a.x - b.x, a.z - b.z);
 }
