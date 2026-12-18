@@ -52,20 +52,19 @@ function actorsFor(candidate: HouseCandidate, scene: TownSceneDescriptor, positi
   return actors;
 }
 
-function itemsFor(scene: TownSceneDescriptor, fields: QuestSnapshot['context']['fields'], bindings: readonly HouseBinding[]) {
+export function houseStageItems(scene: TownSceneDescriptor, fields: QuestSnapshot['context']['fields'],
+  heldPropIds: readonly string[], bindings: readonly HouseBinding[]) {
   const items = new Map<string, TownStageItemView>();
   const glass = fields['porchChairEmptyGlass'] === 'on_chair'
     ? getSceneInteractionAnchor(scene, 'porch_chair_empty_glass_on_chair') : null;
-  const states: Record<string, boolean> = {
-    ta_fh_front_water: fields['porchTableWater'] === 'hidden',
-    ta_fh_front_juice: fields['porchTableJuice'] === 'hidden',
-    ta_fh_kitchen_banana: fields['kitchenGuineo'] === 'held' || fields['kitchenGuineo'] === 'eaten',
-  };
   for (const prop of scene.props) {
     if (!prop.interactive) continue;
     const id = prop.touchAreaId ?? prop.id;
+    // Match Town's held-item hiding. The script can mark a serving eaten
+    // while the remaining bunch is still the next tappable objective.
+    const hidden = heldPropIds.includes(id) || prop.itemId !== null && heldPropIds.includes(prop.itemId);
     items.set(id, { id, position: glass && id === 'ta_fh_front_drinking_glass'
-      ? worldPointToLayout(scene.floorSpace, glass.contact) : null, state: states[id] === true ? 'hidden' : 'normal' });
+      ? worldPointToLayout(scene.floorSpace, glass.contact) : null, state: hidden ? 'hidden' : 'normal' });
   }
   for (const { target } of bindings) {
     if (target.kind === 'item' && !items.has(target.id)) items.set(target.id, {
@@ -105,12 +104,12 @@ export function planHouseVisual(candidate: HouseCandidate, spatial: HouseSpatial
     }
   }
   function add(scene: TownSceneDescriptor, position: Vec3, stepId: string, fields: QuestSnapshot['context']['fields'],
-    bindings: readonly HouseBinding[], checkpoint?: number) {
+    heldPropIds: readonly string[], bindings: readonly HouseBinding[], checkpoint?: number) {
     const actors = actorsFor(candidate, scene, position, stepId, fields, bindings);
     const snapshot: TownStageSnapshot = {
       version: TOWN_STAGE_CONTRACT_VERSION, sceneId: scene.id, buildingId: scene.buildingId, roomId: scene.id,
       timeBlock: fields['eveningLight'] === true ? 'evening' : 'morning', actors,
-      items: itemsFor(scene, fields, bindings),
+      items: houseStageItems(scene, fields, heldPropIds, bindings),
       doorways: scene.doorways.map(({ id }) => ({
         id, open: id === 'door_to_living' && fields['porchDoor'] === 'open', highlighted: false,
       })),
@@ -150,7 +149,7 @@ export function planHouseVisual(candidate: HouseCandidate, spatial: HouseSpatial
       const missing = bindings.find((binding) => primary.has(binding.entityId) && !targetPresent(binding, checkpoint, state));
       if (missing) fail(candidate.source, 'quest.visual.spawn', `Required ${worldBindingId(missing)} is absent at ${checkpoint.stepId}.`);
     }
-    add(scene, checkpoint.position, checkpoint.stepId, state.context.fields, targets, index);
+    add(scene, checkpoint.position, checkpoint.stepId, state.context.fields, state.context.heldPropIds, targets, index);
     const action = checkpoint.event.type === 'qaDraws' ? checkpoint.event.event : checkpoint.event;
     if (action.type === 'useDoor') {
       const arrival = runtime.replay([checkpoint.event], state);
@@ -164,7 +163,7 @@ export function planHouseVisual(candidate: HouseCandidate, spatial: HouseSpatial
     const scene = spatial.scenes.get(view.roomId);
     if (!scene) return fail(candidate.source, 'quest.visual.room', `No scene for restored arrival in ${view.roomId}.`);
     const objective = view.quests.find(({ status }) => status === 'active');
-    add(scene, view.spawn.position, objective?.stepId ?? '', state.context.fields, [], index);
+    add(scene, view.spawn.position, objective?.stepId ?? '', state.context.fields, state.context.heldPropIds, [], index);
     shown.add(view.roomId);
   }
   for (const [key, binding] of needed) {
@@ -174,7 +173,7 @@ export function planHouseVisual(candidate: HouseCandidate, spatial: HouseSpatial
     if (binding.target.kind !== 'doorway') fail(candidate.source, 'quest.visual.coverage', `No actionable restored checkpoint includes ${key}.`);
     const scene = spatial.scenes.get(binding.roomId);
     if (!scene) return fail(candidate.source, 'quest.visual.room', `No scene for ${key}.`);
-    add(scene, binding.approach, '', {}, [binding]);
+    add(scene, binding.approach, '', {}, [], [binding]);
   }
   return { cases, targets: [...needed.keys()].sort(), checkpointCount: checkpoints.length,
     expectedScenes: wholeChain ? [...spatial.scenes.keys()].sort() : [...new Set(cases.map(({ snapshot }) => snapshot.sceneId))].sort() };

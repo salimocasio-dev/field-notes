@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { checkHouseLanguage, houseFlowchart, readHouse, selectHouse } from '../dev/quest/family-house-content.ts';
 import { compileHouseSpatial, houseStepTargets } from '../dev/quest/family-house-spatial.ts';
 import { inspectHouseFrame } from '../dev/quest/family-house-visual.ts';
-import type { HouseVisualCase } from '../dev/quest/family-house-visual-plan.ts';
+import { houseStageItems, type HouseVisualCase } from '../dev/quest/family-house-visual-plan.ts';
 
 const repo = resolve(import.meta.dirname, '../../../..');
 let candidate: Awaited<ReturnType<typeof readHouse>>;
@@ -70,6 +70,15 @@ describe('Family House verification', () => {
       .rejects.toThrow(expect.objectContaining({
         findings: expect.arrayContaining([expect.objectContaining({ rule: 'quest.audio.parity' })]) as unknown,
       }));
+  });
+
+  it('keeps the kitchen bunch pickable after the learner eats a serving', () => {
+    const scene = compileHouseSpatial(candidate, {}).scenes.get('family_house_kitchen');
+    if (!scene) throw new Error('Missing kitchen scene.');
+    const fields = { kitchenGuineo: 'eaten', guineoBunch: 2 };
+    const id = 'ta_fh_kitchen_banana';
+    expect(houseStageItems(scene, fields, [], []).find((item) => item.id === id)?.state).toBe('normal');
+    expect(houseStageItems(scene, fields, ['item_banana'], []).find((item) => item.id === id)?.state).toBe('hidden');
   });
 
   it('rejects a wrong screen pick and a blank SwiftShader frame', () => {
