@@ -14,6 +14,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['test/**/*.test.{ts,tsx}'],
+    globalSetup: ['./test/family-house-global-setup.ts'],
     setupFiles: ['./test/setup.ts'],
     restoreMocks: true,
   },
