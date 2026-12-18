@@ -214,6 +214,7 @@ export interface ActorState {
   targetYaw: number | null;
   poseKind: TownStageAnimation;
   snapshotPosition?: StageVec3;
+  snappedWalkRequest?: TownPoint;
   snapshotYaw?: number;
   snapshotPoseKind?: TownStageAnimation;
   walkQueue: StageVec3[];
@@ -227,6 +228,7 @@ export interface ActorState {
 
 function cancelActorWalk(actor: ActorState): string | null {
   const reqId = actor.activeWalkRequestId;
+  delete actor.snappedWalkRequest;
   actor.activeWalkRequestId = null;
   actor.walkQueue = [];
   actor.navWaypoints = [];
@@ -443,7 +445,13 @@ export function reconcileActorsState(
       if (!controlled && actor.activeWalkRequestId === null) {
         const prev = actor.snapshotPosition;
         if (!prev || Math.hypot(worldPos.x - prev.x, worldPos.z - prev.z) > 0.01) {
-          actor.position = worldPos;
+          // After completion the host echoes the requested tap. Keep the
+          // reached navmesh position when that tap was off the walkable floor.
+          const request = actor.snappedWalkRequest;
+          if (request?.x !== view.position.x || request.y !== view.position.y) {
+            actor.position = worldPos;
+          }
+          delete actor.snappedWalkRequest;
           actor.navNodeRef = null;
           actor.navOffMeshCrossing = null;
         }
@@ -1261,6 +1269,7 @@ export function executeActorWalkCommand(params: {
   readonly requestId: string;
   readonly actor: ActorState;
   readonly to: TownPoint;
+  readonly fromFloorTap: boolean;
   readonly descriptor: StageSceneDescriptor;
   readonly builtScene: BuiltScene;
   readonly navController: RoomNavController;
@@ -1270,9 +1279,9 @@ export function executeActorWalkCommand(params: {
   const { requestId, actor, to, descriptor, builtScene, navController, reducedMotion, onReject } =
     params;
   const requested = layoutPointToWorldUnclamped(descriptor.floorSpace, to);
-  // Floor taps are already snapped before dispatch. For direct commands,
-  // tolerate edges but keep deliberate destinations inside solid props invalid.
-  const insideSolid = descriptor.obstacles.some(
+  // A floor tap can land inside furniture. Direct commands targeting the
+  // interior of a solid prop are still invalid.
+  const insideSolid = !params.fromFloorTap && descriptor.obstacles.some(
     (ob) =>
       !ob.surfaceGroup &&
       requested.x > ob.minX + AVATAR_RADIUS &&
@@ -1315,6 +1324,9 @@ export function executeActorWalkCommand(params: {
   }
 
   const prevId = cancelActorWalk(actor);
+  if (goalXZ.x !== requested.x || goalXZ.z !== requested.z) {
+    actor.snappedWalkRequest = to;
+  }
   if (prevId !== null) {
     onReject(prevId, 'unreachable');
   }

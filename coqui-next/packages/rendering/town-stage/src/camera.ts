@@ -115,6 +115,7 @@ function frameSubjects(
   player: StageVec3,
   target: StageVec3 | null,
   portrait: number,
+  fixedFacade: boolean,
 ): { pos: THREE.Vector3; look: THREE.Vector3 } {
   const back = offset.clone().normalize();
   const right = new THREE.Vector3().crossVectors(Y_AXIS, back).normalize();
@@ -122,9 +123,15 @@ function frameSubjects(
   const halfTanV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) / camera.zoom;
   const halfTanH = halfTanV * Math.max(0.2, camera.aspect);
   const lift = 0.24 * portrait;
+  if (fixedFacade && lift > 0) {
+    // Tilt the view about the authored eye for caption clearance. Translating
+    // the eye down with the aim flattens the rays through tall porch props.
+    back.addScaledVector(up, lift * halfTanV).normalize();
+    up.crossVectors(back, right);
+  }
   const top = 0.82;
   const bottom = THREE.MathUtils.lerp(0.82, 0.28, portrait);
-  let distance = offset.length();
+  let distance = offset.dot(back);
   const relative = new THREE.Vector3();
   function include(point: StageVec3, y: number): void {
     relative.set(point.x, y, point.z).sub(look);
@@ -146,7 +153,7 @@ function frameSubjects(
     include(target, Math.max(target.y, 1.8));
   }
   look.addScaledVector(up, -lift * distance * halfTanV);
-  return { pos: offset.setLength(distance).add(look), look };
+  return { pos: back.multiplyScalar(distance).add(look), look };
 }
 
 export class TownCameraController {
@@ -358,7 +365,7 @@ export class TownCameraController {
       ? guidedYawOffset(this.currentYaw + Math.atan2(offset.x, offset.z), player, target)
       : 0;
     offset.applyAxisAngle(Y_AXIS, this.currentYaw + guide + this.orbitYawOffset);
-    return frameSubjects(camera, look, offset, player, target, portrait);
+    return frameSubjects(camera, look, offset, player, target, portrait, !this.supportsCornerTurn && !close);
   }
 
   snap(camera: THREE.PerspectiveCamera, inputs: CameraUpdateInputs): void {

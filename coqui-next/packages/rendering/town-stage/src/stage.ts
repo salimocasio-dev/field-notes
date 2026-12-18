@@ -30,7 +30,7 @@ import {
 } from './materials.ts';
 import type { RoomNavController } from './nav-locomotion.ts';
 import { OcclusionManager } from './occlusion.ts';
-import { pickTargetAtScreenPos, worldPointToLayout } from './raycast.ts';
+import { pickTargetAtScreenPos } from './raycast.ts';
 import { updateCharacterAnimation } from './rigging.ts';
 import {
   buildSceneFromDescriptor,
@@ -168,6 +168,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   private pointerDownPos: { x: number; y: number; id: number } | null = null;
   private pointerLastPos: { x: number; y: number } | null = null;
   private pointerDragged = false;
+  private dispatchingFloorTap: TownPoint | null = null;
   private readonly raycaster = new THREE.Raycaster();
 
   constructor(
@@ -463,18 +464,14 @@ export class ThreeTownStage implements ThreeTownStageController {
     const localY = rect.height > 0 ? event.clientY - rect.top : event.clientY;
     const picked = this.pickAtScreenInternal(localX, localY);
     if (!picked) return;
-    if (picked.target.kind === 'point' && this.navController && this.currentDescriptor) {
-      // The host persists the emitted destination after completion. Give it
-      // the same point the walk command will use, not the raw off-mesh tap.
-      const { walkBounds, floorSpace } = this.currentDescriptor;
-      const goal = this.navController.snapWalkGoal(picked.worldPoint, walkBounds);
-      if (goal) {
-        const point = worldPointToLayout(floorSpace, goal);
-        this.emit({ type: 'tap', target: { kind: 'point', point }, point });
-        return;
-      }
+    // The host first tests the true floor hit against bound props. Only a
+    // walkTo sent in response to the tap should snap through solid furniture.
+    this.dispatchingFloorTap = picked.target.kind === 'point' ? picked.floorPoint : null;
+    try {
+      this.emit({ type: 'tap', target: picked.target, point: picked.floorPoint });
+    } finally {
+      this.dispatchingFloorTap = null;
     }
-    this.emit({ type: 'tap', target: picked.target, point: picked.floorPoint });
   };
 
   private queueStartupEvent(event: TownStageEvent): void {
@@ -993,6 +990,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       requestId,
       actor,
       to,
+      fromFloorTap: actor.kind === 'player' && this.dispatchingFloorTap?.x === to.x && this.dispatchingFloorTap.y === to.y,
       descriptor: this.currentDescriptor,
       builtScene: this.builtScene,
       navController: this.navController,

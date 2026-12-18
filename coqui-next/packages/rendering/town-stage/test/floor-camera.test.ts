@@ -62,8 +62,8 @@ async function mountStage(scene: StageSceneDescriptor, reducedMotion = true) {
 }
 
 describe('Floor taps and walk commands', () => {
-  it('reports the snapped street destination to the host and walks there across frames', async () => {
-    const { stage, canvas, nav, events, actor } = await mountStage(front, false);
+  it('reports the raw street tap, then walks to the snapped destination and keeps it on host echo', async () => {
+    const { stage, canvas, nav, events, actor, initial, player } = await mountStage(front, false);
     const street = { x: -3.3, y: 0, z: 2.55 };
     expect(nav.findPath(front.spawn, street).reachable).toBe(false);
     const projected = stage.projectTargetToScreen({
@@ -76,15 +76,50 @@ describe('Floor taps and walk commands', () => {
     const tap = events.find((event) => event.type === 'tap');
     if (tap?.target.kind !== 'point') throw new Error('Expected a floor tap');
     expect(tap.target.point).toEqual(tap.point);
-    const goal = layoutPointToWorld(front.floorSpace, tap.point);
-    expect(goal.x).toBeCloseTo(-2.69, 4);
-    expect(goal.z).toBeCloseTo(street.z, 1);
-    expect(nav.isPointWalkable(goal)).toBe(true);
+    const hit = layoutPointToWorld(front.floorSpace, tap.point);
+    expect(hit.x).toBeCloseTo(street.x, 1);
+    expect(hit.z).toBeCloseTo(street.z, 1);
+    expect(nav.isPointWalkable(hit)).toBe(false);
     stage.send({ type: 'walkTo', requestId: 'street', actorId: 'player', to: tap.point });
     for (let ms = 16; ms <= 2500; ms += 32) stage.stepFrameForTest(ms);
     expect(events.filter((event) => 'requestId' in event)).toEqual([{ type: 'completed', requestId: 'street' }]);
-    expect(actor.position.x).toBeCloseTo(goal.x, 1);
-    expect(actor.position.z).toBeCloseTo(goal.z, 1);
+    expect(actor.position.x).toBeCloseTo(-2.69, 1);
+    expect(actor.position.z).toBeCloseTo(street.z, 1);
+    expect(nav.isPointWalkable(actor.position)).toBe(true);
+    const reached = actor.position;
+    stage.apply({ ...initial, actors: [{ ...player, position: { ...tap.point } }] });
+    expect(actor.position).toEqual(reached);
+  });
+
+  it('keeps a noninteractive planter tap at its footprint until the host asks to walk', async () => {
+    const scene = {
+      ...front,
+      props: front.props.map((prop) => prop.id === 'decor_porch_plant'
+        ? { ...prop, interactive: false, touchAreaId: null } : prop),
+    };
+    const { stage, canvas, nav, events, actor } = await mountStage(scene);
+    const plant = scene.props.find((prop) => prop.id === 'decor_porch_plant');
+    if (!plant) throw new Error('Missing porch plant');
+    const position = worldPointToLayout(scene.floorSpace, plant.position);
+    const screen = stage.projectTargetToScreen({ kind: 'point', point: position });
+    if (!screen?.visible) throw new Error('Plant is outside the viewport');
+    stage.subscribe((event) => {
+      if (event.type === 'tap' && event.target.kind === 'point') {
+        stage.send({ type: 'walkTo', requestId: 'tap', actorId: 'player', to: event.point });
+      }
+    });
+    const coords = { clientX: screen.x, clientY: screen.y };
+    canvas.dispatchEvent(new MouseEvent('pointerdown', coords));
+    window.dispatchEvent(new MouseEvent('pointerup', coords));
+    const tap = events.find((event) => event.type === 'tap');
+    if (tap?.target.kind !== 'point') throw new Error('Expected a floor tap');
+    const hit = layoutPointToWorld(scene.floorSpace, tap.point);
+    expect(hit.x).toBeCloseTo(plant.position.x, 1);
+    expect(hit.z).toBeCloseTo(plant.position.z, 1);
+    expect(events).toContainEqual({ type: 'completed', requestId: 'tap' });
+    expect(nav.isPointWalkable(actor.position)).toBe(true);
+    stage.send({ type: 'walkTo', requestId: 'direct', actorId: 'player', to: tap.point });
+    expect(events).toContainEqual({ type: 'rejected', requestId: 'direct', reason: 'unreachable' });
   });
 
   it('snaps direct requests at the street margin and on both sides of the balustrade', async () => {
@@ -218,6 +253,15 @@ describe('Floor taps and walk commands', () => {
 });
 
 describe('Camera framing', () => {
+  it('tilts the portrait facade for captions without lowering the eye over the porch', async () => {
+    const { stage } = await mountStage(front);
+    const { position, target } = stage.getCameraState();
+    const { position: eye, target: aim } = front.camera;
+    const boost = Math.min(1.88, 0.92 * phone.height / phone.width);
+    expect(position.y).toBeCloseTo(aim.y + (eye.y - aim.y) * boost);
+    expect(target.y).toBeLessThan(aim.y);
+  });
+
   it.each(['follow', 'focus'] as const)('keeps the fridge clear of the player in portrait %s', (mode) => {
     const scene = buildHomeKitchenScene();
     const fridge = scene.props.find((prop) => prop.id === 'ta_kitchen_fridge');
