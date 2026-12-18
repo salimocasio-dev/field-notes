@@ -332,12 +332,12 @@ describe('authored Family House proof cases', () => {
     expect(solveQuest(runtime)).toMatchObject({ ok: true, completionStates: 1 });
   });
 
-  it('plays arrival Ink before travel and uses source-side portal evidence', () => {
+  it('plays a non-interruptible arrival instruction before travel and uses source-side portal evidence', () => {
     const runtime = compileQuest(fixture({
       rooms: [room('hall', { doors }), room('kitchen')],
       resolveKnot: () => [line], quests: author([
         step('go', { kind: 'enterRoom', roomId: 'kitchen' }, {
-          targetRoomId: 'kitchen', targetEntityId: 'hall-kitchen', inkKnot: 'travel',
+          targetRoomId: 'kitchen', targetEntityId: 'hall-kitchen', inkKnot: 'travel', interruptibleAudio: false,
         }),
       ]),
     }));

@@ -195,6 +195,19 @@ export function compileQuest(input: CompileQuestInput) {
       };
     },
     objectives: readObjectives,
+    /** Preview the next target without committing a response, its effects or its random draws. */
+    afterResponse(snapshot: QuestSnapshot): QuestSnapshot {
+      const { dialogue, quests, roomId } = snapshot.context;
+      if (dialogue === null || dialogue.roomId !== roomId) return snapshot;
+      const index = quests[dialogue.questIndex]?.stepIndex;
+      const current = index === undefined ? undefined : definition.quests[dialogue.questIndex]?.steps[index];
+      if (!current?.rule.interruptibleAudio) return snapshot;
+      let next = snapshot;
+      while (next.context.dialogue !== null && playback(definition, next.context)?.canAdvance) {
+        next = step(next, { type: 'advanceDialogue' });
+      }
+      return next;
+    },
     doorTarget(snapshot: QuestSnapshot, objective: Extract<QuestObjective, { kind: 'step' }>): string | null {
       return questDoorTarget(definition, snapshot.context, objective);
     },

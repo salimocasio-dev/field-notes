@@ -332,6 +332,7 @@ describe('authored Family House turns', () => {
         {
           ...talk(), stepId: 'q8EnterLiving', targetRoomId: living, targetEntityId: porchDoor,
           trigger: { kind: 'enterRoom', roomId: living }, inkKnot: 'move', helpLine: line, doorway: 'unhelped',
+          interruptibleAudio: false,
         },
       ],
     }, {
@@ -412,4 +413,113 @@ describe('authored Family House turns', () => {
       expect(house.view()).toMatchObject({ heldPropId: propId, heldItemId, heldLiquidId, heldCanDrink: true });
     },
   );
+});
+
+describe('Family House fast taps during audio', () => {
+  it('takes the Q1 door, window and Abuela taps in sequence and commits reactions only for valid inputs', () => {
+    const porchDoor = 'door_to_living';
+    const abuela = { npcId: 'abuela', position: point() };
+    const mama = { npcId: 'mama', position: point() };
+    const clip = (audioClipId: string): QuestLine => ({ ...line, speakerId: 'mama', audioClipId });
+    const clips = ['ask-door', 'door-praise', 'ask-window', 'window-praise', 'wrong', 'abuela-praise'];
+    const manifest = {
+      ...fixtureManifest, rooms: [front, living], doors: [porchDoor], audioClips: clips,
+      npcs: ['abuela', 'mama'], props: ['porch_shutters', 'porch_table_water'],
+    };
+    const quests = {
+      questId: 'quest_house_01', startRoomId: front, prerequisites: [],
+      steps: [
+        {
+          ...talk(), stepId: 'q1TapDoor', targetRoomId: front, targetEntityId: porchDoor,
+          trigger: { kind: 'useDoor', doorId: porchDoor }, inkKnot: 'askDoor',
+          lines: [clip('door-praise')], effects: [{ kind: 'setState', key: 'doorAcknowledged', value: true }],
+        },
+        {
+          ...talk(), stepId: 'q1TapWindow', targetRoomId: front, targetEntityId: 'porch_shutters',
+          trigger: { kind: 'tap', entityId: 'porch_shutters' }, inkKnot: 'askWindow',
+          preconditions: [{ kind: 'stateEquals', key: 'doorAcknowledged', value: true }],
+          wrongHints: [{ trigger: { kind: 'tap', entityId: 'porch_table_water' }, line: clip('wrong') }],
+          lines: [clip('window-praise')], effects: [{ kind: 'setState', key: 'windowAcknowledged', value: true }],
+        },
+        {
+          ...talk(), stepId: 'q1MeetAbuela', targetRoomId: front, targetEntityId: 'abuela',
+          trigger: { kind: 'talkTo', npcId: 'abuela' },
+          preconditions: [{ kind: 'stateEquals', key: 'windowAcknowledged', value: true }],
+          wrongHints: [{ trigger: { kind: 'talkTo', npcId: 'mama' }, line: clip('wrong') }],
+          lines: [clip('abuela-praise')], effects: [{ kind: 'proveNeed', need: 'talk' }],
+        },
+      ],
+    } satisfies ExtendedDeclarativeQuestInput;
+    const cues = { askDoor: [clip('ask-door')], askWindow: [clip('ask-window')] };
+    const house = new DeclarativeFamilyHouseAdapter(fixture({
+      manifest, quests, rooms: [
+        room(front, {
+          npcAnchors: [abuela, mama], doors: [door(porchDoor, living)],
+          propAnchors: [{ propId: 'porch_shutters', position: point() }, { propId: 'porch_table_water', position: point() }],
+        }),
+        room(living),
+      ],
+    }), { cues: { boy: cues, girl: cues } });
+
+    const start = required(house.view());
+    const doorPrompt = required(start.playback);
+    expect(start).toMatchObject({ step: 'q1TapDoor', doorTarget: porchDoor, playback: { clipId: 'ask-door' } });
+    expect(house.apply(start.cue, { kind: 'prop', id: 'porch_shutters' })).toBe(false);
+    expect(house.apply(start.cue, { kind: 'door', id: porchDoor })).toBe(true);
+
+    const duringDoorPraise = required(house.view());
+    const doorSnapshot = house.snapshot;
+    expect(duringDoorPraise).toMatchObject({ step: 'q1TapWindow', room: front, playback: { clipId: 'door-praise' } });
+    expect(house.snapshot.context.fields['doorAcknowledged']).toBeUndefined();
+    expect(house.apply(start.cue, { kind: 'prop', id: 'porch_shutters' })).toBe(false);
+    expect(house.apply(duringDoorPraise.cue, { kind: 'prop', id: 'porch_table_water' })).toBe(false);
+    expect(house.apply(duringDoorPraise.cue, {
+      kind: 'played', lineKey: doorPrompt.lineKey, clipId: doorPrompt.clipId,
+    })).toBe(false);
+    expect(house.snapshot).toBe(doorSnapshot);
+    expect(house.view()?.cue).toBe(duringDoorPraise.cue);
+    expect(house.apply(duringDoorPraise.cue, { kind: 'prop', id: 'porch_shutters' })).toBe(true);
+
+    const duringWindowPraise = required(house.view());
+    const windowSnapshot = house.snapshot;
+    expect(duringWindowPraise).toMatchObject({ step: 'q1MeetAbuela', playback: { clipId: 'window-praise' } });
+    expect(house.snapshot.context.fields).toEqual({ doorAcknowledged: true });
+    expect(house.apply(duringDoorPraise.cue, { kind: 'npc', id: 'abuela' })).toBe(false);
+    expect(house.apply(duringWindowPraise.cue, { kind: 'npc', id: 'mama' })).toBe(false);
+    expect(house.snapshot).toBe(windowSnapshot);
+    expect(house.view()?.cue).toBe(duringWindowPraise.cue);
+    expect(house.apply(duringWindowPraise.cue, { kind: 'npc', id: 'abuela' })).toBe(true);
+
+    expect(house.view()?.playback?.clipId).toBe('abuela-praise');
+    expect(house.snapshot.context.fields).toEqual({ doorAcknowledged: true, windowAcknowledged: true });
+    expect(house.snapshot.context.provenNeeds).toEqual([]);
+    expect(play(house)).toBe(true);
+    expect(house.snapshot.context.provenNeeds).toEqual(['talk']);
+  });
+
+  it('accepts the highlighted Q8 door during an interruptible arrival prompt and ignores a wrong door', () => {
+    const porchDoor = 'door_to_living';
+    const sideDoor = 'side-door';
+    const quests = {
+      questId: 'quest_house_08', startRoomId: front, prerequisites: [],
+      steps: [{
+        ...talk(), stepId: 'q8EnterLiving', targetRoomId: living, targetEntityId: porchDoor,
+        trigger: { kind: 'enterRoom', roomId: living }, inkKnot: 'move', helpLine: line, doorway: 'guided',
+        effects: [{ kind: 'setState', key: 'entered', value: true }],
+      }],
+    } satisfies ExtendedDeclarativeQuestInput;
+    const house = new DeclarativeFamilyHouseAdapter(fixture({
+      manifest: { ...fixtureManifest, rooms: [front, living, bedroom], doors: [porchDoor, sideDoor] },
+      quests, rooms: [room(front, { doors: [door(sideDoor, bedroom), door(porchDoor, living)] }), room(living), room(bedroom)],
+    }), { cues: { boy: { move: [line] }, girl: { move: [line] } } });
+    const prompt = required(house.view());
+    const starting = house.snapshot;
+    expect(prompt).toMatchObject({ room: front, step: 'q8EnterLiving', doorTarget: porchDoor, playback: { clipId: 'cup-clip' } });
+    expect(house.apply(prompt.cue, { kind: 'door', id: sideDoor })).toBe(false);
+    expect(house.snapshot).toBe(starting);
+    expect(house.view()?.cue).toBe(prompt.cue);
+    expect(house.apply(prompt.cue, { kind: 'door', id: porchDoor })).toBe(true);
+    expect(house.view()).toMatchObject({ room: living, playback: null, completedQuests: ['quest_house_08'] });
+    expect(house.snapshot.context.fields['entered']).toBe(true);
+  });
 });

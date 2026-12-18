@@ -92,9 +92,11 @@ export class DeclarativeFamilyHouseAdapter {
 
   private invalidateCue(): void { this.#cue = Object.freeze({}); }
 
-  private commit(event: QuestEvent): boolean {
-    const next = this.#runtime.step(this.#snapshot, event);
-    if (sameContext(this.#snapshot.context, next.context)) return false;
+  private commit(event: QuestEvent, from = this.#snapshot): boolean {
+    const next = this.#runtime.step(from, event);
+    if (sameContext(from.context, next.context)) return false;
+    // A distractor must never consume the response that is still playing.
+    if (from !== this.#snapshot && (next.context.feedback?.kind === 'hint' || next.context.feedback?.kind === 'help')) return false;
     const wasSleeping = this.#snapshot.context.sleep !== null;
     this.#snapshot = next;
     if (next.context.sleep === null) this.#sleepFromTownDay = null;
@@ -103,8 +105,24 @@ export class DeclarativeFamilyHouseAdapter {
     return true;
   }
 
-  private objective() {
-    return this.#runtime.objectives(this.#snapshot).find((objective) => objective.kind === 'step');
+  private objective(snapshot = this.#snapshot) {
+    return this.#runtime.objectives(snapshot).find((objective) => objective.kind === 'step');
+  }
+
+  // The previous reaction can still be playing when the learner taps the next
+  // target. Only a successful action commits this preview. Keep live turns,
+  // waits and host-confirmed sleep behind their normal playback boundary.
+  private tapSnapshot(): QuestSnapshot {
+    if (this.#snapshot.context.dialogue === null) return this.#snapshot;
+    const response = this.#runtime.view(this.#snapshot).playback;
+    if (response?.kind !== 'response' || !isFamilyHouseQuest(response.questId)) return this.#snapshot;
+    const ready = this.#runtime.afterResponse(this.#snapshot);
+    const target = this.objective(ready);
+    if (target === undefined || ready.context.sleep !== null || target.trigger.kind === 'speech' ||
+        target.trigger.kind === 'wait' || (this.micReady && target.trigger.kind === 'choice' && target.trigger.speech !== null)) {
+      return this.#snapshot;
+    }
+    return ready;
   }
 
   private get micReady(): boolean {
@@ -175,24 +193,25 @@ export class DeclarativeFamilyHouseAdapter {
   view(): DeclarativeFamilyHouseView | null {
     const { context } = this.#snapshot;
     const world = this.#runtime.view(this.#snapshot);
-    const objective = this.objective();
+    const ready = this.tapSnapshot();
+    const objective = this.objective(ready);
     const pending = world.playback;
-    const active = pending ?? objective ?? world.quests.find(({ status }) => status === 'active');
+    const active = ready !== this.#snapshot ? objective : pending ?? objective ?? world.quests.find(({ status }) => status === 'active');
     const stepId = active?.stepId;
     const room = this.options.mapRoom?.(world.roomId) ?? (isFamilyHouseRoom(world.roomId) ? world.roomId : undefined);
     const step = world.outcome === 'completed' ? 'q15Done' : stepId == null || active === undefined ? undefined
       : this.options.mapStep?.(active.questId, stepId) ?? FAMILY_HOUSE_STEPS.find((id) => id === stepId) ??
         FAMILY_HOUSE_STEPS.find((id) => stepId.startsWith(`${id}_`));
     if (room === undefined || step === undefined) return null;
-    const events = this.#runtime.enabledEvents(this.#snapshot);
+    const events = this.#runtime.enabledEvents(ready);
     const playing = pending?.canAdvance === true ? pending : null;
     const lineKey = playing === null ? null : JSON.stringify([playing.questId, playing.stepId, playing.kind, playing.lineIndex]);
     const clipId = playing?.line.audioClipId ?? null;
     const speakerId = playing?.line.speakerId ?? null;
     const playback = lineKey !== null && clipId !== null && speakerId !== null
       ? { beat: lineKey, lineKey, clipId, speakerId } : null;
-    const prop = events.find((event) => event.type === 'useHeld')?.propId ?? context.heldPropIds[0];
-    const heldField = ownValue(context.fields, 'heldItemId');
+    const prop = events.find((event) => event.type === 'useHeld')?.propId ?? ready.context.heldPropIds[0];
+    const heldField = ownValue(ready.context.fields, 'heldItemId');
     const item = typeof heldField === 'string' ? heldField : prop === undefined ? null
       : this.options.mapHeldItem?.(prop) ?? (prop === 'porch_water_glass_full' ? 'item_water'
         : prop === 'porch_juice_glass_full' ? 'item_juice' : prop);
@@ -208,7 +227,7 @@ export class DeclarativeFamilyHouseAdapter {
       choices: playing === null ? events.flatMap((event) =>
         event.type === 'choice' && houseChoice(event.optionId) ? [event.optionId] : []) : [],
       canSpeak,
-      doorTarget: objective === undefined ? null : this.#runtime.doorTarget(this.#snapshot, objective),
+      doorTarget: objective === undefined ? null : this.#runtime.doorTarget(ready, objective),
       doorway: objective?.doorway ?? 'guided',
       waitsForTimeout: playing === null && (waitMilliseconds !== null || canSpeak || events.some(({ type }) => type === 'idleTimeout')),
       waitMilliseconds,
@@ -262,16 +281,17 @@ export class DeclarativeFamilyHouseAdapter {
     }
   }
 
-  private doorEvent(id: string, view: DeclarativeFamilyHouseView): QuestEvent | undefined {
-    const pending = this.#runtime.view(this.#snapshot).playback;
+  private doorEvent(id: string, view: DeclarativeFamilyHouseView, from: QuestSnapshot): QuestEvent | undefined {
+    const pending = this.#runtime.view(from).playback;
     if (pending?.kind === 'response' || pending?.kind === 'speech') return undefined;
-    const objective = this.objective();
+    if (from !== this.#snapshot && view.doorTarget !== id) return undefined;
+    const objective = this.objective(from);
     if (pending !== null && view.doorTarget !== id) return undefined;
     if (objective !== undefined && isFamilyHouseQuest(objective.questId) && view.doorTarget !== id &&
         (this.#snapshot.context.roomId !== objective.targetRoomId || objective.trigger.kind === 'enterRoom')) {
       return { type: 'idleTimeout' };
     }
-    const traversals = this.#runtime.enabledEvents(this.#snapshot);
+    const traversals = this.#runtime.enabledEvents(from);
     if (traversals.some((event) => event.type === 'tap' && event.entityId === id)) return { type: 'tap', entityId: id };
     return { type: 'useDoor', doorId: id };
   }
@@ -285,18 +305,20 @@ export class DeclarativeFamilyHouseAdapter {
       this.setSpeechAvailable(false);
       return true;
     }
+    const from = input.kind === 'played' || input.kind === 'timeout' || input.kind === 'speech'
+      ? this.#snapshot : this.tapSnapshot();
     let event: QuestEvent | undefined;
     switch (input.kind) {
       case 'prop': event = { type: 'tap', entityId: input.id }; break;
       case 'npc': {
         // A single NPC tap can be authored as talkTo, tapAny, or an option entity.
-        const matching = this.#runtime.enabledEvents(this.#snapshot).find((candidate) =>
+        const matching = this.#runtime.enabledEvents(from).find((candidate) =>
           (candidate.type === 'talkTo' || candidate.type === 'giveProp') && candidate.npcId === input.id);
         event = matching ?? { type: 'tap', entityId: input.id };
         break;
       }
-      case 'door': event = this.doorEvent(input.id, view); break;
-      case 'useHeld': event = this.#runtime.enabledEvents(this.#snapshot).find(({ type }) => type === 'useHeld'); break;
+      case 'door': event = this.doorEvent(input.id, view, from); break;
+      case 'useHeld': event = this.#runtime.enabledEvents(from).find(({ type }) => type === 'useHeld'); break;
       case 'timeout':
         if (view.canSpeak) {
           if (!this.assistSpeech()) return false;
@@ -317,7 +339,7 @@ export class DeclarativeFamilyHouseAdapter {
         break;
     }
     if (event === undefined) return false;
-    if (!this.commit(event)) return false;
+    if (!this.commit(event, from)) return false;
     this.settleSpeech();
     return true;
   }

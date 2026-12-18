@@ -406,8 +406,7 @@ function giveFeedback(state: QuestState, current: ActiveStep, kind: 'help' | 'hi
 function blocksTravel(definition: CompiledDefinition, state: QuestState): boolean {
   if (state.feedback === null) return false;
   const step = currentStep(definition, state, state.feedback.questIndex).step.rule;
-  return state.feedback.kind === 'speech' || !step.interruptibleAudio ||
-    state.feedback.kind === 'prompt' && step.trigger.kind === 'enterRoom';
+  return state.feedback.kind === 'speech' || !step.interruptibleAudio;
 }
 
 function canAbortAudio(definition: CompiledDefinition, state: QuestState): boolean {
