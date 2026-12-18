@@ -98,7 +98,7 @@ export class NextDriver {
   /** Scrolls the answer dock down (the Flutter app has no such dock: its driver has no scrollDock). */
   async scrollDock(pixels) {
     await this.page.evaluate((by) => {
-      const dock = globalThis.document.querySelector('.check-dock');
+      const dock = globalThis.document.querySelector('.check-dock__scroll');
       if (dock !== null) dock.scrollTop = by;
     }, pixels);
   }

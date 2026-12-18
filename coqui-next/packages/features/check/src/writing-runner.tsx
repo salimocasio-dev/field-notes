@@ -84,7 +84,8 @@ function Dock({ main, task, ctx, fields, children }: {
     ? `${examCopy.wordCount(words)}${range === undefined ? '' : ` · ${examCopy.wordRange(range.min, range.max)}`}`
     : range === undefined ? examCopy.wordCount(words) : `${String(words)} ${copy.wordCountRecommended(words, range.min, range.max)}`;
   return (
-    <div className="check-dock">
+    <div className="check-dock check-dock--split">
+      <div className="check-dock__scroll">
       {main === undefined || exam ? null : <p className={tx('bodySmall', 'check-label-text')} aria-live="off">{line}</p>}
       {range === undefined || exam ? null : (
         <div className="check-range" aria-hidden="true">
@@ -100,7 +101,8 @@ function Dock({ main, task, ctx, fields, children }: {
             onClick={() => { insert(character); }}>{character}</button>)}
         </div>
       )}
-      {children}
+      </div>
+      <div className="check-dock__bar">{children}</div>
     </div>
   );
 }

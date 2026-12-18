@@ -726,14 +726,14 @@ test('Next and Back start the new question at the top of the dock and move focus
   const hosted = host();
   await mount(hosted, levelRoute);
   card('Reading');
-  const dock = document.querySelector<HTMLElement>('.check-dock');
+  const dock = document.querySelector<HTMLElement>('.check-dock__scroll');
   if (dock === null) throw new Error('No dock.');
   dock.scrollTop = 120;
   press(copy.next);
   const prompt = document.querySelector<HTMLElement>('.check-question');
   expect(prompt).not.toBeNull();
   expect(document.activeElement).toBe(prompt);
-  expect(document.querySelector<HTMLElement>('.check-dock')?.scrollTop).toBe(0);
+  expect(document.querySelector<HTMLElement>('.check-dock__scroll')?.scrollTop).toBe(0);
   press(copy.backOne);
   expect(document.activeElement).toBe(document.querySelector('.check-question'));
 });
@@ -830,4 +830,28 @@ test('the writing range bar and its labels mirror in right-to-left', () => {
   const css = readFileSync(`${process.cwd()}/src/check.css`, 'utf8');
   expect(css).toMatch(/\.check-range__bar:dir\(rtl\)\s*\{[^}]*to left/u);
   expect(css).toMatch(/\.check-range > span:dir\(rtl\)\s*\{[^}]*translateX\(50%\)/u);
+});
+
+test('an exam match task shows every shared option as a card, and compact letter keys with the footer in the dock', async () => {
+  const hosted = host();
+  const checkStore = new CheckStore(hosted.progress, hosted.keyValueStore, 'es');
+  const now = hosted.clock.nowMs();
+  const fresh = freshExam(examForm, now);
+  checkStore.saveExamSession(withExamPaper(fresh, 'reading', { ...examPaper(fresh, 'reading'), startedAtMs: now, taskIndex: 1, pageIndex: 1 }));
+  await mount(hosted, stageRoute);
+  press(examCopy.continuePaper('Reading'));
+  const task = paperFor(examForm, 'reading').tasks[1];
+  if (task === undefined) throw new Error('Missing task.');
+  expect(document.querySelectorAll('.check-match-card')).toHaveLength(task.sharedOptions.length);
+  expect(document.querySelector('[role="tablist"]')).toBeNull();
+  const keys = within(screen.getByRole('group', { name: copy.answerChoicesLabel })).getAllByRole('button');
+  expect(keys).toHaveLength(task.sharedOptions.length);
+  expect(keys.every((key) => key.hasAttribute('aria-pressed'))).toBe(true);
+  // The footer is a sibling of the scrolling part of the dock, so a tall dock never pushes it away.
+  const bar = document.querySelector('.check-dock__bar');
+  expect(bar?.querySelector('button')?.textContent).toBe(copy.back);
+  expect(bar?.parentElement?.querySelector('.check-dock__scroll')?.contains(bar)).toBe(false);
+  fireEvent.click(keys[1] as HTMLElement);
+  expect(keys[1]?.getAttribute('aria-pressed')).toBe('true');
+  expect(document.querySelectorAll('.check-match-card[data-selected="true"]')).toHaveLength(1);
 });

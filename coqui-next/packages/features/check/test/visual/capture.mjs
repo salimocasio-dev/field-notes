@@ -60,9 +60,22 @@ async function auditScreen(page) {
       if (control && (box.width < 43.5 || box.height < 43.5)) small.push(`${name} ${box.width.toFixed(1)}x${box.height.toFixed(1)}`);
       if ((box.right > view.clientWidth + 1 || box.left < -1) && !scrolls(el)) wide.push(`${name} spans ${box.left.toFixed(0)}..${box.right.toFixed(0)} of ${String(view.clientWidth)}`);
     }
+    // In a runner the navigation controls of the footer (Back / Next / Finish, the pinned primary and its link) are
+    // never out of view: fully inside the viewport, without scrolling anything.
+    if (globalThis.document.querySelector('.check-topbar') !== null) {
+      const nav = globalThis.document.querySelectorAll('.check-pill-pair button, .check-dock__footer button, .check-dock__actions button, .check-footer button');
+      for (const el of nav) {
+        const box = el.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) continue;
+        if (box.top < -0.5 || box.left < -0.5 || box.bottom > view.clientHeight + 0.5 || box.right > view.clientWidth + 0.5) {
+          const name = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30);
+          wide.push(`footer control "${name}" not fully in the viewport (${box.left.toFixed(0)},${box.top.toFixed(0)} to ${box.right.toFixed(0)},${box.bottom.toFixed(0)} of ${String(view.clientWidth)}x${String(view.clientHeight)})`);
+        }
+      }
+    }
     // A new question must be readable: its prompt inside the viewport, and the dock at the top.
     const question = globalThis.document.querySelector('.check-question');
-    const dock = globalThis.document.querySelector('.check-dock');
+    const dock = globalThis.document.querySelector('.check-dock__scroll');
     if (question !== null) {
       const box = question.getBoundingClientRect();
       if (box.top < 0 || box.bottom > view.clientHeight) wide.push(`question prompt outside the viewport (${box.top.toFixed(0)}..${box.bottom.toFixed(0)} of ${String(view.clientHeight)})`);

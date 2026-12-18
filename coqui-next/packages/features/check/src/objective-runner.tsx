@@ -6,6 +6,7 @@ import {
 } from './components.tsx';
 import { assessmentTiming, playSequence, unlockAudio, type AudioPhase } from './media.ts';
 import { scoredItems, strings, type CheckItem, type CheckOption, type CheckPassage, type CheckTask } from './models.ts';
+import { LetterGrid, MatchCards } from './match-layout.tsx';
 import { countTaskAnswered, itemQuestionCount, optionsFor, orderedOptionsForTask, paperQuestionCount, scoreTask } from './objective.ts';
 import type { PaperContext } from './paper-context.ts';
 import { withAnswer } from './store.ts';
@@ -245,9 +246,9 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
   const upper = exam || !listening || (task.kind !== 'threeOptions' && task.kind !== 'pictureOptions' && opts.length > 3);
   const picturesIn = opts.some(({ picture }) => picture !== undefined);
   const grid = !exam && (opts.length >= 10 || picturesIn);
-  // The five-column grid is only for bare letter buttons; full answers keep a single column that fits the phone.
-  const letters = exam && (task.kind === 'match' || task.kind === 'optionBank') && opts.length > 4
-    && opts.every((option) => option.picture === undefined && (option.text === undefined || option.text === ''));
+  // Exam match tasks follow Flutter: the shared options as cards in the body, compact letter keys in the dock.
+  const matches = exam && (task.kind === 'match' || task.kind === 'optionBank');
+  const chosenId = item.isExample ? item.answerKey.correctOptionId : typeof raw === 'string' ? raw : undefined;
 
   const dockFooter = exam ? (
     <PillPair backLabel={copy.back} onBack={back} nextLabel={page < items.length - 1 ? copy.next
@@ -266,7 +267,7 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
     </div>
   );
 
-  const context: ReactNode = passage === undefined ? null : (
+  const context: ReactNode = matches ? null : passage === undefined ? null : (
     <>
       {task.passages.length < 2 ? null : (
         <Segmented label={copy.taskLabel(task.number)} selected={passage.id}
@@ -285,34 +286,45 @@ export function ObjectiveRunner({ task, ctx }: { readonly task: CheckTask; reado
         <CourseText as="p" course={ctx.language} type="bodyLarge" className="check-label-text">{task.instructions}</CourseText>
         {listening && (!exam || ids.length > 0) ? <AudioCard key={playKey} ctx={ctx} ids={ids} playKey={playKey} task={task} /> : null}
         {context}
+        {matches ? <MatchCards task={task} item={item} chosen={chosenId} language={ctx.language} resolve={ctx.picture} onChoose={choose} /> : null}
         {!exam ? task.items.filter((entry) => entry.isExample).map((entry) => <ExampleCallout key={entry.id} item={entry} task={task} ctx={ctx} />) : null}
       </ScrollFooterLayout>
-      <div className="check-dock" ref={dock}>
-        {item.isExample ? (
-          <>
-            <ExampleCallout item={item} task={task} ctx={ctx} />
-            {exam ? <p className={tx('bodySmall', 'check-label-text')}>{examCopy.exampleLabel}</p> : null}
-          </>
-        ) : (
-          <>
-            <div className="check-question" ref={question} tabIndex={-1}>
-              <p className={tx('label', 'check-label-text')} aria-live="polite">{unit}</p>
-              {item.prompt === '' ? null : <CourseText as="p" course={ctx.language} type="lessonPrompt">{item.prompt}</CourseText>}
-              {item.picture === undefined ? null : <Picture path={item.picture} resolve={ctx.picture} size={96} />}
-            </div>
-            {multi ? <p className={tx('bodySmall', 'check-label-text')}>{copy.chooseCountOf(item.selectCount, opts.length)}</p> : null}
-            <div className="check-options" data-grid={grid} data-letters={letters} role="group" aria-label={multi ? copy.chooseCountOf(item.selectCount, opts.length) : copy.answerChoicesLabel}>
-              {opts.map((option, position) => (
-                <OptionCard key={option.id} option={option} tile={picturesIn}
-                  letter={exam ? option.label ?? letterFor(position, true) : letterFor(position, upper)}
-                  selected={selected.includes(option.id)} ctx={ctx}
-                  disabled={multi && selected.length >= item.selectCount && !selected.includes(option.id)}
-                  onPress={() => { choose(option); }} />
-              ))}
-            </div>
-          </>
-        )}
-        {dockFooter}
+      <div className="check-dock check-dock--split">
+        <div className="check-dock__scroll" ref={dock}>
+          {matches ? (
+            <>
+              <div className="check-question" ref={question} tabIndex={-1}>
+                <p className={tx('label', 'check-label-text')} aria-live="polite">{item.isExample ? examCopy.exampleLabel : unit}</p>
+                {item.prompt === '' ? null : <CourseText as="p" course={ctx.language} type="lessonPrompt">{item.prompt}</CourseText>}
+              </div>
+              <LetterGrid task={task} item={item} options={opts} chosen={chosenId} onChoose={choose} />
+            </>
+          ) : item.isExample ? (
+            <>
+              <ExampleCallout item={item} task={task} ctx={ctx} />
+              {exam ? <p className={tx('bodySmall', 'check-label-text')}>{examCopy.exampleLabel}</p> : null}
+            </>
+          ) : (
+            <>
+              <div className="check-question" ref={question} tabIndex={-1}>
+                <p className={tx('label', 'check-label-text')} aria-live="polite">{unit}</p>
+                {item.prompt === '' ? null : <CourseText as="p" course={ctx.language} type="lessonPrompt">{item.prompt}</CourseText>}
+                {item.picture === undefined ? null : <Picture path={item.picture} resolve={ctx.picture} size={96} />}
+              </div>
+              {multi ? <p className={tx('bodySmall', 'check-label-text')}>{copy.chooseCountOf(item.selectCount, opts.length)}</p> : null}
+              <div className="check-options" data-grid={grid} role="group" aria-label={multi ? copy.chooseCountOf(item.selectCount, opts.length) : copy.answerChoicesLabel}>
+                {opts.map((option, position) => (
+                  <OptionCard key={option.id} option={option} tile={picturesIn}
+                    letter={exam ? option.label ?? letterFor(position, true) : letterFor(position, upper)}
+                    selected={selected.includes(option.id)} ctx={ctx}
+                    disabled={multi && selected.length >= item.selectCount && !selected.includes(option.id)}
+                    onPress={() => { choose(option); }} />
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+        <div className="check-dock__bar">{dockFooter}</div>
       </div>
     </>
   );
