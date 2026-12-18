@@ -322,6 +322,8 @@ export interface ReadingPlace {
   readonly chapterIndex?: number | null | undefined;
   readonly paragraphIndex?: number | null | undefined;
   readonly charOffset?: number | null | undefined;
+  /** What the saved anchor is: a chapter heading or body text. Missing (older places) means text. */
+  readonly anchorKind?: "heading" | "text" | null | undefined;
 }
 
 export function makeReadingPlace(fields: Partial<ReadingPlace> = {}): ReadingPlace {
@@ -334,6 +336,7 @@ export function makeReadingPlace(fields: Partial<ReadingPlace> = {}): ReadingPla
     chapterIndex: fields.chapterIndex ?? null,
     paragraphIndex: fields.paragraphIndex ?? null,
     charOffset: fields.charOffset ?? null,
+    anchorKind: fields.anchorKind ?? null,
   };
 }
 
@@ -973,6 +976,8 @@ export class ReadingStore {
           rawCharOffset >= 0
             ? rawCharOffset
             : null;
+        const rawKind = rec["anchorKind"];
+        const anchorKind = rawKind === "heading" || rawKind === "text" ? rawKind : null;
         return {
           page,
           words: new Set(words.filter((w): w is string => typeof w === "string")),
@@ -982,6 +987,7 @@ export class ReadingStore {
           chapterIndex,
           paragraphIndex,
           charOffset,
+          anchorKind,
         };
       }
     }
@@ -1014,6 +1020,9 @@ export class ReadingStore {
     }
     if (place.charOffset !== undefined && place.charOffset !== null) {
       payload["charOffset"] = place.charOffset;
+    }
+    if (place.anchorKind !== undefined && place.anchorKind !== null) {
+      payload["anchorKind"] = place.anchorKind;
     }
     const encoded = JSON.stringify(payload);
 
@@ -1049,6 +1058,7 @@ export class ReadingStore {
       chapterIndex: restartFromBeginning ? null : (existing.chapterIndex ?? null),
       paragraphIndex: restartFromBeginning ? null : (existing.paragraphIndex ?? null),
       charOffset: restartFromBeginning ? null : (existing.charOffset ?? null),
+      anchorKind: restartFromBeginning ? null : (existing.anchorKind ?? null),
     });
     await this.clearNew(id);
   }

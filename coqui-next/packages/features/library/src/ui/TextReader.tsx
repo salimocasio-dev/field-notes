@@ -39,11 +39,12 @@ import {
   type ReaderAnchor,
   type ReaderPosition,
   anchorForPage,
-  anchorFromSavedPlace,
   firstPageOfChapter,
+  openPosition,
   pageForReaderAnchor,
   playClipPosition,
   reflowPosition,
+  shownSliceTexts,
   savedFieldsOf,
   turnPosition,
 } from "../reader-anchor.ts";
@@ -191,13 +192,19 @@ export function TextReader({
   // The page measures its own text in a hidden element (the browser's TextPainter) once it has a size
   // and its fonts. Where nothing can be measured the pager estimates, as before.
   const readerRef = useRef<HTMLDivElement | null>(null);
-  const [measurer, setMeasurer] = useState<PageMeasurer | null>(null);
+  // `resolved` is false until the first layout effect has tried to measure; `measurer` stays null
+  // where nothing can be measured (the estimate then is the layout, and nothing waits).
+  const [measureState, setMeasureState] = useState<{
+    readonly resolved: boolean;
+    readonly measurer: PageMeasurer | null;
+  }>({ resolved: false, measurer: null });
+  const measurer = measureState.measurer;
   const [fontsTick, setFontsTick] = useState(0);
   useLayoutEffect(() => {
     const host = readerRef.current;
     if (host === null) return;
     const made = createDomMeasurer(host, (font) => fontTypeClass(font));
-    setMeasurer(made === null ? null : made.measurer);
+    setMeasureState({ resolved: true, measurer: made === null ? null : made.measurer });
     return () => {
       made?.dispose();
     };
@@ -221,6 +228,11 @@ export function TextReader({
     : READER_FALLBACK_WIDTH;
   const contentHeight = measured ? stageSize.height : READER_FALLBACK_HEIGHT;
 
+  // The measured layout is ready once it exists (or at once where measuring is unavailable). Until
+  // then pages are only an estimate: nothing is saved and no word is credited from them.
+  const layoutReady = measureState.resolved && (measurer === null || measured);
+  const layoutReadyRef = useRef(layoutReady);
+  layoutReadyRef.current = layoutReady;
   const layoutKey = fontsTick;
   const pages = useMemo<readonly ReaderPage[]>(
     () =>
@@ -245,28 +257,8 @@ export function TextReader({
     initialPlace.totalPages !== null &&
     initialPlace.page >= initialPlace.totalPages - 1;
 
-  const [initialAnchor] = useState<ReaderAnchor>(() => {
-    if (
-      !restartFromBeginning &&
-      initialPlace.chapterIndex !== undefined &&
-      initialPlace.chapterIndex !== null &&
-      initialPlace.paragraphIndex !== undefined &&
-      initialPlace.paragraphIndex !== null &&
-      initialPlace.charOffset !== undefined &&
-      initialPlace.charOffset !== null
-    ) {
-      return anchorFromSavedPlace(pages, {
-        page: initialPlace.page,
-        chapterIndex: initialPlace.chapterIndex,
-        paragraphIndex: initialPlace.paragraphIndex,
-        charOffset: initialPlace.charOffset,
-      });
-    }
-    const page = restartFromBeginning
-      ? 0
-      : Math.max(0, Math.min(initialPlace.page, Math.max(0, pages.length - 1)));
-    return anchorForPage(pages, page);
-  });
+  // Until the measured layout is ready this is only the first page; the real open is `openPosition`.
+  const [initialAnchor] = useState<ReaderAnchor>(() => anchorForPage(pages, 0));
   const [pageIndex, setPageIndex] = useState<number>(() => pageForReaderAnchor(pages, initialAnchor));
   const pageIndexRef = useRef(pageIndex);
   pageIndexRef.current = pageIndex;
@@ -349,20 +341,15 @@ export function TextReader({
 
   const persistPlace = useCallback(
     (nextPage: number, finishedOverride?: boolean): void => {
+      // Nothing is saved or credited from the estimate layout.
+      if (!layoutReadyRef.current) return;
       const clampedPage = Math.max(0, Math.min(nextPage, Math.max(0, pages.length - 1)));
-      const anchorPage = pages[clampedPage];
       const existing = store.place(doc.id);
       const trackWords = tracksReading(progressStore);
-      if (trackWords && anchorPage !== undefined) {
-        const chapter = doc.chapters[anchorPage.chapterIndex];
-        if (chapter !== undefined) {
-          for (const slice of anchorPage.slices) {
-            const paragraph = chapter.paragraphs[slice.paragraphIndex];
-            if (paragraph === undefined) continue;
-            const sliceText = paragraph.text.slice(slice.charStart, slice.charEnd);
-            for (const word of readingWords(sliceText, langObj)) {
-              metWordsRef.current.add(word);
-            }
+      if (trackWords) {
+        for (const sliceText of shownSliceTexts(doc, pages, clampedPage, layoutReadyRef.current)) {
+          for (const word of readingWords(sliceText, langObj)) {
+            metWordsRef.current.add(word);
           }
         }
       }
@@ -377,6 +364,7 @@ export function TextReader({
         chapterIndex: where.chapterIndex,
         paragraphIndex: where.paragraphIndex,
         charOffset: where.charOffset,
+        anchorKind: anchorRef.current.kind,
         openedAt: clock.nowMs(),
         finished: nextFinished,
         words,
@@ -393,7 +381,6 @@ export function TextReader({
 
   useEffect(() => {
     void store.markOpened(doc.id, clockRef.current.nowMs()).catch(() => undefined);
-    persistPlaceRef.current(pageIndexRef.current);
   }, [doc.id, store]);
 
   useEffect(() => {
@@ -413,19 +400,29 @@ export function TextReader({
 
   const currentPage = pages[Math.min(pageIndex, Math.max(0, pages.length - 1))];
 
-  const prevPagesRef = useRef(pages);
+  const prevPagesRef = useRef<readonly ReaderPage[] | null>(null);
   useEffect(() => {
-    if (prevPagesRef.current === pages) return;
+    if (!layoutReady) return;
+    const first = prevPagesRef.current === null;
+    if (!first && prevPagesRef.current === pages) return;
     prevPagesRef.current = pages;
-    const change = reflowPosition(doc, pages, {
-      anchor: anchorRef.current,
-      pageIndex: pageIndexRef.current,
-      litSentenceId: litSentenceIdRef.current,
-    });
+    const change = first
+      ? {
+          position: openPosition(doc, pages, restartFromBeginning ? null : initialPlace),
+          anchorChanged: true,
+        }
+      : reflowPosition(doc, pages, {
+          anchor: anchorRef.current,
+          pageIndex: pageIndexRef.current,
+          litSentenceId: litSentenceIdRef.current,
+        });
     applyPosition(change.position);
-    // A pure reflow that left the anchor where it was saves nothing.
-    if (change.anchorChanged) persistPlace(change.position.pageIndex);
-  }, [applyPosition, doc, pages, persistPlace]);
+    // The first ready layout saves the place for the page actually shown (the open). After that, a
+    // pure reflow that left the anchor where it was saves nothing.
+    if (first || change.anchorChanged) {
+      persistPlace(change.position.pageIndex);
+    }
+  }, [applyPosition, doc, initialPlace, layoutReady, pages, persistPlace, restartFromBeginning]);
 
   const earIndex = useMemo(() => {
     return new ReaderEarIndex(progressStore.words, langObj, {

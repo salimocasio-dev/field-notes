@@ -5,12 +5,15 @@ import {
   type PositionChange,
   type ReaderPosition,
   anchorForPage,
+  anchorFromSavedPlace,
   anchorsEqual,
   firstPageOfChapter,
+  openPosition,
   pageContainsAnchor,
   playClipPosition,
   reflowPosition,
   savedFieldsOf,
+  shownSliceTexts,
   sentenceLocation,
   turnPosition,
 } from "../src/reader-anchor.ts";
@@ -76,7 +79,8 @@ type Op =
   | { readonly t: "play" }
   | { readonly t: "advance" }
   | { readonly t: "stop" }
-  | { readonly t: "userStop" };
+  | { readonly t: "userStop" }
+  | { readonly t: "reopen"; readonly width: number; readonly height: number; readonly estimateWidth: number };
 
 const sentenceArb = fc.record({ words: fc.integer({ min: 1, max: 40 }), clip: fc.boolean() });
 const paragraphArb = fc.array(sentenceArb, { minLength: 1, maxLength: 3 });
@@ -93,6 +97,7 @@ const opArb: fc.Arbitrary<Op> = fc.oneof(
   { weight: 3, arbitrary: fc.constant({ t: "advance" as const }) },
   { weight: 1, arbitrary: fc.constant({ t: "stop" as const }) },
   { weight: 1, arbitrary: fc.constant({ t: "userStop" as const }) },
+  { weight: 2, arbitrary: fc.record({ t: fc.constant("reopen" as const), width: fc.integer({ min: 120, max: 1300 }), height: fc.integer({ min: 100, max: 900 }), estimateWidth: fc.integer({ min: 120, max: 1300 }) }) },
 );
 
 describe("reading anchor invariants", () => {
@@ -110,11 +115,29 @@ describe("reading anchor invariants", () => {
           paginateDocument({ doc, contentWidth: Math.max(40, width - 56), contentHeight: height, settings, language: SPANISH, measurer });
         let pages = layout(393, 560);
         let position: ReaderPosition = turnPosition(pages, { anchor: anchorForPage(pages, 0), pageIndex: 0, litSentenceId: null }, 0).position;
-        let saved = savedFieldsOf(position.anchor);
+        const savedOf = (anchor: ReaderPosition["anchor"]): ReturnType<typeof savedFieldsOf> & { kind: string } => ({
+          ...savedFieldsOf(anchor),
+          kind: anchor.kind,
+        });
+        let saved = savedOf(position.anchor);
+        const words = (texts: readonly string[]): string[] => texts.flatMap((t) => t.split(/\s+/u).filter((w) => w.length > 0));
+        const credited = new Set<string>();
+        const shown = new Set<string>();
+        const showPage = (): void => {
+          const page = pages[position.pageIndex];
+          const chapter = page === undefined ? undefined : doc.chapters[page.chapterIndex];
+          if (page === undefined || chapter === undefined) return;
+          // What the learner could see: the slices of the page shown after the layout was ready.
+          for (const slice of page.slices) {
+            const text = chapter.paragraphs[slice.paragraphIndex]?.text.slice(slice.charStart, slice.charEnd) ?? "";
+            for (const w of words([text])) shown.add(w);
+          }
+          for (const w of words(shownSliceTexts(doc, pages, position.pageIndex, true))) credited.add(w);
+        };
 
         const adopt = (change: PositionChange): void => {
           position = change.position;
-          if (change.anchorChanged) saved = savedFieldsOf(position.anchor);
+          if (change.anchorChanged) saved = savedOf(position.anchor);
         };
         const check = (label: string, before: ReaderPosition | null, reflowed: boolean): void => {
           steps += 1;
@@ -124,17 +147,20 @@ describe("reading anchor invariants", () => {
           expect(position.pageIndex, `b: ${label}`).toBeGreaterThanOrEqual(0);
           expect(position.pageIndex, `b: ${label}`).toBeLessThan(pages.length);
           // (c) the saved place equals the anchor
-          expect(saved, `c: ${label}`).toEqual(savedFieldsOf(position.anchor));
+          expect(saved, `c: ${label}`).toEqual(savedOf(position.anchor));
           // (d) a reflow with no lit sentence leaves the anchor unchanged
           if (reflowed && before !== null && before.litSentenceId === null) {
             expect(anchorsEqual(before.anchor, position.anchor), `d: ${label}`).toBe(true);
           }
           // (e) with a lit sentence, the shown page contains it
+          // no word is credited unless it lay on a page shown after the layout was ready
+          for (const w of credited) expect(shown.has(w), `credit: ${label}`).toBe(true);
           if (position.litSentenceId !== null) {
             expect(sentenceLocation(doc, pages, position.litSentenceId)?.page, `e: ${label}`).toBe(position.pageIndex);
           }
         };
         headingOnlyPages += pages.filter((p) => p.slices.length === 0).length;
+        showPage();
         check("start", null, false);
 
         for (const op of ops) {
@@ -185,7 +211,29 @@ describe("reading anchor invariants", () => {
               check(label, before, false);
               break;
             }
+            case "reopen": {
+              // The estimate layout comes first, at another width: it must credit and save nothing.
+              const estimate = paginateDocument({ doc, contentWidth: Math.max(40, op.estimateWidth - 56), contentHeight: op.height, settings, language: SPANISH });
+              const creditedBefore = credited.size;
+              for (let i = 0; i < estimate.length; i += 1) {
+                for (const w of words(shownSliceTexts(doc, estimate, i, false))) credited.add(w);
+              }
+              expect(credited.size, `estimate credit: ${label}`).toBe(creditedBefore);
+              const savedBefore = saved;
+              pages = layout(op.width, op.height);
+              headingOnlyPages += pages.filter((p) => p.slices.length === 0).length;
+              const savedPlace = { page: 0, chapterIndex: saved.chapterIndex, paragraphIndex: saved.paragraphIndex, charOffset: saved.charOffset, anchorKind: saved.kind === "heading" ? ("heading" as const) : ("text" as const) };
+              position = openPosition(doc, pages, savedPlace);
+              // the restored anchor is the saved anchor, kind included
+              expect(anchorsEqual(position.anchor, before.anchor), `restore: ${label}`).toBe(true);
+              expect(anchorsEqual(position.anchor, anchorFromSavedPlace(savedPlace)), `restore: ${label}`).toBe(true);
+              expect(saved, `reopen saved: ${label}`).toEqual(savedBefore);
+              showPage();
+              check(label, null, false);
+              break;
+            }
           }
+          if (op.t !== "reopen") showPage();
         }
       }),
       { numRuns: 2000, seed: 1785, endOnFailure: false },

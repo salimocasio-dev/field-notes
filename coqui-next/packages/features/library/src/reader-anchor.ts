@@ -150,27 +150,86 @@ export function sentenceLocation(
   return null;
 }
 
-/** The anchor a saved place stands for (a chapter start on a heading-only page is a heading). */
-export function anchorFromSavedPlace(
-  pages: readonly ReaderPage[],
-  place: {
-    readonly page: number;
-    readonly chapterIndex: number;
-    readonly paragraphIndex: number;
-    readonly charOffset: number;
-  },
-): ReaderAnchor {
-  const chapterStart = place.paragraphIndex === 0 && place.charOffset === 0;
-  const at = pages[place.page];
-  if (chapterStart && at !== undefined && at.isChapterStart && at.chapterIndex === place.chapterIndex) {
-    return { kind: "heading", chapterIndex: place.chapterIndex };
-  }
+/**
+ * The anchor a saved place stands for. The saved kind is used as it is; a place saved before the
+ * kind existed (kind missing) is text, as it always was. Nothing is inferred from the page number.
+ */
+export function anchorFromSavedPlace(place: {
+  readonly chapterIndex: number;
+  readonly paragraphIndex: number;
+  readonly charOffset: number;
+  readonly anchorKind?: "heading" | "text" | null | undefined;
+}): ReaderAnchor {
+  if (place.anchorKind === "heading") return { kind: "heading", chapterIndex: place.chapterIndex };
   return {
     kind: "text",
     chapterIndex: place.chapterIndex,
     paragraphIndex: place.paragraphIndex,
     charOffset: place.charOffset,
   };
+}
+
+/**
+ * The text of the slices of a page the learner is looking at, for crediting words as seen. Before the
+ * measured layout is ready the pages are an estimate nobody saw, so nothing is credited from them.
+ */
+export function shownSliceTexts(
+  doc: ReaderDocument,
+  pages: readonly ReaderPage[],
+  pageIndex: number,
+  layoutReady: boolean,
+): string[] {
+  if (!layoutReady) return [];
+  const page = pages[pageIndex];
+  const chapter = page === undefined ? undefined : doc.chapters[page.chapterIndex];
+  if (page === undefined || chapter === undefined) return [];
+  const out: string[] = [];
+  for (const slice of page.slices) {
+    const paragraph = chapter.paragraphs[slice.paragraphIndex];
+    if (paragraph !== undefined) out.push(paragraph.text.slice(slice.charStart, slice.charEnd));
+  }
+  return out;
+}
+
+export interface SavedPlaceAnchor {
+  readonly page: number;
+  readonly chapterIndex?: number | null | undefined;
+  readonly paragraphIndex?: number | null | undefined;
+  readonly charOffset?: number | null | undefined;
+  readonly anchorKind?: "heading" | "text" | null | undefined;
+}
+
+/**
+ * Where a reader opens, once the measured layout exists. A saved anchor is used as it was saved
+ * (kind included); a place with only a page number resolves that page against this layout; no saved
+ * place opens at the first page. The estimate layout never decides any of it.
+ */
+export function openPosition(
+  doc: ReaderDocument,
+  pages: readonly ReaderPage[],
+  saved: SavedPlaceAnchor | null,
+): ReaderPosition {
+  let anchor: ReaderAnchor;
+  if (saved === null) {
+    anchor = anchorForPage(pages, 0);
+  } else if (
+    saved.chapterIndex !== undefined &&
+    saved.chapterIndex !== null &&
+    saved.paragraphIndex !== undefined &&
+    saved.paragraphIndex !== null &&
+    saved.charOffset !== undefined &&
+    saved.charOffset !== null
+  ) {
+    anchor = anchorFromSavedPlace({
+      chapterIndex: saved.chapterIndex,
+      paragraphIndex: saved.paragraphIndex,
+      charOffset: saved.charOffset,
+      anchorKind: saved.anchorKind,
+    });
+  } else {
+    anchor = anchorForPage(pages, clampPage(pages, saved.page));
+  }
+  return reflowPosition(doc, pages, { anchor, pageIndex: 0, litSentenceId: null }).position;
 }
 
 /** The learner turns to a page: the anchor is that page's start, and no sentence is lit any more. */

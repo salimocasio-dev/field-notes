@@ -1450,5 +1450,124 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
         stopLab();
       }
     });
+
+    it("saves nothing from the estimate: a measured book reopens twice on the same place and credits only the shown page", async () => {
+      startLab();
+      try {
+        lab.height = 300;
+        const h = makeHarness({ cefr: "A2" });
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const body = `${"sol ".repeat(100)}estrella ${"luna ".repeat(80)}`.trim();
+        const saved = await store.add({ now: 1, title: "Sol", body, generated: false });
+        const doc = ReaderDocument.fromPersonal(saved);
+        const open = (): ReturnType<typeof render> =>
+          render(
+            <CoquiProvider services={h.services}>
+              <TextReader document={doc} store={store} onClose={vi.fn()} />
+            </CoquiProvider>,
+          );
+        let view = open();
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThanOrEqual(3);
+        });
+        // First open: page 1 is shown and saved; "estrella" is on a later page and is not credited.
+        expect(counter().n).toBe(1);
+        expect(store.place(doc.id).words.has("sol")).toBe(true);
+        expect(store.place(doc.id).words.has("estrella")).toBe(false);
+        const total = counter().total;
+        // Finish the book, read again, advance to page 2.
+        for (let i = 0; i < total; i += 1) {
+          fireEvent.click(screen.getByRole("button", { name: /^(Next page|Finish book)$/ }));
+        }
+        fireEvent.click(await screen.findByRole("button", { name: "Read again" }));
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        expect(counter().n).toBe(2);
+        const place = store.place(doc.id);
+        expect(place.page).toBe(1);
+        expect(place.charOffset ?? 0).toBeGreaterThan(0);
+        view.unmount();
+        for (let reopen = 0; reopen < 2; reopen += 1) {
+          view = open();
+          await waitFor(() => {
+            expect(counter().total).toBe(total);
+          });
+          expect(counter().n).toBe(2);
+          const again = store.place(doc.id);
+          expect([again.page, again.totalPages, again.chapterIndex, again.paragraphIndex, again.charOffset]).toEqual([
+            place.page, place.totalPages, place.chapterIndex, place.paragraphIndex, place.charOffset,
+          ]);
+          view.unmount();
+        }
+      } finally {
+        stopLab();
+      }
+    });
+
+    it("chapter 2's heading page survives a resize and a reopen, and an old place with no kind restores as text", async () => {
+      startLab();
+      try {
+        lab.height = 150;
+        lab.header = 130;
+        const h = makeHarness();
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const para = (n: number): ReaderParagraph =>
+          new ReaderParagraph([{ id: `s${String(n)}`, text: `${String(n)} ${"hola ".repeat(25).trim()}.`, clipId: null }]);
+        const doc = new ReaderDocument(
+          "kind-doc",
+          "Tipos",
+          [
+            { label: "1", title: "Uno", paragraphs: [para(1), para(2)] },
+            { label: "2", title: "Dos", paragraphs: [para(3), para(4)] },
+          ],
+          false,
+        );
+        const open = (): ReturnType<typeof render> =>
+          render(
+            <CoquiProvider services={h.services}>
+              <TextReader document={doc} store={store} onClose={vi.fn()} />
+            </CoquiProvider>,
+          );
+        const words = (): number => document.querySelectorAll(".library-reader-pageview .library-word").length;
+        let view = open();
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThan(3);
+        });
+        for (let i = 0; i < 40 && store.place(doc.id).chapterIndex !== 1; i += 1) {
+          fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        }
+        expect(words()).toBe(0);
+        expect(store.place(doc.id).anchorKind).toBe("heading");
+        setStage(423);
+        const before = counter().n;
+        view.unmount();
+        view = open();
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThan(3);
+        });
+        // Same chapter-2 heading page after the reopen, still a heading anchor.
+        expect(words()).toBe(0);
+        expect(counter().n).toBe(before);
+        expect(store.place(doc.id).chapterIndex).toBe(1);
+        expect(store.place(doc.id).anchorKind).toBe("heading");
+        view.unmount();
+
+        // A place saved before the kind existed (no kind) restores as text.
+        await h.kv.write(`place:${doc.id}`, JSON.stringify({ page: 0, words: [], totalPages: 5, chapterIndex: 1, paragraphIndex: 1, charOffset: 0 }));
+        const oldStore = new ReadingStore(h.kv, h.bookFiles);
+        expect(oldStore.place(doc.id).anchorKind).toBeNull();
+        render(
+          <CoquiProvider services={h.services}>
+            <TextReader document={doc} store={oldStore} onClose={vi.fn()} />
+          </CoquiProvider>,
+        );
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThan(3);
+        });
+        expect(document.querySelector(".library-reader-pageview")?.textContent).toContain("4 hola");
+        expect(oldStore.place(doc.id).anchorKind).toBe("text");
+      } finally {
+        stopLab();
+      }
+    });
   });
 });
