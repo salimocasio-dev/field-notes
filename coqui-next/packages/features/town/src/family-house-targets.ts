@@ -160,6 +160,58 @@ export function readHouseScriptState(
 }
 
 /**
+ * The stage ids that stand for one canonical house prop in a room: the scene touch-area ids and
+ * prop ids that map to it, the bound anchor prop (by id and `touchAreaId`), and the prop id itself
+ * (scripted props use their own id). Pure: callers intersect it with the ids the snapshot holds.
+ */
+export function familyHouseStageIdsForProp(
+  roomId: string | null,
+  propId: string,
+): readonly string[] {
+  const ids = new Set<string>([propId]);
+  for (const [stageId, mapped] of Object.entries(TARGET_TO_FAMILY_HOUSE_PROP)) {
+    if (mapped === propId) ids.add(stageId);
+  }
+  for (const binding of familyHouseBindingTargets(roomId)) {
+    if (binding.id !== propId || binding.sceneAnchorPropId === undefined) continue;
+    ids.add(binding.sceneAnchorPropId);
+    const anchor = bindingAnchorProp(roomId, binding);
+    if (anchor?.touchAreaId != null) ids.add(anchor.touchAreaId);
+  }
+  return [...ids];
+}
+
+/**
+ * The stage ids that must glow at a Family House step: only in the `task` phase, every prop the
+ * step's edges accept (an edge that needs a held item counts only while that item is held) and
+ * every prop its `wrong` entries name, so distractors glow too. Actors and doors are skipped.
+ */
+export function familyHouseHighlightStageIds(
+  roomId: string | null,
+  step: FamilyHouseStep,
+  phase: string,
+  heldItemId: string | null,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  if (phase !== 'task') return ids;
+  const node = FAMILY_HOUSE_GRAPH[step];
+  const propIds = new Set<string>();
+  for (const edge of node.edges) {
+    if (edge.on.kind !== 'prop') continue;
+    if (edge.requireHeld != null && edge.requireHeld !== heldItemId) continue;
+    for (const id of edge.on.ids) propIds.add(id);
+  }
+  for (const entry of node.wrong ?? []) {
+    if (entry.on.kind !== 'prop') continue;
+    for (const id of entry.on.ids) propIds.add(id);
+  }
+  for (const propId of propIds) {
+    for (const stageId of familyHouseStageIdsForProp(roomId, propId)) ids.add(stageId);
+  }
+  return ids;
+}
+
+/**
  * Maps a rendered scene `touchAreaId`, `prop.id`, or `itemId` to the canonical `FamilyHouseInput`
  * expected by `FAMILY_HOUSE_GRAPH`.
  */

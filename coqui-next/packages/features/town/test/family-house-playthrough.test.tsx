@@ -138,6 +138,7 @@ class Session {
   floorTaps = 0;
   boundTaps = 0;
   quietTaps = 0;
+  glowChecks = 0;
   micTurns = 0;
 
   constructor(
@@ -324,6 +325,19 @@ async function deliver(s: Session, h: HouseNow, trigger: HouseTrigger): Promise<
       return;
     }
     case 'prop': {
+      if (h.phase === 'task') {
+        // Whatever the house asks for lights up: the target the learner taps must glow.
+        const target = trigger.ids
+          .map((propId) => stageItemForProp(s, room, propId))
+          .find((candidate) => candidate !== null);
+        if (target !== undefined) {
+          const glowing = stage.snapshot.items
+            .filter((item) => item.state === 'highlighted')
+            .map((item) => item.id);
+          expect(glowing, `${h.step}: ${target.id} must glow`).toContain(target.id);
+          s.glowChecks += 1;
+        }
+      }
       for (const propId of trigger.ids) {
         const names = sheetNamesForProp(s, room, propId);
         if (useSheet && names[0] !== undefined) {
@@ -689,6 +703,7 @@ describe('Family House Q0 to Q15 playthrough (fresh learner, real UI)', () => {
           expect(s.resumes).toBeGreaterThanOrEqual(3);
           expect(s.stageMisses, 'targets only reachable through the accessible list').toEqual([]);
           expect(s.floorTaps, 'taps on the porch props that are not interactive yet').toBeGreaterThan(0);
+          expect(s.glowChecks, 'prop targets checked for glow').toBeGreaterThan(20);
           expect(s.micTurns).toBe(plan.q0 === 'mic' ? 1 : 0);
           expect(s.quietTaps).toBe(plan.q0 === 'quiet' ? 1 : 0);
           expect([...s.offstage].sort(), 'speakers heard but not on stage').toEqual([

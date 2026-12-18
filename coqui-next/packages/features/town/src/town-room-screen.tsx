@@ -39,6 +39,8 @@ import { CaptionAndTurnDock } from './caption-and-turn.tsx';
 import {
   confirmWrongItemOnEngine,
   extraFamilyHouseRoomTargets,
+  familyHouseHighlightStageIds,
+  readHouseScriptState,
   hasEligibleA1DueReview,
   LocalFamilyHouseRunner,
   resolveA1ExamHandoff,
@@ -312,8 +314,19 @@ export function TownRoomScreen({
         if (option.itemId !== null) ids.add(option.itemId);
       }
     }
+    if (familyHouse !== null) {
+      const phase = readHouseScriptState(worldFlags)['headlessPhase'];
+      for (const id of familyHouseHighlightStageIds(
+        activeRoomId,
+        familyHouse.step,
+        typeof phase === 'string' ? phase : 'task',
+        familyHouse.heldItemId,
+      )) {
+        ids.add(id);
+      }
+    }
     return ids;
-  }, [snapshot.activePrompt]);
+  }, [snapshot.activePrompt, familyHouse, worldFlags, activeRoomId]);
 
   const hiddenItemIds = useMemo(() => {
     const ids = new Set<string>();
