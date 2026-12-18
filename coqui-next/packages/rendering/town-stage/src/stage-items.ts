@@ -33,8 +33,12 @@ export interface DynamicItemEntry {
   position: StageVec3;
 }
 
-export function isRefillableDrink(placementId: string): boolean {
+function isRefillableDrink(placementId: string): boolean {
   return placementId === 'front_water' || placementId === 'front_juice';
+}
+
+export function isRefillableProp(placementId: string): boolean {
+  return isRefillableDrink(placementId) || placementId === 'kitchen_banana';
 }
 
 export function syncPropHitTargets(
@@ -74,6 +78,8 @@ export function syncPropHitTargets(
 }
 
 const FAMILY_HOUSE_ITEM_PROP_ALIASES: Readonly<Record<string, string>> = {
+  porch_water_glass_full: 'front_water',
+  porch_juice_glass_full: 'front_juice',
   porch_shutters: 'front_window',
   porch_side_table: 'front_bistro_table',
   plant_big_planter: 'decor_porch_plant',
@@ -236,7 +242,7 @@ export function reconcileItemsState(
 
     if (resolved && !shouldSpawnIndependentDynamic) {
       const { prop, isAliasOrLink } = resolved;
-      const isHeldInHand = Boolean(hiddenHeldPropIds?.has(itemView.id));
+      const isHeldInHand = Boolean(hiddenHeldPropIds?.has(prop.spec.id) || hiddenHeldPropIds?.has(itemView.id));
       const isHidden = itemView.state === 'hidden' || isHeldInHand;
       const firstBind = !seenProps.has(prop);
       seenProps.add(prop);
@@ -260,7 +266,7 @@ export function reconcileItemsState(
       } else if (firstBind || itemView.state === 'highlighted' || isHeldInHand) {
         prop.resolvedTargetId = itemView.id;
         prop.group.position.set(0, 0, 0);
-        prop.group.visible = !isHeldInHand;
+        prop.group.visible = isRefillableProp(prop.spec.id) ? !isHidden : !isHeldInHand;
         syncPropHitTargets(prop, itemView.id, isHidden, itemView.state);
       }
 

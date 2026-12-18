@@ -199,6 +199,11 @@ export function pickTargetAtScreenPos(
       continue;
     }
 
+    // The street exit is opt-in: accept its authored box or an explicit
+    // quest guide, never an overhanging decorative mesh.
+    if (streetBounds && resolvedTarget.kind === 'doorway' && resolvedTarget.id === 'exit_to_town_map' &&
+        !isProxy && getUserData(hit.object)['isGuide'] !== true) continue;
+
     const key = targetKey(resolvedTarget);
     const priority = priorityOverride ?? TARGET_PRIORITY[resolvedTarget.kind];
     const existing = hitByKey.get(key);
@@ -303,9 +308,12 @@ export function pickTargetAtScreenPos(
   if (!hit) return null;
   // Only screen taps on the extended foreground street get folded onto
   // its edge. The normal walk command still checks clearance and connectivity.
-  if (streetBounds && hit.z > streetBounds.maxZ && Math.abs(hit.y) < 1e-6) {
+  // Leave 10 cm before the map threshold at z=2.75. Direct doorway
+  // commands still use the original walk bounds and authored destination.
+  const streetLimit = streetBounds ? Math.min(2.65, streetBounds.maxZ) : Infinity;
+  if (streetBounds && hit.z > streetLimit && Math.abs(hit.y) < 1e-6) {
     hit.x = THREE.MathUtils.clamp(hit.x, streetBounds.minX, streetBounds.maxX);
-    hit.z = streetBounds.maxZ;
+    hit.z = streetLimit;
   }
   const worldPoint: StageVec3 = { x: hit.x, y: hit.y, z: hit.z };
   const floorPoint = worldPointToLayout(floorSpace, worldPoint);

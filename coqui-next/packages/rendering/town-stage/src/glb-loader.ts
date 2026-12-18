@@ -34,6 +34,11 @@ interface MeshoptDecoderContract {
 
 const typedMeshoptDecoder = MeshoptDecoder as unknown as MeshoptDecoderContract;
 
+// The starter pack ships folders for the paper placements, but no clipboard.
+function shippedModelId(id: string): string {
+  return id === 'prop_clipboard' ? 'prop_folders' : id;
+}
+
 function clampAndTagGltfResources(gltf: GLTF): void {
   installMeshBvhExtensions();
   const matTextures = new Set<THREE.Texture>();
@@ -196,15 +201,15 @@ export class GlbAssetLoader {
   }
 
   get(assetId: string): GLTF | null {
-    return this.cache.get(assetId) ?? null;
+    return this.cache.get(shippedModelId(assetId)) ?? null;
   }
 
   has(assetId: string): boolean {
-    return this.cache.has(assetId);
+    return this.cache.has(shippedModelId(assetId));
   }
 
   hasFailed(assetId: string): boolean {
-    return this.failedAssets.has(assetId);
+    return this.failedAssets.has(shippedModelId(assetId));
   }
 
   private acquireSlot(): Promise<void> {
@@ -245,6 +250,7 @@ export class GlbAssetLoader {
     if (this.isDisposed()) {
       return Promise.resolve(null);
     }
+    assetId = shippedModelId(assetId);
     if (this.failedAssets.has(assetId)) {
       return Promise.resolve(null);
     }
@@ -294,7 +300,7 @@ export class GlbAssetLoader {
     onError?: (assetId: string, error: unknown) => void,
   ): Promise<void> {
     if (this.disposed || assetIds.length === 0) return;
-    const unique = Array.from(new Set(assetIds)).filter(
+    const unique = Array.from(new Set(assetIds.map(shippedModelId))).filter(
       (id) => !this.cache.has(id) && !this.failedAssets.has(id),
     );
     if (unique.length === 0) return;

@@ -24,7 +24,7 @@ import { buildProceduralPropVisual } from './sculpts.ts';
 import type { ActorState } from './stage-helpers.ts';
 import {
   type DynamicItemEntry,
-  isRefillableDrink,
+  isRefillableProp,
   resolveDynamicDimensions,
   resolveStagePropEntry,
   syncPropHitTargets,
@@ -216,13 +216,24 @@ export class TownActionRunner {
     return this.seatedActors.has(actorId) || this.isActorInActiveAction(actorId);
   }
 
+  // Key ownership by the physical placement. A pickup, its host echo and
+  // the subsequent bite or hand-off can all use different IDs for one prop.
+  private propKey(id: string): string {
+    if (this.ctx.getDynamicItems().has(id)) return id;
+    return this.resolvePropReferenceVisual(id).builtProp?.spec.id ?? id;
+  }
+
+  private requiredPropKeys(request: TownActionRequest): Set<string> {
+    return new Set(Array.from(collectRequiredPropIds(request), (id) => this.propKey(id)));
+  }
+
   getHiddenHeldPropIds(): ReadonlySet<string> {
     if (this.heldProps.size === 0) return new Set();
     return new Set(this.heldProps.keys());
   }
 
   getHeldPropOwner(propId: string): TownActionActorRef | null {
-    return this.heldProps.get(propId)?.owner ?? null;
+    return this.heldProps.get(this.propKey(propId))?.owner ?? null;
   }
 
   getActionStateForTest(actionId: string): ActionStateSnapshotForTest | null {
@@ -287,7 +298,7 @@ export class TownActionRunner {
   }
 
   private findBusyPropConflict(request: TownActionRequest): boolean {
-    const requiredProps = collectRequiredPropIds(request);
+    const requiredProps = this.requiredPropKeys(request);
     if (requiredProps.size === 0) return false;
 
     for (const active of this.activeActions.values()) {
@@ -378,7 +389,7 @@ export class TownActionRunner {
 
     for (const active of [...this.activeActions.values()]) {
       if (sharesParticipant(request, active.request)) {
-        this.interruptAction(active.request.actionId, 'superseded', collectRequiredPropIds(request));
+        this.interruptAction(active.request.actionId, 'superseded', this.requiredPropKeys(request));
       }
     }
 
@@ -462,7 +473,7 @@ export class TownActionRunner {
       contactBeatsSec,
       boundClip,
       mixerAction,
-      usedPropIds: collectRequiredPropIds(request),
+      usedPropIds: this.requiredPropKeys(request),
       gearRegistry,
       attachedGearNodes,
       startActorPos:
@@ -639,11 +650,12 @@ export class TownActionRunner {
   }
 
   private ensurePropHeldBy(propId: string, owner: TownActionActorRef, actionId: string): void {
-    const existing = this.heldProps.get(propId);
+    const key = this.propKey(propId);
+    const existing = this.heldProps.get(key);
     if (existing && sameActorRef(existing.owner, owner)) return;
     if (existing) {
       this.detachVisualFromOwner(existing.owner, existing);
-      this.heldProps.delete(propId);
+      this.heldProps.delete(key);
     }
 
     const builtScene = this.ctx.getBuiltScene();
@@ -679,11 +691,11 @@ export class TownActionRunner {
       handedOff: false,
       sourceKind,
       originalPos,
-      refillable: isRefillableDrink(resolved?.prop.spec.id ?? propId),
+      refillable: isRefillableProp(key),
       resolvedTargetId,
       visualRegistry: null,
     };
-    this.heldProps.set(propId, record);
+    this.heldProps.set(key, record);
     this.attachVisualToOwner(owner, record, resolved?.prop ?? null);
     if (record.refillable) this.ctx.syncItems();
   }
@@ -808,7 +820,7 @@ export class TownActionRunner {
   }
 
   private applyContactEffect(act: ActiveActionRecord, contact: TownActionContact): void {
-    const propId = contact.prop?.id ?? null;
+    const propId = contact.prop ? this.propKey(contact.prop.id) : null;
     if (contact.effect === 'grab' && propId) {
       this.ensurePropHeldBy(propId, act.request.actor, act.request.actionId);
       return;
@@ -1002,7 +1014,8 @@ export class TownActionRunner {
     this.cleanupActionVisuals(act, outcome !== 'disposed');
     const partner = act.request.partner;
     const toPlayer = partner?.kind === 'actor' && this.ctx.getActors().get(partner.id)?.kind === 'player';
-    const refill = act.kind === 'water' || act.kind === 'drink' || (act.kind === 'handOff' && !toPlayer);
+    const refill = act.kind === 'water' || act.kind === 'drink' || act.kind === 'eatGuineo' ||
+      (act.kind === 'handOff' && !toPlayer);
     let refreshItems = false;
     for (const propId of act.usedPropIds) {
       const rec = this.heldProps.get(propId);
@@ -1010,9 +1023,9 @@ export class TownActionRunner {
       if (outcome === 'finished') {
         if (!rec.refillable || !refill) continue;
       } else if (rec.refillable) {
-        // An interrupted action can inherit a drink from an earlier pickup.
-        // Keep a carried drink when the host still hides its table copy.
-        if (this.ctx.getSnapshot().items.some((item) => item.id === propId && item.state === 'hidden')) continue;
+        // An interrupted action can inherit a consumable from an earlier pickup.
+        // Keep it in hand while the host still hides the table copy.
+        if (this.ctx.getSnapshot().items.some((item) => this.propKey(item.id) === propId && item.state === 'hidden')) continue;
       } else if (rec.grabbedByActionId !== act.request.actionId || rec.handedOff) {
         continue;
       }
@@ -1130,8 +1143,9 @@ export class TownActionRunner {
       return;
     }
 
+    if (!this.activeActions.size && !this.heldProps.size && !this.seatedActors.size) return;
     const actorIds = new Set(next.actors.map((a) => a.id));
-    const itemsById = new Map(next.items.map((i) => [i.id, i]));
+    const itemsById = new Map(next.items.map((i) => [this.propKey(i.id), i]));
 
     for (const actorId of [...this.seatedActors.keys()]) {
       if (!actorIds.has(actorId)) {
@@ -1148,13 +1162,13 @@ export class TownActionRunner {
         continue;
       }
 
-      const vesselGone = act.request.vessel !== null && isItemGoneOrHidden(itemsById, act.request.vessel.id);
+      const vesselGone = act.request.vessel !== null && isItemGoneOrHidden(itemsById, this.propKey(act.request.vessel.id));
       const targetGone =
-        act.request.target?.kind === 'item' && !itemsById.has(act.request.target.id);
+        act.request.target?.kind === 'item' && !itemsById.has(this.propKey(act.request.target.id));
       let unfiredPropGone = false;
       for (let i = act.nextContactIndex; i < act.request.contacts.length; i += 1) {
         const prop = act.request.contacts[i]?.prop;
-        if (prop && isItemGoneOrHidden(itemsById, prop.id)) {
+        if (prop && isItemGoneOrHidden(itemsById, this.propKey(prop.id))) {
           unfiredPropGone = true;
           break;
         }
@@ -1167,14 +1181,14 @@ export class TownActionRunner {
 
     for (const [propId, rec] of [...this.heldProps.entries()]) {
       if (isItemGoneOrHidden(itemsById, propId)) {
-        // Hidden suppresses the table copy while the player carries the drink.
+        // Hidden suppresses the table copy while the player carries a consumable.
         if (rec.refillable && itemsById.has(propId) && rec.owner.kind === 'actor' &&
             next.actors.some((actor) => actor.id === rec.owner.id && actor.kind === 'player')) continue;
         this.detachVisualFromOwner(rec.owner, rec);
         this.heldProps.delete(propId);
       } else if (
         (rec.owner.kind === 'actor' && !actorIds.has(rec.owner.id)) ||
-        (rec.refillable && !Array.from(this.activeActions.values()).some((act) => act.usedPropIds.has(propId)))
+        !Array.from(this.activeActions.values()).some((act) => act.usedPropIds.has(propId))
       ) {
         this.releasePropToWorld(propId);
       }
