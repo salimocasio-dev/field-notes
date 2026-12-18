@@ -35,6 +35,8 @@ export const townModule: AppModule = {
     return createTownModule({
       pack: run.extras.townPack,
       assets: run.extras.stageAssets,
+      // The same test the stage gets: the build's own models or the installed pack's. Without models the creator draws the plain figure and asks for no file.
+      previewModels: __COQUI_MODELS__ || run.extras.installedModels,
       onStartStageExam: () => {
         navigator.go(stageExamRoute('a1'));
       },
