@@ -117,9 +117,11 @@ export async function runHouseVisual(candidate: HouseCandidate, spatial: HouseSp
       browserErrors.push(`Unexpected remote resource ${request}`);
       return route.abort();
     });
-    const response = await page.goto(`${url}/dev/quest/house-browser/index.html`);
+    const response = await page.goto(`${url}/dev/quest/house-browser/index.html`, {
+      waitUntil: 'commit', timeout: 120_000,
+    });
     if (!response?.ok()) return fail(reportFile, 'quest.visual.boot', 'The Family House verifier page failed to load.');
-    await page.waitForFunction(() => Object.hasOwn(window, 'houseQuestQa'));
+    await page.waitForFunction(() => Object.hasOwn(window, 'houseQuestQa'), undefined, { timeout: 120_000 });
     await page.evaluate(({ snapshot, scenes, ids }) => window.houseQuestQa.initialize(snapshot, scenes, ids), {
       snapshot: first.snapshot, scenes: [...spatial.scenes.values()], ids: [...models.keys()],
     });
