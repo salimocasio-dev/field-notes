@@ -273,10 +273,52 @@ describe('acknowledgement', () => {
   test('a duplicate-start rejection never ends the running action', () => {
     const ledger = started(sit);
     expect(ledger.admit({ type: 'rejected', actionId: 'sit1', reason: 'duplicateAction' })).toEqual(
-      no('alreadyAcknowledged'),
+      no('duplicateAttempt'),
     );
     expect(ledger.status('sit1')).toBe('running');
     expect(ledger.admit(accepted('sit1'))).toEqual(no('alreadyAcknowledged'));
+  });
+});
+
+describe('a duplicate-start rejection', () => {
+  const duplicate = (actionId: string): TownActionEvent => ({
+    type: 'rejected',
+    actionId,
+    reason: 'duplicateAction',
+  });
+
+  test('while the original is still requested, the original then runs and ends normally', () => {
+    const ledger = createTownActionLedger();
+    expect(ledger.open(drink)).toBe('opened');
+    expect(ledger.open(drink)).toBe('duplicate');
+    expect(ledger.admit(duplicate('drink1'))).toEqual(no('duplicateAttempt'));
+    expect(ledger.status('drink1')).toBe('requested');
+    const results = [
+      accepted('drink1'),
+      grab('drink1'),
+      handOff('drink1'),
+      ended('drink1'),
+      ended('drink1', 'cancelled'),
+    ].map((event) => ledger.admit(event));
+    expect(results).toEqual([OK, OK, OK, OK, no('afterTerminal')]);
+    expect(results.filter((result) => result.admitted)).toHaveLength(4);
+  });
+
+  test('a running, holding or ended original is not changed', () => {
+    const running = started(sit);
+    expect(running.admit(duplicate('sit1'))).toEqual(no('duplicateAttempt'));
+    expect(running.status('sit1')).toBe('running');
+    running.admit(touch('sit1'));
+    running.admit(holding('sit1'));
+    expect(running.admit(duplicate('sit1'))).toEqual(no('duplicateAttempt'));
+    expect(running.status('sit1')).toBe('holding');
+    running.admit(ended('sit1'));
+    expect(running.admit(duplicate('sit1'))).toEqual(no('duplicateAttempt'));
+    expect(running.status('sit1')).toBe('ended');
+  });
+
+  test('an unknown id is still unknownAction', () => {
+    expect(createTownActionLedger().admit(duplicate('nope'))).toEqual(no('unknownAction'));
   });
 });
 

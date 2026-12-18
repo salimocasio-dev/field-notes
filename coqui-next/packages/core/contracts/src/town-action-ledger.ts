@@ -30,6 +30,7 @@ export const TOWN_ACTION_IGNORE_REASONS = [
   'unknownAction', // no open() for this id
   'afterTerminal', // anything after `ended` or `rejected`
   'alreadyAcknowledged', // second accepted/rejected
+  'duplicateAttempt', // rejected/duplicateAction: answers a second startAction, never the original
   'notAccepted', // contact/holding/ended before accepted
   'unknownContact', // contactId not in the request
   'contactOutOfOrder', // a later contact before an earlier one
@@ -59,8 +60,8 @@ export interface TownActionLedger {
   /**
    * Checks one event against the action's history and records it when admitted. Act only on
    * admitted events. A stage that receives a duplicate `startAction` emits
-   * `rejected`/`duplicateAction` for the id; the ledger ignores it (`alreadyAcknowledged` or
-   * `afterTerminal`), so it never ends the original action.
+   * `rejected`/`duplicateAction` for the id. That answers the second attempt, never the original,
+   * so the ledger ignores it (`duplicateAttempt`) whatever the action's status and changes nothing.
    */
   admit(event: TownActionEvent): TownActionAdmission;
   status(actionId: string): TownActionStatus;
@@ -152,6 +153,9 @@ export function createTownActionLedger(): TownActionLedger {
   const admit = (event: TownActionEvent): TownActionAdmission => {
     const entry = entries.get(event.actionId);
     if (entry === undefined) return deny('unknownAction');
+    if (event.type === 'rejected' && event.reason === 'duplicateAction') {
+      return deny('duplicateAttempt');
+    }
     if (entry.status === 'ended' || entry.status === 'rejected') return deny('afterTerminal');
     if (event.type === 'accepted' || event.type === 'rejected') {
       if (entry.status !== 'requested') return deny('alreadyAcknowledged');

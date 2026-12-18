@@ -131,6 +131,7 @@ test('the contract constants', () => {
 });
 
 describe('validateTownActionRequest', () => {
+  const glassRef = { kind: 'item', id: 'glass' };
   test.each([
     ['a oneShot drink with a handoff', drink],
     ['a sustained sit on a spot', sit],
@@ -242,6 +243,35 @@ describe('validateTownActionRequest', () => {
     ],
   ])('%s is reported', (_name, request, problem) => {
     expect(validateTownActionRequest(request).some((text) => text.includes(problem))).toBe(true);
+  });
+
+  test('the actor must hold a prop to release or hand it off', () => {
+    const grabGlass = { id: 'g', effect: 'grab', prop: glassRef };
+    const handGlass = { id: 'h', effect: 'handOff', prop: glassRef };
+    const releaseGlass = { id: 'r', effect: 'release', prop: glassRef };
+    const held = (problems: readonly string[]): boolean =>
+      problems.some((text) => text.includes('does not hold'));
+    const none = { vessel: null, target: { kind: 'spot', id: 'table' } };
+
+    const codex = bad({
+      ...none,
+      vessel: null,
+      contacts: [grabGlass, handGlass, releaseGlass],
+    });
+    expect(validateTownActionRequest(codex)).toEqual([
+      'contact "r" (release) uses prop "glass" the actor does not hold',
+    ]);
+    expect(held(validateTownActionRequest(bad({ ...none, contacts: [handGlass] })))).toBe(true);
+    expect(held(validateTownActionRequest(bad({ ...none, contacts: [releaseGlass] })))).toBe(true);
+    expect(validateTownActionRequest(bad({ contacts: [releaseGlass] }))).toEqual([]);
+    expect(
+      validateTownActionRequest(
+        bad({ ...none, contacts: [grabGlass, releaseGlass, { ...grabGlass, id: 'g2' }, handGlass] }),
+      ),
+    ).toEqual([]);
+    expect(validateTownActionRequest(bad({ contacts: [handGlass, handGlass] }))).toContain(
+      'prop "glass" is handed off more than once',
+    );
   });
 
   test('a touch contact may have no prop, and zero contacts is fine for both modes', () => {

@@ -85,7 +85,9 @@ export type TownActionContactEffect = (typeof TOWN_ACTION_CONTACT_EFFECTS)[numbe
 
 /**
  * One authored beat. `touch` moves nothing; `grab` puts the prop in the actor's hand; `release`
- * puts it down at the target; `handOff` moves it from the actor to the partner.
+ * puts it down at the target; `handOff` moves it from the actor to the partner. The actor holds
+ * the vessel from the start; grab puts a prop in hand; release and handOff need it in hand and
+ * take it out.
  */
 export interface TownActionContact {
   /** Unique within the request. */
@@ -279,7 +281,9 @@ function checkRef(
  *   or a point target that is not finite;
  * - a partner that is the actor, duplicate gear ids, or a vessel that is the item target;
  * - a contact with an empty or duplicate id or an unknown effect; a grab, release or handOff
- *   without a prop; a handOff without a partner; two handOffs of one prop.
+ *   without a prop; a handOff without a partner; two handOffs of one prop; a release or handOff
+ *   of a prop the actor does not hold. The actor holds the vessel from the start; grab puts a prop
+ *   in hand; release and handOff need it in hand and take it out.
  */
 export function validateTownActionRequest(request: TownActionRequest): readonly string[] {
   const problems: string[] = [];
@@ -318,6 +322,7 @@ export function validateTownActionRequest(request: TownActionRequest): readonly 
   }
   const contactIds = new Set<string>();
   const handedOff = new Set<string>();
+  const held = new Set<string>(request.vessel === null ? [] : [request.vessel.id]);
   for (const contact of request.contacts) {
     if (contact.id === '') problems.push('contact has an empty id');
     else if (contactIds.has(contact.id)) problems.push(`duplicate contact id "${contact.id}"`);
@@ -332,6 +337,18 @@ export function validateTownActionRequest(request: TownActionRequest): readonly 
       contact.prop === null
     ) {
       problems.push(`contact "${contact.id}" (${effect}) has no prop`);
+    }
+    if (contact.prop !== null) {
+      const propId = contact.prop.id;
+      if (effect === 'grab') held.add(propId);
+      if (effect === 'release' || effect === 'handOff') {
+        if (!held.has(propId)) {
+          problems.push(
+            `contact "${contact.id}" (${effect}) uses prop "${propId}" the actor does not hold`,
+          );
+        }
+        held.delete(propId);
+      }
     }
     if (effect === 'handOff') {
       if (request.partner === null) problems.push(`contact "${contact.id}" (handOff) has no partner`);
