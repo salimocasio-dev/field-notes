@@ -5,6 +5,7 @@ import type {
   TownDoorwayTargetKind,
   TownPoint,
   TownStage,
+  TownStageActions,
   TownStageAnimation,
   TownStageFactory,
   TownStageTarget,
@@ -425,6 +426,19 @@ export type ThreeTownStageRendererFactory = (
 
 export type ThreeTownStagePaletteOverrides = Readonly<Partial<Record<StageMaterialPreset, THREE.Color>>>;
 
+export type TownActionClipResolution =
+  | THREE.AnimationClip
+  | { readonly clip: THREE.AnimationClip; readonly contactBeatsSec?: readonly number[] }
+  | 'missing'
+  | null
+  | undefined;
+
+export type TownActionClipResolver = (
+  action: string,
+  actorId: string,
+  context: { readonly roomId: string; readonly sceneId: string },
+) => TownActionClipResolution;
+
 export interface ThreeTownStageFactoryConfig {
   readonly sceneResolver?: TownSceneResolver | undefined;
   readonly navMeshResolver?:
@@ -446,9 +460,12 @@ export interface ThreeTownStageFactoryConfig {
   readonly loadGltf?: ((url: string) => Promise<GLTF>) | undefined;
   readonly texturesBaseUrl?: string | null | undefined;
   readonly sfxEnabled?: boolean | undefined;
+  readonly actionClipResolver?: TownActionClipResolver | undefined;
+  readonly requireAuthoredActionClips?: boolean | undefined;
+  readonly actionAssetIds?: Readonly<Record<string, string>> | undefined;
 }
 
-export interface ThreeTownStageController extends TownStage {
+export interface ThreeTownStageController extends TownStage, TownStageActions {
   getStats(): StageBudgetStats;
   getCameraState(): StageCameraState;
   setCorner(corner: TownRoomCorner, pin?: boolean): void;

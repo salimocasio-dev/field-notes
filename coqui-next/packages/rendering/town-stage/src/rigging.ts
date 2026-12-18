@@ -150,6 +150,7 @@ export interface RiggedCharacter {
   readonly restLeftArmQuat: THREE.Quaternion | null;
   readonly restLeftForeArmQuat: THREE.Quaternion | null;
   readonly idleRestQuats: ReadonlyMap<THREE.Bone, THREE.Quaternion>;
+  readonly sourceClips: readonly THREE.AnimationClip[];
   readonly baseHeadQuat: THREE.Quaternion | null;
   readonly headYawAxisInParent: THREE.Vector3 | null;
   readonly headPitchAxisInParent: THREE.Vector3 | null;
@@ -855,6 +856,7 @@ export function buildRiggedCharacter(
     restLeftArmQuat,
     restLeftForeArmQuat,
     idleRestQuats,
+    sourceClips: [...bodyGltf.animations],
     baseHeadQuat,
     headYawAxisInParent,
     headPitchAxisInParent,
@@ -1010,6 +1012,7 @@ export function buildFallbackCharacter(
     restLeftArmQuat: null,
     restLeftForeArmQuat: null,
     idleRestQuats: new Map(),
+    sourceClips: [],
     baseHeadQuat: headBone.quaternion.clone(),
     headYawAxisInParent: new THREE.Vector3(0, 1, 0),
     headPitchAxisInParent: new THREE.Vector3(1, 0, 0),
@@ -1068,9 +1071,49 @@ export function resetCharacterToIdle(char: RiggedCharacter): void {
 }
 
 export function clearHandProp(char: RiggedCharacter): void {
-  if (!char.heldPropGroup) return;
-  char.handSocket.remove(char.heldPropGroup);
-  char.heldPropGroup = null;
+  if (char.heldPropGroup) {
+    char.handSocket.remove(char.heldPropGroup);
+    char.heldPropGroup = null;
+  }
+}
+
+export function solveCharacterArmToWorldTarget(
+  char: RiggedCharacter,
+  side: 'left' | 'right',
+  worldTarget: THREE.Vector3,
+  blend: number,
+  poleDirection?: THREE.Vector3,
+  blendFromCurrent = true,
+): void {
+  const armBone = side === 'right' ? char.rightArmBone : char.leftArmBone;
+  const foreArmBone = side === 'right' ? char.rightForeArmBone : char.leftForeArmBone;
+  const handBone = side === 'right' ? char.rightHandBone : char.leftHandBone;
+  const restArm = side === 'right' ? char.restRightArmQuat : char.restLeftArmQuat;
+  const restFore = side === 'right' ? char.restRightForeArmQuat : char.restLeftForeArmQuat;
+  solveArmToTarget(
+    char.root,
+    char.headBone,
+    armBone,
+    foreArmBone,
+    handBone,
+    restArm,
+    restFore,
+    side,
+    ({ outward, up, forward, outTarget, outPole }) => {
+      outTarget.copy(worldTarget);
+      if (poleDirection) {
+        outPole.copy(poleDirection);
+      } else {
+        outPole
+          .copy(outward)
+          .multiplyScalar(0.65)
+          .addScaledVector(up, -0.55)
+          .addScaledVector(forward, -0.25);
+      }
+      return blend;
+    },
+    blendFromCurrent,
+  );
 }
 
 export function attachHandProp(

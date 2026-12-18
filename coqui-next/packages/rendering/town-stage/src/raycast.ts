@@ -91,22 +91,22 @@ export function pickTargetAtScreenPos(
   raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
 
   const hits = raycaster.intersectObject(sceneRoot, true);
-  const hitByKey = new Map<
-    string,
-    {
-      readonly target: TownStageTarget;
-      readonly distance: number;
-      readonly priority: number;
-      readonly isProxy: boolean;
-      readonly point: THREE.Vector3;
-    }
-  >();
+  interface CandidateHit {
+    readonly target: TownStageTarget;
+    readonly distance: number;
+    readonly priority: number;
+    readonly isProxy: boolean;
+    readonly isPlayerActor: boolean;
+    readonly point: THREE.Vector3;
+  }
+  const hitByKey = new Map<string, CandidateHit>();
 
   for (const hit of hits) {
     let ptr: THREE.Object3D | null = hit.object;
     let disabled = false;
     let resolvedTarget: TownStageTarget | null = null;
     let priorityOverride: number | null = null;
+    let isPlayerActor = false;
     const isProxy = getUserData(hit.object)['isHitProxy'] === true;
 
     while (ptr) {
@@ -118,6 +118,9 @@ export function pickTargetAtScreenPos(
       if (ud['hitDisabled'] === true) {
         disabled = true;
         break;
+      }
+      if (ud['isPlayerActor'] === true) {
+        isPlayerActor = true;
       }
       if (resolvedTarget === null && isTargetRecord(ud['stageTarget'])) {
         resolvedTarget = ud['stageTarget'];
@@ -147,6 +150,7 @@ export function pickTargetAtScreenPos(
         distance: hit.distance,
         priority,
         isProxy,
+        isPlayerActor: isPlayerActor || (existing?.isPlayerActor ?? false),
         point: hit.point.clone(),
       });
     }
@@ -164,7 +168,27 @@ export function pickTargetAtScreenPos(
       return a.distance - b.distance;
     });
 
-    const winner = eligible[0];
+    let winner = eligible[0];
+    if (winner && winner.isPlayerActor) {
+      const currentWinner = winner;
+      const closerItem = eligible.find(
+        (c) => c.target.kind === 'item' && c.distance <= minDist + 1e-6 && c.distance < currentWinner.distance,
+      );
+      if (closerItem) {
+        winner = closerItem;
+      } else if (currentWinner.isProxy) {
+        const nearbyRealItem = eligible.find(
+          (c) =>
+            c.priority === currentWinner.priority &&
+            c.target.kind === 'item' &&
+            !c.isProxy &&
+            c.distance <= currentWinner.distance + 0.12,
+        );
+        if (nearbyRealItem) {
+          winner = nearbyRealItem;
+        }
+      }
+    }
     if (winner) {
       const worldPoint: StageVec3 = {
         x: winner.point.x,
