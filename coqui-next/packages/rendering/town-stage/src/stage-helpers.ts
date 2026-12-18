@@ -350,6 +350,7 @@ export function reconcileActorsState(
   spatialIndex?: FloorPartitionedSpatialIndex,
   shadowsEnabled = false,
   isActionControlled?: (actorId: string) => boolean,
+  reentering = false,
 ): { readonly missingAssetIds: readonly string[] } {
   const keepIds = new Set(snapshot.actors.map((a) => a.id));
   const missingAssets = new Set<string>();
@@ -441,10 +442,10 @@ export function reconcileActorsState(
       actors.set(view.id, actor);
     } else {
       // Commands can move or turn an actor without changing the HUD snapshot.
-      // Only apply the components that the snapshot itself changed.
+      // On return from the map, even an unchanged spawn is authoritative.
       if (!controlled && actor.activeWalkRequestId === null) {
         const prev = actor.snapshotPosition;
-        if (!prev || Math.hypot(worldPos.x - prev.x, worldPos.z - prev.z) > 0.01) {
+        if (reentering || !prev || Math.hypot(worldPos.x - prev.x, worldPos.z - prev.z) > 0.01) {
           // After completion the host echoes the requested tap. Keep the
           // reached navmesh position when that tap was off the walkable floor.
           const request = actor.snappedWalkRequest;
@@ -455,7 +456,8 @@ export function reconcileActorsState(
           actor.navNodeRef = null;
           actor.navOffMeshCrossing = null;
         }
-        if (actor.snapshotYaw === undefined || Math.abs(shortestAngleDiff(actor.snapshotYaw, yaw)) > 0.01) {
+        const prevYaw = actor.snapshotYaw;
+        if (reentering || prevYaw === undefined || Math.abs(shortestAngleDiff(prevYaw, yaw)) > 0.01) {
           actor.yaw = yaw;
         }
       }

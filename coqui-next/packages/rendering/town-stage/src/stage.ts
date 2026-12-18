@@ -152,6 +152,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   private guidedPos: StageVec3 | null = null;
 
   private active = true;
+  private reentryPending = false;
   private disposed = false;
   private contextLost = false;
   private contextLostCount = 0;
@@ -739,7 +740,10 @@ export class ThreeTownStage implements ThreeTownStageController {
     );
   }
 
-  private reconcileAll(snapshot: TownStageSnapshot): { readonly missingAssetIds: readonly string[] } {
+  private reconcileAll(
+    snapshot: TownStageSnapshot,
+    reentering = false,
+  ): { readonly missingAssetIds: readonly string[] } {
     if (!this.scene || !this.builtScene || !this.currentDescriptor) {
       return { missingAssetIds: [] };
     }
@@ -759,6 +763,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.spatialIndex,
       this.quality.shadows,
       (actorId) => this.actionRunner.isActorControlled(actorId),
+      reentering,
     );
     const { guidedPos, guidedFloorY } = reconcileItemsState(
       this.scene,
@@ -772,9 +777,15 @@ export class ThreeTownStage implements ThreeTownStageController {
     );
     reconcileDoorwaysState(this.builtScene, snapshot);
     const door = this.builtScene.doorways.find((entry) => entry.highlighted)?.spec;
-    this.guidedPos = guidedPos ?? (door ? { ...door.position, y: door.hitBox.maxY + 0.25 } : null);
-    const floorY = !guidedPos && door ? door.position.y + 0.03 : guidedFloorY;
-    this.beacon?.setTarget(this.guidedPos, floorY, reduced);
+    if (!guidedPos && door) {
+      // Frame the full doorway, but keep its marker below the roof on the approach side.
+      this.guidedPos = { ...door.position, y: door.hitBox.maxY + 0.25 };
+      const y = Math.min(this.guidedPos.y, door.walkTo.y + 1.7);
+      this.beacon?.setTarget({ ...door.walkTo, y }, door.walkTo.y + 0.03, reduced);
+    } else {
+      this.guidedPos = guidedPos;
+      this.beacon?.setTarget(guidedPos, guidedFloorY, reduced);
+    }
     syncFamilyHouseAutoShutters(
       this.builtScene,
       this.currentDescriptor,
@@ -801,6 +812,9 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (this.disposed) return;
     const next = validatedSnapshot(snapshot);
     const prev = this.snapshot;
+    // Only a host apply consumes re-entry. Asset preloads can also reconcile the scene.
+    const reentering = this.reentryPending;
+    this.reentryPending = false;
     this.snapshot = next;
 
     if (!this.scene || !this.camera) return;
@@ -846,7 +860,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
     this.cameraModeOverride = null;
     this.focusTargetOverride = null;
-    const { missingAssetIds } = this.reconcileAll(next);
+    const { missingAssetIds } = this.reconcileAll(next, reentering);
     if (missingAssetIds.length > 0 && this.shouldPreloadGlbs()) {
       void this.preloadMissingActorAssets(missingAssetIds, this.sceneLoadGen, next.sceneId);
     }
@@ -1089,6 +1103,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   setActive(active: boolean): void {
     if (this.disposed) return;
+    if (active && !this.active) this.reentryPending = true;
     this.active = active;
     if (!active) {
       this.stopLoop();

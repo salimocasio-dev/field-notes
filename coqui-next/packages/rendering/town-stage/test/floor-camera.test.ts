@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { MOBILE_TOWN_STAGE_QUALITY, type TownStageEvent } from '@coqui/contracts';
-import { buildFamilyHouseFrontScene, buildHomeKitchenScene } from '@coqui/town-scenes';
+import { buildFamilyHouseFrontScene, buildHomeKitchenScene, buildPlazaSquareScene } from '@coqui/town-scenes';
 import * as THREE from 'three';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import {
@@ -183,6 +183,42 @@ describe('Floor taps and walk commands', () => {
     expect(actor.yaw).toBeCloseTo(Math.PI / 2 + 0.5);
   });
 
+  it('keeps a door walk on redraw but restores spawn and facing on same-room re-entry', async () => {
+    const room = buildPlazaSquareScene();
+    const exit = room.doorways.find((door) => door.id === 'exit_to_town_map');
+    if (!exit) throw new Error('Missing town map exit');
+    const { stage, actor, initial, events, walk } = await mountStage(room);
+    const spawn = { ...actor.position };
+    const heading = actor.yaw;
+    const switches = stage.getStats().roomSwitches;
+    const readyCount = () => events.filter((event) => event.type === 'ready').length;
+    const ready = readyCount();
+
+    walk(exit.walkTo.x, exit.walkTo.z);
+    expect(events).toContainEqual({ type: 'completed', requestId: 'walk' });
+    const facing = actor.yaw;
+    expect(facing).not.toBeCloseTo(heading);
+    stage.apply(initial);
+    expect(actor.position.x).toBeCloseTo(exit.walkTo.x);
+    expect(actor.position.z).toBeCloseTo(exit.walkTo.z);
+    expect(actor.yaw).toBeCloseTo(facing);
+
+    stage.setActive(false);
+    stage.setActive(true);
+    stage.apply(initial);
+    await flushMicrotasks();
+    expect(actor.position).toEqual(spawn);
+    expect(actor.yaw).toBeCloseTo(heading);
+    expect(stage.getStats().roomSwitches).toBe(switches);
+    expect(readyCount()).toBe(ready);
+
+    walk(exit.walkTo.x, exit.walkTo.z, 'again');
+    stage.setActive(true);
+    stage.apply(initial);
+    expect(actor.position.z).toBeCloseTo(exit.walkTo.z);
+    expect(actor.yaw).toBeCloseTo(facing);
+  });
+
   it('applies a host move and turn received during a walk on the next idle snapshot', async () => {
     const { stage, initial, player, actor, events, walk } = await mountStage(front, false);
     walk(1, 2.4);
@@ -321,6 +357,34 @@ describe('Camera framing', () => {
     expect(stage.projectTargetToScreen({ kind: 'actor', id: 'player' })?.y).toBeLessThan(phone.height * 0.55);
     stage.apply(initial);
     expect(stage.getCameraState().target).toEqual(before);
+  });
+
+  it('keeps the porch guide visible below the roof and lets taps through to the door', async () => {
+    const { stage, initial } = await mountStage(front);
+    const { scene, camera, beacon } = stage as unknown as {
+      scene: THREE.Scene;
+      camera: THREE.PerspectiveCamera;
+      beacon: { group: THREE.Group; diamond: THREE.Mesh };
+    };
+    const id = 'door_to_living';
+    stage.apply({ ...initial, doorways: [{ id, open: false, highlighted: true }] });
+    expect(beacon.group.visible).toBe(true);
+    const center = beacon.diamond.getWorldPosition(new THREE.Vector3()).project(camera);
+    expect(Math.max(Math.abs(center.x), Math.abs(center.y), Math.abs(center.z))).toBeLessThan(1);
+
+    // Projecting inside the viewport alone doesn't rule out a roof covering the diamond.
+    const meshes: THREE.Object3D[] = [];
+    scene.traverseVisible((object) => {
+      if (object instanceof THREE.Mesh && object.layers.test(camera.layers)) meshes.push(object);
+    });
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(center.x, center.y), camera);
+    const firstHit = ray.intersectObjects(meshes, false)[0]?.object;
+    expect(firstHit === beacon.diamond, 'The guide diamond is occluded').toBe(true);
+    expect(stage.pickTargetAtScreenPos((1 + center.x) * phone.width / 2, (1 - center.y) * phone.height / 2))
+      .toEqual({ kind: 'doorway', id });
+    stage.apply(initial);
+    expect(beacon.group.visible).toBe(false);
   });
 
   it.each([front, makeTestSceneDescriptor()])('fits the player and a distant target in $id across zoom and orbit', (scene) => {
