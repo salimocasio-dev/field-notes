@@ -27,8 +27,15 @@ clock, the time zone or a random source. `src/index.ts` is the only public surfa
 | Videos | `video-link.ts`, `video-shelf.ts` |
 | Town | `town/` |
 | Town renderer seam | `town-stage.ts` |
+| Town actions (optional stage capability) | `town-actions.ts`, `town-action-ledger.ts` |
 | Random | `mulberry32.ts` |
 | Quest Factory | `quest/`: `ids.ts` (id format, issue lines), `world-manifest.ts` (manifest and id enum factory), `spatial-room.ts`, `declarative-quest.ts`, `wire-schema.ts` (strict cross-provider JSON Schema) |
+
+Town actions are an optional TownStage capability, added in #1732 for the 3D Family House: a
+stage that supports them also implements `TownStageActions`, detected with
+`supportsTownStageActions`. `TownStage`, its commands, events and snapshot (still version 1) are
+unchanged. `createTownActionLedger` is the shared rule that gives every action exactly one terminal
+outcome and drops late or duplicate events.
 
 `word-keys.ts` also holds the pure merge and alias-folding rules from
 `coqui_progress/lib/src/palabras_word_records.dart`.
