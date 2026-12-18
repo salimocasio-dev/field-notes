@@ -12,6 +12,7 @@ import {
   TOWN_WORDING,
   TownEntryScreen,
 } from '../src/index.ts';
+import { FAMILY_HOUSE_QUEST_DEFS, resolveQuestCues } from '../src/labels.ts';
 import {
   createTownTestEnv,
   loadActiveSpanishTownPack,
@@ -952,4 +953,98 @@ describe('Progressive quest sheet', () => {
       expect(sheet.querySelector('.town-quest-card')).toBeNull();
     });
   }
+
+  it('shows each reached quest its prop cues in the pack’s words, and none of a later quest', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const quest = 5;
+    const save = houseQuestSave('q5WaterBig', quest);
+    const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+    await writeSaveToStore(env.townSpaceStore, save);
+    renderWithCoqui(env.services, <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Goal:/ }));
+    const sheet = screen.getByRole('dialog');
+    const cards = [...sheet.querySelectorAll('.town-quest-card')];
+    // The one in play first, then the finished ones, newest first.
+    const reached = [5, 4, 3, 2, 1, 0].map((number) => {
+      const def = FAMILY_HOUSE_QUEST_DEFS.find((entry) => entry.questNumber === number);
+      if (def === undefined) throw new Error(`no quest ${String(number)}`);
+      return def;
+    });
+    expect(cards).toHaveLength(reached.length);
+    const cuesOf = (root: Element): HTMLElement[] => [
+      ...root.querySelectorAll<HTMLElement>('[data-testid="town-quest-cue"]'),
+    ];
+
+    reached.forEach((def, index) => {
+      const card = cards[index];
+      if (card === undefined) throw new Error('missing card');
+      const cues = cuesOf(card);
+      // Every cue is a thing or word of this quest, named the way the pack names it.
+      expect(def.iconItemIds.length).toBeGreaterThan(0);
+      expect(cues.map((cue) => cue.getAttribute('data-item'))).toEqual(def.iconItemIds);
+      expect(cues.map((cue) => cue.textContent)).toEqual(
+        def.iconItemIds.map((itemId) => pack.items[itemId]?.lemma),
+      );
+      expect(resolveQuestCues(pack, def).map((cue) => cue.itemId)).toEqual(def.iconItemIds);
+      for (const cue of cues) {
+        // Course text, never translated by the browser.
+        const word = cue.querySelector('[translate="no"]');
+        expect(word).not.toBeNull();
+        expect(word).toHaveAttribute('lang', pack.language.code);
+        // A plain label: not a button, so it needs no touch box and is never a dead tap.
+        expect(cue.querySelector('button, [role="button"], [tabindex]')).toBeNull();
+        expect(cue.closest('button')).toBeNull();
+      }
+      // The words to tap are still the sentence's own, in the kit's 48 px word buttons.
+      expect(card.querySelectorAll('.town-quest-card__caption button').length).toBeGreaterThan(0);
+      expect(
+        within(card as HTMLElement).getByRole('list', { name: TOWN_WORDING.questCardCuesSemantic }),
+      ).toBeInTheDocument();
+    });
+
+    // Quest 5 itself: the two sizes its planters are told apart by.
+    const active = cards[0];
+    if (active === undefined) throw new Error('no active card');
+    expect(active).toHaveAttribute('data-active', 'true');
+    expect(cuesOf(active).map((cue) => cue.textContent)).toEqual(['grande', 'pequeña']);
+
+    // Nothing of a quest the story has not reached: no card, and no cue of its own.
+    const reachedItems = new Set(reached.flatMap((def) => def.iconItemIds));
+    const laterOnly = FAMILY_HOUSE_QUEST_DEFS.filter((def) => def.questNumber > quest)
+      .flatMap((def) => def.iconItemIds)
+      .filter((itemId) => !reachedItems.has(itemId));
+    expect(laterOnly).toContain('phrase_please');
+    expect(laterOnly).toContain('item_soap');
+    const shown = cuesOf(sheet);
+    expect(shown).toHaveLength(reached.reduce((sum, def) => sum + def.iconItemIds.length, 0));
+    for (const itemId of laterOnly) {
+      expect(shown.some((cue) => cue.getAttribute('data-item') === itemId), itemId).toBe(false);
+    }
+    expect(shown.some((cue) => cue.textContent === 'por favor')).toBe(false);
+    expect(shown.some((cue) => cue.textContent === 'jabón')).toBe(false);
+  });
+
+  it('at the first quest the only cue is Mamá', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const save = houseQuestSave('q0SayMami', 0);
+    const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+    await writeSaveToStore(env.townSpaceStore, save);
+    renderWithCoqui(env.services, <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: /^Goal:/ }));
+    const sheet = screen.getByRole('dialog');
+    const cues = [...sheet.querySelectorAll('[data-testid="town-quest-cue"]')];
+    expect(cues.map((cue) => cue.textContent)).toEqual(['mamá']);
+  });
+
+  it('gives no cue for an item the pack does not have', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const def = {
+      id: 'quest_probe',
+      questNumber: 0,
+      labelKey: 'q00_1_u1',
+      iconItemIds: ['item_door', 'item_not_in_pack', 'item_door'],
+      stepsTotal: 1,
+    };
+    expect(resolveQuestCues(pack, def)).toEqual([{ itemId: 'item_door', word: 'puerta' }]);
+  });
 });

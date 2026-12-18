@@ -265,6 +265,178 @@ describe('Walking to what was tapped', () => {
     expect(m.step()).toBe('q5WaterBig');
     expect(m.stage.commands.some((cmd) => cmd.type === 'turnTo')).toBe(false);
   });
+
+  it('drops the first tap when the stage refuses the new walk and lets the first one finish', async () => {
+    const m = await mountHouse('q5WaterBig', 5, { heldItemId: 'item_water' });
+    const walks = holdPlayerWalks(m.stage);
+    const scene = getTownScene(FRONT);
+    if (scene === null) throw new Error('no scene');
+
+    act(() => {
+      m.stage.emitTap({ kind: 'item', id: bigPlanterStageId() }, { x: 0.5, y: 0.5 });
+    });
+    // A floor point the stage finds no way to.
+    const away = worldPointToLayout(scene.floorSpace, { x: 0, z: 2.2 });
+    act(() => {
+      m.stage.emitTap({ kind: 'point', point: away }, away);
+    });
+    const [first, second] = m.playerWalks();
+    if (first === undefined || second === undefined) throw new Error('expected two walks');
+
+    // The real stage checks the new path BEFORE it stops the walk under way: an unreachable
+    // point is refused and the walk to the planter carries on to its end.
+    walks.reject(second.requestId, 'unreachable');
+    walks.complete(first.requestId);
+
+    // The learner had changed their mind: the planter is not watered and nobody turns to it.
+    expect(m.step()).toBe('q5WaterBig');
+    expect(m.stage.commands.some((cmd) => cmd.type === 'turnTo' || cmd.type === 'pulse')).toBe(false);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(m.step()).toBe('q5WaterBig');
+
+    // The player is where that first walk really ended: tapping the planter again needs no
+    // walk, and it is watered from there.
+    act(() => {
+      m.stage.emitTap({ kind: 'item', id: bigPlanterStageId() }, { x: 0.5, y: 0.5 });
+    });
+    expect(m.playerWalks()).toHaveLength(2);
+    await waitFor(() => {
+      expect(m.step()).toBe('q5TapSmall');
+    });
+    expect(distanceMetres(FRONT, m.player().position, first.to)).toBeLessThan(0.01);
+  });
+
+  it('drops the first tap when the next tap acts at once, with no walk of its own', async () => {
+    const m = await mountHouse('q5WaterBig', 5, { heldItemId: 'item_water' });
+    const walks = holdPlayerWalks(m.stage);
+    const planter = bigPlanterStageId();
+
+    act(() => {
+      m.stage.emitTap({ kind: 'item', id: planter }, { x: 0.5, y: 0.5 });
+    });
+    const first = m.playerWalks()[0];
+    if (first === undefined) throw new Error('no walk');
+
+    // A tap on the player themself acts at once: no walk, so the stage keeps the first one going.
+    act(() => {
+      m.stage.emitTap({ kind: 'actor', id: PLAYER_ACTOR_ID }, { x: 0.5, y: 0.5 });
+    });
+    expect(m.playerWalks()).toHaveLength(1);
+    walks.complete(first.requestId);
+
+    expect(m.step()).toBe('q5WaterBig');
+    const toPlanter = (cmd: TownStageCommand): boolean =>
+      (cmd.type === 'turnTo' || cmd.type === 'pulse') &&
+      cmd.target.kind === 'item' &&
+      cmd.target.id === planter;
+    expect(m.stage.commands.some(toPlanter)).toBe(false);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(m.step()).toBe('q5WaterBig');
+
+    // The player is at the planter all the same: the next tap on it needs no walk.
+    act(() => {
+      m.stage.emitTap({ kind: 'item', id: planter }, { x: 0.5, y: 0.5 });
+    });
+    expect(m.playerWalks()).toHaveLength(1);
+    await waitFor(() => {
+      expect(m.step()).toBe('q5TapSmall');
+    });
+    expect(distanceMetres(FRONT, m.player().position, first.to)).toBeLessThan(0.01);
+  });
+
+  it('drops the first tap when the next one is a thing the scene knows no way to', async () => {
+    const m = await mountHouse('q5WaterBig', 5, { heldItemId: 'item_water' });
+    const walks = holdPlayerWalks(m.stage);
+    const planter = bigPlanterStageId();
+
+    act(() => {
+      m.stage.emitTap({ kind: 'item', id: planter }, { x: 0.5, y: 0.5 });
+    });
+    const first = m.playerWalks()[0];
+    if (first === undefined) throw new Error('no walk');
+
+    // No way to it in the scene: the tap acts from where the player stands, at once.
+    act(() => {
+      m.stage.emitTap({ kind: 'item', id: 'not_in_this_scene' }, { x: 0.5, y: 0.5 });
+    });
+    expect(m.playerWalks()).toHaveLength(1);
+    const acted = m.stage.commands.filter((cmd) => cmd.type === 'turnTo' || cmd.type === 'pulse');
+    expect(acted.length).toBeGreaterThan(0);
+    const before = m.step();
+    walks.complete(first.requestId);
+
+    expect(m.step()).toBe(before);
+    expect(
+      m.stage.commands.some(
+        (cmd) =>
+          (cmd.type === 'turnTo' || cmd.type === 'pulse') &&
+          cmd.target.kind === 'item' &&
+          cmd.target.id === planter,
+      ),
+    ).toBe(false);
+  });
+
+  it('drops a door walk the learner replaced, so the door does not open behind them', async () => {
+    const m = await mountHouse('q1TapDoor', 1);
+    const walks = holdPlayerWalks(m.stage);
+    const scene = getTownScene(FRONT);
+    if (scene === null) throw new Error('no scene');
+
+    act(() => {
+      m.stage.emitTap({ kind: 'doorway', id: 'door_to_living' }, { x: 0.5, y: 0.5 });
+    });
+    const away = worldPointToLayout(scene.floorSpace, { x: 0, z: 2.2 });
+    act(() => {
+      m.stage.emitTap({ kind: 'point', point: away }, away);
+    });
+    const [first, second] = m.playerWalks();
+    if (first === undefined || second === undefined) throw new Error('expected two walks');
+    walks.reject(second.requestId, 'unreachable');
+    walks.complete(first.requestId);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(m.step()).toBe('q1TapDoor');
+  });
+
+  it('drops a tap still on its way when the learner picks from the list of what is in the room', async () => {
+    const m = await mountHouse('q5WaterBig', 5, { heldItemId: 'item_water' });
+    const walks = holdPlayerWalks(m.stage);
+    const planter = bigPlanterStageId();
+
+    act(() => {
+      m.stage.emitTap({ kind: 'item', id: planter }, { x: 0.5, y: 0.5 });
+    });
+    const first = m.playerWalks()[0];
+    if (first === undefined) throw new Error('no walk');
+
+    fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.roomTargetsLabel }));
+    const sheet = screen.getByRole('dialog', { name: TOWN_WORDING.roomTargetsLabel });
+    const mamaRow = within(sheet).getAllByRole('button', { name: /Mami/ })[0];
+    if (mamaRow === undefined) throw new Error('Mamá is not in the list');
+    fireEvent.click(mamaRow);
+    const before = m.step();
+    walks.complete(first.requestId);
+
+    expect(m.step()).toBe(before);
+    expect(
+      m.stage.commands.some(
+        (cmd) =>
+          (cmd.type === 'turnTo' || cmd.type === 'pulse') &&
+          cmd.target.kind === 'item' &&
+          cmd.target.id === planter,
+      ),
+    ).toBe(false);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(m.step()).toBe('q5WaterBig');
+  });
 });
 
 describe('The player stays where they walked', () => {

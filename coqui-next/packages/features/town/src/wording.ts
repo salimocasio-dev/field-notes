@@ -13,6 +13,8 @@ function humanizeId(id: string): string {
   return parts.length === 0 ? id : parts.join(' ');
 }
 
+const MIC_TIP = 'Tap the mic to speak. Headphones: quiet mode.';
+
 export const TOWN_WORDING = {
   tabLabel: 'Town',
   creatorTitle: 'Your character',
@@ -124,6 +126,7 @@ export const TOWN_WORDING = {
   questSheetEmpty: 'Nothing to do right now.',
   questCardDoneLabel: 'Done',
   questCardActiveLabel: 'Active',
+  questCardCuesSemantic: 'In this task',
   questCardTapSemantic: 'Start quest',
   replayLineSemantic: 'Play the line again',
   wordBubbleReplaySemantic: 'Play the word again',
@@ -151,9 +154,11 @@ export const TOWN_WORDING = {
   showAgain: 'Show tips again',
   showingAgain: 'Tips will show again',
   quietTip: 'Headphones turn on quiet mode.',
+  /** Shown only while the mic is on screen and waiting; also a line of "How it works". */
+  micTip: MIC_TIP,
   instructions: [
     'Tap what glows.',
-    'Tap the mic to speak. Headphones: quiet mode.',
+    MIC_TIP,
     'Tap a word for its meaning.',
     'A bubble shows a need. Over you? It’s your need.',
     'To clean up, tap the item, then its place.',

@@ -32,7 +32,10 @@ import {
   WrappedAppTownEngine,
 } from './fixtures.ts';
 import { porchMode, type PorchMode } from './porch-scene-modes.ts';
-import { FAMILY_HOUSE_FRONT_PORCH_BINDINGS } from '../src/family-house-targets.ts';
+import {
+  FAMILY_HOUSE_FRONT_PORCH_BINDINGS,
+  familyHouseStandPoint,
+} from '../src/family-house-targets.ts';
 
 vi.mock('@coqui/town-scenes', async (importOriginal) => {
   const original = await importOriginal<typeof TownScenes>();
@@ -605,10 +608,11 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     // Abuela MUST now appear in the stage snapshot at abuela_window_a1 AND in accessible room HUD even though WrappedAppTownEngine emitted no snapshot!
     const abuelaActor = stage?.snapshot.actors.find((actor) => actor.id === 'abuela');
     expect(abuelaActor).toBeDefined();
-    const windowSpot = pack.rooms['family_house_front']?.spots['abuela_window_a1'];
-    if (windowSpot !== undefined) {
-      expect(abuelaActor?.position).toEqual({ x: windowSpot.x, y: windowSpot.y });
-    }
+    // Her porch place beside the window, not the pack's spot behind the shutters.
+    const windowPlace = familyHouseStandPoint('family_house_front', 'abuela_window_a1');
+    expect(windowPlace).not.toBeNull();
+    expect(abuelaActor?.position).toEqual(windowPlace);
+    expect(windowPlace).not.toEqual(pack.rooms['family_house_front']?.spots['abuela_window_a1']);
     const roomTargets = openRoomTargets();
     const abuelaBtn = await within(roomTargets).findByRole('button', { name: /Talk to Abuela/i });
 

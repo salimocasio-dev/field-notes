@@ -24,6 +24,7 @@ import {
   resolveBeatLine,
   resolveBuildingLabel,
   resolveItemLabel,
+  resolveQuestCues,
 } from './labels.ts';
 import type { FirstQuestTipsState } from './save-store.ts';
 import {
@@ -100,23 +101,55 @@ export function GoalRingButton({
   );
 }
 
+/** What decides whether the mic tip may show: it points at the mic, so the mic must be there. */
+export interface MicTipState {
+  /** The house offers a speaking turn now. False when the device cannot listen. */
+  readonly canSpeak: boolean;
+  /** Quiet mode: the mic is not drawn. */
+  readonly quietMode: boolean;
+  /** A line is being played. */
+  readonly playing: boolean;
+  /** The mic was pressed and has not gone back to rest (listening, checking, showing the result). */
+  readonly capturing: boolean;
+}
+
+/** The mic is on screen, enabled, and waiting for a press. */
+export function micWaitsForPress(mic: MicTipState): boolean {
+  return mic.canSpeak && !mic.quietMode && !mic.playing && !mic.capturing;
+}
+
 export interface FirstQuestTipBannerProps {
   readonly step: string;
   readonly tipsState: FirstQuestTipsState;
   readonly companionName: string;
-  readonly onDismissTip: () => void;
+  /** The person the step starts with has been tapped and is talking, or has talked. */
+  readonly personAnswered: boolean;
+  readonly mic: MicTipState;
+  /** `tipKey` is what the closed tip is remembered by. */
+  readonly onDismissTip: (tipKey: string) => void;
   readonly onSkipAllTips: () => void;
 }
 
 /** The most words a first-quest tip may have. */
 export const FIRST_QUEST_TIP_MAX_WORDS = 12;
 
-/** The one tip a step shows, or null. Each is a single short line; see `FIRST_QUEST_TIP_MAX_WORDS`. */
+/** The steps whose speaking turn carries the mic tip. */
+const MIC_TIP_STEPS: ReadonlySet<string> = new Set(['q0SayMami', 'q2HowAreYou']);
+
+/** What a closed mic tip is remembered by: on its own, so closing "Tap her" does not close it. */
+export function micTipKey(step: string): string {
+  return `${step}:mic`;
+}
+
+/**
+ * The tip texts a step can show, in no particular order. Each is a single short line; see
+ * `FIRST_QUEST_TIP_MAX_WORDS`. Which one shows, if any, is `firstQuestTip`.
+ */
 export function tipTextForStep(step: string, companionName: string): string | null {
   if (step === 'q0SayMami') return TOWN_WORDING.tipTalkTo(companionName);
   if (step === 'q1TapDoor') return TOWN_WORDING.instructions[0] ?? null;
   if (step === 'q1MeetAbuela') return TOWN_WORDING.instructions[2] ?? null;
-  if (step === 'q2HowAreYou') return TOWN_WORDING.instructions[1] ?? null;
+  if (step === 'q2HowAreYou') return TOWN_WORDING.micTip;
   if (step === 'q3PickWater1') return TOWN_WORDING.instructions[6] ?? null;
   if (step === 'q6DrinkWater' || step === 'q6DrinkJuice') {
     return TOWN_WORDING.instructions[5] ?? null;
@@ -127,6 +160,29 @@ export function tipTextForStep(step: string, companionName: string): string | nu
 }
 
 /**
+ * The one tip to show right now, and the key it is remembered by once closed; null for none.
+ *
+ * The mic tip ("Tap the mic to speak") shows only while the mic is on screen and waiting for a
+ * press: never when the device cannot listen, in quiet mode, while a line plays, or from the press
+ * until the mic is at rest again. "Tap her" shows only until the person has been tapped.
+ */
+export function firstQuestTip(input: {
+  readonly step: string;
+  readonly companionName: string;
+  readonly personAnswered: boolean;
+  readonly mic: MicTipState;
+}): { readonly key: string; readonly text: string } | null {
+  const { step, companionName, personAnswered, mic } = input;
+  if (MIC_TIP_STEPS.has(step)) {
+    if (micWaitsForPress(mic)) return { key: micTipKey(step), text: TOWN_WORDING.micTip };
+    if (step !== 'q0SayMami' || personAnswered) return null;
+    return { key: step, text: TOWN_WORDING.tipTalkTo(companionName) };
+  }
+  const text = tipTextForStep(step, companionName);
+  return text === null ? null : { key: step, text };
+}
+
+/**
  * One short tip at a time, floating over the scene. The banner itself lets every tap through to
  * the room behind it; only its two buttons take taps.
  */
@@ -134,16 +190,23 @@ export function FirstQuestTipBanner({
   step,
   tipsState,
   companionName,
+  personAnswered,
+  mic,
   onDismissTip,
   onSkipAllTips,
 }: FirstQuestTipBannerProps) {
-  if (tipsState.disabled || tipsState.seenSteps.includes(step)) return null;
-  const tip = tipTextForStep(step, companionName);
-  if (tip === null) return null;
+  if (tipsState.disabled) return null;
+  const tip = firstQuestTip({ step, companionName, personAnswered, mic });
+  if (tip === null || tipsState.seenSteps.includes(tip.key)) return null;
 
   return (
-    <div className="town-tip-banner" role="status" data-testid="town-first-quest-tip">
-      <p className={`${typeClass('bodySmall')} town-tip-banner__text`}>{tip}</p>
+    <div
+      className="town-tip-banner"
+      role="status"
+      data-testid="town-first-quest-tip"
+      data-tip={tip.key}
+    >
+      <p className={`${typeClass('bodySmall')} town-tip-banner__text`}>{tip.text}</p>
       <div className="town-tip-banner__actions">
         <button
           type="button"
@@ -153,7 +216,13 @@ export function FirstQuestTipBanner({
         >
           {TOWN_WORDING.skipTipsShort}
         </button>
-        <NocheIconButton icon="close" label={TOWN_WORDING.closeTip} onPress={onDismissTip} />
+        <NocheIconButton
+          icon="close"
+          label={TOWN_WORDING.closeTip}
+          onPress={() => {
+            onDismissTip(tip.key);
+          }}
+        />
       </div>
     </div>
   );
@@ -274,7 +343,7 @@ export function TownQuestSheet({
   );
 
   // Only what the learner has reached: the finished quests and the one in play. Later quests stay
-  // out of sight until the story gets to them.
+  // out of sight until the story gets to them, and so do their cues.
   const questItems = useMemo(() => {
     if (familyHouse === null) return [];
     const activeQuestNumber = familyHouse.quest;
@@ -291,6 +360,7 @@ export function TownQuestSheet({
         return {
           ...def,
           sentence,
+          cues: resolveQuestCues(pack, def),
           done,
           active,
         };
@@ -378,6 +448,28 @@ export function TownQuestSheet({
                     onPlayClip={onPlayClip}
                   />
                 </div>
+                {quest.cues.length > 0 ? (
+                  // What the task is about, in the pack's words. Plain labels: the words to tap
+                  // for a meaning are the ones in the sentence above.
+                  <ul
+                    className="town-quest-card__cues"
+                    aria-label={TOWN_WORDING.questCardCuesSemantic}
+                    data-done={quest.done ? 'true' : 'false'}
+                  >
+                    {quest.cues.map((cue) => (
+                      <li
+                        key={cue.itemId}
+                        className="town-quest-cue"
+                        data-testid="town-quest-cue"
+                        data-item={cue.itemId}
+                      >
+                        <CourseText course={course} type="labelStrong">
+                          {cue.word}
+                        </CourseText>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </article>
             ))}
 

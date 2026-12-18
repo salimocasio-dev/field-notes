@@ -79,11 +79,19 @@ export interface ScriptedFamilyHouseNpc {
  * the scene's place moved one step to the side: next to the door, next to the window, next to the
  * table, never on the learner's way. `test/town-movement.test.tsx` checks each one is on the
  * walkable floor and clear of every place the learner is sent to.
+ *
+ * `abuela_window_a1` is where Abuela (Quest 1) and Papi (Quest 8) come to be greeted. The pack and
+ * the scene both put it behind the shutters, where a tap on the person lands on the window instead
+ * and the greeting can never be given. It is on the porch beside the window, on the door side, and
+ * Mamá's window place is one step further along, so the person, Mamá and the window never cover
+ * one another on a phone. `test/porch-greeting-picks.test.tsx` taps all three through the real
+ * stage picker.
  */
 const FRONT_PORCH_STAND_POINTS: Readonly<Record<string, { readonly x: number; readonly z: number }>> = {
   mama_door_m1: { x: 0.8, z: -1.2 },
-  mama_window_mw: { x: -1.35, z: -0.95 },
+  mama_window_mw: { x: -0.8, z: -0.95 },
   mama_table_m2: { x: 0.85, z: -0.8 },
+  abuela_window_a1: { x: -1.45, z: -1.22 },
   abuela_door_a2: { x: -0.7, z: -1.2 },
 };
 

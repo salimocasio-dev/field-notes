@@ -27,6 +27,7 @@ export interface FamilyHouseQuestDef {
   readonly id: string;
   readonly questNumber: number;
   readonly labelKey: string;
+  /** The things and words the quest is about: its cues on the task card, in the pack's words. */
   readonly iconItemIds: readonly string[];
   readonly stepsTotal: number;
 }
@@ -104,6 +105,26 @@ export function resolveItemLabel(pack: TownPack, itemId: string): string {
     return item.lemma;
   }
   return TOWN_WORDING.itemFallbackLabel(itemId);
+}
+
+/** One cue on a task card: a thing or word the quest is about, as the pack writes it. */
+export interface QuestCue {
+  readonly itemId: string;
+  readonly word: string;
+}
+
+/**
+ * The cues of a quest, from its `iconItemIds`: each is the pack's own word for the item. An item
+ * the pack does not have gives no cue (never an id or a made-up word).
+ */
+export function resolveQuestCues(pack: TownPack, def: FamilyHouseQuestDef): readonly QuestCue[] {
+  const cues: QuestCue[] = [];
+  for (const itemId of def.iconItemIds) {
+    const word = pack.items[itemId]?.lemma.trim() ?? '';
+    if (word === '' || cues.some((cue) => cue.itemId === itemId)) continue;
+    cues.push({ itemId, word });
+  }
+  return cues;
 }
 
 export function resolveNpcName(pack: TownPack, npcId: string | null): string | null {

@@ -45,6 +45,11 @@ export interface StageViewHandle {
   cancelAllActions(): void;
   walkToDoorway(doorwayId: string): void;
   resetPlayerPosition(): void;
+  /**
+   * The learner asked for something else outside the stage (a row in the list of what is in the
+   * room): whatever a walk still on its way was going to do is dropped.
+   */
+  dropPendingTap(): void;
 }
 
 export interface StageViewProps {
@@ -72,7 +77,12 @@ export interface PlayerPlace {
   readonly heading: number | null;
 }
 
-/** A walk the stage was asked for, and what happens when the player gets there. */
+/**
+ * A walk the stage was asked for, and what happens when the player gets there. It happens only if
+ * the walk is still the learner's latest request (`latestIntentRef`): every later tap, wherever it
+ * lands and whether or not it starts a walk of its own, takes that away. The stage may refuse the
+ * later walk and let the earlier one finish, so the earlier one is checked when it ends.
+ */
 type PendingWalk =
   | { readonly kind: 'point'; readonly roomId: string | null; readonly point: TownPoint }
   | {
@@ -221,7 +231,7 @@ interface MountedStageProps {
   readonly onFatalError: () => void;
   readonly handleOutRef: React.RefObject<TownStageSessionHandle | null>;
   readonly walksRef: React.RefObject<Map<string, PendingWalk>>;
-  readonly latestWalkRef: React.RefObject<string | null>;
+  readonly latestIntentRef: React.RefObject<string | null>;
   readonly commandSeqRef: React.RefObject<number>;
 }
 
@@ -239,7 +249,7 @@ function MountedStage({
   onFatalError,
   handleOutRef,
   walksRef,
-  latestWalkRef,
+  latestIntentRef,
   commandSeqRef,
 }: MountedStageProps) {
   const reducedMotion = useReducedMotion();
@@ -321,7 +331,6 @@ function MountedStage({
           face: approach.face,
           target,
         });
-        latestWalkRef.current = requestId;
         const sent = stage.send({
           type: 'walkTo',
           requestId,
@@ -336,6 +345,9 @@ function MountedStage({
       if (event.type === 'tap') {
         commandSeqRef.current += 1;
         const requestId = `town-${String(commandSeqRef.current)}`;
+        // This tap is now what the learner wants. An earlier walk may still end (the stage keeps
+        // it going when it refuses a new one), but what it was for no longer happens.
+        latestIntentRef.current = requestId;
         if (event.target.kind === 'point') {
           const boundId = boundPropAtPoint(
             withPlayerPlace(snapshot, playerAtRef.current),
@@ -350,7 +362,6 @@ function MountedStage({
             roomId: snapshot.roomId,
             point: event.point,
           });
-          latestWalkRef.current = requestId;
           stage.send({ type: 'walkTo', requestId, actorId: PLAYER_ACTOR_ID, to: event.point });
           return;
         }
@@ -364,7 +375,6 @@ function MountedStage({
             face: approach?.face ?? null,
             doorwayId,
           });
-          latestWalkRef.current = requestId;
           stage.send({
             type: 'walkTo',
             requestId,
@@ -396,8 +406,18 @@ function MountedStage({
         if (pending === undefined) return;
         // A walk asked for in another room (the room changed under it) no longer means anything.
         if (pending.roomId !== snapshot.roomId) return;
+        // Still what the learner last asked for? A later tap of any kind takes that away.
+        const current = latestIntentRef.current === event.requestId;
         if (event.type === 'completed') {
-          arriveAt(playerAtRef, snapshot, pending.point, pending.kind === 'point' ? null : pending.face);
+          // The player really is there now, whatever was asked for since. They turn to face the
+          // door or thing only when it is still what they came for.
+          arriveAt(
+            playerAtRef,
+            snapshot,
+            pending.point,
+            pending.kind === 'point' || !current ? null : pending.face,
+          );
+          if (!current) return;
           if (pending.kind === 'doorway') {
             onDoorwayArrive(pending.doorwayId);
           } else if (pending.kind === 'target') {
@@ -407,8 +427,8 @@ function MountedStage({
         }
         // Rejected. A doorway never opens without the walk. A person or thing still answers the
         // tap from where the player stands, so an unreachable spot never locks the learner out,
-        // unless a later walk replaced this one (the learner changed their mind).
-        if (pending.kind === 'target' && latestWalkRef.current === event.requestId) {
+        // unless a later tap replaced this one (the learner changed their mind).
+        if (pending.kind === 'target' && current) {
           interact(event.requestId, pending.target);
         }
         return;
@@ -532,7 +552,7 @@ export function StageView({
 
   const stageHandle = useRef<TownStageSessionHandle | null>(null);
   const walksRef = useRef(new Map<string, PendingWalk>());
-  const latestWalkRef = useRef<string | null>(null);
+  const latestIntentRef = useRef<string | null>(null);
   const commandSeqRef = useRef(0);
 
   useImperativeHandle(
@@ -557,6 +577,8 @@ export function StageView({
         stageHandle.current?.cancelAllActions();
       },
       walkToDoorway(doorwayId: string): void {
+        // A door picked from a list replaces a tap still on its way, even when no walk follows.
+        latestIntentRef.current = null;
         if (fatalError || stageHandle.current === null) {
           onDoorwayArrive(doorwayId);
           return;
@@ -577,7 +599,7 @@ export function StageView({
           face: { x: door.position.x, z: door.position.z },
           doorwayId,
         });
-        latestWalkRef.current = requestId;
+        latestIntentRef.current = requestId;
         const sent = stageHandle.current.send({
           type: 'walkTo',
           requestId,
@@ -591,6 +613,9 @@ export function StageView({
       },
       resetPlayerPosition(): void {
         playerAtRef.current = { roomId: snapshot.roomId, point: null, heading: null };
+      },
+      dropPendingTap(): void {
+        latestIntentRef.current = null;
       },
     }),
     [fatalError, onDoorwayArrive, snapshot.roomId],
@@ -634,7 +659,7 @@ export function StageView({
           }}
           handleOutRef={stageHandle}
           walksRef={walksRef}
-          latestWalkRef={latestWalkRef}
+          latestIntentRef={latestIntentRef}
           commandSeqRef={commandSeqRef}
         />
       ) : null}

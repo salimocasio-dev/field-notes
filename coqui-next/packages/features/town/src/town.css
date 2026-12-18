@@ -1000,6 +1000,30 @@
   color: var(--noche-label);
 }
 
+/* What a task is about: its things and words, as quiet labels under the sentence. They are not
+   buttons, so they carry no touch box of their own. */
+.town-quest-card__cues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.town-quest-cue {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: var(--noche-size-chip-radius);
+  background: var(--noche-chip);
+  color: var(--noche-text);
+}
+
+.town-quest-card__cues[data-done="true"] .town-quest-cue {
+  color: var(--noche-label);
+}
+
 /* A task starts at the card's edge, like the caption bar. Its words keep the kit's full 48 px
    boxes: the sheet has the room for them. */
 .town-quest-card__caption .noche-caption {

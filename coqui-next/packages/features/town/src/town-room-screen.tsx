@@ -195,6 +195,8 @@ export function TownRoomScreen({
   const [speechUnavailableMessage, setSpeechUnavailableMessage] = useState<string | null>(null);
   const [micFeedbackState, setMicFeedbackState] = useState<'right' | 'notYet' | null>(null);
   const [isListeningSpeech, setIsListeningSpeech] = useState(false);
+  /** A mic press is being handled: from the tap, through the device check and capture, to the answer. */
+  const [micBusy, setMicBusy] = useState(false);
   const [captionOverride, setCaptionOverride] = useState<{
     readonly text: string;
     readonly speakerId: string | null;
@@ -952,6 +954,15 @@ export function TownRoomScreen({
     speechListener,
   ]);
 
+  const handleMicPress = useCallback(async (): Promise<void> => {
+    setMicBusy(true);
+    try {
+      await handleSubmitSpeech();
+    } finally {
+      setMicBusy(false);
+    }
+  }, [handleSubmitSpeech]);
+
   const handleToggleQuietMode = useCallback(() => {
     const next = !snapshot.quietMode;
     engine.dispatch({ type: 'setQuietMode', enabled: next });
@@ -970,15 +981,17 @@ export function TownRoomScreen({
     [tipsState, townStore],
   );
 
-  const handleDismissCurrentTip = useCallback(() => {
-    if (familyHouse === null) return;
-    const next: FirstQuestTipsState = {
-      ...tipsState,
-      seenSteps: [...new Set([...tipsState.seenSteps, familyHouse.step])],
-    };
-    setTipsState(next);
-    void persistTipsState(townStore, next);
-  }, [familyHouse, tipsState, townStore]);
+  const handleDismissTip = useCallback(
+    (tipKey: string) => {
+      const next: FirstQuestTipsState = {
+        ...tipsState,
+        seenSteps: [...new Set([...tipsState.seenSteps, tipKey])],
+      };
+      setTipsState(next);
+      void persistTipsState(townStore, next);
+    },
+    [tipsState, townStore],
+  );
 
   const handleBuyItem = useCallback(
     (itemId: string) => {
@@ -1115,23 +1128,30 @@ export function TownRoomScreen({
         onStartStageExam={onStartStageExam}
         onStartGrowUp={onStartGrowUp}
         onTapNpc={(npcId) => {
+          stageHandleRef.current?.dropPendingTap();
           handleTargetTap({ kind: 'actor', id: npcId });
         }}
         onTapObject={(touchAreaId) => {
+          stageHandleRef.current?.dropPendingTap();
           handleTargetTap({ kind: 'item', id: touchAreaId });
         }}
         onTapDoorway={handleDoorwayTap}
       />
 
-      {familyHouse !== null &&
-      familyHouse.step !== 'q15Done' &&
-      // "Tap her" has done its job once Mamá is talking.
-      !(familyHouse.step === 'q0SayMami' && (captionOverride !== null || familyHouse.canSpeak)) ? (
+      {familyHouse !== null && familyHouse.step !== 'q15Done' ? (
         <FirstQuestTipBanner
           step={familyHouse.step}
           tipsState={tipsState}
           companionName={companionName}
-          onDismissTip={handleDismissCurrentTip}
+          // "Tap her" has done its job once Mamá is talking.
+          personAnswered={captionOverride !== null || familyHouse.canSpeak}
+          mic={{
+            canSpeak: familyHouse.canSpeak && !familyHouse.needsSleep,
+            quietMode: snapshot.quietMode,
+            playing: familyHouse.playback !== null,
+            capturing: micBusy || isListeningSpeech || micFeedbackState !== null,
+          }}
+          onDismissTip={handleDismissTip}
           onSkipAllTips={() => {
             handleToggleTips(false);
           }}
@@ -1184,7 +1204,7 @@ export function TownRoomScreen({
         onRetrySpeaking={() => {
           retrySpeakingOnEngine(engine);
         }}
-        onSubmitSpeech={handleSubmitSpeech}
+        onSubmitSpeech={handleMicPress}
         onFamilyHouseChoice={(option: HouseChoice) => {
           if (familyHouse !== null) {
             dispatchFamilyHouseInput(familyHouse.cue, { kind: 'choice', option });
