@@ -492,7 +492,23 @@ function mountSheetKeys(fixed: boolean): void {
 
 const target = document.getElementById("result");
 const query = new URLSearchParams(window.location.search);
-if (query.has("vowels")) {
+if (query.has("caption")) {
+  const mount = document.getElementById("app");
+  if (!mount) throw new Error("no mount");
+  const rtl = query.get("caption") === "rtl";
+  const course = rtl ? ar : es;
+  const words = rtl ? arabic.seven : make("¡Muy bien! Más agua, por favor.".split(" "));
+  flushSync(() => {
+    createRoot(mount).render(
+      <NocheRoot dir={rtl ? "rtl" : "ltr"}>
+        <div style={{ inlineSize: 240, marginInline: "auto", paddingBlock: "200px 100vh" }}>
+          <NocheCaption course={course} words={words} onReplayWord={nothing} />
+          <NocheCaption course={course} words={rtl ? arabic.long : spanish.long} />
+        </div>
+      </NocheRoot>,
+    );
+  });
+} else if (query.has("vowels")) {
   const mount = document.getElementById("app");
   if (!mount) throw new Error("no mount");
   const words = make("كُلَّ تُفَّاحَة السَّلَامُ يَوْمٍ كُلَّ تُفَّاحَة السَّلَامُ يَوْمٍ".split(" "));

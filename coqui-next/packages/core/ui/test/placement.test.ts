@@ -1,9 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { popoverPlacementFor } from "../src/caption/placement.ts";
+import { popoverAnchor, popoverPlacementFor } from "../src/caption/placement.ts";
 
 const area = { width: 390, height: 220 };
 const popover = { width: 160, height: 60 };
 const box = (left: number, top: number, width = 40, height = 48) => ({ left, top, right: left + width, bottom: top + height });
+
+describe("popoverAnchor", () => {
+  it("clears every first-row button while pointing at the tapped second-row word", () => {
+    const first = [box(80, 100, 80), box(160, 100, 60), box(220, 100, 90)];
+    const anchor = popoverAnchor(box(230, 148), box(70, 100, 250, 96));
+    const place = popoverPlacementFor({ anchor, popover, area });
+    for (const word of first) expect(place.y + popover.height).toBeLessThanOrEqual(word.top);
+    expect(place.x + place.tailX).toBe(250);
+    expect(place.y + popover.height).toBe(92);
+  });
+
+  it("flips below the last row when the first row is near the top", () => {
+    const anchor = popoverAnchor(box(100, 20), box(70, 20, 250, 96));
+    const place = popoverPlacementFor({ anchor, popover, area });
+    expect(place.above).toBe(false);
+    expect(place.y).toBe(124);
+  });
+
+  it("keeps the same bounds for a single row or a standalone word", () => {
+    const word = box(130, 120);
+    expect(popoverAnchor(word, box(70, 120, 250))).toEqual(word);
+    expect(popoverAnchor(word)).toEqual(word);
+  });
+
+  it("includes the whole word when it straddles a scroll edge", () => {
+    const caption = box(70, 100, 250, 96);
+    expect(popoverAnchor(box(120, 80), caption)).toEqual(box(120, 80, 40, 116));
+    expect(popoverAnchor(box(120, 160), caption)).toEqual(box(120, 100, 40, 108));
+  });
+});
 
 // The cases of the Flutter townPopoverPlacementFor tests.
 describe("popoverPlacementFor", () => {
