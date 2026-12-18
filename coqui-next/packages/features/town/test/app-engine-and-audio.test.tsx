@@ -1028,7 +1028,7 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
       <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
     );
     fireEvent.click(screen.getByRole('button', { name: /House map/i }));
-    const patioBtnNative = await screen.findByRole('listitem', { name: /Patio/i });
+    const patioBtnNative = await screen.findByRole('button', { name: /^Walk to .*Patio/i });
     fireEvent.click(patioBtnNative);
     await waitFor(() => {
       expect(nativeEnv.townEngine.state.currentRoomId).toBe('family_house_patio');
@@ -1047,7 +1047,7 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
       <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
     );
     fireEvent.click(screen.getByRole('button', { name: /House map/i }));
-    const patioBtnWrapped = await screen.findByRole('listitem', { name: /Patio/i });
+    const patioBtnWrapped = await screen.findByRole('button', { name: /^Walk to .*Patio/i });
     fireEvent.click(patioBtnWrapped);
     await waitFor(() => {
       expect(wrapped.state.currentRoomId).toBe('family_house_patio');

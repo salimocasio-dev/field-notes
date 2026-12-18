@@ -74,7 +74,9 @@
   align-items: center;
   gap: 8px;
   box-sizing: border-box;
-  block-size: clamp(190px, 34vh, 340px);
+  /* A quarter of a phone's height: the figure still reads, and the choices under it get the
+     room. (At a third, a 393 by 852 phone left the choices a strip three rows tall.) */
+  block-size: clamp(168px, 26vh, 340px);
   padding: 8px;
   border: 1px solid var(--noche-line);
   border-radius: var(--noche-size-card-radius);
@@ -197,8 +199,10 @@
   transform: scaleX(-1);
 }
 
-/* The choices scroll here. The padding keeps a focus ring from being cut at the box's edge, and
-   leaves air under the last row. */
+/* The choices scroll here. The padding keeps a focus ring from being cut at the box's edge. The
+   end padding is two fades deep: scrolled to the end, the last row stops a clear step above the
+   fade and above Start, never under either. A row brought into view by the keyboard stops clear
+   of the fade too. */
 .town-creator-options {
   display: flex;
   flex: 1 1 auto;
@@ -206,9 +210,10 @@
   gap: 16px;
   min-block-size: 0;
   margin: -4px;
-  padding: 4px 4px 28px;
+  padding: 4px 4px 56px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-block: 8px 56px;
 }
 
 /* The box's bottom edge fades out, so a cut-off row reads as "there is more below". At the end
@@ -217,7 +222,7 @@
   content: "";
   position: sticky;
   /* The sticky edge is the box's content edge; the fade belongs at the edge of what is drawn. */
-  inset-block-end: -28px;
+  inset-block-end: -56px;
   flex: none;
   block-size: 28px;
   /* Takes no room of its own: it cancels the gap before it and lies in the padding. */
@@ -266,6 +271,7 @@
   min-block-size: var(--noche-size-touch);
   border-radius: 50%;
   border: 2px solid var(--noche-line);
+  background: var(--noche-panel);
   color: var(--noche-on-accent);
   cursor: pointer;
 }
@@ -275,29 +281,11 @@
   box-shadow: 0 0 0 2px var(--noche-listening);
 }
 
-.town-swatch--skin-light { background: var(--noche-sepia-page); }
-.town-swatch--skin-warm { background: var(--noche-sepia-lit); }
-.town-swatch--skin-tan { background: var(--noche-sepia-rule); }
-.town-swatch--skin-brown { background: var(--noche-sepia-label); }
-.town-swatch--skin-deep { background: var(--noche-sepia-text); color: var(--noche-text); }
-
-.town-swatch--hair-espresso { background: var(--noche-sepia-text); color: var(--noche-text); }
-.town-swatch--hair-black { background: var(--noche-on-accent); color: var(--noche-text); }
-.town-swatch--hair-chestnut { background: var(--noche-sepia-label); }
-.town-swatch--hair-auburn { background: var(--noche-other); }
-.town-swatch--hair-blonde { background: var(--noche-sepia-lit); }
-
-.town-swatch--shirt-teal { background: var(--noche-right); }
-.town-swatch--shirt-coral { background: var(--noche-other); }
-.town-swatch--shirt-gold { background: var(--noche-sepia-lit); }
-.town-swatch--shirt-indigo { background: var(--noche-listening); }
-.town-swatch--shirt-sage { background: color-mix(in srgb, var(--noche-right) 60%, var(--noche-text) 40%); }
-
-.town-swatch--accent-navy { background: var(--noche-chip); color: var(--noche-text); }
-.town-swatch--accent-charcoal { background: var(--noche-lesson-line); color: var(--noche-text); }
-.town-swatch--accent-khaki { background: var(--noche-sepia-rule); }
-.town-swatch--accent-plum { background: var(--noche-other-soft); color: var(--noche-text); }
-.town-swatch--accent-olive { background: color-mix(in srgb, var(--noche-right) 45%, var(--noche-panel) 55%); }
+/* A swatch is filled, by the creator, with the colour the character gets for it. On a dark
+   colour the tick is drawn light. */
+.town-swatch[data-tone="dark"] {
+  color: var(--noche-text);
+}
 
 .town-creator-error,
 .town-exam-status {
@@ -1172,6 +1160,11 @@
 
 .town-quest-instructions__item {
   color: var(--noche-text);
+}
+
+.town-room-switcher__row {
+  display: flex;
+  flex-direction: column;
 }
 
 .town-room-switcher__tile {

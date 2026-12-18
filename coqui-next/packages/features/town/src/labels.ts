@@ -175,6 +175,65 @@ export function resolveBeatLine(
   return null;
 }
 
+/** A line of the story with who says it and its recording, as the caption shows it. */
+export interface BeatCaption {
+  readonly text: string;
+  readonly speakerId: string | null;
+  readonly clipId: string | null;
+}
+
+/** The pack's line for a beat with its speaker and recording, or null when the pack has no line. */
+export function resolveBeatCaption(
+  pack: TownPack,
+  beatKey: string,
+  learnerSex: CharacterSex = 'male',
+): BeatCaption | null {
+  const text = resolveBeatLine(pack, beatKey, learnerSex);
+  if (text === null) return null;
+  const genderTag = learnerSex === 'female' ? 'girl' : 'boy';
+  const keys = [beatKey, `${beatKey}_${genderTag}`];
+  const rule = pack.dialogueRules.find((candidate) => {
+    const beat = candidate.criteria['beat'];
+    const ruleGender = candidate.criteria['learnerGender'];
+    const byBeat =
+      typeof beat === 'string' &&
+      keys.includes(beat) &&
+      (ruleGender == null || ruleGender === genderTag);
+    return (byBeat || candidate.id === beatKey) && candidate.template.trim() === text;
+  });
+  const speaker = rule?.criteria['speaker'];
+  return {
+    text,
+    speakerId: typeof speaker === 'string' ? speaker : null,
+    clipId: rule?.clipId ?? null,
+  };
+}
+
+/**
+ * The line that says what a house step is about, for when nothing else is on the caption: the
+ * room has just been come back to (from the town map, or the app was opened again) and the line
+ * that set the task was said before. It is the last line of the step's own prompt, or the line the
+ * quest is known by when the step has none. Null before the story's very first tap (nobody has
+ * said anything yet) and once the story is over.
+ */
+export function resolveHouseRestingCaption(
+  pack: TownPack,
+  familyHouse: FamilyHouseView,
+  phase: string,
+  learnerSex: CharacterSex,
+): BeatCaption | null {
+  const step = familyHouse.step;
+  if (step === 'q15Done' || familyHouse.needsSleep) return null;
+  if (step === 'q0SayMami' && phase === 'task') return null;
+  const taskBeat = FAMILY_HOUSE_GRAPH[step].prompt?.at(-1);
+  if (taskBeat !== undefined) {
+    const line = resolveBeatCaption(pack, taskBeat, learnerSex);
+    if (line !== null) return line;
+  }
+  const def = FAMILY_HOUSE_QUEST_DEFS.find((item) => item.questNumber === familyHouse.quest);
+  return def === undefined ? null : resolveBeatCaption(pack, def.labelKey, learnerSex);
+}
+
 export function activeNeedsForRoom(snapshot: TownSnapshot): readonly NeedArea[] {
   const buildingNeeds = snapshot.buildingNeeds[snapshot.currentBuildingId];
   if (buildingNeeds !== undefined && buildingNeeds.size > 0) {

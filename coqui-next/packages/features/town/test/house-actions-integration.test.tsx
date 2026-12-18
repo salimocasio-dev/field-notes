@@ -1023,7 +1023,7 @@ describe('Family House actions integration', () => {
       fireEvent.click(screen.getByRole('button', { name: switcherLabel }));
       const switcher = screen.getByRole('dialog', { name: TOWN_WORDING.housePlanTitle });
       const livingLabel = resolveRoomLabel(pack, FAMILY_HOUSE_ROOMS.living, 'family_house');
-      const roomBtn = within(switcher).getByRole('listitem', {
+      const roomBtn = within(switcher).getByRole('button', {
         name: TOWN_WORDING.housePlanRoomSemantic(livingLabel, { isCurrent: false }),
       });
       fireEvent.click(roomBtn);

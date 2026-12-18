@@ -12,7 +12,7 @@ import {
   NocheScreen,
   typeClass,
 } from '@coqui/ui';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AvatarPreview3D } from './avatar-preview-3d.tsx';
 import {
   ACCENT_COLOR_SWATCHES,
@@ -28,8 +28,74 @@ import {
   turnRight,
   type CreatorDirection,
   type CreatorPose,
+  type CreatorSwatchOption,
 } from './creator-catalog.ts';
+import { creatorSwatchPaint, type CreatorSwatchKind } from './creator-swatch-colors.ts';
 import { TOWN_WORDING } from './wording.ts';
+
+interface SwatchRowProps {
+  readonly label: string;
+  readonly kind: CreatorSwatchKind;
+  readonly options: readonly CreatorSwatchOption[];
+  readonly selectedId: string;
+  readonly onSelect: (id: string) => void;
+}
+
+/**
+ * One row of colour swatches, as a radio group: one stop for the Tab key (the ticked swatch), the
+ * arrow keys move the pick along the row, and each swatch is filled with the colour the character
+ * gets for it.
+ */
+function SwatchRow({ label, kind, options, selectedId, onSelect }: SwatchRowProps) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const selectedIndex = options.findIndex((option) => option.id === selectedId);
+  const tabStopIndex = selectedIndex >= 0 ? selectedIndex : 0;
+
+  const moveBy = (from: number, step: number): void => {
+    const next = options[(from + step + options.length) % options.length];
+    if (next === undefined) return;
+    onSelect(next.id);
+    rowRef.current?.querySelector<HTMLElement>(`[data-swatch="${next.id}"]`)?.focus();
+  };
+
+  return (
+    <div className="town-swatch-row" role="radiogroup" aria-label={label} ref={rowRef}>
+      {options.map((swatch, index) => {
+        const selected = swatch.id === selectedId;
+        const paint = creatorSwatchPaint(kind, swatch.id);
+        return (
+          <button
+            key={swatch.id}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            aria-label={swatch.label}
+            tabIndex={index === tabStopIndex ? 0 : -1}
+            className="noche-pressable town-swatch"
+            data-swatch={swatch.id}
+            data-tone={paint.tone}
+            data-selected={selected ? 'true' : 'false'}
+            style={{ backgroundColor: paint.color }}
+            onClick={() => {
+              onSelect(swatch.id);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+                event.preventDefault();
+                moveBy(index, 1);
+              } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                moveBy(index, -1);
+              }
+            }}
+          >
+            {selected ? <NocheIcon icon="check" size={16} /> : null}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export type CharacterCreatorMode = 'firstCreator' | 'editCreator' | 'growUpCreator';
 
@@ -182,31 +248,15 @@ export function CharacterCreatorScreen({
           <h2 className={`${typeClass('labelStrong')} town-creator-section__label`}>
             {TOWN_WORDING.skinToneLabel}
           </h2>
-          <div
-            className="town-swatch-row"
-            role="radiogroup"
-            aria-label={TOWN_WORDING.skinToneLabel}
-          >
-            {SKIN_TONE_SWATCHES.map((swatch) => {
-              const selected = appearance.skinToneId === swatch.id;
-              return (
-                <button
-                  key={swatch.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  aria-label={swatch.label}
-                  className={`noche-pressable town-swatch ${swatch.tokenClass}`}
-                  data-selected={selected ? 'true' : 'false'}
-                  onClick={() => {
-                    setAppearance((prev) => ({ ...prev, skinToneId: swatch.id }));
-                  }}
-                >
-                  {selected ? <NocheIcon icon="check" size={16} /> : null}
-                </button>
-              );
-            })}
-          </div>
+          <SwatchRow
+            label={TOWN_WORDING.skinToneLabel}
+            kind="skin"
+            options={SKIN_TONE_SWATCHES}
+            selectedId={appearance.skinToneId}
+            onSelect={(id) => {
+              setAppearance((prev) => ({ ...prev, skinToneId: id }));
+            }}
+          />
         </section>
 
         {/* Hair color */}
@@ -214,31 +264,15 @@ export function CharacterCreatorScreen({
           <h2 className={`${typeClass('labelStrong')} town-creator-section__label`}>
             {TOWN_WORDING.hairColorLabel}
           </h2>
-          <div
-            className="town-swatch-row"
-            role="radiogroup"
-            aria-label={TOWN_WORDING.hairColorLabel}
-          >
-            {HAIR_COLOR_SWATCHES.map((swatch) => {
-              const selected = appearance.hairColorId === swatch.id;
-              return (
-                <button
-                  key={swatch.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  aria-label={swatch.label}
-                  className={`noche-pressable town-swatch ${swatch.tokenClass}`}
-                  data-selected={selected ? 'true' : 'false'}
-                  onClick={() => {
-                    setAppearance((prev) => ({ ...prev, hairColorId: swatch.id }));
-                  }}
-                >
-                  {selected ? <NocheIcon icon="check" size={16} /> : null}
-                </button>
-              );
-            })}
-          </div>
+          <SwatchRow
+            label={TOWN_WORDING.hairColorLabel}
+            kind="hair"
+            options={HAIR_COLOR_SWATCHES}
+            selectedId={appearance.hairColorId}
+            onSelect={(id) => {
+              setAppearance((prev) => ({ ...prev, hairColorId: id }));
+            }}
+          />
         </section>
 
         {/* Hair style */}
@@ -292,31 +326,15 @@ export function CharacterCreatorScreen({
           <h2 className={`${typeClass('labelStrong')} town-creator-section__label`}>
             {TOWN_WORDING.topColorLabel}
           </h2>
-          <div
-            className="town-swatch-row"
-            role="radiogroup"
-            aria-label={TOWN_WORDING.topColorLabel}
-          >
-            {PRIMARY_COLOR_SWATCHES.map((swatch) => {
-              const selected = appearance.primaryColorId === swatch.id;
-              return (
-                <button
-                  key={swatch.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  aria-label={swatch.label}
-                  className={`noche-pressable town-swatch ${swatch.tokenClass}`}
-                  data-selected={selected ? 'true' : 'false'}
-                  onClick={() => {
-                    setAppearance((prev) => ({ ...prev, primaryColorId: swatch.id }));
-                  }}
-                >
-                  {selected ? <NocheIcon icon="check" size={16} /> : null}
-                </button>
-              );
-            })}
-          </div>
+          <SwatchRow
+            label={TOWN_WORDING.topColorLabel}
+            kind="top"
+            options={PRIMARY_COLOR_SWATCHES}
+            selectedId={appearance.primaryColorId}
+            onSelect={(id) => {
+              setAppearance((prev) => ({ ...prev, primaryColorId: id }));
+            }}
+          />
         </section>
 
         {/* Bottom color */}
@@ -324,31 +342,15 @@ export function CharacterCreatorScreen({
           <h2 className={`${typeClass('labelStrong')} town-creator-section__label`}>
             {TOWN_WORDING.bottomColorLabel}
           </h2>
-          <div
-            className="town-swatch-row"
-            role="radiogroup"
-            aria-label={TOWN_WORDING.bottomColorLabel}
-          >
-            {ACCENT_COLOR_SWATCHES.map((swatch) => {
-              const selected = appearance.accentColorId === swatch.id;
-              return (
-                <button
-                  key={swatch.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={selected}
-                  aria-label={swatch.label}
-                  className={`noche-pressable town-swatch ${swatch.tokenClass}`}
-                  data-selected={selected ? 'true' : 'false'}
-                  onClick={() => {
-                    setAppearance((prev) => ({ ...prev, accentColorId: swatch.id }));
-                  }}
-                >
-                  {selected ? <NocheIcon icon="check" size={16} /> : null}
-                </button>
-              );
-            })}
-          </div>
+          <SwatchRow
+            label={TOWN_WORDING.bottomColorLabel}
+            kind="bottom"
+            options={ACCENT_COLOR_SWATCHES}
+            selectedId={appearance.accentColorId}
+            onSelect={(id) => {
+              setAppearance((prev) => ({ ...prev, accentColorId: id }));
+            }}
+          />
         </section>
 
         {/* Gear */}

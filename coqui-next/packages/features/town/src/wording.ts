@@ -14,6 +14,8 @@ function humanizeId(id: string): string {
 }
 
 const MIC_TIP = 'Tap the mic to speak. Headphones: quiet mode.';
+/** Points at the goal ring: done with once the ring has been tapped and the tasks are open. */
+const RING_TIP = 'The ring shows progress. Tap it for tasks.';
 
 export const TOWN_WORDING = {
   tabLabel: 'Town',
@@ -164,6 +166,8 @@ export const TOWN_WORDING = {
   quietTip: 'Headphones turn on quiet mode.',
   /** Shown only while the mic is on screen and waiting; also a line of "How it works". */
   micTip: MIC_TIP,
+  /** The tip that points at the goal ring; also a line of "How it works". */
+  ringTip: RING_TIP,
   instructions: [
     'Tap what glows.',
     MIC_TIP,
@@ -171,7 +175,7 @@ export const TOWN_WORDING = {
     'A bubble shows a need. Over you? It’s your need.',
     'To clean up, tap the item, then its place.',
     'To eat or drink, tap what you’re holding.',
-    'The ring shows progress. Tap it for tasks.',
+    RING_TIP,
     'Tap the bed to end the day.',
   ] as readonly string[],
 

@@ -100,7 +100,7 @@ describe('Gameplay HUD, Captions, Stage Interaction & Town Map', () => {
 
     const roomPill = screen.getByRole('button', { name: /House map, currently in/i });
     fireEvent.click(roomPill);
-    const livingOption = screen.getByRole('listitem', { name: /Walk to Apartamento 2B/i });
+    const livingOption = screen.getByRole('button', { name: /Walk to Apartamento 2B/i });
     fireEvent.click(livingOption);
 
     await waitFor(() => {

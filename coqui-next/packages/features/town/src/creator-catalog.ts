@@ -42,16 +42,20 @@ export interface CharacterPartOption {
   readonly label: string;
 }
 
+/**
+ * One colour pick. `label` is what a screen reader says for it, and it names the colour the swatch
+ * shows and the character gets (`creatorSwatchPaint`); `test/blind-playtest-r2-fixes.test.tsx`
+ * holds every label to that colour.
+ */
 export interface CreatorSwatchOption {
   readonly id: string;
   readonly label: string;
-  readonly tokenClass: string;
 }
 
 /**
- * The kid a new learner starts with. The top colour is the warm sand swatch: the kid's model wears
- * a yellow shirt, so the swatch that starts out ticked is the one closest to what the preview
- * shows (it used to be teal, beside a yellow shirt).
+ * The kid a new learner starts with. The top colour is the warm sand swatch, the closest to the
+ * shirt the kid's model is drawn with. The preview gives the model the picked top colour, as the
+ * room does, so the ticked swatch and the shirt on screen are the same colour.
  */
 export const DEFAULT_KID_APPEARANCE: CharacterAppearance = Object.freeze(
   makeCharacterAppearance({
@@ -169,35 +173,36 @@ export const NPC_GEAR_IDS: readonly string[] = Object.freeze([
 ]);
 
 export const SKIN_TONE_SWATCHES: readonly CreatorSwatchOption[] = Object.freeze([
-  { id: 'skin_light', label: 'Light skin tone', tokenClass: 'town-swatch--skin-light' },
-  { id: 'skin_warm', label: 'Warm skin tone', tokenClass: 'town-swatch--skin-warm' },
-  { id: 'skin_tan', label: 'Tan skin tone', tokenClass: 'town-swatch--skin-tan' },
-  { id: 'skin_brown', label: 'Brown skin tone', tokenClass: 'town-swatch--skin-brown' },
-  { id: 'skin_deep', label: 'Deep skin tone', tokenClass: 'town-swatch--skin-deep' },
+  { id: 'skin_light', label: 'Light skin tone' },
+  { id: 'skin_warm', label: 'Warm skin tone' },
+  { id: 'skin_tan', label: 'Tan skin tone' },
+  { id: 'skin_brown', label: 'Brown skin tone' },
+  { id: 'skin_deep', label: 'Deep skin tone' },
 ]);
 
+// The ids are the saved ones and stay as they are; the labels say what the colour looks like.
 export const HAIR_COLOR_SWATCHES: readonly CreatorSwatchOption[] = Object.freeze([
-  { id: 'hair_espresso', label: 'Espresso hair', tokenClass: 'town-swatch--hair-espresso' },
-  { id: 'hair_black', label: 'Black hair', tokenClass: 'town-swatch--hair-black' },
-  { id: 'hair_chestnut', label: 'Chestnut hair', tokenClass: 'town-swatch--hair-chestnut' },
-  { id: 'hair_auburn', label: 'Auburn hair', tokenClass: 'town-swatch--hair-auburn' },
-  { id: 'hair_blonde', label: 'Blonde hair', tokenClass: 'town-swatch--hair-blonde' },
+  { id: 'hair_espresso', label: 'Dark brown hair' },
+  { id: 'hair_black', label: 'Black hair' },
+  { id: 'hair_chestnut', label: 'Brown hair' },
+  { id: 'hair_auburn', label: 'Golden brown hair' },
+  { id: 'hair_blonde', label: 'Blonde hair' },
 ]);
 
 export const PRIMARY_COLOR_SWATCHES: readonly CreatorSwatchOption[] = Object.freeze([
-  { id: 'shirt_teal', label: 'Teal top', tokenClass: 'town-swatch--shirt-teal' },
-  { id: 'shirt_coral', label: 'Plum rose top', tokenClass: 'town-swatch--shirt-coral' },
-  { id: 'shirt_gold', label: 'Warm sand top', tokenClass: 'town-swatch--shirt-gold' },
-  { id: 'shirt_indigo', label: 'Indigo top', tokenClass: 'town-swatch--shirt-indigo' },
-  { id: 'shirt_sage', label: 'Sage top', tokenClass: 'town-swatch--shirt-sage' },
+  { id: 'shirt_teal', label: 'Teal top' },
+  { id: 'shirt_coral', label: 'Pink top' },
+  { id: 'shirt_gold', label: 'Warm sand top' },
+  { id: 'shirt_indigo', label: 'Light blue top' },
+  { id: 'shirt_sage', label: 'Sage green top' },
 ]);
 
 export const ACCENT_COLOR_SWATCHES: readonly CreatorSwatchOption[] = Object.freeze([
-  { id: 'accent_navy', label: 'Navy bottoms', tokenClass: 'town-swatch--accent-navy' },
-  { id: 'accent_charcoal', label: 'Charcoal bottoms', tokenClass: 'town-swatch--accent-charcoal' },
-  { id: 'accent_khaki', label: 'Khaki bottoms', tokenClass: 'town-swatch--accent-khaki' },
-  { id: 'accent_plum', label: 'Plum bottoms', tokenClass: 'town-swatch--accent-plum' },
-  { id: 'accent_olive', label: 'Olive bottoms', tokenClass: 'town-swatch--accent-olive' },
+  { id: 'accent_navy', label: 'Navy bottoms' },
+  { id: 'accent_charcoal', label: 'Charcoal bottoms' },
+  { id: 'accent_khaki', label: 'Khaki bottoms' },
+  { id: 'accent_plum', label: 'Plum bottoms' },
+  { id: 'accent_olive', label: 'Moss green bottoms' },
 ]);
 
 const VALID_KID_BODY_IDS = new Set(KID_BODIES.map((b) => b.id));

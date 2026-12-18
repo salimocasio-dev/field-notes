@@ -224,6 +224,10 @@ export class AvatarPreviewScene {
             hairModelId ?? 'hair_short_messy',
             resolveHairColor(appearance.hairColorId),
             registry,
+            false,
+            // The look goes with it, as in the room: the stage gives the top its picked colour.
+            // Without it the model kept the shirt it was drawn with, whatever swatch was ticked.
+            appearance,
           )
         : buildFallbackCharacter(appearance, registry);
     // Without the real models the plain figure still shows the hair, outfit and gear picked.
