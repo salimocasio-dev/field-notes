@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { CardChoices, Choice, CourseText, Outline, PassageView, Primary, TimerLabel } from './components.tsx';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { NocheIcon } from '@coqui/ui';
+import { ChoiceCard, ContextCard, DockPill, PinnedFooter, PinnedLinkFooter, ScrollFooterLayout } from './chrome.tsx';
+import { AudioBars, BulletLine, Card, CourseText, Primary, ProgressBar, Outline, SectionLabel, tx } from './components.tsx';
 import { examShownPassage } from './exam-scoring.ts';
-import { fillTalkChoices, prepElapsed } from './exam-session.ts';
+import { fillTalkChoices } from './exam-session.ts';
 import { assessmentTiming, fatalSpeechErrors, unlockAudio } from './media.ts';
 import { mapStrings, scoredItems, string, type CheckItem, type CheckPassage, type CheckTask } from './models.ts';
 import { speakingChoicesKey } from './objective.ts';
@@ -10,7 +12,7 @@ import type { PaperContext } from './paper-context.ts';
 import { remainingMs } from './run.ts';
 import { withAnswer } from './store.ts';
 import { useMedia } from './use-media.ts';
-import { copy } from './wording.ts';
+import { copy, examCopy, timeText } from './wording.ts';
 
 type PlacementStep =
   | { readonly kind: 'card' | 'prep' }
@@ -30,8 +32,9 @@ export function placementSteps(task: CheckTask): readonly PlacementStep[] {
   return steps;
 }
 
-function PlacementPrep({ task, passage, ctx, next }: {
+function PlacementPrep({ task, passage, ctx, next, lead }: {
   readonly task: CheckTask; readonly passage: CheckPassage | undefined; readonly ctx: PaperContext; readonly next: () => void;
+  readonly lead: ReactNode;
 }) {
   const [end] = useState(() => ctx.run.services.clock.nowMs() + (task.prepSeconds ?? 15) * 1000);
   const left = Math.max(0, end - ctx.run.services.clock.nowMs());
@@ -39,17 +42,18 @@ function PlacementPrep({ task, passage, ctx, next }: {
     if (left === 0 && ctx.live()) next();
   }, [left]);
   return (
-    <section className="check-card">
-      <h3>{copy.prepare}</h3>
-      <TimerLabel label={copy.prepTime} ms={left} />
-      {passage === undefined ? null : <PassageView passage={passage} language={ctx.language} resolve={ctx.picture} />}
-      <Primary label={copy.continue} onPress={next} />
-    </section>
+    <ScrollFooterLayout padding={[8, 16, 16]}
+      footer={<PinnedLinkFooter primaryLabel={copy.continueSpeaking} onPrimary={next} quietLabel={copy.backToLevelCheck} onQuiet={ctx.leave} />}>
+      {lead}
+      <SectionLabel>{examCopy.prepareTitle([])}</SectionLabel>
+      <p className={tx('rowTitle', 'check-label-text')} role="timer">{copy.timeRemainingShort(left / 1000)}</p>
+      {passage === undefined ? null : <ContextCard passage={passage} resolve={ctx.picture} language={ctx.language} />}
+    </ScrollFooterLayout>
   );
 }
 
-function SpeakingPrompt({ item, task, ctx, next }: {
-  readonly item: CheckItem; readonly task: CheckTask; readonly ctx: PaperContext; readonly next: () => void;
+function SpeakingPrompt({ item, task, ctx, next, lead }: {
+  readonly item: CheckItem; readonly task: CheckTask; readonly ctx: PaperContext; readonly next: () => void; readonly lead: ReactNode;
 }) {
   const media = useMedia(ctx.media);
   const [status, setStatus] = useState<'playing' | 'heard' | 'failed' | 'unlock'>('unlock');
@@ -74,14 +78,25 @@ function SpeakingPrompt({ item, task, ctx, next }: {
     else if (ctx.audioReady !== undefined) void hear(ctx.audioReady);
     return media.stop;
   }, [item.id]);
+  const hearAgain = status === 'playing' || played >= max ? undefined : () => { void hear(unlockAudio(ctx.media.clipPlayer)); };
   return (
-    <section className="check-card">
-      <h3>{copy.promptAudio}</h3>
-      <p role="status">{status === 'failed' ? copy.audioFailed : status === 'playing' ? copy.samplePlaying : ''}</p>
-      <Outline label={status === 'failed' ? copy.audioRetry : status === 'unlock' ? copy.audioUnlock : copy.playAgain}
-        onPress={status === 'playing' || played >= max ? undefined : () => { void hear(unlockAudio(ctx.media.clipPlayer)); }} />
-      <Primary label={copy.speakNow} onPress={status === 'heard' ? next : undefined} />
-    </section>
+    <ScrollFooterLayout padding={[8, 16, 16]}
+      footer={<PinnedLinkFooter primaryLabel={copy.answerNow} onPrimary={status === 'heard' ? next : undefined}
+        quietLabel={copy.backToLevelCheck} onQuiet={ctx.leave} />}>
+      {lead}
+      <Card className="check-status-card">
+        <div className="check-status-card__row">
+          <AudioBars active={status === 'playing'} />
+          <p className={tx('primarySmall')} role="status">{status === 'failed' ? copy.audioFailedTitle
+            : status === 'playing' ? copy.listenToQuestion : status === 'heard' ? copy.endOfQuestion : copy.listenToQuestion}</p>
+        </div>
+        <p className={tx('bodySmall', 'check-label-text')}>{status === 'failed' ? copy.audioFailedSub
+          : status === 'heard' ? (played >= max ? copy.heardTwiceAnswerReady : copy.answerOrHearOnceMore) : copy.spokenNotWrittenHelp}</p>
+        {status === 'heard' && played < max ? <Outline label={copy.hearOnceMore} expand={false} onPress={hearAgain} /> : null}
+        {status === 'failed' || status === 'unlock' ? <Outline label={copy.audioTryAgain} expand={false}
+          onPress={() => { void hear(unlockAudio(ctx.media.clipPlayer)); }} /> : null}
+      </Card>
+    </ScrollFooterLayout>
   );
 }
 
@@ -110,9 +125,9 @@ function useAnswerEnd(ctx: PaperContext, stop: () => void, next: () => void) {
   return { saving, finish, cancel, open: () => phase.current === 'open' };
 }
 
-function PlacementRecord({ item, task, selected, ctx, next }: {
+function PlacementRecord({ item, task, selected, ctx, next, lead }: {
   readonly item: CheckItem; readonly task: CheckTask; readonly selected: string | undefined;
-  readonly ctx: PaperContext; readonly next: () => void;
+  readonly ctx: PaperContext; readonly next: () => void; readonly lead: ReactNode;
 }) {
   const media = useMedia(ctx.media);
   const end = useAnswerEnd(ctx, media.stop, next);
@@ -146,17 +161,25 @@ function PlacementRecord({ item, task, selected, ctx, next }: {
     if (left === 0) end.finish();
   }, [left]);
 
+  const saving = left === 0 || end.saving;
   return (
-    <section className="check-card">
-      <h3>{copy.speakNow}</h3>
-      {item.clipId === undefined ? <CourseText as="p" course={ctx.language}>{item.prompt}</CourseText> : null}
-      {choice?.text === undefined ? null : <CourseText as="p" course={ctx.language}>{choice.text}</CourseText>}
-      <TimerLabel label={copy.speakTime} ms={left} />
-      <p role="status">{left === 0 || end.saving ? copy.savingSpeech : status === 'listening' ? copy.micListening : status === 'silent' ? copy.noSpeech : copy.heard}</p>
-      {transcript === '' ? null : <CourseText as="p" course={ctx.language}>{transcript}</CourseText>}
-      {status === 'silent' && left > 0 && !end.saving ? <Outline label={copy.retryMic} onPress={record} /> : null}
-      <Primary label={copy.doneSpeaking} onPress={left === 0 || end.saving ? undefined : end.finish} />
-    </section>
+    <ScrollFooterLayout padding={[8, 16, 16]}
+      footer={<PinnedLinkFooter primaryLabel={copy.finishAnswer} onPrimary={saving ? undefined : end.finish}
+        quietLabel={copy.backToLevelCheck} onQuiet={ctx.leave} />}>
+      {lead}
+      <Card className="check-status-card">
+        <div className="check-status-card__row">
+          <AudioBars active={status === 'listening' && !saving} />
+          <p className={tx('primarySmall')} role="status">{saving ? copy.recordingYourAnswer : status === 'silent' ? copy.nothingHeardTryAgain
+            : copy.recordingYourAnswer}</p>
+          <span className={tx('rowTitle', 'check-label-text')} role="timer">{copy.timeRemainingShort(left / 1000)}</span>
+        </div>
+        {item.clipId === undefined ? <CourseText as="p" course={ctx.language} type="bodyLarge">{item.prompt}</CourseText> : null}
+        {choice?.text === undefined ? null : <CourseText as="p" course={ctx.language} type="bodyLarge">{choice.text}</CourseText>}
+        {transcript === '' ? null : <CourseText as="p" course={ctx.language} type="body" className="check-label-text">{transcript}</CourseText>}
+        {status === 'silent' && !saving ? <Outline label={copy.trySpeakingAgain} expand={false} onPress={record} /> : null}
+      </Card>
+    </ScrollFooterLayout>
   );
 }
 
@@ -176,36 +199,46 @@ export function PlacementSpeaking({ task, ctx }: { readonly task: CheckTask; rea
   const card = selectedCard(task, choices);
   const shown = step !== undefined && 'item' in step ?
     task.passages.find(({ id }) => id === step.item.passageId) ?? card : card;
-  return (
+  const recording = step?.kind === 'listen' || step?.kind === 'record';
+  const choiceBody = (
     <>
-      <CourseText as="h2" course={ctx.language}>{task.title}</CourseText>
-      <CourseText as="p" course={ctx.language}>{task.instructions}</CourseText>
-      {step?.kind === 'card' ? <CardChoices cards={task.passages} selection={choices[task.id]} choose={(id) => { choose(task.id, id); }}
-        language={ctx.language} resolve={ctx.picture} /> : null}
-      {step?.kind === 'prep' ? <PlacementPrep key={index} task={task} passage={card} ctx={ctx} next={advance} /> : null}
-      {step?.kind === 'situation' ? (
-        <section className="check-card">
-          <h3>{copy.chooseSituation}</h3>
-          {step.item.options.map((option) => <Choice key={option.id} selected={choices[step.item.id] === option.id} onPress={() => { choose(step.item.id, option.id); }}>
-            <CourseText course={ctx.language}>{option.text ?? option.label}</CourseText>
-          </Choice>)}
-        </section>
+      {step?.kind === 'card' ? (
+        <div className="check-choices">
+          {task.passages.map((entry, i) => (
+            <ChoiceCard key={entry.id} label={copy.promptChoiceLabel(i + 1)} selected={choices[task.id] === entry.id}
+              picture={entry.picture} title={entry.title} text={entry.text} resolve={ctx.picture} language={ctx.language}
+              onPress={() => { choose(task.id, entry.id); }} />
+          ))}
+        </div>
       ) : null}
-      {step?.kind === 'listen' || step?.kind === 'record' ? (
-        <div className="check-columns">
-          {shown === undefined ? null : <PassageView passage={shown} language={ctx.language} resolve={ctx.picture} />}
-          {step.kind === 'listen' ? <SpeakingPrompt key={`listen-${String(index)}`} item={step.item} task={task} ctx={ctx} next={advance} /> :
-            <PlacementRecord key={`record-${String(index)}`} item={step.item} task={task} selected={choices[step.item.id]} ctx={ctx} next={advance} />}
+      {step?.kind === 'situation' ? (
+        <div className="check-choices">
+          {step.item.options.map((option, i) => (
+            <ChoiceCard key={option.id} label={copy.promptChoiceLabel(i + 1)} selected={choices[step.item.id] === option.id}
+              text={option.text ?? option.label} picture={option.picture} resolve={ctx.picture} language={ctx.language}
+              onPress={() => { choose(step.item.id, option.id); }} />
+          ))}
         </div>
       ) : null}
     </>
   );
+  const lead = (
+    <>
+      <CourseText as="p" course={ctx.language} type="bodyLarge" className="check-label-text">{task.instructions}</CourseText>
+      {shown !== undefined && recording ? <ContextCard passage={shown} resolve={ctx.picture} language={ctx.language} /> : null}
+    </>
+  );
+  if (step?.kind === 'prep') return <PlacementPrep key={index} task={task} passage={card} ctx={ctx} next={advance} lead={lead} />;
+  if (step?.kind === 'listen') return <SpeakingPrompt key={`listen-${String(index)}`} item={step.item} task={task} ctx={ctx} next={advance} lead={lead} />;
+  if (step?.kind === 'record') {
+    return <PlacementRecord key={`record-${String(index)}`} item={step.item} task={task} selected={choices[step.item.id]} ctx={ctx} next={advance} lead={lead} />;
+  }
+  return <ScrollFooterLayout padding={[8, 16, 16]} footer={null}>{lead}{choiceBody}</ScrollFooterLayout>;
 }
 
 export function ExamPreparation({ ctx }: { readonly ctx: PaperContext }) {
-  const { run, language, picture } = ctx;
+  const { run, language } = ctx;
   const { paper, state } = run;
-  const left = paper.prepSeconds * 1000 - prepElapsed(paper, state, run.services.clock.nowMs());
   const tasks = paper.tasks.filter(({ prepSeconds }) => (prepSeconds ?? 0) > 0);
   const complete = tasks.every((task) => {
     if (!asksForCard(task)) return true;
@@ -215,39 +248,82 @@ export function ExamPreparation({ ctx }: { readonly ctx: PaperContext }) {
   function start() {
     ctx.change({ ...fillTalkChoices(paper, run.state), startedAtMs: run.services.clock.nowMs() });
   }
+  const preparedNumbers = tasks.filter(asksForCard).map(({ number }) => number);
+  const prepared = tasks.filter((task) => !asksForCard(task) || preparedNumbers.includes(task.number)).map(({ number }) => number);
+  const notPrepared = paper.tasks.filter((task) => !(task.prepSeconds && task.prepSeconds > 0)).map(({ number }) => number);
+  const minutes = Math.round(paper.prepSeconds / 60);
+  const firstIncomplete = tasks.find((task) => {
+    if (!asksForCard(task)) return false;
+    const chosen = task.passages.find(({ id }) => id === state.choices[task.id]);
+    return chosen === undefined || (state.options[task.id]?.length ?? 0) !== Math.min(3, chosen.points.length);
+  });
   return (
-    <>
-      <h2>{copy.prep}</h2>
-      <TimerLabel label={copy.prepTime} ms={left} />
+    <ScrollFooterLayout padding={[8, 16, 16]}
+      footer={(
+        <PinnedFooter>
+          <Primary label={copy.startSpeaking} onPress={complete ? start : undefined} />
+          {firstIncomplete === undefined ? null : (
+            <p className={tx('bodySmall', 'check-label-text check-order')}>{examCopy.chooseFirst(3, firstIncomplete.number)}</p>
+          )}
+        </PinnedFooter>
+      )}>
+      <p className={tx('bodyLarge', 'check-label-text')}>
+        {examCopy.prepIntro(minutes, prepared, notPrepared)}
+      </p>
       {tasks.map((task) => {
         const choice = state.choices[task.id];
         const card = task.passages.find(({ id }) => id === choice) ?? (asksForCard(task) ? undefined : task.passages[0]);
         const selected = state.options[task.id] ?? [];
         const max = Math.min(3, card?.points.length ?? 0);
         return (
-          <section className="check-card" key={task.id}>
-            <CourseText as="h3" course={language}>{task.title}</CourseText>
-            {asksForCard(task) ? <CardChoices cards={task.passages} selection={choice} language={language} resolve={picture} choose={(id) => {
-              ctx.change({ choices: { ...state.choices, [task.id]: id }, options: { ...state.options, [task.id]: [] } });
-            }} /> : card === undefined ? null : <PassageView passage={card} language={language} resolve={picture} />}
-            {card !== undefined && asksForCard(task) ? (
-              <div className="check-stack" role="group" aria-label={copy.chooseCount(max)}>
-                <p>{copy.chosen(selected.length, max)}</p>
-                {card.points.map((point, index) => <Choice key={index} selected={selected.includes(index)}
-                  disabled={selected.length >= max && !selected.includes(index)} onPress={() => {
-                    const points = selected.includes(index) ? selected.filter((n) => n !== index) : [...selected, index].sort((a, b) => a - b);
-                    ctx.change({ options: { ...state.options, [task.id]: points } });
-                  }}><CourseText course={language}>{point}</CourseText></Choice>)}
+          <div key={task.id} className="check-lesson-card">
+            <p className={tx('label', 'check-label-text')}>{examCopy.taskUpTo(task.number, Math.round((task.responseSeconds ?? 0) / 60)).toUpperCase()}</p>
+            <CourseText as="h3" course={language} type="primarySmall">{task.title}</CourseText>
+            <CourseText as="p" course={language} type="bodyLarge">{task.instructions}</CourseText>
+            {asksForCard(task) ? (
+              <div className="check-pills" role="group" aria-label={copy.taskLabel(task.number)}>
+                {task.passages.map((entry, i) => (
+                  <button key={entry.id} type="button" className={tx('button', 'check-chip-btn')} aria-label={entry.title ?? copy.promptChoiceLabel(i + 1)}
+                    aria-pressed={card?.id === entry.id}
+                    onClick={() => {
+                      if (card?.id === entry.id) return;
+                      ctx.change({ choices: { ...state.choices, [task.id]: entry.id }, options: { ...state.options, [task.id]: [] } });
+                    }}>
+                    <CourseText as="span" course={language} type="button">{entry.title ?? copy.promptChoiceLabel(i + 1)}</CourseText>
+                  </button>
+                ))}
               </div>
             ) : null}
-          </section>
+            {card !== undefined && asksForCard(task) ? (
+              <div className="check-stack" role="group" aria-label={copy.chooseCountOf(max, card.points.length)}>
+                <p className={tx('bodySmall', 'check-label-text')}>{copy.chosenOf(selected.length, max)}</p>
+                {card.points.map((point, index) => {
+                  const on = selected.includes(index);
+                  return (
+                    <button key={index} type="button" className="check-option" data-selected={on} aria-pressed={on}
+                      disabled={selected.length >= max && !on} onClick={() => {
+                        const points = on ? selected.filter((n) => n !== index) : [...selected, index].sort((x, y) => x - y);
+                        ctx.change({ options: { ...state.options, [task.id]: points } });
+                      }}>
+                      <span className="check-option__content"><CourseText as="span" course={language} type="bodyLarge">{point}</CourseText></span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : card === undefined ? null : (
+              <div className="check-bullets">
+                {card.points.map((point, i) => <BulletLine key={i}><CourseText as="span" course={language} type="body">{point}</CourseText></BulletLine>)}
+              </div>
+            )}
+          </div>
         );
       })}
-      <label className="check-editor">{copy.prepNotes}
-        <textarea spellCheck={false} value={state.notes ?? ''} onChange={(event) => { ctx.change({ notes: event.currentTarget.value }); }} />
+      <label className="check-editor">
+        <span className={tx('rowTitle')}>{examCopy.yourNotes}</span>
+        <textarea className={tx('bodyLarge', 'check-field')} rows={4} spellCheck={false} value={state.notes ?? ''}
+          onChange={(event) => { ctx.change({ notes: event.currentTarget.value }); }} />
       </label>
-      <Primary label={copy.startTalk} onPress={complete ? start : undefined} />
-    </>
+    </ScrollFooterLayout>
   );
 }
 
@@ -378,28 +454,57 @@ function ExamAnswer({ item, task, index, ctx, next }: {
     const text = card?.points[point];
     return text === undefined ? [] : [text];
   }) : (task.prepSeconds ?? 0) > 0 || phase === 'failed' ? card?.points ?? [] : [];
+  const hearAgain = clip !== undefined && !hasText && plays < 2 && !expired && phase !== 'playing';
+  const turnLimit = Math.round(limit / 1000);
+  const clockText = (ms: number) => timeText(ms);
+  const status = phase === 'playing' ? examCopy.examinerSpeaking
+    : phase === 'failed' ? examCopy.recordingDidNotPlay : expired ? copy.recordingYourAnswer
+    : phase === 'listening' ? examCopy.listeningToYou : copy.recordingYourAnswer;
   return (
-    <section className="check-card">
-      <CourseText as="h2" course={ctx.language}>{task.title}</CourseText>
-      <CourseText as="p" course={ctx.language}>{item.prompt}</CourseText>
-      {card === undefined || (examiner !== undefined && phase !== 'failed') ? null :
-        <PassageView passage={card} language={ctx.language} resolve={ctx.picture} points={points} />}
-      {saved.notes === undefined || saved.notes === '' ? null : <div><h3>{copy.prepNotes}</h3><CourseText as="p" course={ctx.language}>{saved.notes}</CourseText></div>}
-      <TimerLabel label={copy.speakTime} ms={Math.max(0, limit - elapsed)} />
-      <p role="status">{phase === 'playing' ? copy.samplePlaying : phase === 'failed' ? copy.audioFailed :
-        expired ? copy.savingSpeech : phase === 'listening' ? copy.micListening : ''}</p>
-      {hasText ? <CourseText as="p" course={ctx.language}>{string(saved.answers[item.id])}</CourseText> : null}
-      {clip !== undefined && !hasText && plays < 2 && !expired && phase !== 'playing' ? <Outline label={phase === 'failed' ? copy.audioRetry : copy.playAgain}
-        onPress={() => {
-          ctx.change({ spentMs: { ...run.state.spentMs, [item.id]: elapsed } });
-          prompt(unlockAudio(ctx.media.clipPlayer));
-        }} /> : null}
-      {phase === 'failed' ? <Outline label={copy.record} onPress={capture} /> : null}
-      <Primary label={copy.doneSpeaking} onPress={phase === 'playing' || expired ? undefined : () => {
-        const used = Math.min(limit, Math.max(elapsed, captureStart.base + run.services.clock.nowMs() - captureStart.at));
-        ctx.change({ spentMs: { ...run.state.spentMs, [item.id]: phase === 'listening' ? used : base } });
-        end.finish();
-      }} />
-    </section>
+    <>
+      <ScrollFooterLayout padding={[8, 16, 16]} footer={null}>
+        <CourseText as="p" course={ctx.language} type="bodyLarge">{item.prompt}</CourseText>
+        {card === undefined || (examiner !== undefined && phase !== 'failed') ? null : (
+          <div className="check-lesson-card">
+            <p className={tx('label', 'check-label-text')}>{examCopy.taskUpTo(task.number, Math.round((task.responseSeconds ?? 0) / 60)).toUpperCase()}</p>
+            <CourseText as="h3" course={ctx.language} type="primarySmall">{card.title ?? task.title}</CourseText>
+            {card.picture === undefined ? null : <ContextCard passage={{ ...card, title: '', text: '', points: [] }} resolve={ctx.picture} language={ctx.language} />}
+            <div className="check-bullets">
+              {(points.length > 0 ? points : card.points).map((point, i) => (
+                <BulletLine key={i}><CourseText as="span" course={ctx.language} type="body">{point}</CourseText></BulletLine>
+              ))}
+            </div>
+          </div>
+        )}
+        {saved.notes === undefined || saved.notes === '' ? null : (
+          <Card><SectionLabel>{examCopy.yourNotes}</SectionLabel><CourseText as="p" course={ctx.language} type="body">{saved.notes}</CourseText></Card>
+        )}
+        {hasText ? <CourseText as="p" course={ctx.language} type="body" className="check-label-text">{string(saved.answers[item.id])}</CourseText>
+          : phase === 'listening' ? <p className={tx('bodySmall', 'check-label-text')}>{examCopy.nothingHeardYet}</p> : null}
+      </ScrollFooterLayout>
+      <div className="check-dock check-talk">
+        <div className="check-talk__row">
+          <span className="check-mic-disc" aria-hidden="true"><NocheIcon icon="mic" size={22} /></span>
+          <div className="check-status-card__text">
+            <p className={tx('primarySmall')} role="status">{status}</p>
+            <p className={tx('bodySmall', 'check-label-text')}>{examCopy.elapsedOf(clockText(Math.min(elapsed, limit)), clockText(turnLimit * 1000))}</p>
+          </div>
+          <AudioBars active={phase === 'listening' || phase === 'playing'} />
+        </div>
+        <ProgressBar value={limit <= 0 ? 0 : elapsed / limit} tone="other" track="ground" />
+        <div className="check-dock__actions">
+          {hearAgain ? <DockPill label={phase === 'failed' ? copy.audioTryAgain : copy.hearOnceMore} outline onPress={() => {
+            ctx.change({ spentMs: { ...run.state.spentMs, [item.id]: elapsed } });
+            prompt(unlockAudio(ctx.media.clipPlayer));
+          }} /> : null}
+          {phase === 'failed' ? <DockPill label={copy.startRecording} outline onPress={capture} /> : null}
+          <DockPill label={copy.finishAnswer} outline disabled={phase === 'playing' || expired} onPress={() => {
+            const used = Math.min(limit, Math.max(elapsed, captureStart.base + run.services.clock.nowMs() - captureStart.at));
+            ctx.change({ spentMs: { ...run.state.spentMs, [item.id]: phase === 'listening' ? used : base } });
+            end.finish();
+          }} />
+        </div>
+      </div>
+    </>
   );
 }
