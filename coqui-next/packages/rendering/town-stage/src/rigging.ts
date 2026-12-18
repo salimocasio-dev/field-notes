@@ -2,6 +2,7 @@ import type { CharacterAppearance, TownStageAnimation } from '@coqui/contracts';
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { resolveCharacterBodyModelId } from './character-models.ts';
 import { createContactShadowMaterial, type DisposableRegistry } from './materials.ts';
 import { resolveGarmentColor, resolveHairColor, resolveSkinToneColor } from './palette.ts';
 import {
@@ -28,11 +29,12 @@ interface HairFit {
 export const HAIR_FIT_TABLE: Readonly<Record<string, HairFit>> = {
   hair_short_messy: {
     widthRatio: 1.4,
-    minSkullWidthFactor: 1.24,
-    minSkullDepthFactor: 1.24,
-    yStretch: 1.2,
-    crownClearanceRatio: 0.28,
-    zShiftRatio: 0.0,
+    minSkullWidthFactor: 1.28,
+    minSkullDepthFactor: 1.28,
+    yStretch: 0.96,
+    maxHeightOverSkull: 0.99,
+    crownClearanceRatio: 0.39,
+    zShiftRatio: -0.08,
   },
   hair_curly_afro: {
     widthRatio: 1.52,
@@ -588,6 +590,57 @@ function attachHairToHead(
   return hairGroup;
 }
 
+// Source cloth samples (sRGB bytes) from the walking GLBs. Each has one
+// diffuse atlas shared by face, hands and outfit. Key only the garment texels;
+// multiplying the entire material by the swatch also recolors the child's skin.
+const CLOTH_SAMPLES: Readonly<Record<string, readonly [number, number, number]>> = {
+  body_child_walking: [234, 189, 28],
+  body_kid_dress_walking: [204, 66, 62],
+  body_kid_hoodie_walking: [94, 116, 91],
+  body_kid_overalls_walking: [30, 83, 153],
+  body_casual_skirt_walking: [238, 90, 81],
+  body_work_shirt_walking: [13, 29, 64],
+  body_apron_walking: [42, 114, 73],
+  body_cardigan_walking: [213, 141, 34],
+};
+
+function tintGarment(
+  material: THREE.Material,
+  meshName: string,
+  bodyId: string,
+  color: THREE.Color,
+): THREE.Material {
+  if (!(material instanceof THREE.MeshStandardMaterial)) return material;
+  const separate = /shirt|hoodie|dress|cardigan|apron|overalls|garment/i.test(meshName + ' ' + material.name);
+  const sample = CLOTH_SAMPLES[bodyId];
+  if (!separate && (!sample || !material.map)) return material;
+
+  const tinted = material.clone();
+  getUserData(tinted)['isSharedGlbAsset'] = false;
+  if (separate || !sample) {
+    tinted.color.copy(color);
+    return tinted;
+  }
+
+  // Preserve the atlas shading. Compare chromaticity so folds and shadows
+  // stay part of the garment. Uniforms let all actors share the shader.
+  const source = new THREE.Color().fromArray(sample).multiplyScalar(1 / 255).convertSRGBToLinear();
+  tinted.onBeforeCompile = (shader) => {
+    shader.uniforms['clothSource'] = { value: source };
+    shader.uniforms['clothTint'] = { value: color };
+    shader.fragmentShader = `uniform vec3 clothSource, clothTint;
+${shader.fragmentShader}`.replace('#include <map_fragment>', `
+      #include <map_fragment>
+      vec3 texel = diffuseColor.rgb;
+      float strength = length(texel) / length(clothSource);
+      float error = distance(texel / max(length(texel), 0.001), normalize(clothSource));
+      float mask = 1.0 - smoothstep(0.09, 0.20, error);
+      diffuseColor.rgb = mix(texel, clothTint * min(strength, 1.3), mask);
+    `);
+  };
+  return tinted;
+}
+
 export function buildRiggedCharacter(
   bodyGltf: GLTF,
   hairGltf: GLTF | null,
@@ -595,9 +648,12 @@ export function buildRiggedCharacter(
   hairColor: THREE.Color | null,
   registry: DisposableRegistry,
   shadowsEnabled = false,
+  appearance?: CharacterAppearance | null,
 ): RiggedCharacter {
   const root = new THREE.Group();
   const cloned = SkeletonUtils.clone(bodyGltf.scene);
+  const bodyId = resolveCharacterBodyModelId(appearance?.bodyId);
+  const shirt = appearance?.primaryColorId ? resolveGarmentColor(appearance.primaryColorId) : null;
 
   cloned.traverse((obj) => {
     if (isSkinnedMesh(obj)) {
@@ -610,6 +666,10 @@ export function buildRiggedCharacter(
       }
       obj.castShadow = shadowsEnabled;
       obj.receiveShadow = shadowsEnabled;
+      if (shirt && bodyId) {
+        const tint = (mat: THREE.Material): THREE.Material => tintGarment(mat, obj.name, bodyId, shirt);
+        obj.material = Array.isArray(obj.material) ? obj.material.map(tint) : tint(obj.material);
+      }
     }
   });
 

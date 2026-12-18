@@ -85,6 +85,7 @@ export interface CameraUpdateInputs {
   readonly focusTargetPos: StageVec3 | null;
   readonly walkBounds: StageWalkBounds;
   readonly sceneCamera: StageCameraConfig;
+  readonly frontPorch?: boolean;
   readonly reducedMotion: boolean;
 }
 
@@ -105,7 +106,7 @@ function guidedYawOffset(yaw: number, player: StageVec3, target: StageVec3): num
 /**
  * Fit in camera space so the same margins work after an orbit or corner turn.
  * At depth D, the visible half-height is D * tan(fov / 2). Shift the optical
- * axis down in portrait to put the action above the caption dock, then solve
+ * axis in portrait to put the action above the caption dock, then solve
  * for the minimum distance that fits both subjects at their respective depths.
  */
 function frameSubjects(
@@ -116,21 +117,24 @@ function frameSubjects(
   target: StageVec3 | null,
   portrait: number,
   fixedFacade: boolean,
+  porch: boolean,
 ): { pos: THREE.Vector3; look: THREE.Vector3 } {
   const back = offset.clone().normalize();
   const right = new THREE.Vector3().crossVectors(Y_AXIS, back).normalize();
   const up = new THREE.Vector3().crossVectors(back, right);
   const halfTanV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) / camera.zoom;
   const halfTanH = halfTanV * Math.max(0.2, camera.aspect);
-  const lift = 0.24 * portrait;
-  if (fixedFacade && lift > 0) {
+  // The phone host crops the top of its taller canvas. Aim higher on the
+  // street so the roof survives that crop; reserve the lower third for captions.
+  const lift = (porch ? -0.15 : 0.24) * portrait;
+  if (fixedFacade && lift !== 0) {
     // Tilt the view about the authored eye for caption clearance. Translating
     // the eye down with the aim flattens the rays through tall porch props.
     back.addScaledVector(up, lift * halfTanV).normalize();
     up.crossVectors(back, right);
   }
   const top = 0.82;
-  const bottom = THREE.MathUtils.lerp(0.82, 0.28, portrait);
+  const bottom = THREE.MathUtils.lerp(0.82, porch ? 0.41 : 0.28, portrait);
   let distance = offset.dot(back);
   const relative = new THREE.Vector3();
   function include(point: StageVec3, y: number): void {
@@ -365,7 +369,9 @@ export class TownCameraController {
       ? guidedYawOffset(this.currentYaw + Math.atan2(offset.x, offset.z), player, target)
       : 0;
     offset.applyAxisAngle(Y_AXIS, this.currentYaw + guide + this.orbitYawOffset);
-    return frameSubjects(camera, look, offset, player, target, portrait, !this.supportsCornerTurn && !close);
+    const fixedFacade = !this.supportsCornerTurn && !close;
+    return frameSubjects(camera, look, offset, player, target, portrait, fixedFacade,
+      fixedFacade && inputs.frontPorch === true);
   }
 
   snap(camera: THREE.PerspectiveCamera, inputs: CameraUpdateInputs): void {

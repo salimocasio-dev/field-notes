@@ -14,6 +14,7 @@ import {
   MOBILE_STAGE_LIMITS,
   resolveCharacterBodyModelId,
   resolveCharacterHairModelId,
+  resolveGarmentColor,
   type StageSceneDescriptor,
 } from '../src/index.ts';
 import {
@@ -253,8 +254,35 @@ describe('Character model ID resolution, skull-fitted hair, and grounding AO (#1
       const narrowHairBox = new THREE.Box3().setFromObject(narrowHairGroup);
       const wideHairBox = new THREE.Box3().setFromObject(wideHairGroup);
       expect(wideHairBox.max.y).toBeGreaterThan(narrowHairBox.max.y);
+      // The lowest fringe stays above eye level even on the widest skull.
+      expect(wideHairBox.min.y).toBeGreaterThan(1.24 + 0.42 * 0.35);
+      expect(wideHairBox.max.y).toBeGreaterThan(1.24 + 0.42);
+      expect(wideHairBox.min.x).toBeLessThan(-0.24);
+      expect(wideHairBox.max.x).toBeGreaterThan(0.24);
     }
 
+    reg.disposeAll();
+  });
+
+  it('tints a cloned shirt independently of skin and the cached body', () => {
+    const source = makeRigGltf(0.2, 0.4);
+    const shirt = source.scene.children[1] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+    const face = source.scene.children[2] as THREE.Mesh;
+    shirt.name = 'Shirt';
+    face.name = 'Face';
+    shirt.material.userData['isSharedGlbAsset'] = true;
+    const reg = new DisposableRegistry();
+    for (const primaryColorId of ['shirt_teal', 'shirt_indigo']) {
+      const rig = buildRiggedCharacter(source, null, 'hair_short_messy', null, reg, false, {
+        ...DEFAULT_APPEARANCE, bodyId: 'body_child', primaryColorId,
+      });
+      const top = rig.root.getObjectByName('Shirt') as typeof shirt;
+      expect(top.material).not.toBe(shirt.material);
+      expect(top.material.color).toEqual(resolveGarmentColor(primaryColorId));
+      expect(top.material.userData['isSharedGlbAsset']).toBe(false);
+      expect((rig.root.getObjectByName('Face') as THREE.Mesh).material).toBe(face.material);
+    }
+    expect(shirt.material.color).toEqual(new THREE.Color());
     reg.disposeAll();
   });
 

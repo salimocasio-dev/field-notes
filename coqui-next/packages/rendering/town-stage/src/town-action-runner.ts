@@ -24,6 +24,7 @@ import { buildProceduralPropVisual } from './sculpts.ts';
 import type { ActorState } from './stage-helpers.ts';
 import {
   type DynamicItemEntry,
+  isRefillableDrink,
   resolveDynamicDimensions,
   resolveStagePropEntry,
   syncPropHitTargets,
@@ -72,6 +73,7 @@ export interface TownActionRunnerContext {
   isReducedMotion(): boolean;
   isDisposed(): boolean;
   cancelActorWalk(actorId: string): void;
+  syncItems(): void;
   renderNow(): void;
   scheduleLoopIfNeeded(): void;
 }
@@ -83,6 +85,7 @@ interface HeldPropRecord {
   handedOff: boolean;
   readonly sourceKind: 'dynamic' | 'built' | 'none';
   readonly originalPos: StageVec3;
+  readonly refillable: boolean;
   readonly resolvedTargetId: string | null;
   visualRegistry: DisposableRegistry | null;
 }
@@ -676,11 +679,13 @@ export class TownActionRunner {
       handedOff: false,
       sourceKind,
       originalPos,
+      refillable: isRefillableDrink(resolved?.prop.spec.id ?? propId),
       resolvedTargetId,
       visualRegistry: null,
     };
     this.heldProps.set(propId, record);
     this.attachVisualToOwner(owner, record, resolved?.prop ?? null);
+    if (record.refillable) this.ctx.syncItems();
   }
 
   private attachVisualToOwner(
@@ -1010,6 +1015,16 @@ export class TownActionRunner {
     }
     const restoreProps = outcome === 'cancelled' || outcome === 'interrupted' || outcome === 'disposed';
     this.cleanupActionVisuals(act, outcome !== 'disposed', restoreProps, preservePropIds);
+    // A refillable may have been grabbed by an earlier pickup. Return the
+    // vessel used by this action, leaving ordinary transferable props alone.
+    if (outcome === 'finished' && (act.kind === 'handOff' || act.kind === 'water' || act.kind === 'drink')) {
+      for (const propId of act.usedPropIds) {
+        if (this.heldProps.get(propId)?.refillable) {
+          this.releasePropToWorld(propId);
+          this.ctx.syncItems();
+        }
+      }
+    }
     if (outcome !== 'disposed') {
       this.maintainIdleSeatedActors();
     }
@@ -1159,7 +1174,10 @@ export class TownActionRunner {
       if (isItemGoneOrHidden(itemsById, propId)) {
         this.detachVisualFromOwner(rec.owner, rec);
         this.heldProps.delete(propId);
-      } else if (rec.owner.kind === 'actor' && !actorIds.has(rec.owner.id)) {
+      } else if (
+        (rec.owner.kind === 'actor' && !actorIds.has(rec.owner.id)) ||
+        (rec.refillable && !Array.from(this.activeActions.values()).some((act) => act.usedPropIds.has(propId)))
+      ) {
         this.releasePropToWorld(propId);
       }
     }

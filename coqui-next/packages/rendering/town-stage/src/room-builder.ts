@@ -1262,7 +1262,7 @@ export function createFallbackSceneDescriptor(
     };
   });
 
-  const props: StageScenePropPlacement[] = snapshot.items.map((item, index) => {
+  const props: StageScenePropPlacement[] = snapshot.items.filter((item) => !item.id.startsWith('guide:actor:')).map((item, index) => {
     const world = item.position
       ? layoutPointToWorld(floorSpace, item.position, 0)
       : { x: -1.5 + index * 1.2, y: 0, z: -0.5 };
