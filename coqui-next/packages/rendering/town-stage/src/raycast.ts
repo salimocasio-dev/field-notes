@@ -8,6 +8,7 @@ import {
   type StageFloorSpaceMapping,
   type StageScreenProjection,
   type StageVec3,
+  type StageWalkBounds,
 } from './types.ts';
 
 export interface RaycastPickResult {
@@ -129,6 +130,7 @@ export function pickTargetAtScreenPos(
   floorSpace: StageFloorSpaceMapping,
   raycaster = new THREE.Raycaster(),
   elevationZones?: readonly StageElevationZone[],
+  streetBounds?: StageWalkBounds,
 ): RaycastPickResult | null {
   installMeshBvhExtensions();
 
@@ -156,7 +158,8 @@ export function pickTargetAtScreenPos(
   }
   const hitByKey = new Map<string, CandidateHit>();
   let guide: CandidateHit | undefined;
-  let firstVisualDistance = Infinity;
+  let bistroHit: CandidateHit | undefined;
+  let bistroDistance = Infinity;
   let centeredDoor: CandidateHit | undefined;
   let doorCenterDistance = Infinity;
   let playerCenterDistance = Infinity;
@@ -213,10 +216,18 @@ export function pickTargetAtScreenPos(
       point: hit.point,
     };
     if (shouldReplace) hitByKey.set(key, candidate);
-    if (!isProxy) {
-      firstVisualDistance = Math.min(firstVisualDistance, hit.distance);
-      if (getUserData(hit.object)['isDoorGuide'] === true) guide = candidate;
-    } else if (resolvedTarget.kind === 'doorway' || isPlayerActor) {
+    if (getUserData(hit.object)['isGuide'] === true) guide = candidate;
+    if (getUserData(hit.object)['bistroTarget'] === true) {
+      // The table and adjacent vessels share a tap margin. Split it by projected center
+      // instead of awarding every overlap to the front glass.
+      const center = hit.object.getWorldPosition(new THREE.Vector3()).project(camera);
+      const distance = Math.hypot((center.x - ndcX) * safeW, (center.y - ndcY) * safeH);
+      if (distance < bistroDistance) {
+        bistroDistance = distance;
+        bistroHit = candidate;
+      }
+    }
+    if (isProxy && (resolvedTarget.kind === 'doorway' || isPlayerActor)) {
       // A cutaway wall can leave two invisible door boxes under one tap.
       const center = hit.object.getWorldPosition(new THREE.Vector3());
       const distance = raycaster.ray.distanceSqToPoint(center);
@@ -264,8 +275,10 @@ export function pickTargetAtScreenPos(
     }
     // A visible diamond owns its pixels. Break proxy ties by proximity
     // to the ray, including a threshold in front of the player's feet.
-    if (guide && guide.distance <= firstVisualDistance) {
+    if (guide) {
       winner = guide;
+    } else if (bistroHit && bistroHit.distance <= minDist + 0.85 && winner?.target.kind === 'item') {
+      winner = bistroHit;
     } else if (centeredDoor && winner?.isProxy) {
       const playerBehind = winner.isPlayerActor && centeredDoor.distance < winner.distance;
       if (winner.target.kind === 'doorway' || (playerBehind && doorCenterDistance < playerCenterDistance)) {
@@ -288,6 +301,12 @@ export function pickTargetAtScreenPos(
 
   const hit = intersectFloor(raycaster.ray, getFloorY, elevationZones);
   if (!hit) return null;
+  // Only screen taps on the extended foreground street get folded onto
+  // its edge. The normal walk command still checks clearance and connectivity.
+  if (streetBounds && hit.z > streetBounds.maxZ && Math.abs(hit.y) < 1e-6) {
+    hit.x = THREE.MathUtils.clamp(hit.x, streetBounds.minX, streetBounds.maxX);
+    hit.z = streetBounds.maxZ;
+  }
   const worldPoint: StageVec3 = { x: hit.x, y: hit.y, z: hit.z };
   const floorPoint = worldPointToLayout(floorSpace, worldPoint);
   return {

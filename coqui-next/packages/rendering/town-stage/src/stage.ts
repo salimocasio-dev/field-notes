@@ -25,9 +25,7 @@ import {
   DEFAULT_PBR_TEXTURES_BASE_URL,
 } from './family-house/pbr-loader.ts';
 import { GlbAssetLoader } from './glb-loader.ts';
-import {
-  DisposableRegistry,
-} from './materials.ts';
+import { DisposableRegistry } from './materials.ts';
 import type { RoomNavController } from './nav-locomotion.ts';
 import { OcclusionManager } from './occlusion.ts';
 import { pickTargetAtScreenPos } from './raycast.ts';
@@ -150,6 +148,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   private cameraModeOverride: 'follow' | 'focus' | 'overview' | null = null;
   private focusTargetOverride: TownStageTarget | null = null;
   private guidedPos: StageVec3 | null = null;
+  private guidedActor: ActorState | undefined;
 
   private active = true;
   private reentryPending = false;
@@ -221,12 +220,9 @@ export class ThreeTownStage implements ThreeTownStageController {
           this.emit({ type: 'rejected', requestId: reqId, reason });
         });
       },
-      renderNow: () => {
-        this.renderNow();
-      },
-      scheduleLoopIfNeeded: () => {
-        this.scheduleLoopIfNeeded();
-      },
+      renderNow: () => { this.renderNow(); },
+      scheduleLoopIfNeeded: () => { this.scheduleLoopIfNeeded(); },
+      syncItems: () => { this.syncItems(this.snapshot); },
     });
   }
 
@@ -765,17 +761,25 @@ export class ThreeTownStage implements ThreeTownStageController {
       (actorId) => this.actionRunner.isActorControlled(actorId),
       reentering ? this.navController : null,
     );
-    const { guidedPos, guidedFloorY } = reconcileItemsState(
-      this.scene,
+    reconcileDoorwaysState(this.builtScene, snapshot);
+    this.syncItems(snapshot);
+    syncFamilyHouseAutoShutters(
       this.builtScene,
       this.currentDescriptor,
-      snapshot,
-      this.dynamicItems,
-      this.quality.shadows,
-      this.config.palette,
-      this.actionRunner.getHiddenHeldPropIds(),
+      this.actors,
+      this.shuttersOpenOverride,
     );
-    reconcileDoorwaysState(this.builtScene, snapshot);
+    return { missingAssetIds };
+  }
+
+  private syncItems(snapshot: TownStageSnapshot): void {
+    if (!this.scene || !this.builtScene || !this.currentDescriptor) return;
+    const reduced = this.isReducedMotion();
+    const { guidedPos, guidedFloorY, guidedTarget } = reconcileItemsState(
+      this.scene, this.builtScene, this.currentDescriptor, snapshot, this.dynamicItems,
+      this.quality.shadows, this.config.palette, this.actionRunner.getHiddenHeldPropIds(), this.actors,
+    );
+    this.guidedActor = guidedTarget?.kind === 'actor' ? this.actors.get(guidedTarget.id) : undefined;
     const door = this.builtScene.doorways.find((entry) => entry.highlighted)?.spec;
     if (!guidedPos && door) {
       // Mark low thresholds directly. Stand clear of walls and porch roofs on tall doors.
@@ -785,15 +789,8 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.beacon?.setTarget({ ...anchor, y }, anchor.y + 0.03, reduced, door.id);
     } else {
       this.guidedPos = guidedPos;
-      this.beacon?.setTarget(guidedPos, guidedFloorY, reduced);
+      this.beacon?.setTarget(guidedPos, guidedFloorY, reduced, guidedTarget, this.guidedActor?.rig);
     }
-    syncFamilyHouseAutoShutters(
-      this.builtScene,
-      this.currentDescriptor,
-      this.actors,
-      this.shuttersOpenOverride,
-    );
-    return { missingAssetIds };
   }
 
   setShuttersOpen(open: boolean): void {
@@ -1052,6 +1049,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   private syncCamera(snap: boolean, dt = 0.016): void {
     if (!this.camera || !this.currentDescriptor) return;
+    if (this.guidedActor && this.guidedPos instanceof THREE.Vector3) this.guidedPos.copy(this.guidedActor.rig.root.position);
     const inputs = resolveStageCameraInputs(
       this.snapshot,
       this.currentDescriptor,
@@ -1067,6 +1065,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       focusTargetPos: inputs.mode === 'follow' ? this.guidedPos : inputs.focusTargetPos,
       walkBounds: this.currentDescriptor.walkBounds,
       sceneCamera: this.currentDescriptor.camera,
+      frontPorch: resolveFamilyHouseRoomKey(this.currentDescriptor.id) === 'front',
       reducedMotion: this.isReducedMotion(),
     };
     if (snap) {
@@ -1196,7 +1195,6 @@ export class ThreeTownStage implements ThreeTownStageController {
     updateBuiltAnimals(this.builtScene, simDt, reduced);
     syncFamilyHouseAutoShutters(built, this.currentDescriptor, this.actors, this.shuttersOpenOverride);
     built.update?.(simDt, this.elapsedSec, reduced);
-    this.beacon?.update(this.elapsedSec, reduced);
     this.pulseRing?.update(simDt);
 
     const hasZoneCorner = this.evaluateSpatialTriggers(reduced);
@@ -1245,6 +1243,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.cameraController.getState().fadeOpacity,
       this.isReducedMotion(),
     );
+    this.beacon?.update(this.elapsedSec, this.isReducedMotion());
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -1350,6 +1349,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.currentDescriptor.floorSpace,
       this.raycaster,
       this.currentDescriptor.elevationZones,
+      resolveFamilyHouseRoomKey(this.currentDescriptor.id) === 'front' ? this.currentDescriptor.walkBounds : undefined,
     );
   }
 

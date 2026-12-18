@@ -52,6 +52,7 @@ import {
   createStageBudgetStats,
   type DynamicItemEntry,
   projectStageTarget,
+  reconcileDoorwaysState,
   reconcileItemsState,
   resolveStagePropEntry,
   syncFamilyHouseAutoShutters,
@@ -61,6 +62,7 @@ export {
   createStageBudgetStats,
   type DynamicItemEntry,
   projectStageTarget,
+  reconcileDoorwaysState,
   reconcileItemsState,
   syncFamilyHouseAutoShutters,
   syncStageFadeVisuals,
@@ -294,6 +296,7 @@ function buildActorVisual(
         modelSpec.hairColorId ? resolveHairColor(modelSpec.hairColorId) : null,
         reg,
         shadowsEnabled,
+        view.appearance,
       )
     : buildFallbackCharacter(view.appearance, reg, shadowsEnabled);
 
@@ -393,7 +396,7 @@ export function reconcileActorsState(
 
     const hairColorKey = modelSpec.hairColorId ?? 'default';
     const nextSignature = bodyGltf
-      ? `glb:${modelSpec.bodyModelId ?? ''}:${hairGltf ? (modelSpec.hairModelId ?? '') : 'nohair'}:${hairColorKey}`
+      ? `glb:${modelSpec.bodyModelId ?? ''}:${hairGltf ? (modelSpec.hairModelId ?? '') : 'nohair'}:${hairColorKey}:${view.appearance?.primaryColorId ?? ''}`
       : `fallback:${
           view.appearance
             ? `${view.appearance.sex}:${view.appearance.bodyId}:${view.appearance.skinToneId}:${view.appearance.hairId}:${view.appearance.hairColorId}:${view.appearance.primaryColorId}:${view.appearance.accentColorId}`
@@ -512,36 +515,6 @@ export function reconcileActorsState(
   }
 
   return { missingAssetIds: Array.from(missingAssets) };
-}
-
-export function reconcileDoorwaysState(
-  builtScene: BuiltScene,
-  snapshot: TownStageSnapshot,
-): void {
-  const seenDoorways = new Set<string>();
-  for (const dwView of snapshot.doorways) {
-    const built = builtScene.doorwaysById.get(dwView.id);
-    if (!built) continue;
-    seenDoorways.add(built.spec.id);
-    built.open = dwView.open;
-    built.highlighted = dwView.highlighted;
-    built.panelPivot.rotation.y =
-      !built.isLowProfileThreshold && dwView.open ? -Math.PI * 0.42 : 0;
-    if (built.highlightMaterial) {
-      built.highlightMaterial.emissiveIntensity = dwView.highlighted ? 0.45 : 0;
-    }
-  }
-
-  for (const built of builtScene.doorways) {
-    if (!seenDoorways.has(built.spec.id)) {
-      built.open = false;
-      built.highlighted = false;
-      built.panelPivot.rotation.y = 0;
-      if (built.highlightMaterial) {
-        built.highlightMaterial.emissiveIntensity = 0;
-      }
-    }
-  }
 }
 
 export function measureStageRigDiagnostics(

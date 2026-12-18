@@ -8,6 +8,7 @@ import { prepareMeshForBvh } from './bvh-raycast.ts';
 import { FRONT_WINDOW_X, resolveFamilyHouseRoomKey } from './family-house/index.ts';
 import { DisposableRegistry } from './materials.ts';
 import { layoutPointToWorld, projectTargetToScreen } from './raycast.ts';
+import type { RiggedCharacter } from './rigging.ts';
 import type { BuiltPropEntry, BuiltScene } from './room-builder.ts';
 import { buildProceduralPropVisual } from './sculpts.ts';
 import {
@@ -32,14 +33,37 @@ export interface DynamicItemEntry {
   position: StageVec3;
 }
 
+export function isRefillableDrink(placementId: string): boolean {
+  return placementId === 'front_water' || placementId === 'front_juice';
+}
+
 export function syncPropHitTargets(
   prop: BuiltScene['props'][number],
   targetId: string,
   hitDisabled: boolean,
+  state?: TownStageSnapshot['items'][number]['state'],
 ): void {
   const target: TownStageTarget = { kind: 'item', id: targetId };
-  getUserData(prop.hitProxy)['stageTarget'] = target;
-  getUserData(prop.hitProxy)['hitDisabled'] = hitDisabled;
+  const data = getUserData(prop.hitProxy);
+  data['stageTarget'] = target;
+  data['hitDisabled'] = hitDisabled;
+  if (prop.spec.id === 'front_window') {
+    // Abuela stands behind the shutters. Restore actor priority when guidance changes.
+    data['hitPriority'] = state === 'highlighted' ? 5 : 3;
+  }
+  if (prop.spec.surfaceGroup === 'front_bistro_table' || prop.spec.id === 'front_bistro_table') {
+    // Expand bound drinks only. Keep the bare table and unbound props on
+    // their authored footprints when the host asks for the table itself.
+    data['bistroTarget'] = state !== undefined;
+    if (isRefillableDrink(prop.spec.id)) {
+      const proxy = prop.hitProxy;
+      proxy.scale.setScalar(1);
+      if (state !== undefined && !hitDisabled && proxy.geometry instanceof THREE.BoxGeometry) {
+        const { width, height, depth } = proxy.geometry.parameters;
+        proxy.scale.set(Math.max(1, 0.68 / width), Math.max(1, 0.58 / height), Math.max(1, 0.42 / depth));
+      }
+    }
+  }
   prop.group.traverse((obj) => {
     if (!isMesh(obj) || isSkinnedMesh(obj) || obj === prop.hitProxy) return;
     if (!obj.layers.isEnabled(HITBOX_LAYER)) return;
@@ -183,13 +207,25 @@ export function reconcileItemsState(
   shadowsEnabled = false,
   paletteOverrides?: ThreeTownStagePaletteOverrides,
   hiddenHeldPropIds?: ReadonlySet<string>,
-): { readonly guidedPos: StageVec3 | null; readonly guidedFloorY: number } {
+  actors?: ReadonlyMap<string, { readonly rig: RiggedCharacter }>,
+) {
   const seenDynamic = new Set<string>();
   const seenProps = new Set<BuiltScene['props'][number]>();
   let guidedPos: StageVec3 | null = null;
   let guidedFloorY = 0.03;
+  let guidedTarget: Exclude<TownStageTarget, { kind: 'point' }> | undefined;
+  const actorPrefix = 'guide:actor:';
 
   for (const itemView of snapshot.items) {
+    if (itemView.id.startsWith(actorPrefix)) {
+      const id = itemView.id.slice(actorPrefix.length);
+      const actor = actors?.get(id);
+      if (actor && itemView.state === 'highlighted') {
+        guidedTarget = { kind: 'actor', id };
+        guidedPos = actor.rig.root.position.clone();
+      }
+      continue;
+    }
     const resolved = resolveStagePropEntry(builtScene, descriptor, itemView.id, {
       allowInactiveAlias: true,
     });
@@ -208,8 +244,7 @@ export function reconcileItemsState(
       if (!isAliasOrLink) {
         prop.resolvedTargetId = itemView.id;
         prop.group.visible = !isHidden;
-        syncPropHitTargets(prop, itemView.id, isHidden || !prop.spec.interactive);
-
+        syncPropHitTargets(prop, itemView.id, isHidden || !prop.spec.interactive, itemView.state);
         if (itemView.position !== null) {
           const worldXZ = layoutPointToWorld(descriptor.floorSpace, itemView.position, 0);
           const dy = builtScene.getFloorY(worldXZ.x, worldXZ.z) - prop.floorY;
@@ -225,18 +260,18 @@ export function reconcileItemsState(
       } else if (firstBind || itemView.state === 'highlighted' || isHeldInHand) {
         prop.resolvedTargetId = itemView.id;
         prop.group.position.set(0, 0, 0);
-        if (isHeldInHand) {
-          prop.group.visible = false;
-        }
-        syncPropHitTargets(prop, itemView.id, isHidden);
+        prop.group.visible = !isHeldInHand;
+        syncPropHitTargets(prop, itemView.id, isHidden, itemView.state);
       }
 
       if (itemView.state === 'highlighted' && !isHidden) {
+        guidedTarget = { kind: 'item', id: itemView.id };
         const animalOffset = prop.animal?.getLocalOffset() ?? { x: 0, y: 0, z: 0 };
+        const anchor = prop.spec.id === 'front_window' ? prop.spec.position : prop.beaconPos;
         guidedPos = {
-          x: prop.beaconPos.x + prop.group.position.x + animalOffset.x,
-          y: prop.beaconPos.y + prop.group.position.y + animalOffset.y,
-          z: prop.beaconPos.z + prop.group.position.z + animalOffset.z,
+          x: anchor.x + prop.group.position.x + animalOffset.x,
+          y: anchor.y + prop.group.position.y + animalOffset.y,
+          z: anchor.z + prop.group.position.z + animalOffset.z,
         };
         guidedFloorY = (prop.animal?.getCurrentFloorY() ?? prop.floorY) + 0.03;
       }
@@ -304,6 +339,7 @@ export function reconcileItemsState(
     getUserData(dyn.hitProxy)['hitDisabled'] = isHidden;
 
     if (itemView.state === 'highlighted' && !isHidden) {
+      guidedTarget = { kind: 'item', id: itemView.id };
       guidedPos = { x: worldPos.x, y: worldPos.y + Math.max(0.55, dynH + 0.25), z: worldPos.z };
       guidedFloorY = Math.max(worldPos.y, floorY) + 0.03;
     }
@@ -329,7 +365,43 @@ export function reconcileItemsState(
     }
   }
 
-  return { guidedPos, guidedFloorY };
+  return { guidedPos, guidedFloorY, guidedTarget };
+}
+
+export function reconcileDoorwaysState(
+  builtScene: BuiltScene,
+  snapshot: TownStageSnapshot,
+): void {
+  const seenDoorways = new Set<string>();
+  for (const dwView of snapshot.doorways) {
+    const built = builtScene.doorwaysById.get(dwView.id);
+    if (!built) continue;
+    seenDoorways.add(built.spec.id);
+    built.open = dwView.open;
+    // The opening is a stationary sibling of the hinged panel. Keep the
+    // full entrance tappable even when the leaf has swung out of the way.
+    if (built.spec.id === 'door_to_living' && built.spec.touchAreaId === 'ta_fh_front_door') {
+      getUserData(built.hitProxy)['hitPriority'] = dwView.open ? 5 : 2;
+    }
+    built.highlighted = dwView.highlighted;
+    built.panelPivot.rotation.y =
+      !built.isLowProfileThreshold && dwView.open ? -Math.PI * 0.42 : 0;
+    if (built.highlightMaterial) {
+      built.highlightMaterial.emissiveIntensity = dwView.highlighted ? 0.45 : 0;
+    }
+  }
+
+  for (const built of builtScene.doorways) {
+    if (!seenDoorways.has(built.spec.id)) {
+      built.open = false;
+      getUserData(built.hitProxy)['hitPriority'] = 2;
+      built.highlighted = false;
+      built.panelPivot.rotation.y = 0;
+      if (built.highlightMaterial) {
+        built.highlightMaterial.emissiveIntensity = 0;
+      }
+    }
+  }
 }
 
 export function syncFamilyHouseAutoShutters(

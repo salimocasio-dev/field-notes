@@ -1,25 +1,32 @@
+import type { TownStageTarget } from '@coqui/contracts';
 import * as THREE from 'three';
+import { disposeGeometryBoundsTree, prepareMeshForBvh } from './bvh-raycast.ts';
 import { resolveBeaconColors } from './palette.ts';
+import type { RiggedCharacter } from './rigging.ts';
 import { getUserData, HITBOX_LAYER, type StageVec3 } from './types.ts';
 
 /**
  * Glowing golden diamond chevron + pulsing concentric ground halo highlighting
- * the active guided item or doorway, derived strictly from Noche palette tokens.
+ * the active guided item, actor or doorway, derived strictly from Noche palette tokens.
  */
 export class GuideBeacon {
   readonly group = new THREE.Group();
   private readonly diamond: THREE.Mesh;
+  private readonly hitProxy: THREE.Mesh;
   private readonly innerHalo: THREE.Mesh;
   private readonly outerHalo: THREE.Mesh;
   private readonly diamondMat: THREE.MeshStandardMaterial;
   private readonly innerHaloMat: THREE.MeshBasicMaterial;
   private readonly outerHaloMat: THREE.MeshBasicMaterial;
   private readonly baseAnchor = new THREE.Vector3();
+  private actor: RiggedCharacter | null = null;
   private floorY = 0.03;
 
   constructor() {
     this.group.visible = false;
-    getUserData(this.group)['hitDisabled'] = true;
+    const visuals = new THREE.Group();
+    getUserData(visuals)['hitDisabled'] = true;
+    this.group.add(visuals);
     const colors = resolveBeaconColors();
 
     const diamondGeo = new THREE.OctahedronGeometry(0.17, 0);
@@ -30,10 +37,23 @@ export class GuideBeacon {
       emissiveIntensity: 0.9,
       roughness: 0.25,
       metalness: 0.35,
+      // Guides are overlays. A roof or the NPC at a window can cover the anchor.
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
     });
     this.diamond = new THREE.Mesh(diamondGeo, this.diamondMat);
+    this.diamond.renderOrder = 10;
     getUserData(this.diamond)['hitDisabled'] = true;
-    this.group.add(this.diamond);
+    visuals.add(this.diamond);
+
+    // Keep the visible mesh and rings out of the prop geometry. A dedicated
+    // pick layer covers the diamond tips and follows the same bob.
+    this.hitProxy = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.5, 0.42), this.diamondMat);
+    this.hitProxy.layers.set(HITBOX_LAYER);
+    prepareMeshForBvh(this.hitProxy);
+    getUserData(this.hitProxy)['isGuide'] = true;
+    this.group.add(this.hitProxy);
 
     const innerGeo = new THREE.RingGeometry(0.28, 0.4, 24);
     innerGeo.rotateX(-Math.PI / 2);
@@ -46,7 +66,7 @@ export class GuideBeacon {
     });
     this.innerHalo = new THREE.Mesh(innerGeo, this.innerHaloMat);
     getUserData(this.innerHalo)['hitDisabled'] = true;
-    this.group.add(this.innerHalo);
+    visuals.add(this.innerHalo);
 
     const outerGeo = new THREE.RingGeometry(0.46, 0.56, 24);
     outerGeo.rotateX(-Math.PI / 2);
@@ -59,22 +79,24 @@ export class GuideBeacon {
     });
     this.outerHalo = new THREE.Mesh(outerGeo, this.outerHaloMat);
     getUserData(this.outerHalo)['hitDisabled'] = true;
-    this.group.add(this.outerHalo);
+    visuals.add(this.outerHalo);
   }
 
-  setTarget(pos: StageVec3 | null, floorY = 0.03, reducedMotion = false, doorId?: string): void {
-    // Pick the animated mesh itself. Item guides and both floor rings stay passive.
-    const data = getUserData(this.diamond);
-    const pickDoor = pos !== null && doorId !== undefined;
-    getUserData(this.group)['hitDisabled'] = !pickDoor;
-    data['hitDisabled'] = !pickDoor;
-    data['isDoorGuide'] = pickDoor;
-    if (pickDoor) {
-      data['stageTarget'] = { kind: 'doorway', id: doorId };
-      this.diamond.layers.enable(HITBOX_LAYER);
+  setTarget(
+    pos: StageVec3 | null,
+    floorY = 0.03,
+    reducedMotion = false,
+    target?: Exclude<TownStageTarget, { kind: 'point' }> | string,
+    actor: RiggedCharacter | null = null,
+  ): void {
+    this.actor = actor;
+    const data = getUserData(this.hitProxy);
+    const active = pos !== null && target !== undefined;
+    data['hitDisabled'] = !active;
+    if (active) {
+      data['stageTarget'] = typeof target === 'string' ? { kind: 'doorway', id: target } : target;
     } else {
       delete data['stageTarget'];
-      this.diamond.layers.disable(HITBOX_LAYER);
     }
     if (!pos) {
       this.group.visible = false;
@@ -88,9 +110,17 @@ export class GuideBeacon {
 
   update(elapsedSec: number, reducedMotion = false): void {
     if (!this.group.visible) return;
+    if (this.actor) {
+      const { root, headBone } = this.actor;
+      (headBone ?? root).getWorldPosition(this.baseAnchor);
+      this.baseAnchor.y += headBone ? 0.85 : 1.85;
+      this.floorY = root.position.y + 0.03;
+    }
+    const bob = reducedMotion ? 0 : Math.sin(elapsedSec * 3.1) * 0.1;
+    this.diamond.position.set(this.baseAnchor.x, this.baseAnchor.y + bob, this.baseAnchor.z);
+    this.hitProxy.position.copy(this.diamond.position);
+    this.diamond.rotation.y = reducedMotion ? 0 : elapsedSec * 1.45;
     if (reducedMotion) {
-      this.diamond.position.set(this.baseAnchor.x, this.baseAnchor.y, this.baseAnchor.z);
-      this.diamond.rotation.y = 0;
       this.innerHalo.position.set(this.baseAnchor.x, this.floorY, this.baseAnchor.z);
       this.innerHalo.scale.setScalar(1);
       this.innerHaloMat.opacity = 0.62;
@@ -99,10 +129,6 @@ export class GuideBeacon {
       this.outerHaloMat.opacity = 0.35;
       return;
     }
-
-    const bob = Math.sin(elapsedSec * 3.1) * 0.1;
-    this.diamond.position.set(this.baseAnchor.x, this.baseAnchor.y + bob, this.baseAnchor.z);
-    this.diamond.rotation.y = elapsedSec * 1.45;
 
     const pulse = (Math.sin(elapsedSec * 2.8) + 1) * 0.5;
     this.innerHalo.position.set(this.baseAnchor.x, this.floorY, this.baseAnchor.z);
@@ -115,6 +141,8 @@ export class GuideBeacon {
   }
 
   dispose(): void {
+    disposeGeometryBoundsTree(this.hitProxy.geometry);
+    this.hitProxy.geometry.dispose();
     this.diamond.geometry.dispose();
     this.innerHalo.geometry.dispose();
     this.outerHalo.geometry.dispose();
