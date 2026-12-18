@@ -103,6 +103,7 @@ export function StoryShelfItem({
   course,
   isRead,
   fresh,
+  onInsertDone,
   onOpen,
   onRemove,
 }: {
@@ -110,12 +111,13 @@ export function StoryShelfItem({
   readonly course: CourseLanguage;
   readonly isRead: boolean;
   readonly fresh: boolean;
+  readonly onInsertDone?: (() => void) | undefined;
   readonly onOpen: () => void;
   readonly onRemove: () => void;
 }): ReactElement {
   const isNew = story.isNew === true;
   const parts = [story.title, ...(isNew ? [LibraryWording.newStoryTag] : []), ...(isRead ? [LibraryWording.readBadge] : [])];
-  return (
+  const item = (
     <ShelfButton
       id={story.id}
       label={parts.join(", ")}
@@ -123,7 +125,7 @@ export function StoryShelfItem({
       onOpen={onOpen}
       onRemove={onRemove}
     >
-      <span className="library-story-tile" data-fresh={fresh ? "true" : undefined} aria-hidden="true">
+      <span className="library-story-tile" aria-hidden="true">
         <NocheIcon icon="library" size={28} />
         {isNew ? (
           <span className="library-story-new">
@@ -140,6 +142,42 @@ export function StoryShelfItem({
         {story.title}
       </CourseText>
     </ShelfButton>
+  );
+  if (!fresh) return item;
+  return (
+    <div
+      className="library-story-insert"
+      data-fresh="true"
+      data-testid={`library-story-insert:${story.id}`}
+      onAnimationEnd={(event) => {
+        if (event.animationName === "library-fresh-in") {
+          onInsertDone?.();
+        }
+      }}
+    >
+      {item}
+    </div>
+  );
+}
+
+function DashedSlotBorder(): ReactElement {
+  return (
+    <svg
+      className="library-write-slot-border"
+      viewBox="0 0 132 120"
+      width={132}
+      height={120}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        d="M 12.5 0.5 H 119.5 A 12 12 0 0 1 131.5 12.5 V 117.5 A 2 2 0 0 1 129.5 119.5 H 2.5 A 2 2 0 0 1 0.5 117.5 V 12.5 A 12 12 0 0 1 12.5 0.5 Z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1}
+        strokeDasharray="4 3"
+      />
+    </svg>
   );
 }
 
@@ -161,6 +199,7 @@ export function NewStorySlot({
       aria-label={LibraryWording.newStoryOpen}
       onClick={onPress}
     >
+      <DashedSlotBorder />
       {mark}
       <span className={`library-write-text ${typeClass("bodySmall")}`}>{text}</span>
     </button>
@@ -172,6 +211,7 @@ export function NewStorySlot({
       role="group"
       aria-label={`${LibraryWording.writeMyStory}. ${LibraryWording.newStoryLocked}`}
     >
+      <DashedSlotBorder />
       {mark}
       <span className={`library-write-text ${typeClass("bodySmall")}`}>{text}</span>
     </div>
@@ -209,6 +249,7 @@ export function StoriesShelf({
   course,
   placesById,
   freshStoryId,
+  onFreshStoryDone,
   onOpenWrite,
   onOpenBook,
   onRequestRemove,
@@ -219,6 +260,7 @@ export function StoriesShelf({
   readonly course: CourseLanguage;
   readonly placesById: ReadonlyMap<string, ReadingPlace>;
   readonly freshStoryId: string | null;
+  readonly onFreshStoryDone?: (() => void) | undefined;
   readonly onOpenWrite: () => void;
   readonly onOpenBook: (id: string) => void;
   readonly onRequestRemove: (story: ReadingText) => void;
@@ -244,6 +286,7 @@ export function StoriesShelf({
               course={course}
               isRead={placesById.get(story.id)?.finished === true}
               fresh={story.id === freshStoryId}
+              onInsertDone={story.id === freshStoryId ? onFreshStoryDone : undefined}
               onOpen={() => {
                 onOpenBook(story.id);
               }}

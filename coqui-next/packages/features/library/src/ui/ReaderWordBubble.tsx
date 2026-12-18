@@ -7,6 +7,8 @@ import {
 } from "react";
 import { CourseText, type CourseLanguage, NocheIcon, typeClass } from "@coqui/ui";
 import {
+  BUBBLE_MAX_WIDTH,
+  BUBBLE_MIN_INSET,
   type BubblePlacement,
   type PlacementRect,
   type PlacementSize,
@@ -20,6 +22,7 @@ export interface ReaderWordBubbleProps {
   readonly word: string;
   readonly meaning: string | null;
   readonly course: CourseLanguage;
+  readonly isRtl?: boolean;
   readonly hasAudio: boolean;
   readonly canKeep: boolean;
   readonly needsMeaning: boolean;
@@ -39,6 +42,7 @@ export function ReaderWordBubble({
   word,
   meaning,
   course,
+  isRtl = false,
   hasAudio,
   canKeep,
   needsMeaning,
@@ -54,6 +58,11 @@ export function ReaderWordBubble({
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  const initialMaxWidth =
+    container.width > 0
+      ? Math.max(0, Math.min(BUBBLE_MAX_WIDTH, container.width - 2 * BUBBLE_MIN_INSET))
+      : BUBBLE_MAX_WIDTH;
+
   useLayoutEffect(() => {
     setAsking(false);
     setTyped("");
@@ -63,21 +72,34 @@ export function ReaderWordBubble({
   useLayoutEffect(() => {
     const element = ref.current;
     if (element === null) return;
-    const rect = element.getBoundingClientRect();
-    setPlacement(
-      placeBubble({
+    element.style.maxWidth = `${String(initialMaxWidth)}px`;
+    const rect1 = element.getBoundingClientRect();
+    const first = placeBubble({
+      anchor,
+      bubble: { width: rect1.width, height: rect1.height },
+      container,
+      isRtl,
+    });
+    let final = first;
+    if (first.maxWidth < initialMaxWidth) {
+      element.style.maxWidth = `${String(first.maxWidth)}px`;
+      const rect2 = element.getBoundingClientRect();
+      final = placeBubble({
         anchor,
-        bubble: { width: rect.width, height: rect.height },
+        bubble: { width: rect2.width, height: rect2.height },
         container,
-      }),
-    );
-  }, [anchor, container, asking, keepState, meaning, word]);
+        isRtl,
+      });
+    }
+    setPlacement(final);
+  }, [anchor, container, asking, initialMaxWidth, isRtl, keepState, meaning, word]);
 
-  const style: CSSProperties & Record<string, string | number> = {};
+  const style: CSSProperties & Record<string, string | number> = {
+    maxWidth: placement !== null ? placement.maxWidth : initialMaxWidth,
+  };
   if (placement !== null) {
     style["left"] = placement.left;
     style["top"] = placement.top;
-    style["maxWidth"] = placement.maxWidth;
     style["--library-bubble-pointer"] = `${String(placement.pointerOffset)}px`;
   }
 

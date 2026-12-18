@@ -18,9 +18,7 @@ import {
   stageMax,
 } from "@coqui/contracts";
 import {
-  CourseText,
   type CourseLanguage,
-  NocheNextButton,
   NocheOutlineButton,
   NocheScreen,
   NocheSheet,
@@ -74,9 +72,15 @@ import {
   recordedReaderSentences,
 } from "../reading-audio.ts";
 import { useLibraryServices } from "../services.ts";
-import { LibraryWording, ReaderTexts } from "../wording.ts";
-import { createDomMeasurer, domHasNoLayout, probeMeasurer } from "./reader-dom-measurer.ts";
-import { ReaderFooter, ReaderTopBar } from "./ReaderChrome.tsx";
+import { ReaderTexts } from "../wording.ts";
+import {
+  areReaderFontsReady,
+  createDomMeasurer,
+  domHasNoLayout,
+  probeMeasurer,
+  waitForReaderFonts,
+} from "./reader-dom-measurer.ts";
+import { ReaderFinPage, ReaderFooter, ReaderTopBar } from "./ReaderChrome.tsx";
 import { type TappedWordSite, ReaderPageView } from "./ReaderPage.tsx";
 import { ReaderSettingsSheet } from "./ReaderSettingsSheet.tsx";
 import { ReaderWordBubble } from "./ReaderWordBubble.tsx";
@@ -113,36 +117,6 @@ function fontTypeClass(font: ReaderFont): string {
   }
 }
 
-function ReaderFinView({
-  course,
-  title,
-  onReadAgain,
-  onBackToLibrary,
-}: {
-  readonly course: CourseLanguage;
-  readonly title: string;
-  readonly onReadAgain: () => void;
-  readonly onBackToLibrary: () => void;
-}): ReactElement {
-  return (
-    <section className="library-fin-screen" data-testid="reader-fin-screen">
-      <CourseText course={course} type="bookTitle" as="h2">
-        {LibraryWording.readerFin}
-      </CourseText>
-      <CourseText course={course} type="cardTitle" as="p">
-        {title}
-      </CourseText>
-      <p className={`library-muted-note ${typeClass("body")}`}>
-        {LibraryWording.finSubtitle}
-      </p>
-      <div className="library-row-gap">
-        <NocheOutlineButton label={LibraryWording.readAgain} onPress={onReadAgain} />
-        <NocheNextButton label={LibraryWording.backToLibrary} onPress={onBackToLibrary} />
-      </div>
-    </section>
-  );
-}
-
 export function TextReader({
   document: doc,
   store,
@@ -167,8 +141,17 @@ export function TextReader({
   const [settings, setSettings] = useState<ReaderSettings>(() =>
     loadReaderSettings(leerStorage),
   );
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [chaptersOpen, setChaptersOpen] = useState(false);
+  const [pageTurn, setPageTurn] = useState<{ readonly id: number; readonly side: "start" | "end" }>({
+    id: 0,
+    side: "end",
+  });
+  const bumpPageTurn = useCallback((side: "start" | "end"): void => {
+    setPageTurn((prev) => ({ id: prev.id + 1, side }));
+  }, []);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [stageSize, setStageSize] = useState<{ readonly width: number; readonly height: number }>({
@@ -201,6 +184,9 @@ export function TextReader({
   const [layoutless] = useState<boolean>(() => domHasNoLayout());
   const [measurer, setMeasurer] = useState<PageMeasurer | null>(null);
   const [fontsTick, setFontsTick] = useState(0);
+  const [fontsReady, setFontsReady] = useState<boolean>(
+    () => layoutless || areReaderFontsReady(settings.font, langObj.script),
+  );
   const stageHasSize = stageSize.width > 0 && stageSize.height > 0;
   // (Re)built on every size change, so a stage that was hidden or a measurer that threw is retried as
   // soon as the stage resizes.
@@ -220,18 +206,39 @@ export function TextReader({
     };
   }, [layoutless, stageSize.height, stageSize.width]);
   useEffect(() => {
-    if (typeof document === "undefined" || !("fonts" in document)) return;
+    if (layoutless) {
+      setFontsReady(true);
+      return;
+    }
+    const fonts = typeof document !== "undefined" && "fonts" in document ? document.fonts : null;
+    if (fonts == null) {
+      setFontsReady(true);
+      return;
+    }
     let active = true;
+    const readyNow = areReaderFontsReady(settings.font, langObj.script);
+    setFontsReady(readyNow);
+    if (!readyNow) {
+      void waitForReaderFonts(settings.font, langObj.script).then(() => {
+        if (!active) return;
+        setFontsReady(true);
+        setFontsTick((tick) => tick + 1);
+      });
+    }
     const bump = (): void => {
-      if (active) setFontsTick((tick) => tick + 1);
+      if (!active) return;
+      if (areReaderFontsReady(settings.font, langObj.script)) {
+        setFontsReady(true);
+      }
+      setFontsTick((tick) => tick + 1);
     };
-    void document.fonts.ready.then(bump);
-    document.fonts.addEventListener("loadingdone", bump);
+    void fonts.ready.then(bump);
+    fonts.addEventListener("loadingdone", bump);
     return () => {
       active = false;
-      document.fonts.removeEventListener("loadingdone", bump);
+      fonts.removeEventListener("loadingdone", bump);
     };
-  }, []);
+  }, [langObj.script, layoutless, settings.font]);
   const measured = stageHasSize;
   const contentWidth = measured
     ? Math.max(40, stageSize.width - 2 * READER_SIDE_PADDING)
@@ -252,19 +259,31 @@ export function TextReader({
     if (!measured || measurer === null || !works) {
       return {
         pages: estimate(),
-        valid: layoutIsValid({ layoutless, ...stage, measurerWorks: works, builtMeasured: false }),
+        valid: layoutIsValid({
+          layoutless,
+          ...stage,
+          measurerWorks: works,
+          builtMeasured: false,
+          fontsReady,
+        }),
       };
     }
     try {
       return {
         pages: paginateDocument({ doc, contentWidth, contentHeight, settings, language: langObj, measurer }),
-        valid: layoutIsValid({ layoutless, ...stage, measurerWorks: works, builtMeasured: true }),
+        valid: layoutIsValid({
+          layoutless,
+          ...stage,
+          measurerWorks: works,
+          builtMeasured: true,
+          fontsReady,
+        }),
       };
     } catch {
       return { pages: estimate(), valid: false };
     }
     // `fontsTick` re-lays the pages out when the web fonts arrive.
-  }, [contentHeight, contentWidth, doc, layoutKey, langObj, layoutless, measured, measurer, settings, stageSize.height, stageSize.width]);
+  }, [contentHeight, contentWidth, doc, fontsReady, layoutKey, langObj, layoutless, measured, measurer, settings, stageSize.height, stageSize.width]);
   const pages = built.pages;
   const layoutValid = built.valid;
   const layoutValidRef = useRef(layoutValid);
@@ -292,6 +311,7 @@ export function TextReader({
     readonly site: TappedWordSite;
     readonly anchor: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
   } | null>(null);
+  const tappedWordElementRef = useRef<HTMLElement | null>(null);
   const [tappedMeaning, setTappedMeaning] = useState<string | null>(null);
   const [keepTick, setKeepTick] = useState(0);
 
@@ -564,7 +584,7 @@ export function TextReader({
       }
       flushSilentReadingTime();
       const seq = ++wordPlaySeqRef.current;
-      void playAtRate(clipPlayer, wordMatch.clip, { rate: settings.speed })
+      void playAtRate(clipPlayer, wordMatch.clip, { rate: settingsRef.current.speed })
         .then((played) => {
           if (closingRef.current || seq !== wordPlaySeqRef.current) return;
           if (played && !clipPlayer.muted) {
@@ -595,7 +615,6 @@ export function TextReader({
       courseCatalog,
       flushSilentReadingTime,
       progressStore,
-      settings.speed,
       stopListening,
     ],
   );
@@ -607,6 +626,7 @@ export function TextReader({
       const extracted = extractReaderSentence(paragraph, site.offset);
       const stage = stageRef.current?.getBoundingClientRect();
       const box = element.getBoundingClientRect();
+      tappedWordElementRef.current = element;
       setTappedWord({
         word,
         key,
@@ -637,6 +657,7 @@ export function TextReader({
         stopListening();
       }
       flushSilentReadingTime();
+      tappedWordElementRef.current = null;
       setTappedWord(null);
       lastSentenceIdRef.current = null;
       litSentenceIdRef.current = null;
@@ -644,19 +665,22 @@ export function TextReader({
         showFinRef.current = true;
         finishedRef.current = true;
         setShowFin(true);
+        bumpPageTurn("end");
         persistPlace(Math.max(0, pages.length - 1), true);
         progressStore.markRead(doc.id);
         return;
       }
+      const prevPage = pageIndexRef.current;
       const clamped = Math.max(0, next);
-      if (clamped !== pageIndexRef.current) {
+      if (clamped !== prevPage) {
         pageCreditedMsRef.current = 0;
+        bumpPageTurn(clamped > prevPage ? "end" : "start");
       }
       showFinRef.current = false;
       setShowFin(false);
       const turned = turnPosition(pages, {
         anchor: anchorRef.current,
-        pageIndex: pageIndexRef.current,
+        pageIndex: prevPage,
         litSentenceId: litSentenceIdRef.current,
       }, clamped);
       applyPosition(turned.position);
@@ -666,6 +690,7 @@ export function TextReader({
     [
       applyPosition,
       beginSilentReadingTime,
+      bumpPageTurn,
       doc.id,
       flushSilentReadingTime,
       pages,
@@ -685,18 +710,37 @@ export function TextReader({
   const turnBackward = useCallback((): void => {
     if (!layoutValidRef.current) return;
     if (showFinRef.current) {
+      const target = pageIndexRef.current;
       showFinRef.current = false;
       setShowFin(false);
       setTappedWord(null);
-      persistPlace(pageIndex);
+      tappedWordElementRef.current = null;
+      bumpPageTurn("start");
+      persistPlace(target);
       beginSilentReadingTime();
     } else if (pageIndex > 0) {
       goToPage(pageIndex - 1);
     }
-  }, [beginSilentReadingTime, goToPage, pageIndex, persistPlace]);
+  }, [beginSilentReadingTime, bumpPageTurn, goToPage, pageIndex, persistPlace]);
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (settingsOpen) {
+          event.preventDefault();
+          setSettingsOpen(false);
+          readerRef.current?.querySelector<HTMLElement>('[data-testid="reader-aa-button"]')?.focus();
+          return;
+        }
+        if (tappedWord !== null && !chaptersOpen) {
+          event.preventDefault();
+          const el = tappedWordElementRef.current;
+          tappedWordElementRef.current = null;
+          setTappedWord(null);
+          if (el !== null && el.isConnected) el.focus();
+          return;
+        }
+      }
       const target = event.target;
       if (
         target instanceof HTMLInputElement ||
@@ -710,7 +754,7 @@ export function TextReader({
       if (forward) turnForward();
       else turnBackward();
     },
-    [isRtl, turnBackward, turnForward],
+    [chaptersOpen, isRtl, settingsOpen, tappedWord, turnBackward, turnForward],
   );
 
   useEffect(() => {
@@ -754,6 +798,7 @@ export function TextReader({
     const target = event.target;
     if (target instanceof Element && target.closest("button, input, a") !== null) return;
     if (tappedWord !== null) {
+      tappedWordElementRef.current = null;
       setTappedWord(null);
       return;
     }
@@ -818,20 +863,24 @@ export function TextReader({
           litSentenceId: litSentenceIdRef.current,
         }, sentenceId);
         if (started !== null) {
-          if (started.position.pageIndex !== pageIndexRef.current) pageCreditedMsRef.current = 0;
+          const prevPage = pageIndexRef.current;
+          if (started.position.pageIndex !== prevPage) {
+            pageCreditedMsRef.current = 0;
+            bumpPageTurn(started.position.pageIndex > prevPage ? "end" : "start");
+          }
           applyPosition(started.position);
           if (started.anchorChanged) persistPlaceRef.current(started.position.pageIndex);
         }
 
         lastSentenceIdRef.current = item.sentence.id;
-        setActiveSentence(settings.lightUpSentence ? item.sentence.text : null);
+        setActiveSentence(settingsRef.current.lightUpSentence ? item.sentence.text : null);
         const missing = await clipPlayer.preload([clipId]).catch(() => [] as readonly string[]);
         if (!isStillListening()) break;
         if (missing.includes(clipId)) continue;
 
         let played = false;
         try {
-          played = await playAtRate(clipPlayer, clipId, { rate: settings.speed });
+          played = await playAtRate(clipPlayer, clipId, { rate: settingsRef.current.speed });
         } catch {
           played = false;
         }
@@ -859,6 +908,7 @@ export function TextReader({
     }
   }, [
     beginSilentReadingTime,
+    bumpPageTurn,
     clipPlayer,
     courseCatalog,
     applyPosition,
@@ -866,8 +916,6 @@ export function TextReader({
     flushSilentReadingTime,
     progressStore,
     recordedSentences,
-    settings.lightUpSentence,
-    settings.speed,
     wordResolver,
   ]);
 
@@ -926,9 +974,18 @@ export function TextReader({
           settingsOpen={settingsOpen}
           onClose={handleClose}
           onOpenSettings={() => {
-            setSettingsOpen(true);
+            setSettingsOpen((prev) => {
+              const next = !prev;
+              if (next) {
+                tappedWordElementRef.current = null;
+                setTappedWord(null);
+              }
+              return next;
+            });
           }}
           onOpenChapters={() => {
+            tappedWordElementRef.current = null;
+            setTappedWord(null);
             setChaptersOpen(true);
           }}
         />
@@ -941,41 +998,50 @@ export function TextReader({
           onClick={handleStageClick}
         >
           <main className="library-reader-page">
-            {showFin ? (
-              <ReaderFinView
-                course={uiCourse}
-                title={doc.title}
-                onReadAgain={() => {
-                  stopListening();
-                  showFinRef.current = false;
-                  setShowFin(false);
-                  setTappedWord(null);
-                  pageCreditedMsRef.current = 0;
-                  const restart = turnPosition(pages, {
-                    anchor: anchorRef.current,
-                    pageIndex: pageIndexRef.current,
-                    litSentenceId: null,
-                  }, 0);
-                  applyPosition(restart.position);
-                  persistPlace(0);
-                  beginSilentReadingTime();
-                }}
-                onBackToLibrary={handleClose}
-              />
-            ) : currentPage !== undefined ? (
-              <ReaderPageView
-                document={doc}
-                page={currentPage}
-                settings={settings}
-                language={langObj}
-                course={uiCourse}
-                earIndex={earIndex}
-                fontClass={fontClass}
-                litSentence={activeSentence}
-                selected={selectedSite}
-                onTapWord={handleTapWord}
-              />
-            ) : null}
+            <div
+              key={pageTurn.id}
+              className="library-reader-turn"
+              data-turn={pageTurn.id > 0 ? pageTurn.side : "none"}
+              data-turn-id={String(pageTurn.id)}
+            >
+              {showFin ? (
+                <ReaderFinPage
+                  course={uiCourse}
+                  title={doc.title}
+                  onReadAgain={() => {
+                    stopListening();
+                    showFinRef.current = false;
+                    setShowFin(false);
+                    tappedWordElementRef.current = null;
+                    setTappedWord(null);
+                    pageCreditedMsRef.current = 0;
+                    bumpPageTurn("start");
+                    const restart = turnPosition(pages, {
+                      anchor: anchorRef.current,
+                      pageIndex: pageIndexRef.current,
+                      litSentenceId: null,
+                    }, 0);
+                    applyPosition(restart.position);
+                    persistPlace(0);
+                    beginSilentReadingTime();
+                  }}
+                  onBackToLibrary={handleClose}
+                />
+              ) : currentPage !== undefined ? (
+                <ReaderPageView
+                  document={doc}
+                  page={currentPage}
+                  settings={settings}
+                  language={langObj}
+                  course={uiCourse}
+                  earIndex={earIndex}
+                  fontClass={fontClass}
+                  litSentence={activeSentence}
+                  selected={selectedSite}
+                  onTapWord={handleTapWord}
+                />
+              ) : null}
+            </div>
           </main>
 
           {tappedWord ? (
@@ -983,6 +1049,7 @@ export function TextReader({
               word={tappedWord.word}
               meaning={tappedMeaning}
               course={uiCourse}
+              isRtl={isRtl}
               hasAudio={tappedWordAudio !== null}
               canKeep={wordKeeper.canKeep}
               needsMeaning={wordKeeper.needsMeaning(tappedWord.word, tappedMeaning)}

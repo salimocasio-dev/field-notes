@@ -1,8 +1,44 @@
 import type { ReactElement } from "react";
-import { NocheIcon, a11yLabel, typeClass } from "@coqui/ui";
-import { ReaderTexts } from "../wording.ts";
+import { CourseText, type CourseLanguage, NocheIcon, NocheNextButton, a11yLabel, typeClass } from "@coqui/ui";
+import { LibraryWording, ReaderTexts } from "../wording.ts";
 import { PlayDisc, ProgressBar } from "./LibraryPieces.tsx";
 import "./reader.css";
+
+/** The finished page (`reader_chrome.dart:64-155`): Fin, title, primary Library action, and Read again. */
+export function ReaderFinPage({
+  course,
+  title,
+  onReadAgain,
+  onBackToLibrary,
+}: {
+  readonly course: CourseLanguage;
+  readonly title: string;
+  readonly onReadAgain: () => void;
+  readonly onBackToLibrary: () => void;
+}): ReactElement {
+  return (
+    <section className="library-fin-screen" data-testid="reader-fin-screen">
+      <h2 className={`library-fin-title ${typeClass("pageTitle")}`} data-testid="reader-fin-title">
+        {LibraryWording.readerFin}
+      </h2>
+      <CourseText course={course} type="body" as="p" className="library-fin-book">
+        {title}
+      </CourseText>
+      <div className="library-fin-primary">
+        <NocheNextButton label={LibraryWording.backToLibrary} small onPress={onBackToLibrary} />
+      </div>
+      <button
+        type="button"
+        className="noche-pressable library-fin-again"
+        data-testid="reader-fin-again"
+        onClick={onReadAgain}
+      >
+        <NocheIcon icon="replay" size={18} />
+        <span className={typeClass("button")}>{LibraryWording.readAgain}</span>
+      </button>
+    </section>
+  );
+}
 
 /** One of the 48 round buttons of the reader (`Pressable(disc: true)` with a `rule` ring). */
 function Disc({
@@ -164,24 +200,28 @@ export function ReaderFooter({
           </span>
         </Disc>
       </div>
-      {hasAudio && !showingFin ? (
-        <div className="library-reader-playback">
-          <Disc label={a11yLabel("sentenceAgain")} testId="reader-sentence-again" onPress={onRepeatSentence}>
-            <NocheIcon icon="sentenceAgain" size={22} strokeWidth={2.2} />
-          </Disc>
-          <PlayDisc
-            playing={playing}
-            label={playing ? ReaderTexts.pauseAction : ReaderTexts.listenAction}
-            onPress={onToggleListen}
-          />
-          <Disc
-            label={`${a11yLabel("speed")}: ${speedLabel}`}
-            testId="reader-speed"
-            onPress={onCycleSpeed}
-          >
-            <span className={`library-reader-speed ${typeClass("bodySmall")}`}>{speedLabel}</span>
-          </Disc>
-        </div>
+      {hasAudio ? (
+        showingFin ? (
+          <div className="library-reader-playback library-reader-playback--spacer" aria-hidden="true" />
+        ) : (
+          <div className="library-reader-playback">
+            <Disc label={a11yLabel("sentenceAgain")} testId="reader-sentence-again" onPress={onRepeatSentence}>
+              <NocheIcon icon="sentenceAgain" size={22} strokeWidth={2.2} />
+            </Disc>
+            <PlayDisc
+              playing={playing}
+              label={playing ? ReaderTexts.pauseAction : ReaderTexts.listenAction}
+              onPress={onToggleListen}
+            />
+            <Disc
+              label={`${a11yLabel("speed")}: ${speedLabel}`}
+              testId="reader-speed"
+              onPress={onCycleSpeed}
+            >
+              <span className={`library-reader-speed ${typeClass("bodySmall")}`}>{speedLabel}</span>
+            </Disc>
+          </div>
+        )
       ) : null}
     </footer>
   );

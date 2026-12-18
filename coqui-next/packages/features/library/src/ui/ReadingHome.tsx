@@ -90,6 +90,7 @@ export function ReadingHome({
   const [writingStory, setWritingStory] = useState(false);
   const [writeError, setWriteError] = useState<string | null>(null);
   const [freshStoryId, setFreshStoryId] = useState<string | null>(null);
+  const [insertingStoryId, setInsertingStoryId] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
   const [removeTarget, setRemoveTarget] = useState<ReadingText | null>(null);
@@ -331,6 +332,7 @@ export function ReadingHome({
         // Stay on the shelf: the new story is its first.
         setStoreVersion((v) => v + 1);
         setFreshStoryId(saved.id);
+        setInsertingStoryId(saved.id);
         setWriteOpen(false);
       } catch {
         setWriteError(LibraryWording.storyWriteFailed);
@@ -419,7 +421,10 @@ export function ReadingHome({
           stories={stories}
           course={uiCourse}
           placesById={placesById}
-          freshStoryId={freshStoryId}
+          freshStoryId={insertingStoryId}
+          onFreshStoryDone={() => {
+            setInsertingStoryId(null);
+          }}
           onOpenWrite={() => {
             setWriteError(null);
             setWriteOpen(true);

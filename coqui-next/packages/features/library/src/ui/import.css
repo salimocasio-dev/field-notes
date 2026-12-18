@@ -257,3 +257,98 @@
   text-align: center;
   color: var(--noche-label);
 }
+
+/* Full-screen entry frames: Paste text and Web page (`entry_screen.dart`). */
+.library-entry {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+  background-color: var(--noche-ground);
+}
+
+.library-entry-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 64px;
+  padding-inline: max(4px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+}
+
+.library-entry-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 8px max(16px, env(safe-area-inset-right, 0px)) 12px max(16px, env(safe-area-inset-left, 0px));
+}
+
+.library-entry-foot {
+  flex: none;
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) calc(24px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+}
+
+.library-entry-paste {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.library-entry-web {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.library-entry-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.library-entry-field--grow {
+  flex: 1;
+  min-height: 0;
+}
+
+.library-entry-label {
+  color: var(--noche-label);
+}
+
+.library-entry-input,
+.library-entry-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--noche-line);
+  border-radius: var(--noche-size-tile-radius);
+  background-color: var(--noche-panel);
+  color: var(--noche-text);
+}
+
+.library-entry-textarea {
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+  resize: none;
+}
+
+.library-entry-input::placeholder,
+.library-entry-textarea::placeholder {
+  color: var(--noche-label);
+}
+
+.library-entry-input:focus-visible,
+.library-entry-textarea:focus-visible {
+  outline: none;
+  border-color: var(--noche-text);
+}
+
+.library-entry-error {
+  margin: 0;
+  color: var(--noche-text);
+}

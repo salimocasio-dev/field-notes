@@ -202,9 +202,16 @@ export function layoutIsValid(input: {
   readonly stageHeight: number;
   readonly measurerWorks: boolean;
   readonly builtMeasured: boolean;
+  readonly fontsReady?: boolean;
 }): boolean {
   if (input.layoutless) return true;
-  return input.stageWidth > 0 && input.stageHeight > 0 && input.measurerWorks && input.builtMeasured;
+  return (
+    (input.fontsReady ?? true) &&
+    input.stageWidth > 0 &&
+    input.stageHeight > 0 &&
+    input.measurerWorks &&
+    input.builtMeasured
+  );
 }
 
 export interface PageCounter {

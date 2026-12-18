@@ -77,6 +77,60 @@ export function domHasNoLayout(): boolean {
   return typeof ResizeObserver === "undefined";
 }
 
+/** The font faces a reader page measures with for a given font setting and script. */
+export function readerFontSpecs(font: ReaderFont, script: string): readonly string[] {
+  if (script === "Arab") {
+    return ['500 21px "Noto Sans Arabic"', '700 21px "Noto Sans Arabic"'];
+  }
+  if (script === "Latn") {
+    switch (font) {
+      case "literata":
+        return ['400 19px "Literata"', '600 26px "Literata"'];
+      case "atkinson":
+        return ['400 19px "Atkinson Hyperlegible Next"'];
+      case "lexend":
+        return ['400 19px "Lexend"'];
+    }
+  }
+  return [];
+}
+
+/** Whether the browser has finished loading the font faces needed to measure the reader page. */
+export function areReaderFontsReady(font: ReaderFont, script: string): boolean {
+  const fonts =
+    typeof document !== "undefined" && "fonts" in document
+      ? (document as { readonly fonts?: FontFaceSet | null }).fonts
+      : null;
+  if (fonts == null) {
+    return true;
+  }
+  if (fonts.status === "loading") return false;
+  const specs = readerFontSpecs(font, script);
+  if (specs.length === 0) return true;
+  try {
+    return specs.every((spec) => fonts.check(spec));
+  } catch {
+    return true;
+  }
+}
+
+/** Waits for the reader's font faces and `document.fonts.ready` to settle. */
+export async function waitForReaderFonts(font: ReaderFont, script: string): Promise<void> {
+  const fonts =
+    typeof document !== "undefined" && "fonts" in document
+      ? (document as { readonly fonts?: FontFaceSet | null }).fonts
+      : null;
+  if (fonts == null) {
+    return;
+  }
+  const specs = readerFontSpecs(font, script);
+  const loads =
+    typeof fonts.load === "function"
+      ? specs.map((spec) => fonts.load(spec).catch(() => []))
+      : [];
+  await Promise.allSettled([fonts.ready, ...loads]);
+}
+
 /** Whether the measurer gives real heights right now. A throw or a zero height means: not valid yet. */
 export function probeMeasurer(measurer: PageMeasurer): boolean {
   try {

@@ -25,6 +25,7 @@ export type BubbleSide = "above" | "below" | "beside-start" | "beside-end";
 
 export interface BubblePlacement {
   readonly side: BubbleSide;
+  readonly start: number;
   readonly left: number;
   readonly top: number;
   readonly maxWidth: number;
@@ -41,71 +42,120 @@ export function placeBubble(input: {
   readonly anchor: PlacementRect;
   readonly bubble: PlacementSize;
   readonly container: PlacementSize;
+  readonly isRtl?: boolean;
 }): BubblePlacement {
   const { anchor, bubble, container } = input;
+  const isRtl = input.isRtl === true;
   const maxWidth = Math.max(0, Math.min(BUBBLE_MAX_WIDTH, container.width - 2 * BUBBLE_MIN_INSET));
   const width = Math.min(bubble.width, maxWidth);
   const reach = bubble.height + BUBBLE_POINTER_GAP;
-  const anchorCenterX = anchor.left + anchor.width / 2;
+
+  const wordStart = isRtl ? container.width - (anchor.left + anchor.width) : anchor.left;
+  const wordEnd = isRtl ? container.width - anchor.left : anchor.left + anchor.width;
+  const wordCenterFromStart = isRtl
+    ? container.width - (anchor.left + anchor.width / 2)
+    : anchor.left + anchor.width / 2;
+
   const spaceAbove = anchor.top - BUBBLE_PAGE_EDGE_INSET;
   const spaceBelow = container.height - (anchor.top + anchor.height) - BUBBLE_PAGE_EDGE_INSET;
 
-  const alongX = (): number =>
-    clamp(anchorCenterX - width / 2, BUBBLE_MIN_INSET, container.width - BUBBLE_MIN_INSET - width);
+  const placeHorizontal = (): {
+    readonly start: number;
+    readonly left: number;
+    readonly pointerOffset: number;
+  } => {
+    const maxStart = Math.max(BUBBLE_MIN_INSET, container.width - BUBBLE_MIN_INSET - width);
+    const centered = wordCenterFromStart - width / 2;
+    const rawStart =
+      centered < BUBBLE_PAGE_EDGE_INSET
+        ? wordStart - 4
+        : centered + width > container.width - BUBBLE_PAGE_EDGE_INSET
+          ? wordEnd + 4 - width
+          : centered;
+    const start = clamp(rawStart, BUBBLE_MIN_INSET, maxStart);
+    const left = isRtl ? container.width - start - width : start;
+    const pointerOffset = clamp(wordCenterFromStart - start, 16, Math.max(16, width - 28));
+    return { start, left, pointerOffset };
+  };
 
   if (spaceAbove >= reach) {
-    const left = alongX();
+    const { start, left, pointerOffset } = placeHorizontal();
     return {
       side: "above",
+      start,
       left,
       top: anchor.top - BUBBLE_POINTER_GAP - bubble.height,
       maxWidth,
-      pointerOffset: clamp(anchorCenterX - left, 16, width - 28),
+      pointerOffset,
     };
   }
   if (spaceBelow >= reach) {
-    const left = alongX();
+    const { start, left, pointerOffset } = placeHorizontal();
     return {
       side: "below",
+      start,
       left,
       top: anchor.top + anchor.height + BUBBLE_POINTER_GAP,
       maxWidth,
-      pointerOffset: clamp(anchorCenterX - left, 16, width - 28),
+      pointerOffset,
     };
   }
-  const spaceEnd = container.width - (anchor.left + anchor.width) - BUBBLE_MIN_INSET;
-  const spaceStart = anchor.left - BUBBLE_MIN_INSET;
+
+  const spaceStart = wordStart - BUBBLE_MIN_INSET;
+  const spaceEnd = container.width - wordEnd - BUBBLE_MIN_INSET;
   const anchorCenterY = anchor.top + anchor.height / 2;
   const top = clamp(
     anchorCenterY - bubble.height / 2,
     BUBBLE_PAGE_EDGE_INSET,
     container.height - BUBBLE_PAGE_EDGE_INSET - bubble.height,
   );
-  if (spaceEnd >= BUBBLE_SIDE_MIN_SPACE || spaceEnd >= spaceStart) {
-    if (spaceEnd >= BUBBLE_SIDE_MIN_SPACE) {
-      return {
-        side: "beside-end",
-        left: anchor.left + anchor.width + BUBBLE_POINTER_GAP,
-        top,
-        maxWidth: Math.max(0, Math.min(BUBBLE_MAX_WIDTH, spaceEnd - BUBBLE_POINTER_GAP)),
-        pointerOffset: clamp(anchorCenterY - top, 16, bubble.height - 28),
-      };
-    }
-  }
-  if (spaceStart >= BUBBLE_SIDE_MIN_SPACE) {
-    const sideWidth = Math.min(width, spaceStart - BUBBLE_POINTER_GAP);
+  const pointerOffsetY = clamp(anchorCenterY - top, 16, Math.max(16, bubble.height - 28));
+
+  const placeBesideStart = (): BubblePlacement => {
+    const sideMaxWidth = Math.max(0, Math.min(BUBBLE_MAX_WIDTH, spaceStart - BUBBLE_POINTER_GAP));
+    const sideWidth = Math.min(width, sideMaxWidth);
+    const maxSideStart = Math.max(BUBBLE_MIN_INSET, container.width - BUBBLE_MIN_INSET - sideWidth);
+    const start = clamp(wordStart - BUBBLE_POINTER_GAP - sideWidth, BUBBLE_MIN_INSET, maxSideStart);
+    const left = isRtl ? container.width - start - sideWidth : start;
     return {
       side: "beside-start",
-      left: anchor.left - BUBBLE_POINTER_GAP - sideWidth,
+      start,
+      left,
       top,
-      maxWidth: Math.max(0, Math.min(BUBBLE_MAX_WIDTH, spaceStart - BUBBLE_POINTER_GAP)),
-      pointerOffset: clamp(anchorCenterY - top, 16, bubble.height - 28),
+      maxWidth: sideMaxWidth,
+      pointerOffset: pointerOffsetY,
     };
+  };
+
+  const placeBesideEnd = (): BubblePlacement => {
+    const sideMaxWidth = Math.max(0, Math.min(BUBBLE_MAX_WIDTH, spaceEnd - BUBBLE_POINTER_GAP));
+    const sideWidth = Math.min(width, sideMaxWidth);
+    const maxSideStart = Math.max(BUBBLE_MIN_INSET, container.width - BUBBLE_MIN_INSET - sideWidth);
+    const start = clamp(wordEnd + BUBBLE_POINTER_GAP, BUBBLE_MIN_INSET, maxSideStart);
+    const left = isRtl ? container.width - start - sideWidth : start;
+    return {
+      side: "beside-end",
+      start,
+      left,
+      top,
+      maxWidth: sideMaxWidth,
+      pointerOffset: pointerOffsetY,
+    };
+  };
+
+  if (isRtl) {
+    if (spaceStart >= BUBBLE_SIDE_MIN_SPACE) return placeBesideStart();
+    if (spaceEnd >= BUBBLE_SIDE_MIN_SPACE) return placeBesideEnd();
+  } else {
+    if (spaceEnd >= BUBBLE_SIDE_MIN_SPACE) return placeBesideEnd();
+    if (spaceStart >= BUBBLE_SIDE_MIN_SPACE) return placeBesideStart();
   }
+
   // Neither fits and there is no room at the sides: sit below, held inside the page.
-  const left = alongX();
+  const { start, left, pointerOffset } = placeHorizontal();
   return {
     side: "below",
+    start,
     left,
     top: clamp(
       anchor.top + anchor.height + BUBBLE_POINTER_GAP,
@@ -113,6 +163,6 @@ export function placeBubble(input: {
       container.height - BUBBLE_PAGE_EDGE_INSET - bubble.height,
     ),
     maxWidth,
-    pointerOffset: clamp(anchorCenterX - left, 16, width - 28),
+    pointerOffset,
   };
 }
