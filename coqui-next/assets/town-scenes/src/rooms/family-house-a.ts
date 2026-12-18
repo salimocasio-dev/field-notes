@@ -347,7 +347,7 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
         ],
       },
       spawn: vec3(0, 0, 2.68),
-      walkBounds: { minX: -2.95, maxX: 2.95, minZ: -1.52, maxZ: 3.15 },
+      walkBounds: { minX: -3.25, maxX: 3.25, minZ: -1.52, maxZ: 3.15 },
       elevationZones: [
         {
           id: 'front_porch_deck',
