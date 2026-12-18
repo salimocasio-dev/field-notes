@@ -38,11 +38,24 @@ export interface LegBones {
   readonly rightLeg: THREE.Bone | null;
 }
 
+export interface SeatedPostureState {
+  readonly seatKind: 'sit' | 'bedtime';
+  readonly position: StageVec3;
+  readonly yaw: number;
+  readonly contactPos: StageVec3;
+  readonly facingPos: StageVec3 | null;
+  readonly actorHeight: number;
+  readonly actorDims: ActorDimensions;
+  readonly legBones: LegBones;
+}
+
 export interface ActionPoseFrameInput {
   readonly kind: HouseActionKind;
   readonly request: TownActionRequest;
   readonly actor: ActorState;
   readonly partner: ActorState | null;
+  readonly actorSeated: SeatedPostureState | null;
+  readonly partnerSeated: SeatedPostureState | null;
   readonly startActorPos: StageVec3;
   readonly startActorYaw: number;
   readonly targetInfo: ResolvedTargetInfo;
@@ -358,10 +371,123 @@ export function resolveActionTargetInfo(params: {
   return { contactPos: ahead, approachPos: null, facingPos: ahead, hasSurface: false, preferredYaw: null };
 }
 
+function bendRigLegs(
+  rig: RiggedCharacter,
+  legBones: LegBones,
+  extraRestQuats: WeakMap<THREE.Bone, THREE.Quaternion>,
+  factor: number,
+): void {
+  if (legBones.leftUpLeg) {
+    applyBoneAxisRotation(rig.root, legBones.leftUpLeg, extraRestQuats.get(legBones.leftUpLeg), 1, 0, 0, -factor);
+  }
+  if (legBones.rightUpLeg) {
+    applyBoneAxisRotation(rig.root, legBones.rightUpLeg, extraRestQuats.get(legBones.rightUpLeg), 1, 0, 0, -factor);
+  }
+  if (legBones.leftLeg) {
+    applyBoneAxisRotation(rig.root, legBones.leftLeg, extraRestQuats.get(legBones.leftLeg), 1, 0, 0, factor);
+  }
+  if (legBones.rightLeg) {
+    applyBoneAxisRotation(rig.root, legBones.rightLeg, extraRestQuats.get(legBones.rightLeg), 1, 0, 0, factor);
+  }
+}
+
+function applySeatedRootTransform(actor: ActorState, seated: SeatedPostureState): void {
+  actor.position = { ...seated.position };
+  actor.yaw = seated.yaw;
+  actor.rig.root.position.set(actor.position.x, actor.position.y, actor.position.z);
+  if (seated.seatKind === 'bedtime') {
+    actor.rig.root.rotation.order = 'YXZ';
+    actor.rig.root.rotation.set(-Math.PI * 0.48, actor.yaw, 0);
+  } else {
+    actor.rig.root.rotation.order = 'XYZ';
+    actor.rig.root.rotation.set(0, actor.yaw, 0);
+  }
+}
+
+function applySeatedRigPosture(
+  actor: ActorState,
+  seated: SeatedPostureState,
+  extraRestQuats: WeakMap<THREE.Bone, THREE.Quaternion>,
+  includeRestArm: boolean,
+): void {
+  const { rig } = actor;
+  if (rig.fallbackLimbs) {
+    if (seated.seatKind === 'sit') {
+      rig.fallbackLimbs.leftLegPivot.rotation.x = -Math.PI * 0.45;
+      rig.fallbackLimbs.rightLegPivot.rotation.x = -Math.PI * 0.45;
+      if (includeRestArm) {
+        rig.fallbackLimbs.leftArmPivot.rotation.x = -0.35;
+        rig.fallbackLimbs.rightArmPivot.rotation.x = -0.35;
+      }
+    }
+    return;
+  }
+
+  rig.root.updateMatrixWorld(true);
+  if (seated.seatKind === 'sit') {
+    bendRigLegs(rig, seated.legBones, extraRestQuats, 1.35);
+    if (includeRestArm) {
+      const forward = _vecA.set(0, 0, 1).applyQuaternion(rig.root.quaternion).normalize();
+      const right = _vecB.set(-1, 0, 0).applyQuaternion(rig.root.quaternion).normalize();
+      const dims = seated.actorDims;
+      const lapTarget = _vecC
+        .set(actor.position.x, actor.position.y + dims.hipsY + 0.12 * dims.scale, actor.position.z)
+        .addScaledVector(forward, 0.22 * dims.scale)
+        .addScaledVector(right, 0.12 * dims.scale);
+      solveCharacterArmToWorldTarget(rig, 'right', lapTarget, 0.65, undefined, false);
+    }
+  } else if (includeRestArm) {
+    const right = _vecB.set(-1, 0, 0).applyQuaternion(rig.root.quaternion).normalize();
+    const restTarget = _vecC
+      .set(actor.position.x, actor.position.y + 0.15 * seated.actorDims.scale, actor.position.z)
+      .addScaledVector(right, 0.16 * seated.actorDims.scale);
+    solveCharacterArmToWorldTarget(rig, 'right', restTarget, 0.35, undefined, false);
+  }
+}
+
+function applySeatedHeadTurnToward(
+  actor: ActorState,
+  targetPos: StageVec3,
+  blend = 1,
+): void {
+  const dx = targetPos.x - actor.position.x;
+  const dz = targetPos.z - actor.position.z;
+  if (Math.hypot(dx, dz) <= 0.02) return;
+  const relYaw = clampValue(shortestAngle(actor.yaw, Math.atan2(dx, dz)), -0.65, 0.65) * blend;
+  if (actor.rig.fallbackLimbs) {
+    actor.rig.fallbackLimbs.headPivot.rotation.y = relYaw;
+    return;
+  }
+  if (actor.rig.headBone && actor.rig.headYawAxisInParent) {
+    _quatA.setFromAxisAngle(actor.rig.headYawAxisInParent, relYaw);
+    actor.rig.headBone.quaternion.premultiply(_quatA);
+  }
+}
+
+export function applyIdleSeatedPose(
+  actor: ActorState,
+  seated: SeatedPostureState,
+  extraRestQuats: WeakMap<THREE.Bone, THREE.Quaternion>,
+): void {
+  applySeatedRootTransform(actor, seated);
+  resetCharacterToIdle(actor.rig);
+  if (actor.rig.mixer) {
+    actor.rig.mixer.update(0);
+  }
+  applySeatedRigPosture(actor, seated, extraRestQuats, true);
+}
+
 function applyFallbackPose(input: ActionPoseFrameInput, t: number, bell: number, ease: number): void {
-  const { kind, actor, partner, targetInfo, actorDims } = input;
+  const { kind, actor, partner, actorSeated, partnerSeated, targetInfo, actorDims } = input;
   const limbs = actor.rig.fallbackLimbs;
   if (!limbs) return;
+
+  if (actorSeated && kind !== 'sit' && kind !== 'bedtime' && kind !== 'stand') {
+    if (actorSeated.seatKind === 'sit') {
+      limbs.leftLegPivot.rotation.x = -Math.PI * 0.45;
+      limbs.rightLegPivot.rotation.x = -Math.PI * 0.45;
+    }
+  }
 
   if (kind === 'sit') {
     limbs.leftLegPivot.rotation.x = -Math.PI * 0.45 * ease;
@@ -376,9 +502,19 @@ function applyFallbackPose(input: ActionPoseFrameInput, t: number, bell: number,
     limbs.rightArmPivot.rotation.x = -1.95 * bell;
     limbs.headPivot.rotation.x = (kind === 'drink' ? -0.22 : 0.1 * Math.sin(t * Math.PI * 3)) * bell;
   } else if (kind === 'handOff') {
+    if (actorSeated && partner) {
+      applySeatedHeadTurnToward(actor, partner.position, bell);
+    }
     limbs.rightArmPivot.rotation.x = -1.3 * bell;
     if (partner?.rig.fallbackLimbs) {
       resetCharacterToIdle(partner.rig);
+      if (partnerSeated?.seatKind === 'sit') {
+        partner.rig.fallbackLimbs.leftLegPivot.rotation.x = -Math.PI * 0.45;
+        partner.rig.fallbackLimbs.rightLegPivot.rotation.x = -Math.PI * 0.45;
+      }
+      if (partnerSeated) {
+        applySeatedHeadTurnToward(partner, actor.position, bell);
+      }
       partner.rig.fallbackLimbs.rightArmPivot.rotation.x = -1.3 * bell;
     }
   } else if (kind === 'washHands') {
@@ -398,6 +534,8 @@ export function applyActionPoseFrame(input: ActionPoseFrameInput, progress: numb
     kind,
     actor,
     partner,
+    actorSeated,
+    partnerSeated,
     startActorPos,
     startActorYaw,
     targetInfo,
@@ -455,14 +593,26 @@ export function applyActionPoseFrame(input: ActionPoseFrameInput, progress: numb
     actor.rig.root.rotation.order = 'XYZ';
     actor.rig.root.rotation.set(0, actor.yaw, 0);
   } else if (kind === 'handOff' && partner) {
+    if (actorSeated) {
+      applySeatedRootTransform(actor, actorSeated);
+    }
+    if (partnerSeated) {
+      applySeatedRootTransform(partner, partnerSeated);
+    }
     const dx = partner.position.x - actor.position.x;
     const dz = partner.position.z - actor.position.z;
     if (Math.hypot(dx, dz) > 0.02) {
-      actor.yaw = Math.atan2(dx, dz);
-      partner.yaw = Math.atan2(-dx, -dz);
-      actor.rig.root.rotation.y = actor.yaw;
-      partner.rig.root.rotation.y = partner.yaw;
+      if (!actorSeated) {
+        actor.yaw = Math.atan2(dx, dz);
+        actor.rig.root.rotation.y = actor.yaw;
+      }
+      if (!partnerSeated) {
+        partner.yaw = Math.atan2(-dx, -dz);
+        partner.rig.root.rotation.y = partner.yaw;
+      }
     }
+  } else if (actorSeated) {
+    applySeatedRootTransform(actor, actorSeated);
   } else {
     const dx = targetInfo.facingPos.x - actor.position.x;
     const dz = targetInfo.facingPos.z - actor.position.z;
@@ -472,9 +622,40 @@ export function applyActionPoseFrame(input: ActionPoseFrameInput, progress: numb
     }
   }
 
+  const computeHandOffMidTarget = (): THREE.Vector3 | null => {
+    if (!partner) return null;
+    const pDims = partnerDims ?? actorDims;
+    const midY =
+      (actor.position.y + actorDims.shoulderY + (partner.position.y + pDims.shoulderY)) * 0.5 -
+      0.14 * Math.min(actorDims.scale, pDims.scale);
+    return _vecC.set(
+      (actor.position.x + partner.position.x) * 0.5,
+      midY,
+      (actor.position.z + partner.position.z) * 0.5,
+    );
+  };
+
   if (mixerAction && boundClip && actor.rig.mixer) {
     mixerAction.time = clampValue(t * boundClip.durationSec, 0, boundClip.durationSec);
     actor.rig.mixer.update(0);
+    if (actorSeated?.seatKind === 'sit' && kind !== 'sit' && kind !== 'bedtime' && kind !== 'stand') {
+      actor.rig.root.updateMatrixWorld(true);
+      bendRigLegs(actor.rig, actorSeated.legBones, extraRestQuats, 1.35);
+    }
+    if (kind === 'handOff' && partner && partnerSeated) {
+      resetCharacterToIdle(partner.rig);
+      if (partner.rig.mixer) partner.rig.mixer.update(0);
+      applySeatedRigPosture(partner, partnerSeated, extraRestQuats, false);
+      applySeatedHeadTurnToward(partner, actor.position, bell);
+      const midTarget = computeHandOffMidTarget();
+      if (midTarget) {
+        if (partner.rig.fallbackLimbs) {
+          partner.rig.fallbackLimbs.rightArmPivot.rotation.x = -1.3 * bell;
+        } else {
+          solveCharacterArmToWorldTarget(partner.rig, 'right', midTarget, bell, undefined, false);
+        }
+      }
+    }
     return;
   }
 
@@ -492,23 +673,8 @@ export function applyActionPoseFrame(input: ActionPoseFrameInput, progress: numb
   const forward = _vecA.set(0, 0, 1).applyQuaternion(rig.root.quaternion).normalize();
   const right = _vecB.set(-1, 0, 0).applyQuaternion(rig.root.quaternion).normalize();
 
-  const bendLegs = (factor: number): void => {
-    if (legBones.leftUpLeg) {
-      applyBoneAxisRotation(rig.root, legBones.leftUpLeg, extraRestQuats.get(legBones.leftUpLeg), 1, 0, 0, -factor);
-    }
-    if (legBones.rightUpLeg) {
-      applyBoneAxisRotation(rig.root, legBones.rightUpLeg, extraRestQuats.get(legBones.rightUpLeg), 1, 0, 0, -factor);
-    }
-    if (legBones.leftLeg) {
-      applyBoneAxisRotation(rig.root, legBones.leftLeg, extraRestQuats.get(legBones.leftLeg), 1, 0, 0, factor);
-    }
-    if (legBones.rightLeg) {
-      applyBoneAxisRotation(rig.root, legBones.rightLeg, extraRestQuats.get(legBones.rightLeg), 1, 0, 0, factor);
-    }
-  };
-
   if (kind === 'sit') {
-    bendLegs(1.35 * ease);
+    bendRigLegs(rig, legBones, extraRestQuats, 1.35 * ease);
     const lapTarget = _vecC
       .set(actor.position.x, actor.position.y + actorDims.hipsY + 0.12 * actorDims.scale, actor.position.z)
       .addScaledVector(forward, 0.22 * actorDims.scale)
@@ -528,12 +694,19 @@ export function applyActionPoseFrame(input: ActionPoseFrameInput, progress: numb
   if (kind === 'stand') {
     const bend = 1 - ease;
     if (bend > 0.02) {
-      bendLegs(1.1 * bend);
+      bendRigLegs(rig, legBones, extraRestQuats, 1.1 * bend);
     }
     return;
   }
 
+  if (actorSeated) {
+    applySeatedRigPosture(actor, actorSeated, extraRestQuats, false);
+  }
+
   if (kind === 'drink' || kind === 'eatGuineo') {
+    if (actorSeated) {
+      applySeatedHeadTurnToward(actor, targetInfo.facingPos, bell);
+    }
     const headPos = new THREE.Vector3();
     if (rig.headBone) {
       rig.headBone.getWorldPosition(headPos);
@@ -554,18 +727,24 @@ export function applyActionPoseFrame(input: ActionPoseFrameInput, progress: numb
   }
 
   if (kind === 'handOff' && partner) {
-    const pDims = partnerDims ?? actorDims;
-    const midY =
-      (actor.position.y + actorDims.shoulderY + (partner.position.y + pDims.shoulderY)) * 0.5 -
-      0.14 * Math.min(actorDims.scale, pDims.scale);
-    const midTarget = _vecC.set(
-      (actor.position.x + partner.position.x) * 0.5,
-      midY,
-      (actor.position.z + partner.position.z) * 0.5,
-    );
-    solveCharacterArmToWorldTarget(rig, 'right', midTarget, bell, undefined, false);
-    resetCharacterToIdle(partner.rig);
-    solveCharacterArmToWorldTarget(partner.rig, 'right', midTarget, bell, undefined, false);
+    if (actorSeated) {
+      applySeatedHeadTurnToward(actor, partner.position, bell);
+    }
+    const midTarget = computeHandOffMidTarget();
+    if (midTarget) {
+      solveCharacterArmToWorldTarget(rig, 'right', midTarget, bell, undefined, false);
+      resetCharacterToIdle(partner.rig);
+      if (partner.rig.mixer) partner.rig.mixer.update(0);
+      if (partnerSeated) {
+        applySeatedRigPosture(partner, partnerSeated, extraRestQuats, false);
+        applySeatedHeadTurnToward(partner, actor.position, bell);
+      }
+      if (partner.rig.fallbackLimbs) {
+        partner.rig.fallbackLimbs.rightArmPivot.rotation.x = -1.3 * bell;
+      } else {
+        solveCharacterArmToWorldTarget(partner.rig, 'right', midTarget, bell, undefined, false);
+      }
+    }
     return;
   }
 

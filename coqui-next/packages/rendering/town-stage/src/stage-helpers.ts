@@ -598,6 +598,7 @@ export function measureStageRigDiagnostics(
 export function collectSceneAssetIds(
   descriptor: StageSceneDescriptor,
   snapshot: TownStageSnapshot,
+  actionAssetIds?: Readonly<Record<string, string>>,
 ): string[] {
   const ids = new Set<string>();
   for (const prop of descriptor.props) {
@@ -613,6 +614,12 @@ export function collectSceneAssetIds(
     const spec = resolveActorModelSpec(actor, descriptor);
     if (spec.bodyModelId) ids.add(spec.bodyModelId);
     if (spec.hairModelId) ids.add(spec.hairModelId);
+  }
+  if (actionAssetIds) {
+    for (const assetId of Object.values(actionAssetIds)) {
+      const trimmed = assetId.trim();
+      if (trimmed.length > 0) ids.add(trimmed);
+    }
   }
   return Array.from(ids);
 }

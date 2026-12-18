@@ -573,7 +573,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     const resolvedNavMesh = asyncResolved.navMesh;
     const resolvedSpatialRoom = asyncResolved.spatialRoom;
 
-    const assetIds = collectSceneAssetIds(descriptor, snapshot);
+    const assetIds = collectSceneAssetIds(descriptor, snapshot, this.config.actionAssetIds);
     if (assetIds.length > 0 && this.shouldPreloadGlbs()) {
       await this.glbLoader.preload(assetIds, (assetId, error) => {
         if (this.disposed || myLoadGen !== this.sceneLoadGen) return;

@@ -41,6 +41,7 @@ import {
 import {
   type ActorDimensions,
   applyActionPoseFrame,
+  applyIdleSeatedPose,
   clampValue,
   type LegBones,
   measureRigDimensions,
@@ -49,6 +50,7 @@ import {
   resolveAnimalEntry,
   type ResolvedTargetInfo,
   resolveLegBones,
+  type SeatedPostureState,
 } from './town-action-poses.ts';
 import {
   getUserData,
@@ -156,6 +158,7 @@ export class TownActionRunner {
   private readonly ledger: TownActionLedger = createTownActionLedger();
   private readonly listeners = new Set<(event: TownActionEvent) => void>();
   private readonly activeActions = new Map<string, ActiveActionRecord>();
+  private readonly seatedActors = new Map<string, SeatedPostureState>();
   private readonly heldProps = new Map<string, HeldPropRecord>();
   private readonly extraRestQuats = new WeakMap<THREE.Bone, THREE.Quaternion>();
 
@@ -195,7 +198,7 @@ export class TownActionRunner {
     }
   }
 
-  isActorControlled(actorId: string): boolean {
+  private isActorInActiveAction(actorId: string): boolean {
     for (const act of this.activeActions.values()) {
       const a = act.request.actor;
       const p = act.request.partner;
@@ -204,6 +207,10 @@ export class TownActionRunner {
       }
     }
     return false;
+  }
+
+  isActorControlled(actorId: string): boolean {
+    return this.seatedActors.has(actorId) || this.isActorInActiveAction(actorId);
   }
 
   getHiddenHeldPropIds(): ReadonlySet<string> {
@@ -250,16 +257,21 @@ export class TownActionRunner {
     };
   }
 
-  private validateStageRefs(request: TownActionRequest): TownActionRejectReason | null {
+  private validateStageActorRefs(request: TownActionRequest): TownActionRejectReason | null {
     const builtScene = this.ctx.getBuiltScene();
-    const descriptor = this.ctx.getDescriptor();
-
     if (request.actor.kind === 'animal' && !resolveAnimalEntry(builtScene, request.actor.id)) {
       return 'unknownActor';
     }
     if (request.partner?.kind === 'animal' && !resolveAnimalEntry(builtScene, request.partner.id)) {
       return 'unknownActor';
     }
+    return null;
+  }
+
+  private validateStageTargetRefs(request: TownActionRequest): TownActionRejectReason | null {
+    const builtScene = this.ctx.getBuiltScene();
+    const descriptor = this.ctx.getDescriptor();
+
     if (request.target?.kind === 'animal' && !resolveAnimalEntry(builtScene, request.target.id)) {
       return 'unknownTarget';
     }
@@ -313,14 +325,25 @@ export class TownActionRunner {
 
     const snapshot = this.ctx.getSnapshot();
     const contractReject = townActionRejection(request, snapshot, TOWN_STAGE_ACTION_SUPPORT);
-    if (contractReject !== null) {
+    if (contractReject !== null && contractReject !== 'unknownTarget') {
       this.rejectWithLedger(request, contractReject);
       return;
     }
 
-    const stageReject = this.validateStageRefs(request);
-    if (stageReject !== null) {
-      this.rejectWithLedger(request, stageReject);
+    const stageActorReject = this.validateStageActorRefs(request);
+    if (stageActorReject !== null) {
+      this.rejectWithLedger(request, stageActorReject);
+      return;
+    }
+
+    if (contractReject === 'unknownTarget') {
+      this.rejectWithLedger(request, 'unknownTarget');
+      return;
+    }
+
+    const stageTargetReject = this.validateStageTargetRefs(request);
+    if (stageTargetReject !== null) {
+      this.rejectWithLedger(request, stageTargetReject);
       return;
     }
 
@@ -354,6 +377,10 @@ export class TownActionRunner {
       if (sharesParticipant(request, active.request)) {
         this.interruptAction(active.request.actionId, 'superseded', collectRequiredPropIds(request));
       }
+    }
+
+    if (kind === 'stand' && request.actor.kind === 'actor') {
+      this.seatedActors.delete(request.actor.id);
     }
 
     for (const participant of collectParticipants(request)) {
@@ -424,6 +451,7 @@ export class TownActionRunner {
       mixerAction.play();
     }
 
+    const usePrePose = kind === 'stand' || kind === 'sit' || kind === 'bedtime';
     const record: ActiveActionRecord = {
       request,
       kind,
@@ -435,12 +463,12 @@ export class TownActionRunner {
       gearRegistry,
       attachedGearNodes,
       startActorPos:
-        kind === 'stand' && preActorPos
+        usePrePose && preActorPos
           ? preActorPos
           : actorState
             ? { ...actorState.position }
             : { x: 0, y: 0, z: 0 },
-      startActorYaw: kind === 'stand' && preActorYaw !== null ? preActorYaw : actorState ? actorState.yaw : 0,
+      startActorYaw: usePrePose && preActorYaw !== null ? preActorYaw : actorState ? actorState.yaw : 0,
       targetInfo,
       actorDims,
       partnerDims,
@@ -759,7 +787,15 @@ export class TownActionRunner {
     if (builtScene && descriptor) {
       const prop = resolveStagePropEntry(builtScene, descriptor, propId, { allowInactiveAlias: true })?.prop;
       if (prop) {
-        prop.group.position.set(record.originalPos.x, record.originalPos.y, record.originalPos.z);
+        if (destinationPos) {
+          prop.group.position.set(
+            destinationPos.x - prop.spec.position.x,
+            destinationPos.y - prop.spec.position.y,
+            destinationPos.z - prop.spec.position.z,
+          );
+        } else {
+          prop.group.position.set(record.originalPos.x, record.originalPos.y, record.originalPos.z);
+        }
         prop.group.visible = true;
         syncPropHitTargets(prop, record.resolvedTargetId ?? propId, false);
       }
@@ -821,12 +857,21 @@ export class TownActionRunner {
       act.request.partner?.kind === 'actor'
         ? this.ctx.getActors().get(act.request.partner.id) ?? null
         : null;
+    const isTransitionPose = act.kind === 'sit' || act.kind === 'bedtime' || act.kind === 'stand';
+    const actorSeated = !isTransitionPose
+      ? this.seatedActors.get(actor.id) ?? null
+      : null;
+    const partnerSeated =
+      !isTransitionPose && partner ? this.seatedActors.get(partner.id) ?? null : null;
+
     applyActionPoseFrame(
       {
         kind: act.kind,
         request: act.request,
         actor,
         partner,
+        actorSeated,
+        partnerSeated,
         startActorPos: act.startActorPos,
         startActorYaw: act.startActorYaw,
         targetInfo: act.targetInfo,
@@ -840,6 +885,47 @@ export class TownActionRunner {
       },
       progress,
     );
+
+    if ((act.kind === 'sit' || act.kind === 'bedtime') && progress > 0) {
+      this.seatedActors.set(actor.id, {
+        seatKind: act.kind,
+        position: { ...actor.position },
+        yaw: actor.yaw,
+        contactPos: { ...act.targetInfo.contactPos },
+        facingPos: { ...act.targetInfo.facingPos },
+        actorHeight: act.actorDims.height,
+        actorDims: act.actorDims,
+        legBones: act.legBones,
+      });
+    }
+  }
+
+  private maintainIdleSeatedActors(): void {
+    for (const [actorId, seated] of this.seatedActors) {
+      if (this.isActorInActiveAction(actorId)) continue;
+      const actor = this.ctx.getActors().get(actorId);
+      if (!actor) continue;
+      applyIdleSeatedPose(actor, seated, this.extraRestQuats);
+    }
+  }
+
+  private restoreActorStandingPose(actorId: string, explicitFloorPos: StageVec3 | null = null): void {
+    if (this.isActorControlled(actorId)) return;
+    const actor = this.ctx.getActors().get(actorId);
+    if (!actor) return;
+    const builtScene = this.ctx.getBuiltScene();
+    const targetPos = explicitFloorPos ?? actor.snapshotPosition ?? actor.position;
+    const floorY = builtScene ? builtScene.getFloorY(targetPos.x, targetPos.z) : targetPos.y;
+    actor.position = { x: targetPos.x, y: floorY, z: targetPos.z };
+    actor.yaw = actor.snapshotYaw ?? actor.yaw;
+    actor.poseKind = actor.snapshotPoseKind ?? 'idle';
+    actor.rig.root.rotation.order = 'XYZ';
+    actor.rig.root.rotation.set(0, actor.yaw, 0);
+    actor.rig.root.position.set(actor.position.x, actor.position.y, actor.position.z);
+    if (actor.rig.fallbackLimbs) {
+      actor.rig.fallbackLimbs.torso.rotation.set(0, 0, 0);
+    }
+    resetCharacterToIdle(actor.rig);
   }
 
   private settleAction(act: ActiveActionRecord): void {
@@ -894,30 +980,16 @@ export class TownActionRunner {
           !rec.handedOff &&
           !preservePropIds?.has(propId)
         ) {
-          this.releasePropToWorld(propId, rec.originalPos);
+          this.releasePropToWorld(propId);
         }
       }
     }
 
     if (restoreActorPose) {
       for (const participant of collectParticipants(act.request)) {
-        if (participant.kind !== 'actor' || this.isActorControlled(participant.id)) continue;
-        const actor = this.ctx.getActors().get(participant.id);
-        if (!actor) continue;
-        const builtScene = this.ctx.getBuiltScene();
+        if (participant.kind !== 'actor') continue;
         const explicitFloorPos = act.kind === 'stand' ? act.targetInfo.approachPos : null;
-        const targetPos = explicitFloorPos ?? actor.snapshotPosition ?? actor.position;
-        const floorY = builtScene ? builtScene.getFloorY(targetPos.x, targetPos.z) : targetPos.y;
-        actor.position = { x: targetPos.x, y: floorY, z: targetPos.z };
-        actor.yaw = actor.snapshotYaw ?? actor.yaw;
-        actor.poseKind = actor.snapshotPoseKind ?? 'idle';
-        actor.rig.root.rotation.order = 'XYZ';
-        actor.rig.root.rotation.set(0, actor.yaw, 0);
-        actor.rig.root.position.set(actor.position.x, actor.position.y, actor.position.z);
-        if (actor.rig.fallbackLimbs) {
-          actor.rig.fallbackLimbs.torso.rotation.set(0, 0, 0);
-        }
-        resetCharacterToIdle(actor.rig);
+        this.restoreActorStandingPose(participant.id, explicitFloorPos);
       }
     }
   }
@@ -929,8 +1001,18 @@ export class TownActionRunner {
     preservePropIds?: ReadonlySet<string>,
   ): void {
     if (!this.activeActions.delete(act.request.actionId)) return;
+    if (
+      (act.kind === 'sit' || act.kind === 'bedtime') &&
+      act.request.actor.kind === 'actor' &&
+      reason !== 'superseded'
+    ) {
+      this.seatedActors.delete(act.request.actor.id);
+    }
     const restoreProps = outcome === 'cancelled' || outcome === 'interrupted' || outcome === 'disposed';
     this.cleanupActionVisuals(act, outcome !== 'disposed', restoreProps, preservePropIds);
+    if (outcome !== 'disposed') {
+      this.maintainIdleSeatedActors();
+    }
     this.emitAdmitted({
       type: 'ended',
       actionId: act.request.actionId,
@@ -971,7 +1053,9 @@ export class TownActionRunner {
   }
 
   step(simDt: number): void {
-    if (this.ctx.isDisposed() || this.activeActions.size === 0) return;
+    if (this.ctx.isDisposed() || (this.activeActions.size === 0 && this.seatedActors.size === 0)) {
+      return;
+    }
 
     for (const act of [...this.activeActions.values()]) {
       if (!this.activeActions.has(act.request.actionId)) continue;
@@ -1007,19 +1091,28 @@ export class TownActionRunner {
         }
       }
     }
+
+    this.maintainIdleSeatedActors();
   }
 
   onCommandForActor(_commandType: 'walkTo' | 'turnTo' | 'playAnimation', actorId: string): void {
+    const wasSeated = this.seatedActors.delete(actorId);
     const ref: TownActionActorRef = { kind: 'actor', id: actorId };
+    let interruptedAny = false;
     for (const act of [...this.activeActions.values()]) {
       if (sameActorRef(act.request.actor, ref) || sameActorRef(act.request.partner, ref)) {
         this.interruptAction(act.request.actionId, 'superseded');
+        interruptedAny = true;
       }
+    }
+    if (wasSeated && !interruptedAny) {
+      this.restoreActorStandingPose(actorId);
     }
   }
 
   onSnapshotApplied(prev: TownStageSnapshot, next: TownStageSnapshot): void {
     if (next.sceneId !== prev.sceneId || next.roomId !== prev.roomId) {
+      this.seatedActors.clear();
       for (const act of [...this.activeActions.values()]) {
         this.interruptAction(act.request.actionId, 'sceneChanged');
       }
@@ -1029,6 +1122,12 @@ export class TownActionRunner {
 
     const actorIds = new Set(next.actors.map((a) => a.id));
     const itemsById = new Map(next.items.map((i) => [i.id, i]));
+
+    for (const actorId of [...this.seatedActors.keys()]) {
+      if (!actorIds.has(actorId)) {
+        this.seatedActors.delete(actorId);
+      }
+    }
 
     for (const act of [...this.activeActions.values()]) {
       const missingActor = collectParticipants(act.request).some(
@@ -1041,7 +1140,7 @@ export class TownActionRunner {
 
       const vesselGone = act.request.vessel !== null && isItemGoneOrHidden(itemsById, act.request.vessel.id);
       const targetGone =
-        act.request.target?.kind === 'item' && isItemGoneOrHidden(itemsById, act.request.target.id);
+        act.request.target?.kind === 'item' && !itemsById.has(act.request.target.id);
       let unfiredPropGone = false;
       for (let i = act.nextContactIndex; i < act.request.contacts.length; i += 1) {
         const prop = act.request.contacts[i]?.prop;
@@ -1060,6 +1159,8 @@ export class TownActionRunner {
       if (isItemGoneOrHidden(itemsById, propId)) {
         this.detachVisualFromOwner(rec.owner, rec);
         this.heldProps.delete(propId);
+      } else if (rec.owner.kind === 'actor' && !actorIds.has(rec.owner.id)) {
+        this.releasePropToWorld(propId);
       }
     }
   }
@@ -1070,16 +1171,25 @@ export class TownActionRunner {
         this.settleAction(act);
       }
     }
+    this.maintainIdleSeatedActors();
   }
 
   onContextLost(): void {
+    const seatedIds = [...this.seatedActors.keys()];
+    this.seatedActors.clear();
     for (const act of [...this.activeActions.values()]) {
       this.interruptAction(act.request.actionId, 'contextLost');
     }
-    this.clearAllHeldProps();
+    for (const actorId of seatedIds) {
+      this.restoreActorStandingPose(actorId);
+    }
+    for (const propId of [...this.heldProps.keys()]) {
+      this.releasePropToWorld(propId);
+    }
   }
 
   onDispose(): void {
+    this.seatedActors.clear();
     for (const act of [...this.activeActions.values()]) {
       this.cleanupActionVisuals(act, false, false);
     }
