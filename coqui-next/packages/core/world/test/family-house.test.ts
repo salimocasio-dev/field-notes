@@ -1,8 +1,9 @@
-import { townItemProgressKey, type TownSave } from '@coqui/contracts';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { slotForStep, townItemProgressKey, type TownSave } from '@coqui/contracts';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  FAMILY_HOUSE_GRAPH, FAMILY_HOUSE_ROOMS as rooms, FAMILY_HOUSE_STEPS, familyHouseBeat, validateFamilyHouseGraph,
-  type FamilyHouseInput, type FamilyHouseView, type TownWorldEngine,
+  activeFamilyHouseDoorTarget, FAMILY_HOUSE_GRAPH, FAMILY_HOUSE_ROOMS as rooms, FAMILY_HOUSE_STEPS,
+  familyHouseBeat, initialFamilyHouseState, reduceFamilyHouse, validateFamilyHouseGraph,
+  type FamilyHouseInput, type FamilyHouseStep, type FamilyHouseView, type TownWorldEngine,
 } from '../src/index';
 import { loadFamilyHouseFixture } from './family-house-fixture';
 import { FakeClock, requireValue, testProgress, testWorld } from './support';
@@ -50,6 +51,223 @@ function use(world: TownWorldEngine): void {
 function speak(transcript: string): FamilyHouseInput {
   return { kind: 'speech', result: { alternatives: [transcript], error: null, confidence: 0.95, msToSound: 120 } };
 }
+
+function resumeAt(
+  step: FamilyHouseStep, scriptState: Readonly<Record<string, unknown>> = {},
+  room = FAMILY_HOUSE_GRAPH[step].room, options: Parameters<typeof testWorld>[1] = {},
+): TownWorldEngine {
+  const world = testWorld(fixture.pack, { familyHouse: fixture.options, quietMode: true, ...options });
+  const base = world.exportSave();
+  world.loadSave({ ...base, currentRoomId: room, worldFlags: {
+    ...base.worldFlags, 'quest.family_house': { scriptState: { step, ...scriptState } },
+  } });
+  return world;
+}
+
+describe('Family House prompt interruptions', () => {
+  it.each(['q01_1_u1', 'q01_1_u2'])('takes the Q1 door tap during %s in the live session', (lineKey) => {
+    const world = testWorld(fixture.pack, { familyHouse: fixture.options, quietMode: true });
+    send(world, { kind: 'npc', id: 'mama' });
+    while (current(world).playback?.lineKey !== lineKey) {
+      send(world, { kind: 'played', ...requireValue(current(world).playback) });
+    }
+    const prompt = current(world);
+    expect(prompt).toMatchObject({ step: 'q1TapDoor', doorTarget: 'door_to_living' });
+    expect(world.dispatchFamilyHouse(prompt.cue, { kind: 'prop', id: 'ta_fh_front_house' })).toBe(false);
+    expect(world.dispatchFamilyHouse(prompt.cue, { kind: 'timeout' })).toBe(false);
+    expect(current(world).cue).toBe(prompt.cue);
+
+    send(world, { kind: 'door', id: 'door_to_living' });
+    expect(current(world)).toMatchObject({ step: 'q1TapWindow', doorTarget: null, playback: { lineKey: 'q01_1_u3' } });
+    const oldPlayed: FamilyHouseInput = { kind: 'played', ...requireValue(prompt.playback) };
+    expect(world.dispatchFamilyHouse(prompt.cue, oldPlayed)).toBe(false);
+    expect(world.dispatchFamilyHouse(current(world).cue, oldPlayed)).toBe(false);
+    send(world, { kind: 'prop', id: 'porch_shutters' });
+    expect(current(world)).toMatchObject({ step: 'q1MeetAbuela', playback: { lineKey: 'q01_2_u2' } });
+    send(world, { kind: 'npc', id: 'abuela' });
+    expect(current(world).provenNeeds).toContain('talk');
+    play(world);
+    expect(current(world)).toMatchObject({ step: 'q1TapWindowAgain', playback: null });
+  });
+
+  it('leaves natural playback and the same-room door target available through both Q1 clips', () => {
+    const world = resumeAt('q1TapDoor');
+    for (const lineKey of ['q01_1_u1', 'q01_1_u2']) {
+      const view = current(world);
+      const playback = requireValue(view.playback);
+      expect(view).toMatchObject({ doorTarget: 'door_to_living', playback: { lineKey } });
+      expect(world.dispatchFamilyHouse(view.cue, { kind: 'played', lineKey, clipId: 'wrong' })).toBe(false);
+      send(world, { kind: 'played', ...playback });
+    }
+    expect(current(world)).toMatchObject({ step: 'q1TapDoor', doorTarget: 'door_to_living', playback: null });
+    tap(world, 'door', 'door_to_living');
+    expect(current(world)).toMatchObject({ step: 'q1TapWindow', playback: null });
+  });
+
+  it('credits the door to Q1 when a quiet Q0 greeting is still playing', () => {
+    const world = testWorld(fixture.pack, { familyHouse: fixture.options, quietMode: true });
+    const doorKey = townItemProgressKey(requireValue(fixture.pack.items['item_door']));
+    send(world, { kind: 'npc', id: 'mama' });
+    expect(current(world).step).toBe('q0SayMami');
+    send(world, { kind: 'door', id: 'door_to_living' });
+    expect(current(world).step).toBe('q1TapWindow');
+    expect(flag(world.exportSave())).toMatchObject({ taughtLedger: { [doorKey]: { quest: 1 } } });
+  });
+
+  it('carries teaching from settlement into the accepted tap and ignores a replay after settlement', () => {
+    const graph = { ...FAMILY_HOUSE_GRAPH, q0SayMami: {
+      ...FAMILY_HOUSE_GRAPH.q0SayMami,
+      edges: [{ on: { kind: 'finish' }, from: 'resolve', next: 'q1TapDoor', met: ['item_mom'] }],
+    } } as const;
+    const context = { ...fixture.context, graph };
+    const state = { ...initialFamilyHouseState(), phase: 'resolve', beats: ['q00_1_u1'] } as const;
+    expect(reduceFamilyHouse(context, state, { kind: 'prop', id: 'ta_fh_front_house' })).toBeNull();
+    expect(reduceFamilyHouse(context, state, { kind: 'door', id: 'door_to_living' })).toMatchObject({
+      actionStep: 'q1TapDoor', met: ['item_mom', 'item_door', 'verb_knock'], state: { step: 'q1TapWindow' },
+    });
+  });
+
+  it('keeps Q2 door taps in the same room and only targets the door in the matching phase', () => {
+    const world = resumeAt('q2OpenDoor');
+    for (const step of ['q2OpenDoor', 'q2CloseDoor']) {
+      expect(current(world)).toMatchObject({ step, room: rooms.front, doorTarget: 'door_to_living' });
+      expect(current(world).playback).not.toBeNull();
+      send(world, { kind: 'door', id: 'door_to_living' });
+    }
+    expect(current(world)).toMatchObject({ step: 'q3PickWater1', room: rooms.front, doorTarget: null });
+
+    const resolving = resumeAt('q15CheckAbre', { porchDoor: 'open' });
+    expect(current(resolving)).toMatchObject({ doorTarget: null, playback: { lineKey: 'q15_1_u2' } });
+  });
+
+  it('uses the supplied graph for a door edge and checks that edge’s phase and conditions', () => {
+    const state = { ...initialFamilyHouseState(), step: 'q1TapDoor', beats: ['q01_1_u1'] } as const;
+    const graph = { ...FAMILY_HOUSE_GRAPH, q1TapDoor: {
+      ...FAMILY_HOUSE_GRAPH.q1TapDoor,
+      edges: [{ on: { kind: 'door', ids: ['door_to_living'] }, from: 'settle', when: { porchDoor: 'open' } }],
+    } } as const;
+    const context = { ...fixture.context, graph };
+    expect(activeFamilyHouseDoorTarget(context, state)).toBeNull();
+    expect(activeFamilyHouseDoorTarget(context, { ...state, phase: 'settle' })).toBeNull();
+    expect(activeFamilyHouseDoorTarget(context, { ...state, phase: 'settle', fields: { porchDoor: 'open' } })).toBe('door_to_living');
+  });
+
+  it.each([
+    ['q3PickWater1', 'porch_table_water', 'q3GiveAbuela1', 'item_water'],
+    ['q4PickJuice', 'porch_table_juice', 'q4GiveAbuela', 'item_juice'],
+  ] as const)('picks up the requested drink during %s and discards a wrong drink', (step, prop, next, held) => {
+    const world = resumeAt(step);
+    const prompt = current(world);
+    const wrong = prop === 'porch_table_water' ? 'porch_table_juice' : 'porch_table_water';
+    expect(prompt.playback).not.toBeNull();
+    expect(world.dispatchFamilyHouse(prompt.cue, { kind: 'prop', id: wrong })).toBe(false);
+    expect(current(world)).toEqual(prompt);
+    send(world, { kind: 'prop', id: prop });
+    expect(current(world)).toMatchObject({ step: next, heldItemId: held });
+  });
+
+  it('waters the planter and accepts a same-step glass pickup while its prompt is playing', () => {
+    const garden = resumeAt('q5WaterBig', { heldItemId: 'item_water' });
+    expect(current(garden).playback).not.toBeNull();
+    send(garden, { kind: 'prop', id: 'plant_big_planter' });
+    expect(current(garden)).toMatchObject({ step: 'q5TapSmall', heldItemId: null });
+    expect(flag(garden.exportSave())).toMatchObject({ scriptState: { plantBig: 'watered' } });
+
+    const living = resumeAt('q11NeedMessy');
+    expect(current(living).playback).not.toBeNull();
+    send(living, { kind: 'prop', id: 'living_empty_glass' });
+    expect(current(living)).toMatchObject({ step: 'q11NeedMessy', heldItemId: 'item_drinking_glass', playback: null });
+  });
+
+  it.each([{ kind: 'choice', option: 'yes' }, { kind: 'npc', id: 'abuela' }] as const)(
+    'accepts $kind during an elige intro, credits its slot, then accepts useHeld during the reply', (input) => {
+      const slot = requireValue(slotForStep(fixture.context.houseTurns, 'q6JuiceOffer'));
+      const world = resumeAt('q6JuiceOffer', { lap: 2, lapPlan: [slot.id] });
+      expect(current(world)).toMatchObject({ choices: [], playback: { beat: 'q06_4_u1' } });
+      send(world, input);
+      expect(current(world)).toMatchObject({ step: 'q6DrinkJuice', heldCanDrink: true, heldItemId: 'item_juice' });
+      expect(current(world).playback).not.toBeNull();
+      expect(flag(world.exportSave())).toMatchObject({ scriptState: { lapServed: [slot.id], roundServed: [slot.id] } });
+      send(world, { kind: 'useHeld' });
+      expect(current(world)).toMatchObject({ step: 'q7PickGlass', heldItemId: null, playback: { beat: 'q06_5_u1' } });
+    },
+  );
+
+  it('does not skip through a future turn or interrupt an active speech model', () => {
+    const { pack, options } = fixture;
+    const quiet = testWorld(pack, { familyHouse: options, quietMode: true });
+    send(quiet, { kind: 'npc', id: 'mama' });
+    const greeting = current(quiet);
+    expect(quiet.dispatchFamilyHouse(greeting.cue, { kind: 'prop', id: 'porch_shutters' })).toBe(false);
+    expect(current(quiet)).toEqual(greeting);
+
+    const world = testWorld(pack, { familyHouse: { ...options, speechAvailable: true } });
+    send(world, { kind: 'npc', id: 'mama' });
+    for (const lineKey of ['q00_1_u1_boy', 'q00_1_u2']) {
+      const prompt = current(world);
+      expect(prompt.playback?.lineKey).toBe(lineKey);
+      const invalid: FamilyHouseInput[] = [
+        { kind: 'door', id: 'door_to_living' }, { kind: 'timeout' }, { kind: 'speechUnavailable' },
+        speak(requireValue(pack.items['item_mom']).lemma),
+      ];
+      for (const input of invalid) expect(world.dispatchFamilyHouse(prompt.cue, input)).toBe(false);
+      expect(current(world)).toEqual(prompt);
+      send(world, { kind: 'played', ...requireValue(prompt.playback) });
+    }
+    expect(current(world)).toMatchObject({ step: 'q0SayMami', canSpeak: true });
+
+    const slot = requireValue(slotForStep(options.houseTurns, 'q6JuiceOffer'));
+    const context = { ...fixture.context, speechEnabled: true, canSpeak: () => true };
+    const activeElige = { ...initialFamilyHouseState(), step: 'q6JuiceOffer', phase: 'turn', beats: ['q06_4_u1'],
+      fields: { firstHouseVisitDone: true, lapPlan: [slot.id] } } as const;
+    expect(reduceFamilyHouse(context, activeElige, { kind: 'npc', id: 'abuela' })).toBeNull();
+  });
+
+  it('keeps the prompt intact for a wrong travel door and advances through a valid cross-room target', () => {
+    const world = resumeAt('q10GoFrontJuice', {}, rooms.kitchen);
+    expect(current(world)).toMatchObject({ doorTarget: 'door_to_living', playback: { lineKey: 'q10_3_u1' } });
+    send(world, { kind: 'door', id: 'door_to_living' });
+    expect(current(world)).toMatchObject({ step: 'q10GoFrontJuice', room: rooms.living, doorTarget: 'door_to_front' });
+
+    const living = resumeAt('q10GoFrontJuice', {}, rooms.living);
+    const prompt = current(living);
+    expect(living.dispatchFamilyHouse(prompt.cue, { kind: 'door', id: 'door_to_kitchen' })).toBe(false);
+    expect(current(living)).toEqual(prompt);
+    send(living, { kind: 'door', id: 'door_to_front' });
+    expect(current(living)).toMatchObject({ step: 'q10GoFrontJuice', room: rooms.front, doorTarget: null, playback: null });
+  });
+
+  it('draws patio entropy once for a pending final hop and ignores a wrong ball during its prompt', () => {
+    const rng = { next: vi.fn(() => 0.5) };
+    const world = resumeAt('q12GoPatio', { heldItemId: 'item_water' }, rooms.front, { rng });
+    rng.next.mockClear();
+    send(world, { kind: 'door', id: 'door_to_living' });
+    expect(rng.next).not.toHaveBeenCalled();
+    const atLiving = resumeAt('q12GoPatio', { heldItemId: 'item_water' }, rooms.living, { rng });
+    rng.next.mockClear();
+    const prompt = current(atLiving);
+    expect(prompt).toMatchObject({ doorTarget: 'door_to_patio', playback: { lineKey: 'q12_2_u1' } });
+    expect(atLiving.dispatchFamilyHouse(prompt.cue, { kind: 'door', id: 'door_to_kitchen' })).toBe(false);
+    expect(rng.next).not.toHaveBeenCalled();
+    rng.next.mockReturnValueOnce(0.99).mockReturnValueOnce(0.25);
+    send(atLiving, { kind: 'door', id: 'door_to_patio' });
+    expect(rng.next).toHaveBeenCalledTimes(2);
+    expect(current(atLiving)).toMatchObject({ step: 'q12MeetSofia', room: rooms.patio, doorTarget: null });
+    expect(flag(atLiving.exportSave())).toMatchObject({ scriptState: { q12Draw: 'PP', patioBallsSwapped: true } });
+
+    const resolved = resumeAt('q12GoPatio', { headlessPhase: 'resolve' }, rooms.living, { rng });
+    rng.next.mockClear();
+    expect(resolved.dispatchFamilyHouse(current(resolved).cue, { kind: 'door', id: 'door_to_patio' })).toBe(false);
+    expect(rng.next).not.toHaveBeenCalled();
+
+    const { context } = fixture;
+    const ball = { ...initialFamilyHouseState(rooms.patio), step: 'q12Ball1', beats: ['q12_6_u2'], fields: { q12Draw: 'PP' } } as const;
+    expect(reduceFamilyHouse(context, ball, { kind: 'prop', id: 'patio_ball_big' })).toBeNull();
+    expect(reduceFamilyHouse(context, ball, { kind: 'prop', id: 'patio_ball_small' })).toMatchObject({
+      state: { step: 'q12Ball2', beats: ['q12_6_u4', 'q12_7_u2'] }, check: { itemId: 'adj_small', passed: true },
+    });
+  });
+});
 
 describe('V4.1 Family House', () => {
   it('validates every executable step against actual room, turn and MP3 data', { timeout: 15_000 }, () => {
