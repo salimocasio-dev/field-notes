@@ -149,8 +149,10 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   private cameraModeOverride: 'follow' | 'focus' | 'overview' | null = null;
   private focusTargetOverride: TownStageTarget | null = null;
+  private guidedPos: StageVec3 | null = null;
 
   private active = true;
+  private reentryPending = false;
   private disposed = false;
   private contextLost = false;
   private contextLostCount = 0;
@@ -164,9 +166,10 @@ export class ThreeTownStage implements ThreeTownStageController {
   private currentFps = 60;
   private readonly fpsSamples: number[] = [];
 
-  private pointerDownPos: { x: number; y: number } | null = null;
+  private pointerDownPos: { x: number; y: number; id: number } | null = null;
   private pointerLastPos: { x: number; y: number } | null = null;
   private pointerDragged = false;
+  private dispatchingFloorTap: TownPoint | null = null;
   private readonly raycaster = new THREE.Raycaster();
 
   constructor(
@@ -376,6 +379,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   private readonly handleContextLost = (event: Event): void => {
     event.preventDefault();
     if (this.disposed) return;
+    this.handlePointerCancel();
     this.contextLost = true;
     this.contextLostCount += 1;
     this.stopLoop();
@@ -412,8 +416,9 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   private readonly handlePointerDown = (event: PointerEvent): void => {
     if (this.disposed || this.contextLost || !this.canvas) return;
-    if (event.target !== this.canvas) return;
-    this.pointerDownPos = { x: event.clientX, y: event.clientY };
+    if (event.target !== this.canvas || this.pointerDownPos) return;
+    if (event.isTrusted) this.canvas.setPointerCapture(event.pointerId);
+    this.pointerDownPos = { x: event.clientX, y: event.clientY, id: event.pointerId };
     this.pointerLastPos = { x: event.clientX, y: event.clientY };
     this.pointerDragged = false;
     void this.sfxEngine?.unlock();
@@ -421,7 +426,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   private readonly handlePointerMove = (event: PointerEvent): void => {
     if (this.disposed || this.contextLost) return;
-    if (!this.pointerDownPos || !this.pointerLastPos) return;
+    if (!this.pointerDownPos || event.pointerId !== this.pointerDownPos.id || !this.pointerLastPos) return;
     const totalDist = Math.hypot(
       event.clientX - this.pointerDownPos.x,
       event.clientY - this.pointerDownPos.y,
@@ -430,27 +435,26 @@ export class ThreeTownStage implements ThreeTownStageController {
       const dx = event.clientX - this.pointerLastPos.x;
       const dy = event.clientY - this.pointerLastPos.y;
       this.pointerDragged = true;
-      if (this.cameraController.applyOrbitDrag(dx, dy)) {
-        this.syncCamera(this.isReducedMotion());
-        this.renderNow();
+      // The active frame loop already smooths the view using real elapsed time.
+      if (this.cameraController.applyOrbitDrag(dx, dy) && this.rafId === null) {
+        this.refreshCameraView();
       }
       this.pointerLastPos = { x: event.clientX, y: event.clientY };
     }
   };
 
-  private readonly handlePointerCancel = (): void => {
+  private readonly handlePointerCancel = (event?: PointerEvent): void => {
+    if (event && event.pointerId !== this.pointerDownPos?.id) return;
     this.pointerDownPos = null;
     this.pointerLastPos = null;
     this.pointerDragged = false;
   };
 
   private readonly handlePointerUp = (event: PointerEvent): void => {
-    if (!this.pointerDownPos) return;
+    if (!this.pointerDownPos || event.pointerId !== this.pointerDownPos.id) return;
     const start = this.pointerDownPos;
     const wasDragged = this.pointerDragged;
-    this.pointerDownPos = null;
-    this.pointerLastPos = null;
-    this.pointerDragged = false;
+    this.handlePointerCancel();
 
     if (this.disposed || this.contextLost || !this.canvas || !this.scene || !this.camera) return;
     const moveDist = Math.hypot(event.clientX - start.x, event.clientY - start.y);
@@ -460,12 +464,14 @@ export class ThreeTownStage implements ThreeTownStageController {
     const localX = rect.width > 0 ? event.clientX - rect.left : event.clientX;
     const localY = rect.height > 0 ? event.clientY - rect.top : event.clientY;
     const picked = this.pickAtScreenInternal(localX, localY);
-    if (picked) {
-      this.emit({
-        type: 'tap',
-        target: picked.target,
-        point: picked.floorPoint,
-      });
+    if (!picked) return;
+    // The host first tests the true floor hit against bound props. Only a
+    // walkTo sent in response to the tap should snap through solid furniture.
+    this.dispatchingFloorTap = picked.target.kind === 'point' ? picked.floorPoint : null;
+    try {
+      this.emit({ type: 'tap', target: picked.target, point: picked.floorPoint });
+    } finally {
+      this.dispatchingFloorTap = null;
     }
   };
 
@@ -657,6 +663,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
     this.camera.fov = descriptor.camera.fov || 44;
     this.camera.updateProjectionMatrix();
+    this.handlePointerCancel();
     this.cameraController.resetForScene(descriptor.camera);
     this.cameraModeOverride = null;
     this.focusTargetOverride = null;
@@ -733,7 +740,10 @@ export class ThreeTownStage implements ThreeTownStageController {
     );
   }
 
-  private reconcileAll(snapshot: TownStageSnapshot): { readonly missingAssetIds: readonly string[] } {
+  private reconcileAll(
+    snapshot: TownStageSnapshot,
+    reentering = false,
+  ): { readonly missingAssetIds: readonly string[] } {
     if (!this.scene || !this.builtScene || !this.currentDescriptor) {
       return { missingAssetIds: [] };
     }
@@ -753,6 +763,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.spatialIndex,
       this.quality.shadows,
       (actorId) => this.actionRunner.isActorControlled(actorId),
+      reentering ? this.navController : null,
     );
     const { guidedPos, guidedFloorY } = reconcileItemsState(
       this.scene,
@@ -764,8 +775,18 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.config.palette,
       this.actionRunner.getHiddenHeldPropIds(),
     );
-    this.beacon?.setTarget(guidedPos, guidedFloorY, reduced);
     reconcileDoorwaysState(this.builtScene, snapshot);
+    const door = this.builtScene.doorways.find((entry) => entry.highlighted)?.spec;
+    if (!guidedPos && door) {
+      // Mark low thresholds directly. Stand clear of walls and porch roofs on tall doors.
+      this.guidedPos = { ...door.position, y: door.hitBox.maxY + 0.25 };
+      const anchor = door.isFrontThreshold ? door.position : door.walkTo;
+      const y = Math.min(this.guidedPos.y, anchor.y + 1.7);
+      this.beacon?.setTarget({ ...anchor, y }, anchor.y + 0.03, reduced, door.id);
+    } else {
+      this.guidedPos = guidedPos;
+      this.beacon?.setTarget(guidedPos, guidedFloorY, reduced);
+    }
     syncFamilyHouseAutoShutters(
       this.builtScene,
       this.currentDescriptor,
@@ -792,6 +813,9 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (this.disposed) return;
     const next = validatedSnapshot(snapshot);
     const prev = this.snapshot;
+    // Only a host apply consumes re-entry. Asset preloads can also reconcile the scene.
+    const reentering = this.reentryPending;
+    this.reentryPending = false;
     this.snapshot = next;
 
     if (!this.scene || !this.camera) return;
@@ -837,7 +861,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
     this.cameraModeOverride = null;
     this.focusTargetOverride = null;
-    const { missingAssetIds } = this.reconcileAll(next);
+    const { missingAssetIds } = this.reconcileAll(next, reentering);
     if (missingAssetIds.length > 0 && this.shouldPreloadGlbs()) {
       void this.preloadMissingActorAssets(missingAssetIds, this.sceneLoadGen, next.sceneId);
     }
@@ -981,6 +1005,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       requestId,
       actor,
       to,
+      fromFloorTap: actor.kind === 'player' && this.dispatchingFloorTap?.x === to.x && this.dispatchingFloorTap.y === to.y,
       descriptor: this.currentDescriptor,
       builtScene: this.builtScene,
       navController: this.navController,
@@ -1025,12 +1050,9 @@ export class ThreeTownStage implements ThreeTownStageController {
     );
   }
 
-  private resolveCameraInputs(): {
-    mode: 'follow' | 'focus' | 'overview';
-    playerPos: StageVec3;
-    focusTargetPos: StageVec3 | null;
-  } {
-    return resolveStageCameraInputs(
+  private syncCamera(snap: boolean, dt = 0.016): void {
+    if (!this.camera || !this.currentDescriptor) return;
+    const inputs = resolveStageCameraInputs(
       this.snapshot,
       this.currentDescriptor,
       this.builtScene,
@@ -1039,15 +1061,10 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.cameraModeOverride,
       this.focusTargetOverride,
     );
-  }
-
-  private syncCamera(snap: boolean): void {
-    if (!this.camera || !this.currentDescriptor) return;
-    const inputs = this.resolveCameraInputs();
     const cameraInputs = {
       mode: inputs.mode,
       playerPos: inputs.playerPos,
-      focusTargetPos: inputs.focusTargetPos,
+      focusTargetPos: inputs.mode === 'follow' ? this.guidedPos : inputs.focusTargetPos,
       walkBounds: this.currentDescriptor.walkBounds,
       sceneCamera: this.currentDescriptor.camera,
       reducedMotion: this.isReducedMotion(),
@@ -1055,7 +1072,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (snap) {
       this.cameraController.snap(this.camera, cameraInputs);
     } else {
-      this.cameraController.update(this.camera, 0.016, cameraInputs);
+      this.cameraController.update(this.camera, dt, cameraInputs);
     }
   }
 
@@ -1087,6 +1104,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   setActive(active: boolean): void {
     if (this.disposed) return;
+    if (active && !this.active) this.reentryPending = true;
     this.active = active;
     if (!active) {
       this.stopLoop();
@@ -1193,15 +1211,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       }
     }
 
-    const inputs = this.resolveCameraInputs();
-    this.cameraController.update(this.camera, simDt, {
-      mode: inputs.mode,
-      playerPos: inputs.playerPos,
-      focusTargetPos: inputs.focusTargetPos,
-      walkBounds: this.currentDescriptor.walkBounds,
-      sceneCamera: this.currentDescriptor.camera,
-      reducedMotion: reduced,
-    });
+    this.syncCamera(reduced, simDt);
 
     this.updateOcclusion();
     this.renderNow();
@@ -1339,6 +1349,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       (wx, wz) => built.getFloorY(wx, wz),
       this.currentDescriptor.floorSpace,
       this.raycaster,
+      this.currentDescriptor.elevationZones,
     );
   }
 

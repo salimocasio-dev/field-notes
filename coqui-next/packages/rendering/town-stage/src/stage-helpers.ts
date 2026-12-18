@@ -32,8 +32,8 @@ import {
   type StageNavPortal,
 } from './nav-locomotion.ts';
 import { resolveAtmosphereLighting, resolveHairColor } from './palette.ts';
-import { auditRoomLayout } from './pathfinding.ts';
-import { layoutPointToWorld } from './raycast.ts';
+import { auditRoomLayout, AVATAR_RADIUS } from './pathfinding.ts';
+import { layoutPointToWorld, layoutPointToWorldUnclamped } from './raycast.ts';
 import {
   buildFallbackCharacter,
   buildRiggedCharacter,
@@ -214,6 +214,7 @@ export interface ActorState {
   targetYaw: number | null;
   poseKind: TownStageAnimation;
   snapshotPosition?: StageVec3;
+  snappedWalkRequest?: TownPoint;
   snapshotYaw?: number;
   snapshotPoseKind?: TownStageAnimation;
   walkQueue: StageVec3[];
@@ -227,6 +228,7 @@ export interface ActorState {
 
 function cancelActorWalk(actor: ActorState): string | null {
   const reqId = actor.activeWalkRequestId;
+  delete actor.snappedWalkRequest;
   actor.activeWalkRequestId = null;
   actor.walkQueue = [];
   actor.navWaypoints = [];
@@ -348,6 +350,7 @@ export function reconcileActorsState(
   spatialIndex?: FloorPartitionedSpatialIndex,
   shadowsEnabled = false,
   isActionControlled?: (actorId: string) => boolean,
+  reentryNav: RoomNavController | null = null,
 ): { readonly missingAssetIds: readonly string[] } {
   const keepIds = new Set(snapshot.actors.map((a) => a.id));
   const missingAssets = new Set<string>();
@@ -438,15 +441,39 @@ export function reconcileActorsState(
       };
       actors.set(view.id, actor);
     } else {
-      actor.snapshotPosition = worldPos;
-      actor.snapshotYaw = yaw;
-      actor.snapshotPoseKind = view.animation;
+      // Commands can move or turn an actor without changing the HUD snapshot.
+      // On return from the map, even an unchanged spawn is authoritative.
       if (!controlled && actor.activeWalkRequestId === null) {
-        actor.position = worldPos;
-        actor.yaw = yaw;
-        actor.navNodeRef = null;
-        actor.navOffMeshCrossing = null;
+        const prev = actor.snapshotPosition;
+        // A visibility resume also reactivates the room. A repeated tap can
+        // still be off-mesh after the first echo has consumed the request.
+        const restore = reentryNav && actor.kind === 'player'
+          ? reentryNav.snapWalkGoal(worldPos, descriptor.walkBounds) : worldPos;
+        const reset = reentryNav && restore &&
+          Math.hypot(restore.x - actor.position.x, restore.z - actor.position.z) > 0.01;
+        if (reset || !prev || Math.hypot(worldPos.x - prev.x, worldPos.z - prev.z) > 0.01) {
+          // After completion the host echoes the requested tap. Keep the
+          // reached navmesh position when that tap was off the walkable floor.
+          const request = actor.snappedWalkRequest;
+          if (restore && (request?.x !== view.position.x || request.y !== view.position.y)) {
+            actor.position = { ...restore, y: builtScene.getFloorY(restore.x, restore.z) };
+          }
+          delete actor.snappedWalkRequest;
+          actor.navNodeRef = null;
+          actor.navOffMeshCrossing = null;
+        }
+        const prevYaw = actor.snapshotYaw;
+        if (reset || prevYaw === undefined || Math.abs(shortestAngleDiff(prevYaw, yaw)) > 0.01) {
+          actor.yaw = yaw;
+        }
       }
+      // A walk defers host changes until the next idle apply. Actions
+      // restore their standing pose directly from the latest snapshot.
+      if (actor.activeWalkRequestId === null || controlled) {
+        actor.snapshotPosition = worldPos;
+        actor.snapshotYaw = yaw;
+      }
+      actor.snapshotPoseKind = view.animation;
       if (actor.rigSignature !== nextSignature) {
         scene.remove(actor.rig.root);
         actor.registry.disposeAll();
@@ -1250,6 +1277,7 @@ export function executeActorWalkCommand(params: {
   readonly requestId: string;
   readonly actor: ActorState;
   readonly to: TownPoint;
+  readonly fromFloorTap: boolean;
   readonly descriptor: StageSceneDescriptor;
   readonly builtScene: BuiltScene;
   readonly navController: RoomNavController;
@@ -1258,7 +1286,25 @@ export function executeActorWalkCommand(params: {
 }): { readonly outcome: 'queued' | 'completed_reduced' | 'rejected'; readonly goalWorld?: StageVec3 } {
   const { requestId, actor, to, descriptor, builtScene, navController, reducedMotion, onReject } =
     params;
-  const goalXZ = layoutPointToWorld(descriptor.floorSpace, to, 0);
+  const requested = layoutPointToWorldUnclamped(descriptor.floorSpace, to);
+  // A floor tap can land inside furniture. Direct commands targeting the
+  // interior of a solid prop are still invalid.
+  const insideSolid = !params.fromFloorTap && descriptor.obstacles.some(
+    (ob) =>
+      !ob.surfaceGroup &&
+      requested.x > ob.minX + AVATAR_RADIUS &&
+      requested.x < ob.maxX - AVATAR_RADIUS &&
+      requested.z > ob.minZ + AVATAR_RADIUS &&
+      requested.z < ob.maxZ - AVATAR_RADIUS,
+  );
+  const goalXZ = navController.snapWalkGoal(
+    { ...requested, y: builtScene.getFloorY(requested.x, requested.z) },
+    descriptor.walkBounds,
+  );
+  if (!goalXZ || insideSolid) {
+    onReject(requestId, 'unreachable');
+    return { outcome: 'rejected' };
+  }
   const goalWorld: StageVec3 = {
     x: goalXZ.x,
     y: builtScene.getFloorY(goalXZ.x, goalXZ.z),
@@ -1277,7 +1323,6 @@ export function executeActorWalkCommand(params: {
       y: builtScene.getFloorY(nudged.position.x, nudged.position.z),
       z: nudged.position.z,
     };
-    actor.navNodeRef = nudged.nodeRef;
   }
 
   const path = navController.findPath(start, goalWorld);
@@ -1287,6 +1332,9 @@ export function executeActorWalkCommand(params: {
   }
 
   const prevId = cancelActorWalk(actor);
+  if (goalXZ.x !== requested.x || goalXZ.z !== requested.z) {
+    actor.snappedWalkRequest = to;
+  }
   if (prevId !== null) {
     onReject(prevId, 'unreachable');
   }

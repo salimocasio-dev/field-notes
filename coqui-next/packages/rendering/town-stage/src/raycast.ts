@@ -4,6 +4,7 @@ import { installMeshBvhExtensions } from './bvh-raycast.ts';
 import {
   getUserData,
   HITBOX_LAYER,
+  type StageElevationZone,
   type StageFloorSpaceMapping,
   type StageScreenProjection,
   type StageVec3,
@@ -40,10 +41,24 @@ export function layoutPointToWorld(
   point: TownPoint,
   y = 0,
 ): StageVec3 {
+  const world = layoutPointToWorldUnclamped(floorSpace, point, y);
+  return {
+    x: THREE.MathUtils.clamp(world.x, floorSpace.minWx, floorSpace.maxWx),
+    y,
+    z: THREE.MathUtils.clamp(world.z, floorSpace.minWz, floorSpace.maxWz),
+  };
+}
+
+// Walk requests need the original distance from the room before any clamping.
+export function layoutPointToWorldUnclamped(
+  floorSpace: StageFloorSpaceMapping,
+  point: TownPoint,
+  y = 0,
+): StageVec3 {
   const spanLx = Math.max(1e-6, floorSpace.maxLx - floorSpace.minLx);
   const spanLy = Math.max(1e-6, floorSpace.maxLy - floorSpace.minLy);
-  const tx = Math.max(0, Math.min(1, (point.x - floorSpace.minLx) / spanLx));
-  const tz = Math.max(0, Math.min(1, (point.y - floorSpace.minLy) / spanLy));
+  const tx = (point.x - floorSpace.minLx) / spanLx;
+  const tz = (point.y - floorSpace.minLy) / spanLy;
   return {
     x: floorSpace.minWx + tx * (floorSpace.maxWx - floorSpace.minWx),
     y,
@@ -64,6 +79,45 @@ function targetKey(target: TownStageTarget): string {
   return `${target.kind}:${target.id}`;
 }
 
+function intersectFloor(
+  ray: THREE.Ray,
+  getFloorY: (x: number, z: number) => number,
+  zones: readonly StageElevationZone[] | undefined,
+): THREE.Vector3 | null {
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const street = ray.intersectPlane(plane, new THREE.Vector3());
+  if (!street) return null;
+
+  // The street projection can be *behind* a deck. Try its top independently,
+  // nearest first. For callers without a descriptor, sample the room center.
+  const streetFloor = getFloorY(street.x, street.z);
+  const heights = zones?.map((zone) => zone.y) ?? [getFloorY(0, 0)];
+  heights.push(streetFloor);
+  const hit = new THREE.Vector3();
+  for (const height of heights.sort((a, b) => b - a)) {
+    if (height === 0) continue;
+    plane.constant = -height;
+    if (!ray.intersectPlane(plane, hit)) continue;
+    if (Math.abs(getFloorY(hit.x, hit.z) - height) < 1e-6) return hit;
+  }
+
+  // On a ramp the height changes with every reprojection. Bisect along the
+  // ray, accepting only a point on the floor (never a vertical step face).
+  if (streetFloor === 0) return street;
+  let low = Math.min(0, ...heights);
+  let high = Math.max(0, ...heights);
+  for (let i = 0; i < 24; i++) {
+    const y = (low + high) / 2;
+    plane.constant = -y;
+    if (!ray.intersectPlane(plane, hit)) break;
+    const error = getFloorY(hit.x, hit.z) - y;
+    if (Math.abs(error) < 1e-6) return hit;
+    if (error > 0) low = y;
+    else high = y;
+  }
+  return street;
+}
+
 export function pickTargetAtScreenPos(
   x: number,
   y: number,
@@ -74,6 +128,7 @@ export function pickTargetAtScreenPos(
   getFloorY: (wx: number, wz: number) => number,
   floorSpace: StageFloorSpaceMapping,
   raycaster = new THREE.Raycaster(),
+  elevationZones?: readonly StageElevationZone[],
 ): RaycastPickResult | null {
   installMeshBvhExtensions();
 
@@ -100,6 +155,11 @@ export function pickTargetAtScreenPos(
     readonly point: THREE.Vector3;
   }
   const hitByKey = new Map<string, CandidateHit>();
+  let guide: CandidateHit | undefined;
+  let firstVisualDistance = Infinity;
+  let centeredDoor: CandidateHit | undefined;
+  let doorCenterDistance = Infinity;
+  let playerCenterDistance = Infinity;
 
   for (const hit of hits) {
     let ptr: THREE.Object3D | null = hit.object;
@@ -144,15 +204,28 @@ export function pickTargetAtScreenPos(
       (existing.isProxy && !isProxy) ||
       (existing.isProxy === isProxy && hit.distance < existing.distance);
 
-    if (shouldReplace) {
-      hitByKey.set(key, {
-        target: resolvedTarget,
-        distance: hit.distance,
-        priority,
-        isProxy,
-        isPlayerActor: isPlayerActor || (existing?.isPlayerActor ?? false),
-        point: hit.point.clone(),
-      });
+    const candidate = {
+      target: resolvedTarget,
+      distance: hit.distance,
+      priority,
+      isProxy,
+      isPlayerActor: isPlayerActor || (existing?.isPlayerActor ?? false),
+      point: hit.point,
+    };
+    if (shouldReplace) hitByKey.set(key, candidate);
+    if (!isProxy) {
+      firstVisualDistance = Math.min(firstVisualDistance, hit.distance);
+      if (getUserData(hit.object)['isDoorGuide'] === true) guide = candidate;
+    } else if (resolvedTarget.kind === 'doorway' || isPlayerActor) {
+      // A cutaway wall can leave two invisible door boxes under one tap.
+      const center = hit.object.getWorldPosition(new THREE.Vector3());
+      const distance = raycaster.ray.distanceSqToPoint(center);
+      if (isPlayerActor) {
+        playerCenterDistance = distance;
+      } else if (distance < doorCenterDistance) {
+        doorCenterDistance = distance;
+        centeredDoor = candidate;
+      }
     }
   }
 
@@ -189,6 +262,16 @@ export function pickTargetAtScreenPos(
         }
       }
     }
+    // A visible diamond owns its pixels. Break proxy ties by proximity
+    // to the ray, including a threshold in front of the player's feet.
+    if (guide && guide.distance <= firstVisualDistance) {
+      winner = guide;
+    } else if (centeredDoor && winner?.isProxy) {
+      const playerBehind = winner.isPlayerActor && centeredDoor.distance < winner.distance;
+      if (winner.target.kind === 'doorway' || (playerBehind && doorCenterDistance < playerCenterDistance)) {
+        winner = centeredDoor;
+      }
+    }
     if (winner) {
       const worldPoint: StageVec3 = {
         x: winner.point.x,
@@ -203,18 +286,9 @@ export function pickTargetAtScreenPos(
     }
   }
 
-  const baseY = getFloorY(0, 0);
-  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -baseY);
-  const hitPt = new THREE.Vector3();
-  if (!raycaster.ray.intersectPlane(plane, hitPt)) {
-    return null;
-  }
-
-  const worldPoint: StageVec3 = {
-    x: hitPt.x,
-    y: getFloorY(hitPt.x, hitPt.z),
-    z: hitPt.z,
-  };
+  const hit = intersectFloor(raycaster.ray, getFloorY, elevationZones);
+  if (!hit) return null;
+  const worldPoint: StageVec3 = { x: hit.x, y: hit.y, z: hit.z };
   const floorPoint = worldPointToLayout(floorSpace, worldPoint);
   return {
     target: { kind: 'point', point: floorPoint },

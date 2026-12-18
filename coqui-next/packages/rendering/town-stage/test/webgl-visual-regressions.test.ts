@@ -109,7 +109,7 @@ describe('Real headless Chromium WebGL2 visual regressions (#1703)', () => {
         const url = `http://127.0.0.1:${String(address.port)}/test/webgl-visual-harness.html`;
 
         browser = await launchHeadlessChromium();
-        const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+        const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
         const capturedErrors: string[] = [];
         page.on('console', (msg) => {
@@ -171,6 +171,28 @@ describe('Real headless Chromium WebGL2 visual regressions (#1703)', () => {
             });
             expect(result.picks['door_to_living']).toEqual({ kind: 'doorway', id: 'door_to_living' });
             expect(result.picks['exit_to_town_map']).toEqual({ kind: 'doorway', id: 'exit_to_town_map' });
+
+            // Exercise real pointer capture and browser touch handling on the canvas.
+            const cameraState = () => page.evaluate(() => window.townStageVisualHarness?.cameraState());
+            const before = await cameraState();
+            await page.mouse.move(120, 300);
+            await page.mouse.down();
+            await page.mouse.move(200, 340);
+            await page.mouse.up();
+            const dragged = await cameraState();
+            expect(dragged?.orbitYawOffset).toBeCloseTo(-0.36);
+            expect(dragged?.orbitPitchOffset).toBeCloseTo(0.12);
+            expect(dragged?.position.x).not.toEqual(before?.position.x);
+
+            const cdp = await page.context().newCDPSession(page);
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 340 }] });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 120, y: 300 }] });
+            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+            await cdp.detach();
+            const restored = await cameraState();
+            expect(restored?.orbitYawOffset).toBeCloseTo(0);
+            expect(restored?.orbitPitchOffset).toBeCloseTo(0);
+            expect(restored?.position.x).toBeCloseTo(before?.position.x ?? 0);
           } else if (roomId === 'family_house_kitchen') {
             expect(result.picks['ta_fh_kitchen_kitchen']).toEqual({
               kind: 'item',
