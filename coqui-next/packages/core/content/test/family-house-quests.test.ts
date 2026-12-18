@@ -48,7 +48,7 @@ describe('recorded Family House pack', () => {
 
   it('resolves every playback knot in both genders and verifies every real MP3', async () => {
     expect(house.inkCoverage).toMatchObject({ unvisitedKnots: [], truncated: false });
-    expect(house.inkCoverage.visitedKnots).toHaveLength(103);
+    expect(house.inkCoverage.visitedKnots).toHaveLength(102);
     expect(Object.keys(house.cues.boy)).toEqual(Object.keys(house.cues.girl));
     expect(house.cues.boy['q0SayMami_result']?.[0]).toMatchObject({ text: '¡Hola, papá! Soy Mami.' });
     expect(house.cues.girl['q0SayMami_result']?.[0]).toMatchObject({ text: '¡Hola, mamá! Soy Mami.' });
@@ -108,6 +108,15 @@ describe('recorded Family House pack', () => {
     expect(getStep('q13GoBath_viaLiving').lines[0]?.text).toBe('Mira. El baño.');
     expect(getStep('q15SleepBed').interruptibleAudio).toBe(false);
     expect(getStep('q15SleepBed_sleep').trigger).toMatchObject({ kind: 'sleep', entityId: 'bedroom_bed' });
+  });
+
+  it('keeps the juice decline silent until the reply and offers help on both kitchen routes', () => {
+    const pause = getStep('q6JuiceOffer_settle');
+    expect(pause.inkKnot).toBeUndefined();
+    expect(pause.lines.map((line) => line.text)).toEqual(['¡Gracias, Abuela! ¡Qué rico!', 'De nada.']);
+    const help = getStep('q13NeedHungry').helpLine;
+    expect(help?.text).toBe('¿Tienes hambre? La comida está en la cocina.');
+    expect(getStep('q13NeedHungry_alreadyEaten').helpLine).toEqual(help);
   });
 
   it('rejects an unknown Ink reference', async () => {

@@ -40,7 +40,6 @@ VAR learner_is_girl = false
 * [q6JuiceOffer_yes_model] -> q6JuiceOffer_yes_model
 * [q6JuiceOffer_no_model] -> q6JuiceOffer_no_model
 * [q6JuiceOffer_entry] -> q6JuiceOffer_entry
-* [q6JuiceOffer_settle_entry] -> q6JuiceOffer_settle_entry
 * [q7PickGlass_entry] -> q7PickGlass_entry
 * [q7PutGlass_entry] -> q7PutGlass_entry
 * [q7Goodbye_speech_model] -> q7Goodbye_speech_model
@@ -271,15 +270,6 @@ No, gracias. # speaker: mama # audio: a1_house_v4_q06_no_gracias
 -> END
 
 === q6JuiceOffer_entry ===
-{
-- learner_is_girl:
-  ¿Quieres jugo, mamá? # speaker: abuela # audio: a1_house_v4_q06_quieres_jugo_girl
-- else:
-  ¿Quieres jugo, papá? # speaker: abuela # audio: a1_house_v4_q06_quieres_jugo_boy
-}
--> END
-
-=== q6JuiceOffer_settle_entry ===
 {
 - learner_is_girl:
   ¿Quieres jugo, mamá? # speaker: abuela # audio: a1_house_v4_q06_quieres_jugo_girl

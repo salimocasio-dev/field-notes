@@ -156,6 +156,12 @@
       "onExitRoomBehavior": "keepActive",
       "lines": [],
       "doorway": "unhelped",
+      "helpLine": {
+        "speakerId": "mama",
+        "text": "¿Tienes hambre? La comida está en la cocina.",
+        "audioClipId": "a1_house_v3_q13_tienes_hambre_cocina",
+        "vocabIds": []
+      },
       "skipIf": [
         {
           "kind": "stateEquals",
