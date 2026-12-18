@@ -20,6 +20,7 @@ import {
   type ExternalUrlOpener,
   type Haptics,
   type KeyValueStore,
+  type Rng,
   type TownSave,
   type WordDictionary,
 } from '@coqui/contracts';
@@ -130,6 +131,8 @@ export interface TownTestEnvOptions {
   readonly withFamilyHouse?: boolean;
   readonly dictionary?: WordDictionary;
   readonly a1Done?: boolean;
+  /** The world engine's rng: the Family House ball draw comes from it, so a test can pin it. */
+  readonly worldRng?: Rng;
   readonly seedProgress?: (progress: PalabrasStore) => void;
 }
 
@@ -153,7 +156,7 @@ export function createTownTestEnv(options: TownTestEnvOptions) {
     pack: options.pack,
     clock: host.clock,
     progress: progressStore,
-    rng: new Mulberry32(42),
+    rng: options.worldRng ?? new Mulberry32(42),
     ...(options.initialSave !== undefined ? { initialSave: options.initialSave } : {}),
     ...(familyHouse !== undefined ? { familyHouse } : {}),
   });

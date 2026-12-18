@@ -10,11 +10,11 @@ import {
   type TownStageTarget,
   type TownStageViewport,
 } from '@coqui/contracts';
-import { getTownScene, layoutPointToWorld, worldPointToLayout } from '@coqui/town-scenes';
+import { getTownScene, worldPointToLayout } from '@coqui/town-scenes';
 import { CourseText, NocheIcon, typeClass, useReducedMotion } from '@coqui/ui';
 import { useTownStage, type TownStageHandle } from '@coqui/wiring';
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
-import { bindingAnchorProp, familyHouseBindingTargets } from './family-house-targets.ts';
+import { boundPropAtPoint } from './bound-prop-tap.ts';
 import { resolveItemLabel, resolveRoomLabel } from './labels.ts';
 import { PLAYER_ACTOR_ID } from './stage-snapshot.ts';
 import { usePageVisible } from './use-page-visible.ts';
@@ -84,36 +84,6 @@ interface MountedStageProps {
     Map<string, { readonly kind: 'point'; readonly point: TownPoint } | { readonly kind: 'doorway'; readonly doorwayId: string }>
   >;
   readonly commandSeqRef: React.RefObject<number>;
-}
-
-/** Slack, in metres, around a bound prop's footprint that still counts as a tap on it. */
-const BOUND_PROP_TAP_MARGIN = 0.25;
-
-/**
- * Interim: the porch props a Family House target binds to are not interactive in the scene, so the
- * stage reports a floor point for a tap on them. Returns the stage id of the bound prop whose
- * footprint holds the tapped point, so the tap acts on the target instead of walking.
- */
-function boundPropAtPoint(snapshot: TownStageSnapshot, point: TownPoint): string | null {
-  const scene = snapshot.roomId !== null ? getTownScene(snapshot.roomId) : null;
-  if (scene === null) return null;
-  const world = layoutPointToWorld(scene.floorSpace, point);
-  let best: { readonly stageId: string; readonly gap: number } | null = null;
-  for (const binding of familyHouseBindingTargets(snapshot.roomId)) {
-    const anchor = bindingAnchorProp(snapshot.roomId, binding);
-    if (anchor === undefined || anchor.interactive) continue;
-    const stageId = anchor.touchAreaId ?? anchor.id;
-    const item = snapshot.items.find((entry) => entry.id === stageId);
-    if (item === undefined || item.state === 'hidden') continue;
-    const width = anchor.bounds3d.maxX - anchor.bounds3d.minX;
-    const depth = anchor.bounds3d.maxZ - anchor.bounds3d.minZ;
-    const reach = Math.max(width, depth) / 2 + BOUND_PROP_TAP_MARGIN;
-    const distance = Math.hypot(world.x - anchor.position.x, world.z - anchor.position.z);
-    if (distance <= reach && (best === null || distance < best.gap)) {
-      best = { stageId, gap: distance };
-    }
-  }
-  return best?.stageId ?? null;
 }
 
 function MountedStage({

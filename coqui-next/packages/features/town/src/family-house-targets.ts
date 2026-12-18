@@ -12,52 +12,17 @@ import {
   type FamilyHouseView,
 } from '@coqui/world';
 import { getTownScene, type ScenePropPlacement } from '@coqui/town-scenes';
+import {
+  FAMILY_HOUSE_FRONT_PORCH_BINDINGS,
+  type FamilyHouseRoomTarget,
+} from './porch-bindings.ts';
+
+export {
+  FAMILY_HOUSE_FRONT_PORCH_BINDINGS,
+  type FamilyHouseRoomTarget,
+} from './porch-bindings.ts';
 
 const FAMILY_HOUSE_FLAG = 'quest.family_house';
-
-export interface FamilyHouseRoomTarget {
-  readonly id: string;
-  readonly itemId: string | null;
-  readonly sceneAnchorPropId?: string;
-  readonly spotKey?: string;
-  readonly offsetX?: number;
-  /**
-   * True when the target IS its anchor scene prop: the stage reports the anchor's own id, so no
-   * separate (box) item is spawned for it and taps on the anchor resolve to this target's id.
-   */
-  readonly bindsToAnchorProp?: true;
-}
-
-/** The four front-porch targets that bind to the real 3D prop they sit on. One shared table. */
-export const FAMILY_HOUSE_FRONT_PORCH_BINDINGS: readonly (FamilyHouseRoomTarget & {
-  readonly sceneAnchorPropId: string;
-  readonly bindsToAnchorProp: true;
-})[] = [
-  {
-    id: 'porch_side_table',
-    itemId: 'item_table',
-    sceneAnchorPropId: 'front_bistro_table',
-    bindsToAnchorProp: true,
-  },
-  {
-    id: 'plant_big_planter',
-    itemId: 'adj_big',
-    sceneAnchorPropId: 'decor_porch_plant',
-    bindsToAnchorProp: true,
-  },
-  {
-    id: 'plant_small_pot_1',
-    itemId: 'adj_small',
-    sceneAnchorPropId: 'decor_street_planter_l',
-    bindsToAnchorProp: true,
-  },
-  {
-    id: 'plant_small_pot_2',
-    itemId: 'adj_small',
-    sceneAnchorPropId: 'decor_street_planter_r',
-    bindsToAnchorProp: true,
-  },
-];
 
 /** Bound targets of a room (only the front porch has any). */
 export function familyHouseBindingTargets(roomId: string | null): readonly FamilyHouseRoomTarget[] {
@@ -181,29 +146,49 @@ export function familyHouseStageIdsForProp(
   return [...ids];
 }
 
+type HouseEdge = (typeof FAMILY_HOUSE_GRAPH)[FamilyHouseStep]['edges'][number];
+
+/** An edge that changes something when taken: a bare hint beat ("not the house, the door") does not. */
+function edgeMakesProgress(edge: HouseEdge): boolean {
+  return (
+    edge.next !== undefined ||
+    edge.phase !== undefined ||
+    edge.held !== undefined ||
+    edge.met !== undefined ||
+    edge.set !== undefined ||
+    edge.need !== undefined ||
+    edge.check !== undefined
+  );
+}
+
 /**
- * The stage ids that must glow at a Family House step: only in the `task` phase, every prop the
- * step's edges accept (an edge that needs a held item counts only while that item is held) and
- * every prop its `wrong` entries name, so distractors glow too. Actors and doors are skipped.
+ * The stage ids that must glow at a Family House step. The stage draws ONE guide beacon, at the
+ * last highlighted item, so glow is only ever put on a prop that is a CORRECT input right now:
+ * the prop targets of the step's edges that the reducer would accept in this exact state. The
+ * gates mirror `allowedEdge` in `@coqui/world`: the player is in the step's room, the phase equals
+ * the edge's `from` (default `task`), `requireHeld` is unset or equals the held item, `draws`
+ * contains the saved `q12Draw`, and every `when` field equals the saved script field. Wrong
+ * (distractor) props never glow. When the right input is a person or a door there is no prop edge,
+ * so nothing glows. `fields` is the saved script state (the engine persists all house fields).
  */
 export function familyHouseHighlightStageIds(
   roomId: string | null,
   step: FamilyHouseStep,
   phase: string,
   heldItemId: string | null,
+  fields: Readonly<Record<string, unknown>>,
 ): ReadonlySet<string> {
   const ids = new Set<string>();
-  if (phase !== 'task') return ids;
   const node = FAMILY_HOUSE_GRAPH[step];
+  if (roomId !== node.room) return ids;
   const propIds = new Set<string>();
   for (const edge of node.edges) {
-    if (edge.on.kind !== 'prop') continue;
-    if (edge.requireHeld != null && edge.requireHeld !== heldItemId) continue;
+    if (edge.on.kind !== 'prop' || !edgeMakesProgress(edge)) continue;
+    if (phase !== (edge.from ?? 'task')) continue;
+    if (edge.requireHeld !== undefined && edge.requireHeld !== heldItemId) continue;
+    if (edge.draws !== undefined && !edge.draws.some((draw) => draw === fields['q12Draw'])) continue;
+    if (!Object.entries(edge.when ?? {}).every(([key, value]) => fields[key] === value)) continue;
     for (const id of edge.on.ids) propIds.add(id);
-  }
-  for (const entry of node.wrong ?? []) {
-    if (entry.on.kind !== 'prop') continue;
-    for (const id of entry.on.ids) propIds.add(id);
   }
   for (const propId of propIds) {
     for (const stageId of familyHouseStageIdsForProp(roomId, propId)) ids.add(stageId);

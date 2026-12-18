@@ -315,12 +315,14 @@ export function TownRoomScreen({
       }
     }
     if (familyHouse !== null) {
-      const phase = readHouseScriptState(worldFlags)['headlessPhase'];
+      const script = readHouseScriptState(worldFlags);
+      const phase = script['headlessPhase'];
       for (const id of familyHouseHighlightStageIds(
         activeRoomId,
         familyHouse.step,
         typeof phase === 'string' ? phase : 'task',
         familyHouse.heldItemId,
+        script,
       )) {
         ids.add(id);
       }

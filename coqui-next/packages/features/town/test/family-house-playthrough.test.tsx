@@ -1,7 +1,10 @@
+import type * as TownScenes from '@coqui/town-scenes';
 import {
   Mulberry32,
   parseTownSave,
   townSaveToJson,
+  type Rng,
+  type TownEngine,
   type WordDictionary,
 } from '@coqui/contracts';
 import { OfflineDictionary, type LoadedTownPack } from '@coqui/content';
@@ -13,14 +16,18 @@ import {
   FAMILY_HOUSE_STEPS,
   familyHouseBeat,
   HOUSE_DRAWS,
+  initialFamilyHouseState,
+  reduceFamilyHouse,
   type FamilyHouseContext,
+  type FamilyHouseState,
   type FamilyHouseStep,
   type HouseDraw,
 } from '@coqui/world';
 import { act, fireEvent, screen, within, type RenderResult } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   extraFamilyHouseRoomTargets,
+  FAMILY_HOUSE_FRONT_PORCH_BINDINGS,
   resolveFamilyHouseTargetInput,
 } from '../src/family-house-targets.ts';
 import { resolveBeatLine, resolveItemLabel, resolveNpcName } from '../src/labels.ts';
@@ -34,6 +41,20 @@ import {
   renderWithCoqui,
   WrappedAppTownEngine,
 } from './fixtures.ts';
+import { porchMode, type PorchMode } from './porch-scene-modes.ts';
+
+vi.mock('@coqui/town-scenes', async (importOriginal) => {
+  const original = await importOriginal<typeof TownScenes>();
+  const modes = await import('./porch-scene-modes.ts');
+  return {
+    ...original,
+    getTownScene: (roomId: string) => modes.applyPorchMode(original.getTownScene(roomId)),
+  };
+});
+
+afterEach(() => {
+  porchMode.value = 'current';
+});
 
 /**
  * Plays the real Day-1 beginning quests (Q0 to Q15) the way a learner does: every input goes through
@@ -58,6 +79,10 @@ interface RunPlan {
   readonly q12Play: { readonly yes: boolean; readonly mode: ChoiceMode };
   /** Draw the ball game must land on; the seed is searched so the rng gives it. */
   readonly draw: HouseDraw;
+  /** `wrapped` = the app-like wrapper (LocalFamilyHouseRunner); `native` = the engine with Family House built in. */
+  readonly engine: 'wrapped' | 'native';
+  /** How the front porch is authored in town-scenes for this run. */
+  readonly porch: PorchMode;
   /** Checkpoints: unmount and resume at the first sight of each step. `fresh` also rebuilds the engine from the saved JSON. */
   readonly checkpoints: Readonly<Partial<Record<FamilyHouseStep, 'same' | 'fresh'>>>;
 }
@@ -107,6 +132,12 @@ function seedForDraw(draw: HouseDraw): number {
   throw new Error(`no rng seed gives the ${draw} draw`);
 }
 
+/** An rng that always answers so the house ball draw is `draw` (and the balls are not swapped). */
+function constantRng(draw: HouseDraw): Rng {
+  const value = (HOUSE_DRAWS.indexOf(draw) + 0.75) / HOUSE_DRAWS.length;
+  return { next: () => value };
+}
+
 function normalizeCaption(text: string): string {
   return text.replace(/[^\p{L}\p{N}]+/gu, ' ').trim().toLowerCase();
 }
@@ -128,7 +159,7 @@ class Session {
   readonly seenCaptions = new Set<string>();
   view: RenderResult | null = null;
   env: Env;
-  wrapped: WrappedAppTownEngine;
+  wrapped: TownEngine;
   playCursor = 0;
   inputs = 0;
   lastInput = 'none';
@@ -139,6 +170,9 @@ class Session {
   boundTaps = 0;
   quietTaps = 0;
   glowChecks = 0;
+  boundItemTaps = 0;
+  /** Steps where a person or door was used although a prop was also correct (nothing glows then but props). */
+  readonly mixedSteps = new Set<string>();
   micTurns = 0;
 
   constructor(
@@ -151,15 +185,21 @@ class Session {
     ({ env: this.env, wrapped: this.wrapped } = this.build(null));
   }
 
-  build(save: ReturnType<typeof parseTownSave> | null): { env: Env; wrapped: WrappedAppTownEngine } {
+  build(save: ReturnType<typeof parseTownSave> | null): { env: Env; wrapped: TownEngine } {
+    const native = this.plan.engine === 'native';
     const env = createTownTestEnv({
       pack: this.pack,
       dictionary: this.dictionary,
       ...(save !== null ? { initialSave: save } : {}),
+      // Native: Family House is built into the world engine and its ball draw comes from the
+      // engine's own rng, which the run pins.
+      ...(native ? { withFamilyHouse: true, worldRng: constantRng(this.plan.draw) } : {}),
     });
     // Audio never finishes by itself: the driver ends each line, so every caption is observable.
     env.host.clipPlayer.outcomes.shift = () => 'pending';
-    const wrapped = new WrappedAppTownEngine(env.townEngine, save ?? undefined);
+    const wrapped: TownEngine = native
+      ? env.townEngine
+      : new WrappedAppTownEngine(env.townEngine, save ?? undefined);
     return { env, wrapped };
   }
 
@@ -299,6 +339,92 @@ function sheetNamesForProp(s: Session, room: string, propId: string): string[] {
   return names;
 }
 
+const ALL_HOUSE_PROP_IDS: readonly string[] = [
+  ...new Set(
+    Object.values(FAMILY_HOUSE_GRAPH).flatMap((node) =>
+      [...node.edges.map((edge) => edge.on), ...(node.wrong ?? []).map((entry) => entry.on)].flatMap(
+        (trigger) => (trigger.kind === 'prop' ? trigger.ids : []),
+      ),
+    ),
+  ),
+];
+
+/**
+ * The props the house would really ACCEPT right now (an independent oracle: the reducer itself):
+ * a prop input that moves the quest on (the step, phase or held item changes, or something is
+ * learned). A wrong prop only gets a hint beat, so it is not in this set.
+ */
+function correctPropIds(s: Session, h: HouseNow): ReadonlySet<string> {
+  const room = Object.values(FAMILY_HOUSE_ROOMS).find((candidate) => candidate === h.room);
+  const phase = (['task', 'intro', 'turn', 'resolve', 'settle', 'sleep'] as const).find(
+    (candidate) => candidate === h.phase,
+  );
+  if (room === undefined || phase === undefined) return new Set();
+  const base = initialFamilyHouseState(room);
+  const state: FamilyHouseState = {
+    ...base,
+    step: h.step,
+    room,
+    phase,
+    beats: [],
+    heldItemId: h.held,
+    fields: { ...base.fields, ...h.fields },
+  };
+  const draw = HOUSE_DRAWS.find((candidate) => candidate === h.fields['q12Draw']) ?? 'GP';
+  const context = s.context();
+  const correct = new Set<string>();
+  for (const id of ALL_HOUSE_PROP_IDS) {
+    const result = reduceFamilyHouse(context, state, { kind: 'prop', id }, { draw, ballsSwapped: false });
+    if (result === null) continue;
+    const moved =
+      result.state.step !== state.step ||
+      result.state.phase !== state.phase ||
+      result.state.heldItemId !== state.heldItemId ||
+      result.met.length > 0 ||
+      result.check !== null;
+    if (moved) correct.add(id);
+  }
+  return correct;
+}
+
+/**
+ * The stage draws ONE guide beacon, at the LAST highlighted item (`reconcileItemsState`), so every
+ * highlighted item must be a correct target right now. When the right input is a person, a door
+ * or Drink/Eat there is no correct prop, so nothing may be highlighted. Returns the glow checked.
+ */
+function checkGlow(s: Session, h: HouseNow, chosen: HouseTrigger | null): void {
+  const room = h.room;
+  if (room === null) return;
+  const stage = s.stage();
+  const correct = correctPropIds(s, h);
+  const glowing = stage.snapshot.items.filter((item) => item.state === 'highlighted');
+  for (const item of glowing) {
+    const area = (s.pack.rooms[room]?.touchAreas ?? []).find((candidate) => candidate.id === item.id);
+    const input = resolveFamilyHouseTargetInput(room, item.id, area?.itemId ?? null);
+    expect(
+      input.kind === 'prop' && correct.has(input.id),
+      `${h.step}: ${item.id} glows but is not a correct target (correct: ${[...correct].join(', ') || 'none'})`,
+    ).toBe(true);
+  }
+  const beacon = glowing.at(-1);
+  if (correct.size === 0) {
+    expect(glowing.map((item) => item.id), `${h.step}: nothing may glow without a correct prop`).toEqual([]);
+  } else {
+    expect(beacon, `${h.step}: a correct prop must glow (${[...correct].join(', ')})`).toBeDefined();
+  }
+  if (chosen?.kind === 'prop') {
+    const target = chosen.ids
+      .map((propId) => stageItemForProp(s, room, propId))
+      .find((candidate) => candidate !== null);
+    if (target !== undefined) {
+      expect(glowing.map((item) => item.id), `${h.step}: ${target.id} must glow`).toContain(target.id);
+      s.glowChecks += 1;
+    }
+  } else if (chosen !== null && correct.size > 0) {
+    s.mixedSteps.add(`${h.step}:${chosen.kind}`);
+  }
+}
+
 async function deliver(s: Session, h: HouseNow, trigger: HouseTrigger): Promise<void> {
   s.inputs += 1;
   const useSheet = s.inputs % 5 === 0;
@@ -325,19 +451,6 @@ async function deliver(s: Session, h: HouseNow, trigger: HouseTrigger): Promise<
       return;
     }
     case 'prop': {
-      if (h.phase === 'task') {
-        // Whatever the house asks for lights up: the target the learner taps must glow.
-        const target = trigger.ids
-          .map((propId) => stageItemForProp(s, room, propId))
-          .find((candidate) => candidate !== null);
-        if (target !== undefined) {
-          const glowing = stage.snapshot.items
-            .filter((item) => item.state === 'highlighted')
-            .map((item) => item.id);
-          expect(glowing, `${h.step}: ${target.id} must glow`).toContain(target.id);
-          s.glowChecks += 1;
-        }
-      }
       for (const propId of trigger.ids) {
         const names = sheetNamesForProp(s, room, propId);
         if (useSheet && names[0] !== undefined) {
@@ -361,6 +474,12 @@ async function deliver(s: Session, h: HouseNow, trigger: HouseTrigger): Promise<
           return;
         }
         if (anchor !== undefined && !anchor.interactive) s.boundTaps += 1;
+        if (
+          anchor?.interactive === true &&
+          FAMILY_HOUSE_FRONT_PORCH_BINDINGS.some((binding) => binding.sceneAnchorPropId === anchor.id)
+        ) {
+          s.boundItemTaps += 1;
+        }
         s.lastInput = `item ${found.id} (${propId})`;
         stage.emitTap({ kind: 'item', id: found.id }, STAGE_POINT);
         return;
@@ -454,6 +573,7 @@ async function answerTurn(s: Session, h: HouseNow): Promise<void> {
         (candidate) => candidate.from === 'turn' && candidate.on.kind !== 'choice' && edgeAllowed(h, candidate),
       );
       if (edge !== undefined && choice.yes) {
+        checkGlow(s, h, edge.on);
         await deliver(s, h, edge.on);
         return;
       }
@@ -497,6 +617,7 @@ async function doTask(s: Session, h: HouseNow): Promise<void> {
   if (h.room !== node.room) {
     const doorway = stage.snapshot.doorways.find((door) => door.highlighted);
     expect(doorway, `highlighted doorway toward ${node.room} from ${h.room ?? 'null'}`).toBeDefined();
+    checkGlow(s, h, { kind: 'door', ids: [doorway?.id ?? ''] });
     await deliver(s, h, { kind: 'door', ids: [doorway?.id ?? ''] });
     return;
   }
@@ -508,7 +629,11 @@ async function doTask(s: Session, h: HouseNow): Promise<void> {
         edge.on.kind === 'door' ||
         edge.on.kind === 'useHeld'),
   );
-  const edge = usable.find(progresses) ?? usable[0];
+  const edge =
+    usable.find((candidate) => candidate.on.kind === 'prop' && progresses(candidate)) ??
+    usable.find(progresses) ??
+    usable[0];
+  checkGlow(s, h, edge === undefined || edge.on.kind === 'useHeld' ? null : edge.on);
   if (edge === undefined) {
     if (node.help !== undefined) {
       s.lastInput = 'wait (help timeout)';
@@ -639,17 +764,21 @@ const COVERAGE_PLANS: readonly RunPlan[] = [
     q9Another: { yes: true, mode: 'chip' },
     q12Play: { yes: true, mode: 'chip' },
     draw: 'GG',
+    engine: 'wrapped',
+    porch: 'current',
     checkpoints: { q5PickWater1: 'same', q10PickGuineo: 'fresh', q14GoFront: 'same' },
   },
   {
-    name: 'declines, uses Quiet mode, ends the second banana early, no ball',
+    name: 'declines the juice, uses Quiet mode, ends the second banana early, plays the ball game (draw GP)',
     seed: seedForDraw('GP'),
     q0: 'quiet',
     q6: { yes: false, mode: 'chip' },
     q9Hungry: { yes: true, mode: 'chip' },
     q9Another: { yes: false, mode: 'chip' },
-    q12Play: { yes: false, mode: 'chip' },
+    q12Play: { yes: true, mode: 'chip' },
     draw: 'GP',
+    engine: 'wrapped',
+    porch: 'current',
     checkpoints: { q5PickWater1: 'fresh', q10PickGuineo: 'same', q14GoFront: 'fresh' },
   },
   {
@@ -661,7 +790,35 @@ const COVERAGE_PLANS: readonly RunPlan[] = [
     q9Another: { yes: true, mode: 'target' },
     q12Play: { yes: true, mode: 'target' },
     draw: 'PP',
+    engine: 'wrapped',
+    porch: 'current',
     checkpoints: { q9HungryChoice: 'same', q12MeetSofia: 'same', q15GoBedroom: 'fresh' },
+  },
+  {
+    name: 'porch props authored interactive (town-scenes flip): declines the ball game, Quiet mode',
+    seed: seedForDraw('GP'),
+    q0: 'quiet',
+    q6: { yes: false, mode: 'chip' },
+    q9Hungry: { yes: true, mode: 'chip' },
+    q9Another: { yes: false, mode: 'chip' },
+    q12Play: { yes: false, mode: 'chip' },
+    draw: 'GP',
+    engine: 'wrapped',
+    porch: 'interactive',
+    checkpoints: { q5PickWater1: 'same', q10PickGuineo: 'fresh', q14GoFront: 'same' },
+  },
+  {
+    name: 'native engine with Family House built in (as the app), pinned ball draw PG, mic at Q0',
+    seed: seedForDraw('PG'),
+    q0: 'mic',
+    q6: { yes: true, mode: 'chip' },
+    q9Hungry: { yes: true, mode: 'chip' },
+    q9Another: { yes: true, mode: 'chip' },
+    q12Play: { yes: true, mode: 'chip' },
+    draw: 'PG',
+    engine: 'native',
+    porch: 'current',
+    checkpoints: { q5PickWater1: 'fresh', q10PickGuineo: 'same', q14GoFront: 'same' },
   },
 ];
 
@@ -674,6 +831,7 @@ describe('Family House Q0 to Q15 playthrough (fresh learner, real UI)', () => {
     it(
       `plays every quest to q15Done: ${plan.name}`,
       async () => {
+        porchMode.value = plan.porch;
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
         try {
           const pack = await loadActiveSpanishTownPack();
@@ -702,7 +860,13 @@ describe('Family House Q0 to Q15 playthrough (fresh learner, real UI)', () => {
           expect(s.resumes, 'save and resume checkpoints').toBe(Object.keys(plan.checkpoints).length);
           expect(s.resumes).toBeGreaterThanOrEqual(3);
           expect(s.stageMisses, 'targets only reachable through the accessible list').toEqual([]);
-          expect(s.floorTaps, 'taps on the porch props that are not interactive yet').toBeGreaterThan(0);
+          if (plan.porch === 'current') {
+            expect(s.floorTaps, 'taps on the porch props that are not interactive yet').toBeGreaterThan(0);
+          } else {
+            expect(s.floorTaps, 'interactive porch props never need the floor-tap path').toBe(0);
+            expect(s.boundItemTaps, 'item taps on the interactive porch props').toBeGreaterThan(0);
+          }
+          expect(s.mixedSteps.size, 'steps where a person or door was used while a prop was also correct').toBe(0);
           expect(s.glowChecks, 'prop targets checked for glow').toBeGreaterThan(20);
           expect(s.micTurns).toBe(plan.q0 === 'mic' ? 1 : 0);
           expect(s.quietTaps).toBe(plan.q0 === 'quiet' ? 1 : 0);
