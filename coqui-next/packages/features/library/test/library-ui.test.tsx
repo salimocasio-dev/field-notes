@@ -46,7 +46,7 @@ import {
   createInProcessIsolatedDocumentParser,
 } from "../src/index.ts";
 import type * as DomMeasurerModule from "../src/ui/reader-dom-measurer.ts";
-import { readerFontSpecs } from "../src/ui/reader-dom-measurer.ts";
+import { areReaderFontsReady, createDomMeasurer, readerFontSpecs } from "../src/ui/reader-dom-measurer.ts";
 import { ReaderParagraph } from "../src/reading.ts";
 import { createPrefixedKeyValueStore } from "../src/services.ts";
 import { STORY_PLOTS, readingWords, LibraryWording } from "../src/index.ts";
@@ -1864,11 +1864,14 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
           await Promise.resolve();
         });
 
-        // Rejected fonts.load() with fonts.ready resolved and check() false: ZERO words credited and nothing saved.
+        // Rejected fonts.load() settles as "failed": fallback layout is navigable, while ZERO words are credited.
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThanOrEqual(2);
+        });
         expect(store.place(doc.id).words.size).toBe(0);
-        expect(store.place(doc.id).chapterIndex ?? null).toBeNull();
+        const anchorDuringFailure = placeOf(store, doc.id);
 
-        // Recovery via loadingdone when check() becomes true credits ONLY page 1's words.
+        // Recovery via loadingdone when check() becomes true preserves anchor and credits ONLY page 1's words.
         await act(async () => {
           fontLoaded = true;
           for (const cb of listeners) cb();
@@ -1879,12 +1882,93 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
           expect(counter().total).toBeGreaterThanOrEqual(2);
           expect(store.place(doc.id).words.has("camino")).toBe(true);
         });
+        expect(placeOf(store, doc.id)[2]).toBe(anchorDuringFailure[2]);
+        expect(placeOf(store, doc.id)[3]).toBe(anchorDuringFailure[3]);
+        expect(placeOf(store, doc.id)[4]).toBe(anchorDuringFailure[4]);
         expect(store.place(doc.id).words.has("estrella")).toBe(false);
         expect(store.place(doc.id).words.has("luna")).toBe(false);
       } finally {
         if (savedFonts) Object.defineProperty(document, "fonts", savedFonts);
         else Reflect.deleteProperty(document, "fonts");
         stopLab();
+      }
+    });
+
+    it("never freezes navigation on permanent font failure, preserves anchor on resize, and credits zero words", async () => {
+      startLab();
+      const savedFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+      try {
+        lab.width = 393;
+        lab.height = 300;
+        Object.defineProperty(document, "fonts", {
+          configurable: true,
+          value: {
+            status: "loaded" as FontFaceSetLoadStatus,
+            ready: Promise.resolve(),
+            check: () => false,
+            load: () => Promise.reject(new Error("permanent font download failure")),
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          },
+        });
+
+        const h = makeHarness({ cefr: "A2" });
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const body = `${"camino ".repeat(50)}${"estrella ".repeat(20)}luna`.trim();
+        const saved = await store.add({ now: 1, title: "Sin Fuentes", body, generated: false });
+        const doc = ReaderDocument.fromPersonal(saved);
+        openLab(h, store, doc);
+
+        await waitFor(() => {
+          expect(counter().total).toBe(3);
+        });
+        expect(counter()).toEqual({ n: 1, total: 3 });
+        expect(store.place(doc.id).words.size).toBe(0);
+
+        // Next page button and ArrowRight both work on the measured fallback layout.
+        fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        expect(counter()).toEqual({ n: 2, total: 3 });
+        expect(store.place(doc.id).words.size).toBe(0);
+
+        fireEvent.keyDown(window, { key: "ArrowRight" });
+        expect(counter()).toEqual({ n: 3, total: 3 });
+        expect(store.place(doc.id).words.size).toBe(0);
+
+        // Resize 393x300 -> 400x320 preserves reading anchor and keeps zero credited words.
+        const anchorBeforeResize = placeOf(store, doc.id);
+        setStage(400, 320);
+        await act(async () => {
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        expect(placeOf(store, doc.id)[2]).toBe(anchorBeforeResize[2]);
+        expect(placeOf(store, doc.id)[3]).toBe(anchorBeforeResize[3]);
+        expect(placeOf(store, doc.id)[4]).toBe(anchorBeforeResize[4]);
+        expect(store.place(doc.id).words.size).toBe(0);
+      } finally {
+        if (savedFonts) Object.defineProperty(document, "fonts", savedFonts);
+        else Reflect.deleteProperty(document, "fonts");
+        stopLab();
+      }
+    });
+
+    it("returns false from areReaderFontsReady when fonts.check throws", () => {
+      const savedFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+      try {
+        Object.defineProperty(document, "fonts", {
+          configurable: true,
+          value: {
+            status: "loaded" as FontFaceSetLoadStatus,
+            ready: Promise.resolve(),
+            check: () => {
+              throw new Error("check threw");
+            },
+          },
+        });
+        expect(areReaderFontsReady("literata", "Latn")).toBe(false);
+      } finally {
+        if (savedFonts) Object.defineProperty(document, "fonts", savedFonts);
+        else Reflect.deleteProperty(document, "fonts");
       }
     });
 
@@ -2223,16 +2307,58 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
     expect(screen.getByRole("switch", { name: ReaderTexts.underlineLearningWords })).toBeChecked();
     expect(screen.getByRole("switch", { name: ReaderTexts.lightUpSentence })).toBeChecked();
 
-    // Escape closes settings and returns focus to Aa button; clicking Aa again toggles closed.
-    fireEvent.keyDown(window, { key: "Escape" });
-    expect(screen.queryByTestId("reader-settings-sheet")).toBeNull();
-    expect(document.activeElement).toBe(aaBtn);
+      // Escape closes settings and returns focus to Aa button; clicking Aa again toggles closed and restores focus;
+      // clicking .library-settings-closer also restores focus to Aa button.
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByTestId("reader-settings-sheet")).toBeNull();
+      expect(document.activeElement).toBe(aaBtn);
 
-    fireEvent.click(aaBtn);
-    expect(screen.getByTestId("reader-settings-sheet")).toBeInTheDocument();
-    fireEvent.click(aaBtn);
-    expect(screen.queryByTestId("reader-settings-sheet")).toBeNull();
-  });
+      fireEvent.click(aaBtn);
+      expect(screen.getByTestId("reader-settings-sheet")).toBeInTheDocument();
+      fireEvent.click(aaBtn);
+      expect(screen.queryByTestId("reader-settings-sheet")).toBeNull();
+      expect(document.activeElement).toBe(aaBtn);
+
+      fireEvent.click(aaBtn);
+      expect(screen.getByTestId("reader-settings-sheet")).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId("reader-settings-closer"));
+      expect(screen.queryByTestId("reader-settings-sheet")).toBeNull();
+      expect(document.activeElement).toBe(aaBtn);
+    });
+
+    it("traps Tab and Shift+Tab inside ReaderSettingsSheet surface", async () => {
+      const h = makeHarness();
+      const store = new ReadingStore(h.kv, h.bookFiles);
+      const saved = await store.add({ now: 100, title: "Focus Trap", body: "Hola casa.", generated: false });
+
+      render(
+        <CoquiProvider services={h.services}>
+          <TextReader document={ReaderDocument.fromPersonal(saved)} store={store} onClose={vi.fn()} />
+        </CoquiProvider>,
+      );
+
+      fireEvent.click(screen.getByTestId("reader-aa-button"));
+      const surface = document.querySelector<HTMLElement>(".library-settings-surface");
+      expect(surface).not.toBeNull();
+      if (!surface) return;
+
+      const smallerBtn = screen.getByRole("button", { name: "Smaller text" });
+      const lightSwitch = screen.getByRole("switch", { name: ReaderTexts.lightUpSentence });
+
+      // Shift+Tab from first control wraps to last control inside the settings sheet.
+      smallerBtn.focus();
+      fireEvent.keyDown(smallerBtn, { key: "Tab", shiftKey: true });
+      expect(document.activeElement).toBe(lightSwitch);
+
+      // Tab from last control wraps to first control inside the settings sheet.
+      fireEvent.keyDown(lightSwitch, { key: "Tab" });
+      expect(document.activeElement).toBe(smallerBtn);
+
+      // Shift+Tab from surface container wraps to last control.
+      surface.focus();
+      fireEvent.keyDown(surface, { key: "Tab", shiftKey: true });
+      expect(document.activeElement).toBe(lightSwitch);
+    });
 
   it("moves focus into settings on open, navigates all 3 radiogroups via arrows, and suppresses reader page arrows while a sheet is open", async () => {
     const h = makeHarness();
@@ -2410,7 +2536,7 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
       expect(bubble).toHaveAttribute("data-side", "beside-end");
       expect(bubble.style.maxWidth).toBe("271px");
       expect(Number.parseFloat(bubble.style.top) + 120).toBeLessThanOrEqual(216);
-      expect(bubble.style.getPropertyValue("--library-bubble-max-height")).toBe("200px");
+      expect(bubble.style.getPropertyValue("--library-bubble-max-height")).toBe("148px");
       const pointer = bubble.querySelector(".library-bubble-pointer");
       const content = bubble.querySelector(".library-bubble-content");
       expect(pointer).not.toBeNull();
@@ -2514,66 +2640,86 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
   });
 
   it("wraps a newly written story in .library-story-insert and renders 4/3 dashed SVG borders on both open and locked write slots", async () => {
-    // Locked write slot has 4/3 dashed SVG border.
-    const hLocked = makeHarness({ words: [], cefr: "A1" });
-    const storeLocked = new ReadingStore(hLocked.kv, hLocked.bookFiles);
-    const lockedView = render(
-      <CoquiProvider services={hLocked.services}>
-        <ReadingHome store={storeLocked} onOpenBook={vi.fn()} onOpenImport={vi.fn()} />
-      </CoquiProvider>,
-    );
-    const lockedSlot = await screen.findByTestId("library-write-story");
-    expect(lockedSlot.getAttribute("data-locked")).toBe("true");
-    expect(lockedSlot.querySelector("svg.library-write-slot-border path")?.getAttribute("stroke-dasharray")).toBe("4 3");
-    lockedView.unmount();
-
-    // Open write slot has 4/3 dashed SVG border, and writing a story wraps it in .library-story-insert.
-    const plot = STORY_PLOTS[0];
-    expect(plot).toBeDefined();
-    if (!plot) return;
-    const body = plot.beats.map((beat) => beat[0] ?? "").join("\n");
-    const known = readingWords(body, SPANISH).map((w) => ({
-      w,
-      oida: 1,
-      primera: 0,
-      ear: { etapa: 4, bien: 4, mal: 0, espera: 0, rev: 0, racha: 0 },
-      mouth: { etapa: 0, bien: 0, mal: 0, espera: 0, rev: 0, racha: 0 },
-      read: { etapa: 0, bien: 0, mal: 0, espera: 0, rev: 0, racha: 0 },
-    })) as unknown as WordRecord[];
-    const hOpen = makeHarness({ words: known, cefr: "A2" });
-    const storeOpen = new ReadingStore(hOpen.kv, hOpen.bookFiles);
-    render(
-      <CoquiProvider services={hOpen.services}>
-        <ReadingHome store={storeOpen} onOpenBook={vi.fn()} onOpenImport={vi.fn()} />
-      </CoquiProvider>,
-    );
-    const openSlot = await screen.findByRole("button", { name: LibraryWording.newStoryOpen });
-    expect(openSlot.querySelector("svg.library-write-slot-border path")?.getAttribute("stroke-dasharray")).toBe("4 3");
-
-    fireEvent.click(openSlot);
-    fireEvent.click(await screen.findByRole("button", { name: LibraryWording.writeStoryAction }));
-
-    const insertWrapper = await waitFor(() => {
-      const el = document.querySelector<HTMLElement>('[data-testid^="library-story-insert:"]');
-      expect(el).not.toBeNull();
-      return el as HTMLElement;
+    const savedMatchMedia = Object.getOwnPropertyDescriptor(window, "matchMedia");
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
     });
-    expect(insertWrapper.getAttribute("data-fresh")).toBe("true");
-    expect(insertWrapper.classList.contains("library-story-insert")).toBe(true);
+    try {
+      // Locked write slot has 4/3 dashed SVG border.
+      const hLocked = makeHarness({ words: [], cefr: "A1" });
+      const storeLocked = new ReadingStore(hLocked.kv, hLocked.bookFiles);
+      const lockedView = render(
+        <CoquiProvider services={hLocked.services}>
+          <ReadingHome store={storeLocked} onOpenBook={vi.fn()} onOpenImport={vi.fn()} />
+        </CoquiProvider>,
+      );
+      const lockedSlot = await screen.findByTestId("library-write-story");
+      expect(lockedSlot.getAttribute("data-locked")).toBe("true");
+      expect(lockedSlot.querySelector("svg.library-write-slot-border path")?.getAttribute("stroke-dasharray")).toBe("4 3");
+      lockedView.unmount();
 
-    // Completing the library-fresh-in animation cleans up the wrapper while keeping the story first.
-    for (const type of ["animationend", "webkitAnimationEnd"]) {
-      const animEnd = new Event(type, { bubbles: true });
-      Object.defineProperty(animEnd, "animationName", { value: "library-fresh-in" });
-      fireEvent(insertWrapper, animEnd);
+      // Open write slot has 4/3 dashed SVG border, and writing a story wraps it in .library-story-insert.
+      const plot = STORY_PLOTS[0];
+      expect(plot).toBeDefined();
+      if (!plot) return;
+      const body = plot.beats.map((beat) => beat[0] ?? "").join("\n");
+      const known = readingWords(body, SPANISH).map((w) => ({
+        w,
+        oida: 1,
+        primera: 0,
+        ear: { etapa: 4, bien: 4, mal: 0, espera: 0, rev: 0, racha: 0 },
+        mouth: { etapa: 0, bien: 0, mal: 0, espera: 0, rev: 0, racha: 0 },
+        read: { etapa: 0, bien: 0, mal: 0, espera: 0, rev: 0, racha: 0 },
+      })) as unknown as WordRecord[];
+      const hOpen = makeHarness({ words: known, cefr: "A2" });
+      const storeOpen = new ReadingStore(hOpen.kv, hOpen.bookFiles);
+      render(
+        <CoquiProvider services={hOpen.services}>
+          <ReadingHome store={storeOpen} onOpenBook={vi.fn()} onOpenImport={vi.fn()} />
+        </CoquiProvider>,
+      );
+      const openSlot = await screen.findByRole("button", { name: LibraryWording.newStoryOpen });
+      expect(openSlot.querySelector("svg.library-write-slot-border path")?.getAttribute("stroke-dasharray")).toBe("4 3");
+
+      fireEvent.click(openSlot);
+      fireEvent.click(await screen.findByRole("button", { name: LibraryWording.writeStoryAction }));
+
+      const insertWrapper = await waitFor(() => {
+        const el = document.querySelector<HTMLElement>('[data-testid^="library-story-insert:"]');
+        expect(el).not.toBeNull();
+        return el as HTMLElement;
+      });
+      expect(insertWrapper.getAttribute("data-fresh")).toBe("true");
+      expect(insertWrapper.classList.contains("library-story-insert")).toBe(true);
+
+      // Completing the library-fresh-in animation cleans up the wrapper while keeping the story first.
+      for (const type of ["animationend", "webkitAnimationEnd"]) {
+        const animEnd = new Event(type, { bubbles: true });
+        Object.defineProperty(animEnd, "animationName", { value: "library-fresh-in" });
+        fireEvent(insertWrapper, animEnd);
+      }
+      await waitFor(() => {
+        expect(document.querySelector('[data-testid^="library-story-insert:"]')).toBeNull();
+      });
+      const first = screen
+        .getByTestId("library-stories-shelf")
+        .querySelector('button[data-testid^="library-book:"]');
+      expect(first?.getAttribute("aria-label")).toContain(plot.title);
+    } finally {
+      if (savedMatchMedia) Object.defineProperty(window, "matchMedia", savedMatchMedia);
+      else Reflect.deleteProperty(window, "matchMedia");
     }
-    await waitFor(() => {
-      expect(document.querySelector('[data-testid^="library-story-insert:"]')).toBeNull();
-    });
-    const first = screen
-      .getByTestId("library-stories-shelf")
-      .querySelector('button[data-testid^="library-book:"]');
-    expect(first?.getAttribute("aria-label")).toContain(plot.title);
   });
 
   it("renders Paste text and Web page as full EntryScreens without dialogs and returns to ImportScreen cleanly", async () => {
@@ -2616,7 +2762,7 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
     const addPaste = screen.getByRole<HTMLButtonElement>("button", { name: "Add" });
     expect(addPaste.disabled).toBe(true);
 
-    // Close returns to ImportScreen and restores focus to the Paste text tile; reopen via Paste text and submit.
+    // Close returns to ImportScreen and restores focus to the Paste text tile; reopen via Paste text and submit also restores focus.
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.getByTestId("import-screen")).toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Paste text" }));
@@ -2628,10 +2774,11 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => {
       expect(screen.getByTestId("import-screen")).toBeInTheDocument();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Paste text" }));
       expect(screen.getByText("Ready")).toBeInTheDocument();
     });
 
-    // Web page opens full screen without <dialog>, validates address, and submits on Enter.
+    // Web page opens full screen without <dialog>, validates address, and submits on Enter (restoring focus to Web page tile).
     fireEvent.click(screen.getByRole("button", { name: "Web page" }));
     expect(document.querySelector("dialog")).toBeNull();
     expect(screen.getByTestId("web-page-screen")).toBeInTheDocument();
@@ -2649,6 +2796,7 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
     fireEvent.keyDown(urlInput, { key: "Enter" });
     await waitFor(() => {
       expect(screen.getByTestId("import-screen")).toBeInTheDocument();
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Web page" }));
     });
 
     // Escape closes full-screen entry screens cleanly and restores focus to the Web page tile.
@@ -2658,5 +2806,160 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
     expect(screen.getByTestId("import-screen")).toBeInTheDocument();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Web page" }));
     expect(store).toBeDefined();
+  });
+
+  it("sets data-script=Arab and lang=ar on both rendered reader paragraphs/drop-cap and DOM measurer elements", async () => {
+    const arabicLanguage = { ...SPANISH, code: "ar", englishName: "Arabic", direction: "rtl" as const, script: "Arab" };
+    const h = makeHarness({ language: arabicLanguage });
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    const saved = await store.add({ now: 1, title: "كتاب", body: "مرحبا بكم في المكتبة.", generated: false });
+
+    const { container } = render(
+      <CoquiProvider services={h.services}>
+        <TextReader document={ReaderDocument.fromPersonal(saved)} store={store} onClose={vi.fn()} />
+      </CoquiProvider>,
+    );
+
+    const paragraphs = container.querySelectorAll(".library-reader-paragraph");
+    expect(paragraphs.length).toBeGreaterThan(0);
+    for (const p of paragraphs) {
+      expect(p).toHaveAttribute("data-script", "Arab");
+      expect(p).toHaveAttribute("lang", "ar");
+    }
+    const chapterTitle = container.querySelector(".library-reader-chapter-title");
+    expect(chapterTitle).not.toBeNull();
+    expect(chapterTitle).toHaveAttribute("data-script", "Arab");
+    expect(chapterTitle).toHaveAttribute("lang", "ar");
+
+    const host = document.createElement("div");
+    const created = createDomMeasurer(host, () => "noche-type-book-body", { lang: "ar", script: "Arab" });
+    try {
+      const measuredParagraph = host.querySelector(".library-reader-measure > p");
+      const measuredCap = host.querySelector(".library-reader-measure > span");
+      const measuredLabel = host.querySelector(".library-reader-measure .library-reader-chapter-label");
+      const measuredTitle = host.querySelector(".library-reader-measure .library-reader-chapter-title");
+      for (const el of [measuredParagraph, measuredCap, measuredLabel, measuredTitle]) {
+        expect(el).not.toBeNull();
+        expect(el).toHaveAttribute("data-script", "Arab");
+        expect(el).toHaveAttribute("lang", "ar");
+      }
+    } finally {
+      created.dispose();
+    }
+  });
+
+  it("bounds ReaderWordBubble height before measurement on a 300x216 stage without clipping", () => {
+    const observedMaxHeights: string[] = [];
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains("library-bubble")) {
+          const prop = this.style.getPropertyValue("--library-bubble-max-height");
+          observedMaxHeights.push(prop);
+          const maxContent = Number.parseFloat(prop || "999");
+          const height = Math.min(260, maxContent + 20);
+          return {
+            left: 0,
+            top: 0,
+            right: 220,
+            bottom: height,
+            width: 220,
+            height,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+          };
+        }
+        return {
+          left: 0,
+          top: 0,
+          right: 0,
+          bottom: 0,
+          width: 0,
+          height: 0,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        };
+      });
+    try {
+      render(
+        <ReaderWordBubble
+          word="camino"
+          meaning="road"
+          course={{ lang: "es", script: "Latn" }}
+          hasAudio={false}
+          canKeep={false}
+          needsMeaning={false}
+          keepState={null}
+          anchor={{ left: 130, top: 95, width: 40, height: 24 }}
+          container={{ width: 300, height: 216 }}
+          onPlayWord={vi.fn()}
+          onKeepWord={vi.fn()}
+        />,
+      );
+      const bubble = screen.getByTestId("reader-word-bubble");
+      expect(observedMaxHeights[0]).toBe("148px");
+      expect(bubble.style.getPropertyValue("--library-bubble-max-height")).toBe("148px");
+      const top = Number.parseFloat(bubble.style.top);
+      expect(top).toBeGreaterThanOrEqual(24);
+      expect(top + 168).toBeLessThanOrEqual(216 - 24);
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
+  it("clears the story insertion wrapper immediately when prefers-reduced-motion is active", async () => {
+    const savedMatchMedia = Object.getOwnPropertyDescriptor(window, "matchMedia");
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        matches: query.includes("prefers-reduced-motion"),
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+    try {
+      const plot = STORY_PLOTS[0];
+      expect(plot).toBeDefined();
+      if (!plot) return;
+      const body = plot.beats.map((beat) => beat[0] ?? "").join("\n");
+      const known = readingWords(body, SPANISH).map((w) => ({
+        w,
+        oida: 1,
+        primera: 0,
+        ear: { etapa: 4, bien: 4, mal: 0, espera: 0, rev: 0, racha: 0 },
+        mouth: { etapa: 0, bien: 0, mal: 0, espera: 0, rev: 0, racha: 0 },
+        read: { etapa: 0, bien: 0, mal: 0, espera: 0, rev: 0, racha: 0 },
+      })) as unknown as WordRecord[];
+      const h = makeHarness({ words: known, cefr: "A2" });
+      const store = new ReadingStore(h.kv, h.bookFiles);
+
+      render(
+        <CoquiProvider services={h.services}>
+          <ReadingHome store={store} onOpenBook={vi.fn()} onOpenImport={vi.fn()} />
+        </CoquiProvider>,
+      );
+
+      fireEvent.click(await screen.findByRole("button", { name: LibraryWording.newStoryOpen }));
+      fireEvent.click(await screen.findByRole("button", { name: LibraryWording.writeStoryAction }));
+
+      await waitFor(() => {
+        const first = screen
+          .getByTestId("library-stories-shelf")
+          .querySelector('button[data-testid^="library-book:"]');
+        expect(first?.getAttribute("aria-label")).toContain(plot.title);
+      });
+      expect(document.querySelector('[data-testid^="library-story-insert:"]')).toBeNull();
+    } finally {
+      if (savedMatchMedia) Object.defineProperty(window, "matchMedia", savedMatchMedia);
+      else Reflect.deleteProperty(window, "matchMedia");
+    }
   });
 });

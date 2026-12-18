@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactElement, useMemo } from "react";
 import { type Language, type WordToken, languageTokens } from "@coqui/contracts";
-import { CourseText, type CourseLanguage, typeClass } from "@coqui/ui";
+import { courseAttributes, CourseText, type CourseLanguage, typeClass } from "@coqui/ui";
 import type {
   ReaderChapterDoc,
   ReaderDocument,
@@ -32,6 +32,7 @@ export type WordTapHandler = (
 ) => void;
 
 interface BlockContext {
+  readonly course: CourseLanguage;
   readonly chapterIndex: number;
   readonly paragraphIndex: number;
   readonly paragraph: ReaderParagraph;
@@ -127,7 +128,7 @@ function TextBlock({
     <p
       className={`library-reader-paragraph ${fontClass}`}
       data-indent={indent ? "true" : undefined}
-      translate="no"
+      {...courseAttributes(context.course)}
     >
       {parts}
     </p>
@@ -177,7 +178,12 @@ function Slice({
       <div className="library-reader-slice">
         <div className="library-reader-dropcap-row">
           {mark === "none" ? (
-            <span className={dropClasses} data-testid="reader-drop-cap" style={dropStyle}>
+            <span
+              className={dropClasses}
+              data-testid="reader-drop-cap"
+              style={dropStyle}
+              {...courseAttributes(context.course)}
+            >
               {text.slice(0, firstEnd)}
             </span>
           ) : (
@@ -188,6 +194,7 @@ function Slice({
               data-testid="reader-drop-cap"
               style={dropStyle}
               aria-label={word.text}
+              {...courseAttributes(context.course)}
               onClick={(event) => {
                 context.onTapWord(
                   word.text,
@@ -298,6 +305,7 @@ export function ReaderPageView({
       {paragraphs.map((entry, index) => {
         if (entry === null) return null;
         const context: BlockContext = {
+          course,
           chapterIndex: entry.slice.chapterIndex,
           paragraphIndex: entry.slice.paragraphIndex,
           paragraph: entry.paragraph,

@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   BUBBLE_MAX_WIDTH,
   BUBBLE_MIN_INSET,
+  BUBBLE_PAGE_EDGE_INSET,
   BUBBLE_POINTER_GAP,
   placeBubble,
 } from "../src/reader-bubble-placement.ts";
@@ -88,6 +89,30 @@ describe("reader-bubble-placement (LTR & RTL logical coordinates)", () => {
     expect(alternate.side).toBe("beside-end");
     expect(alternate.maxWidth).toBe(271);
   });
+
+  it("clamps oversized fallback-below bubbles within vertical page insets on 300x216 stage without clipping", () => {
+    const container = { width: 300, height: 216 };
+    const anchor = { left: 130, top: 95, width: 40, height: 24 };
+    const bubbleHeight = container.height - 2 * BUBBLE_PAGE_EDGE_INSET;
+    const placed = placeBubble({
+      anchor,
+      bubble: { width: 220, height: bubbleHeight },
+      container,
+    });
+    expect(placed.side).toBe("below");
+    expect(placed.top).toBeGreaterThanOrEqual(BUBBLE_PAGE_EDGE_INSET);
+    expect(placed.top + bubbleHeight).toBeLessThanOrEqual(container.height - BUBBLE_PAGE_EDGE_INSET);
+
+    // Even if a caller passes an oversized bubble exceeding container.height - 2 * inset, top + height <= container.height.
+    const oversized = placeBubble({
+      anchor,
+      bubble: { width: 220, height: 200 },
+      container,
+    });
+    expect(oversized.side).toBe("below");
+    expect(oversized.top).toBeGreaterThanOrEqual(0);
+    expect(oversized.top + 200).toBeLessThanOrEqual(container.height);
+  });
 });
 
 describe("reader font readiness & layoutIsValid", () => {
@@ -131,6 +156,27 @@ describe("reader font readiness & layoutIsValid", () => {
     ]);
 
     expect(areReaderFontsReady("literata", "Latn")).toBe(true);
-    await expect(waitForReaderFonts("literata", "Latn")).resolves.toBe(true);
+    await expect(waitForReaderFonts("literata", "Latn")).resolves.toBe("loaded");
+
+    const savedFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+    try {
+      Object.defineProperty(document, "fonts", {
+        configurable: true,
+        value: {
+          status: "loaded" as FontFaceSetLoadStatus,
+          ready: Promise.resolve(),
+          check: () => {
+            throw new Error("invalid font spec");
+          },
+          load: () => Promise.resolve([]),
+        },
+      });
+      expect(areReaderFontsReady("literata", "Latn")).toBe(false);
+      await expect(waitForReaderFonts("literata", "Latn")).resolves.toBe("failed");
+    } finally {
+      if (savedFonts) Object.defineProperty(document, "fonts", savedFonts);
+      else Reflect.deleteProperty(document, "fonts");
+      vi.restoreAllMocks();
+    }
   });
 });

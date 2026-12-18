@@ -63,6 +63,11 @@ export function ReaderWordBubble({
     container.width > 0
       ? Math.max(0, Math.min(BUBBLE_MAX_WIDTH, container.width - 2 * BUBBLE_MIN_INSET))
       : BUBBLE_MAX_WIDTH;
+  const maxOuterHeight =
+    container.height > 2 * BUBBLE_PAGE_EDGE_INSET
+      ? container.height - 2 * BUBBLE_PAGE_EDGE_INSET
+      : Math.max(0, container.height - 16);
+  const maxContentHeight = Math.max(0, maxOuterHeight - 20);
 
   useLayoutEffect(() => {
     setAsking(false);
@@ -74,6 +79,11 @@ export function ReaderWordBubble({
     const element = ref.current;
     if (element === null) return;
     element.style.maxWidth = `${String(initialMaxWidth)}px`;
+    if (container.height > 0) {
+      element.style.setProperty("--library-bubble-max-height", `${String(maxContentHeight)}px`);
+    } else {
+      element.style.removeProperty("--library-bubble-max-height");
+    }
     const rect1 = element.getBoundingClientRect();
     const first = placeBubble({
       anchor,
@@ -94,7 +104,7 @@ export function ReaderWordBubble({
       final = second;
       if (
         (first.side === "beside-start" || first.side === "beside-end") &&
-        (rect2.height > container.height - 2 * BUBBLE_PAGE_EDGE_INSET ||
+        (rect2.height > maxOuterHeight ||
           second.top + rect2.height > container.height)
       ) {
         const altCandidate = placeBubble({
@@ -119,7 +129,7 @@ export function ReaderWordBubble({
           });
           if (
             rect3.height < rect2.height ||
-            rect3.height <= container.height - 2 * BUBBLE_PAGE_EDGE_INSET
+            rect3.height <= maxOuterHeight
           ) {
             final = altFinal;
             element.style.maxWidth = `${String(altFinal.maxWidth)}px`;
@@ -130,13 +140,13 @@ export function ReaderWordBubble({
       }
     }
     setPlacement(final);
-  }, [anchor, container, asking, initialMaxWidth, isRtl, keepState, meaning, word]);
+  }, [anchor, container, asking, initialMaxWidth, isRtl, keepState, maxContentHeight, maxOuterHeight, meaning, word]);
 
   const style: CSSProperties & Record<string, string | number> = {
     maxWidth: placement !== null ? placement.maxWidth : initialMaxWidth,
   };
   if (container.height > 0) {
-    style["--library-bubble-max-height"] = `${String(Math.max(80, container.height - 16))}px`;
+    style["--library-bubble-max-height"] = `${String(maxContentHeight)}px`;
   }
   if (placement !== null) {
     style["left"] = placement.left;

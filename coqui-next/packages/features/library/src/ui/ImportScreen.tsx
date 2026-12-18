@@ -154,6 +154,7 @@ export function ImportScreen({
       }
       setWebAddressError(null);
       if (closeModalOnStart) {
+        returnFocusTargetRef.current = "web";
         setSubScreen("main");
       }
       const jobId = nextJobId();
@@ -252,6 +253,7 @@ export function ImportScreen({
         courseDir={courseDir}
         busy={jobs.length > 0}
         onSubmit={(title, body) => {
+          returnFocusTargetRef.current = "paste";
           setSubScreen("main");
           void runPasted(title, body);
         }}

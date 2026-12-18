@@ -105,11 +105,18 @@ export function placeBubble(input: {
   const spaceStart = wordStart - BUBBLE_MIN_INSET;
   const spaceEnd = container.width - wordEnd - BUBBLE_MIN_INSET;
   const anchorCenterY = anchor.top + anchor.height / 2;
-  const top = clamp(
-    anchorCenterY - bubble.height / 2,
-    BUBBLE_PAGE_EDGE_INSET,
-    container.height - BUBBLE_PAGE_EDGE_INSET - bubble.height,
+  const vInset = Math.max(
+    0,
+    Math.min(
+      container.height > 2 * BUBBLE_PAGE_EDGE_INSET
+        ? BUBBLE_PAGE_EDGE_INSET
+        : Math.max(0, Math.floor((container.height - bubble.height) / 2)),
+      Math.floor((container.height - bubble.height) / 2),
+    ),
   );
+  const clampVertical = (rawTop: number): number =>
+    clamp(rawTop, vInset, Math.max(vInset, container.height - vInset - bubble.height));
+  const top = clampVertical(anchorCenterY - bubble.height / 2);
   const pointerOffsetY = clamp(anchorCenterY - top, 16, Math.max(16, bubble.height - 28));
 
   const placeBesideStart = (): BubblePlacement => {
@@ -160,11 +167,7 @@ export function placeBubble(input: {
     side: "below",
     start,
     left,
-    top: clamp(
-      anchor.top + anchor.height + BUBBLE_POINTER_GAP,
-      BUBBLE_PAGE_EDGE_INSET,
-      container.height - BUBBLE_PAGE_EDGE_INSET - bubble.height,
-    ),
+    top: clampVertical(anchor.top + anchor.height + BUBBLE_POINTER_GAP),
     maxWidth,
     pointerOffset,
   };

@@ -54,6 +54,14 @@ const READER_THEME_OPTIONS: readonly {
 ];
 
 const SIZE_STEP_COUNT = 7;
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "button:not([disabled])",
+  "input:not([disabled])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  '[tabindex]:not([tabindex="-1"])',
+].join(", ");
 
 export interface ReaderSettingsSheetProps {
   readonly open: boolean;
@@ -132,6 +140,40 @@ export function ReaderSettingsSheet({
     }
   }, [open]);
 
+  const handleSurfaceKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== "Tab") return;
+    const surface = surfaceRef.current;
+    if (surface === null) return;
+    const focusables = Array.from(
+      surface.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+    ).filter((el) => el.tabIndex >= 0 && !el.hasAttribute("disabled"));
+    if (focusables.length === 0) {
+      event.preventDefault();
+      surface.focus();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey) {
+      if (
+        active === first ||
+        active === surface ||
+        !(active instanceof Node && surface.contains(active))
+      ) {
+        event.preventDefault();
+        last?.focus();
+      }
+    } else if (
+      active === last ||
+      active === surface ||
+      !(active instanceof Node && surface.contains(active))
+    ) {
+      event.preventDefault();
+      first?.focus();
+    }
+  };
+
   if (!open) return null;
 
   const stepText = `Step ${String(settings.step)} of ${String(SIZE_STEP_COUNT)}`;
@@ -171,7 +213,12 @@ export function ReaderSettingsSheet({
         aria-label={a11yLabel("closeTextAndPage")}
         onClick={onClose}
       />
-      <div ref={surfaceRef} tabIndex={-1} className="library-settings-surface">
+      <div
+        ref={surfaceRef}
+        tabIndex={-1}
+        className="library-settings-surface"
+        onKeyDown={handleSurfaceKeyDown}
+      >
         <span className="library-settings-handle" aria-hidden="true" />
         <div className="library-settings-body">
           <NocheSectionLabel

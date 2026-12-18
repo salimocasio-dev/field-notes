@@ -78,6 +78,7 @@ import {
   createDomMeasurer,
   domHasNoLayout,
   probeMeasurer,
+  type ReaderFontState,
   waitForReaderFonts,
 } from "./reader-dom-measurer.ts";
 import { ReaderFinPage, ReaderFooter, ReaderTopBar } from "./ReaderChrome.tsx";
@@ -184,8 +185,8 @@ export function TextReader({
   const [layoutless] = useState<boolean>(() => domHasNoLayout());
   const [measurer, setMeasurer] = useState<PageMeasurer | null>(null);
   const [fontsTick, setFontsTick] = useState(0);
-  const [fontsReady, setFontsReady] = useState<boolean>(
-    () => layoutless || areReaderFontsReady(settings.font, langObj.script),
+  const [fontState, setFontState] = useState<ReaderFontState>(
+    () => (layoutless || areReaderFontsReady(settings.font, langObj.script) ? "loaded" : "loading"),
   );
   const stageHasSize = stageSize.width > 0 && stageSize.height > 0;
   // (Re)built on every size change, so a stage that was hidden or a measurer that threw is retried as
@@ -195,7 +196,7 @@ export function TextReader({
     if (host === null || layoutless) return;
     let made: ReturnType<typeof createDomMeasurer> | null = null;
     try {
-      made = createDomMeasurer(host, (font) => fontTypeClass(font));
+      made = createDomMeasurer(host, (font) => fontTypeClass(font), uiCourse);
       setMeasurer(made.measurer);
     } catch {
       made = null;
@@ -204,38 +205,39 @@ export function TextReader({
     return () => {
       made?.dispose();
     };
-  }, [layoutless, stageSize.height, stageSize.width]);
+  }, [layoutless, stageSize.height, stageSize.width, uiCourse]);
   useEffect(() => {
     if (layoutless) {
-      setFontsReady(true);
+      setFontState("loaded");
       return;
     }
     const fonts = typeof document !== "undefined" && "fonts" in document ? document.fonts : null;
     if (fonts == null) {
-      setFontsReady(true);
+      setFontState("loaded");
       return;
     }
     let active = true;
-    const readyNow = areReaderFontsReady(settings.font, langObj.script);
-    setFontsReady(readyNow);
-    if (!readyNow) {
-      void waitForReaderFonts(settings.font, langObj.script).then((loaded) => {
+    if (areReaderFontsReady(settings.font, langObj.script)) {
+      setFontState("loaded");
+    } else {
+      setFontState("loading");
+      void waitForReaderFonts(settings.font, langObj.script).then((result) => {
         if (!active) return;
-        setFontsReady(loaded);
-        if (loaded) setFontsTick((tick) => tick + 1);
+        setFontState(result);
+        setFontsTick((tick) => tick + 1);
       });
     }
-    const bump = (): void => {
+    const onLoadingDone = (): void => {
       if (!active) return;
-      const ready = areReaderFontsReady(settings.font, langObj.script);
-      setFontsReady(ready);
-      if (ready) setFontsTick((tick) => tick + 1);
+      if (areReaderFontsReady(settings.font, langObj.script)) {
+        setFontState("loaded");
+        setFontsTick((tick) => tick + 1);
+      }
     };
-    void fonts.ready.then(bump);
-    fonts.addEventListener("loadingdone", bump);
+    fonts.addEventListener("loadingdone", onLoadingDone);
     return () => {
       active = false;
-      fonts.removeEventListener("loadingdone", bump);
+      fonts.removeEventListener("loadingdone", onLoadingDone);
     };
   }, [langObj.script, layoutless, settings.font]);
 
@@ -245,31 +247,31 @@ export function TextReader({
     prevStageForFontsRef.current = stageSize;
     if (prev === null) return;
     if (prev.width === stageSize.width && prev.height === stageSize.height) return;
-    if (layoutless || fontsReady) return;
+    if (layoutless || fontState !== "failed") return;
     let active = true;
     if (areReaderFontsReady(settings.font, langObj.script)) {
-      setFontsReady(true);
+      setFontState("loaded");
       setFontsTick((tick) => tick + 1);
       return;
     }
-    void waitForReaderFonts(settings.font, langObj.script).then((loaded) => {
-      if (!active) return;
-      setFontsReady(loaded);
-      if (loaded) setFontsTick((tick) => tick + 1);
+    void waitForReaderFonts(settings.font, langObj.script).then((result) => {
+      if (!active || result !== "loaded") return;
+      setFontState("loaded");
+      setFontsTick((tick) => tick + 1);
     });
     return () => {
       active = false;
     };
-  }, [fontsReady, langObj.script, layoutless, settings.font, stageSize]);
+  }, [fontState, langObj.script, layoutless, settings.font, stageSize]);
   const measured = stageHasSize;
   const contentWidth = measured
     ? Math.max(40, stageSize.width - 2 * READER_SIDE_PADDING)
     : READER_FALLBACK_WIDTH;
   const contentHeight = measured ? stageSize.height : READER_FALLBACK_HEIGHT;
 
-  // The layout is valid only when the stage has a size and the measurer works and built these pages
-  // (or where nothing can be measured at all). While it is not, pages are a read-only estimate:
-  // nothing is saved, credited or completed, and no page turns.
+  // The layout is valid once the stage has a size, the measurer works, and fonts have settled
+  // (loaded or failed). Word crediting stays gated until web fonts are actually `"loaded"`.
+  const fontsSettled = layoutless || fontState !== "loading";
   const layoutKey = fontsTick;
   const built = useMemo<{ readonly pages: readonly ReaderPage[]; readonly valid: boolean }>(() => {
     if (layoutKey < 0) return { pages: [], valid: false };
@@ -286,7 +288,7 @@ export function TextReader({
           ...stage,
           measurerWorks: works,
           builtMeasured: false,
-          fontsReady,
+          fontsReady: fontsSettled,
         }),
       };
     }
@@ -298,18 +300,22 @@ export function TextReader({
           ...stage,
           measurerWorks: works,
           builtMeasured: true,
-          fontsReady,
+          fontsReady: fontsSettled,
         }),
       };
     } catch {
       return { pages: estimate(), valid: false };
     }
     // `fontsTick` re-lays the pages out when the web fonts arrive.
-  }, [contentHeight, contentWidth, doc, fontsReady, layoutKey, langObj, layoutless, measured, measurer, settings, stageSize.height, stageSize.width]);
+  }, [contentHeight, contentWidth, doc, fontsSettled, layoutKey, langObj, layoutless, measured, measurer, settings, stageSize.height, stageSize.width]);
   const pages = built.pages;
   const layoutValid = built.valid;
   const layoutValidRef = useRef(layoutValid);
   layoutValidRef.current = layoutValid;
+  const canCreditWords = layoutValid && (layoutless || fontState === "loaded");
+  const canCreditWordsRef = useRef(canCreditWords);
+  canCreditWordsRef.current = canCreditWords;
+  const creditedAfterLoadRef = useRef(false);
 
   const initialPlace = useMemo(() => store.place(doc.id), [doc.id, store]);
   const restartFromBeginning = opensAtBeginning(initialPlace);
@@ -404,7 +410,7 @@ export function TextReader({
       const clampedPage = Math.max(0, Math.min(nextPage, Math.max(0, pages.length - 1)));
       const existing = store.place(doc.id);
       const trackWords = tracksReading(progressStore);
-      if (trackWords) {
+      if (trackWords && canCreditWordsRef.current) {
         for (const sliceText of shownSliceTexts(doc, pages, clampedPage, layoutValidRef.current)) {
           for (const word of readingWords(sliceText, langObj)) {
             metWordsRef.current.add(word);
@@ -462,11 +468,18 @@ export function TextReader({
   const counterRef = useRef<PageCounter>({ count: pages.length, index: pageIndex });
   counterRef.current = counterFor(layoutValid, counterRef.current, pages.length, pageIndex);
 
+  useEffect(() => {
+    if (!layoutless && fontState !== "loaded") {
+      creditedAfterLoadRef.current = false;
+    }
+  }, [fontState, layoutless]);
+
   const prevPagesRef = useRef<readonly ReaderPage[] | null>(null);
   useEffect(() => {
     if (!layoutValid) return;
     const first = prevPagesRef.current === null;
-    if (!first && prevPagesRef.current === pages) return;
+    const needsLoadCredit = canCreditWords && !creditedAfterLoadRef.current;
+    if (!first && prevPagesRef.current === pages && !needsLoadCredit) return;
     prevPagesRef.current = pages;
     const change = first
       ? {
@@ -480,11 +493,12 @@ export function TextReader({
         });
     applyPosition(change.position);
     // The first ready layout saves the place for the page actually shown (the open). After that, a
-    // pure reflow that left the anchor where it was saves nothing.
-    if (first || change.anchorChanged) {
+    // pure reflow that left the anchor where it was saves nothing unless fonts just finished loading.
+    if (first || change.anchorChanged || needsLoadCredit) {
+      if (canCreditWords) creditedAfterLoadRef.current = true;
       persistPlace(change.position.pageIndex);
     }
-  }, [applyPosition, doc, initialPlace, layoutValid, pages, persistPlace, restartFromBeginning]);
+  }, [applyPosition, canCreditWords, doc, initialPlace, layoutValid, pages, persistPlace, restartFromBeginning]);
 
   const earIndex = useMemo(() => {
     return new ReaderEarIndex(progressStore.words, langObj, {
@@ -745,13 +759,17 @@ export function TextReader({
     }
   }, [beginSilentReadingTime, bumpPageTurn, goToPage, pageIndex, persistPlace]);
 
+  const closeSettings = useCallback((): void => {
+    setSettingsOpen(false);
+    readerRef.current?.querySelector<HTMLElement>('[data-testid="reader-aa-button"]')?.focus();
+  }, []);
+
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         if (settingsOpen) {
           event.preventDefault();
-          setSettingsOpen(false);
-          readerRef.current?.querySelector<HTMLElement>('[data-testid="reader-aa-button"]')?.focus();
+          closeSettings();
           return;
         }
         if (tappedWord !== null && !chaptersOpen) {
@@ -777,7 +795,7 @@ export function TextReader({
       if (forward) turnForward();
       else turnBackward();
     },
-    [chaptersOpen, isRtl, settingsOpen, tappedWord, turnBackward, turnForward],
+    [chaptersOpen, closeSettings, isRtl, settingsOpen, tappedWord, turnBackward, turnForward],
   );
 
   useEffect(() => {
@@ -997,12 +1015,13 @@ export function TextReader({
           settingsOpen={settingsOpen}
           onClose={handleClose}
           onOpenSettings={() => {
-            const next = !settingsOpen;
-            if (next) {
+            if (settingsOpen) {
+              closeSettings();
+            } else {
               tappedWordElementRef.current = null;
               setTappedWord(null);
+              setSettingsOpen(true);
             }
-            setSettingsOpen(next);
           }}
           onOpenChapters={() => {
             tappedWordElementRef.current = null;
@@ -1131,9 +1150,7 @@ export function TextReader({
             setSettings(next);
             void saveReaderSettings(leerStorage, next).catch(() => undefined);
           }}
-          onClose={() => {
-            setSettingsOpen(false);
-          }}
+          onClose={closeSettings}
         />
 
         <NocheSheet

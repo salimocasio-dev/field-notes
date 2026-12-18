@@ -1,6 +1,16 @@
-import { forScript, nocheFont, nocheType, type NocheTypeStyle, typeClass } from "@coqui/ui";
+import {
+  courseAttributes,
+  type CourseLanguage,
+  forScript,
+  nocheFont,
+  nocheType,
+  type NocheTypeStyle,
+  typeClass,
+} from "@coqui/ui";
 import type { MeasureOptions, PageMeasurer } from "../reader-measured-pack.ts";
 import type { ReaderFont } from "../reader-model.ts";
+
+export type ReaderFontState = "loading" | "loaded" | "failed";
 
 /**
  * A hidden element inside the reader with the page's own paragraph styles. It is the browser's
@@ -13,19 +23,32 @@ import type { ReaderFont } from "../reader-model.ts";
 export function createDomMeasurer(
   host: HTMLElement,
   fontClassFor: (font: ReaderFont) => string,
+  course: CourseLanguage,
 ): { readonly measurer: PageMeasurer; readonly dispose: () => void } {
   const doc = host.ownerDocument;
+  const attrs = courseAttributes(course);
+  const applyCourse = (el: HTMLElement): void => {
+    el.setAttribute("lang", attrs.lang);
+    el.setAttribute("dir", attrs.dir);
+    el.setAttribute("translate", attrs.translate);
+    el.setAttribute("data-script", attrs["data-script"]);
+  };
+
   const box = doc.createElement("div");
   box.className = "library-reader-measure";
   box.setAttribute("aria-hidden", "true");
   const paragraph = doc.createElement("p");
+  applyCourse(paragraph);
   const cap = doc.createElement("span");
+  applyCourse(cap);
   const header = doc.createElement("div");
   header.className = "library-reader-chapter";
   const headerLabel = doc.createElement("span");
   headerLabel.className = `library-reader-chapter-label ${typeClass("label")}`;
+  applyCourse(headerLabel);
   const headerTitle = doc.createElement("h2");
   headerTitle.className = `library-reader-chapter-title ${typeClass("bookTitle")}`;
+  applyCourse(headerTitle);
   const headerRule = doc.createElement("span");
   headerRule.className = "library-reader-chapter-rule";
   header.append(headerLabel, headerTitle, headerRule);
@@ -116,20 +139,27 @@ export function areReaderFontsReady(font: ReaderFont, script: string): boolean {
   try {
     return specs.every((spec) => fonts.check(spec));
   } catch {
-    return true;
+    return false;
   }
 }
 
-/** Waits for the reader's font faces and `document.fonts.ready` to settle, returning whether they loaded. */
-export async function waitForReaderFonts(font: ReaderFont, script: string): Promise<boolean> {
+/** Waits for the reader's font faces and `document.fonts.ready` to settle, returning `"loaded"` or `"failed"`. */
+export async function waitForReaderFonts(
+  font: ReaderFont,
+  script: string,
+): Promise<"loaded" | "failed"> {
   const fonts =
     typeof document !== "undefined" && "fonts" in document
       ? (document as { readonly fonts?: FontFaceSet | null }).fonts
       : null;
   if (fonts == null) {
-    return true;
+    return "loaded";
   }
   const specs = readerFontSpecs(font, script);
+  if (specs.length === 0) {
+    await Promise.allSettled([fonts.ready]);
+    return fonts.status === "loading" ? "failed" : "loaded";
+  }
   const loads =
     typeof fonts.load === "function"
       ? specs.map((spec) => {
@@ -141,8 +171,8 @@ export async function waitForReaderFonts(font: ReaderFont, script: string): Prom
         })
       : [];
   const results = await Promise.allSettled([fonts.ready, ...loads]);
-  if (results.slice(1).some((result) => result.status === "rejected")) return false;
-  return areReaderFontsReady(font, script);
+  if (results.slice(1).some((result) => result.status === "rejected")) return "failed";
+  return areReaderFontsReady(font, script) ? "loaded" : "failed";
 }
 
 /** Whether the measurer gives real heights right now. A throw or a zero height means: not valid yet. */

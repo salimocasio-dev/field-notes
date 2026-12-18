@@ -7,7 +7,7 @@ import {
   type Book,
   type Language,
 } from "@coqui/contracts";
-import { type CourseLanguage, NochePill, NocheScreen, typeClass } from "@coqui/ui";
+import { type CourseLanguage, NochePill, NocheScreen, typeClass, useReducedMotion } from "@coqui/ui";
 import {
   ReadingVocabulary,
   keepReadingBook,
@@ -91,7 +91,14 @@ export function ReadingHome({
   const [writeError, setWriteError] = useState<string | null>(null);
   const [freshStoryId, setFreshStoryId] = useState<string | null>(null);
   const [insertingStoryId, setInsertingStoryId] = useState<string | null>(null);
+  const reducedMotion = useReducedMotion();
   const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (reducedMotion && insertingStoryId !== null) {
+      setInsertingStoryId(null);
+    }
+  }, [insertingStoryId, reducedMotion]);
 
   const [removeTarget, setRemoveTarget] = useState<ReadingText | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -332,7 +339,7 @@ export function ReadingHome({
         // Stay on the shelf: the new story is its first.
         setStoreVersion((v) => v + 1);
         setFreshStoryId(saved.id);
-        setInsertingStoryId(saved.id);
+        setInsertingStoryId(reducedMotion ? null : saved.id);
         setWriteOpen(false);
       } catch {
         setWriteError(LibraryWording.storyWriteFailed);
@@ -421,7 +428,7 @@ export function ReadingHome({
           stories={stories}
           course={uiCourse}
           placesById={placesById}
-          freshStoryId={insertingStoryId}
+          freshStoryId={reducedMotion ? null : insertingStoryId}
           onFreshStoryDone={() => {
             setInsertingStoryId(null);
           }}
