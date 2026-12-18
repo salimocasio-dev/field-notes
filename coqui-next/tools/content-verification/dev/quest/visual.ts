@@ -25,15 +25,12 @@ const visualReport = z.object({
   }).nullable(),
 });
 
-export function requireVisualSupport(pack: ValidatedPack) {
-  // QF10 currently supplies just this fixed browser layout and one captured line per step.
-  const targets = new Map([['find-fridge', 'ta_kitchen_fridge'], ['find-stove', 'ta_kitchen_stove']]);
-  if (pack.id !== 'qa-kitchen-tour' || pack.ink !== undefined || pack.quest.startRoomId !== 'home_kitchen' ||
-    pack.quest.steps.length !== targets.size || !pack.quest.steps.every((step) =>
-      step.targetRoomId === 'home_kitchen' && step.trigger.kind === 'tap' &&
-      targets.get(step.stepId) === step.targetEntityId && step.lines.length === 1)) {
-    return fail(pack.questDoc.file, 'quest.visual.unsupported',
-      'QF10 supports only the two single-line kitchen-tour tap targets. Add a candidate-driven visual adapter before verifying this pack.', ['steps']);
+export function validateLegacyVisual(pack: ValidatedPack) {
+  if (pack.ink !== undefined || pack.quest.startRoomId !== pack.qa.roomId ||
+      pack.quest.steps.some((step) => step.targetRoomId !== pack.qa.roomId ||
+        step.trigger.kind !== 'tap' || step.trigger.entityId !== step.targetEntityId || step.lines.length !== 1)) {
+    fail(pack.questDoc.file, 'quest.visual.unsupported',
+      'QF10 requires a single-room candidate with one declarative line per tap objective.', ['steps']);
   }
 }
 
@@ -67,7 +64,7 @@ async function evidenceFile(directory: string, file: string, extension: string) 
 
 export async function runVisual(pack: ValidatedPack, root: string, file: string, checkpoints: readonly QuestQaCheckpoint[],
   directory: string, artifacts: Verification['artifacts']) {
-  requireVisualSupport(pack);
+  validateLegacyVisual(pack);
   const qaRoot = join(root, '../../e2e/town-visual-qa');
   const sha = command('git', ['rev-parse', 'HEAD'], qaRoot, 10_000);
   const child = node(['test/run.ts', '--quest-only', `--checkpoints=${file}`], qaRoot, 300_000);

@@ -43,7 +43,7 @@ export function validateGlossary(pack: ValidatedPack) {
   if (findings.length > 0) throw new GateFailure(findings);
 }
 
-export async function runStatic(pack: ValidatedPack, root: string, directory: string, metrics: Record<string, unknown>) {
+export async function runTypecheck(root: string, directory: string, metrics: Record<string, unknown>) {
   const tsc = node([join(root, '../../node_modules/typescript/bin/tsc'), '--noEmit', '--pretty', 'false'], root);
   const tscLog = join(directory, 'typecheck.log');
   await writeFile(tscLog, tsc.stdout + tsc.stderr);
@@ -59,6 +59,10 @@ export async function runStatic(pack: ValidatedPack, root: string, directory: st
     return fail(tscLog, 'quest.typecheck', `Package tsc --noEmit failed. ${tsc.stderr}`);
   }
 
+}
+
+export async function runStatic(pack: ValidatedPack, root: string, directory: string, metrics: Record<string, unknown>) {
+  await runTypecheck(root, directory, metrics);
   const lint = join(root, '../guardrails/quest-lint.mjs');
   const maxRank = pack.qa.maxLemmaRank;
   const args = [lint, '--json', ...(maxRank === undefined ? [] : ['--max-lemma-rank', String(maxRank)]),

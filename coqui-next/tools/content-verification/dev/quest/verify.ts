@@ -7,6 +7,8 @@ import { readPack, validatePack } from './pack.ts';
 import { fail, GateFailure, node, type Stage, type Verification } from './report.ts';
 import { checkInk, compileSpatial, playHeadless, verifySimulation } from './simulation.ts';
 import { runVisual } from './visual.ts';
+import { houseSource, readHouse, selectHouse } from './family-house-content.ts';
+import { verifyHouse } from './family-house.ts';
 
 const packageRoot = resolve(import.meta.dirname, '../..');
 
@@ -25,6 +27,16 @@ export async function verifyQuest(args: readonly string[], packRoot = packageRoo
   }
 
   try {
+    const selection = selectHouse(args);
+    if (selection !== null) {
+      const repo = findRepoRoot(packageRoot);
+      const candidate = await run('input', houseSource, () => readHouse(repo, selection));
+      const directory = await mkdtemp(join(tmpdir(), `coqui-quest-${args[0] ?? ''}-`));
+      report.artifacts['directory'] = directory;
+      await verifyHouse(candidate, packageRoot, directory, run, report.artifacts);
+      report.ok = true;
+      return report;
+    }
     const pack = await run('input', file, () => readPack(packRoot, args));
     const directory = await mkdtemp(join(tmpdir(), `coqui-quest-${pack.id}-`));
     report.artifacts['directory'] = directory;
