@@ -17,9 +17,10 @@ import {
   buildFamilyHouseScene,
   resolveFamilyHouseRoomKey,
 } from '../src/family-house/index.ts';
+import { buildFamilyHouseBedroom } from '../src/family-house/bedroom.ts';
+import { createFamilyHouseMaterials, srgbTone } from '../src/family-house/materials.ts';
 import { getPbrSetEntry } from '../src/family-house/pbr-loader.ts';
-import { srgbTone } from '../src/family-house/materials.ts';
-import { getUserData, isInstancedMesh } from '../src/types.ts';
+import { getUserData, isInstancedMesh, isMesh } from '../src/types.ts';
 import {
   createMockRendererHandle,
   DEFAULT_VIEWPORT,
@@ -951,5 +952,96 @@ describe('Family House full colonial architecture & PBR pipeline', () => {
       loadSpy.mockRestore();
       vi.unstubAllGlobals();
     }
+  });
+
+  it('builds a carved west-wall mahogany dresser and non-shadow-casting warm lamp glow in family_house_bedroom', () => {
+    const reg = new DisposableRegistry();
+    const root = new THREE.Group();
+    const mats = createFamilyHouseMaterials(reg, {
+      texturesBaseUrl: null,
+    });
+    const descriptor = makeTestSceneDescriptor('family_house_bedroom');
+    const built = buildFamilyHouseBedroom(root, descriptor, mats, reg, true);
+
+    const westWall = built.cutawayWalls.find((wall) => wall.side === 'west')?.object;
+    const dresser = westWall?.getObjectByName('bedroom_dresser_mesh');
+    expect(dresser).toBeDefined();
+    if (!dresser) {
+      throw new Error('Expected bedroom_dresser_mesh on west cutaway wall');
+    }
+    dresser.updateMatrixWorld(true);
+    const dresserBox = new THREE.Box3().setFromObject(dresser);
+    expect(dresserBox.min.x).toBeGreaterThanOrEqual(-3.8);
+    expect(dresserBox.max.x).toBeLessThanOrEqual(-3.25);
+    expect(dresserBox.min.y).toBeCloseTo(0, 2);
+    expect(dresserBox.max.y).toBeCloseTo(0.86, 2);
+    expect(dresserBox.min.z).toBeCloseTo(0.16, 2);
+    expect(dresserBox.max.z).toBeCloseTo(1.28, 2);
+
+    const lampLight = root.getObjectByName('bedroom_lamp_glow_light');
+    expect(lampLight).toBeInstanceOf(THREE.PointLight);
+    if (lampLight instanceof THREE.PointLight) {
+      expect(lampLight.castShadow).toBe(false);
+      expect(lampLight.intensity).toBeGreaterThan(0);
+      expect(lampLight.position.x).toBeCloseTo(0.02, 2);
+      expect(lampLight.position.y).toBeCloseTo(0.98, 2);
+      expect(lampLight.position.z).toBeCloseTo(-2.62, 2);
+    }
+
+    const haloObj = root.getObjectByName('bedroom_lamp_glow_halo');
+    expect(haloObj && isMesh(haloObj)).toBe(true);
+    if (haloObj && isMesh(haloObj)) {
+      expect(haloObj.castShadow).toBe(false);
+      expect(haloObj.receiveShadow).toBe(false);
+      expect(getUserData(haloObj)['hitDisabled']).toBe(true);
+      const haloMat = haloObj.material;
+      if (haloMat instanceof THREE.MeshBasicMaterial) {
+        expect(haloMat.depthWrite).toBe(false);
+        expect(haloMat.blending).toBe(THREE.AdditiveBlending);
+      } else {
+        throw new Error('Expected MeshBasicMaterial on bedroom_lamp_glow_halo');
+      }
+    }
+
+    const trackedObjects: Array<{ addEventListener: (e: 'dispose', cb: () => void) => void }> = [];
+    const trackedGeos = new Set<THREE.BufferGeometry>();
+    const trackedMats = new Set<THREE.Material>();
+    const trackedTexs = new Set<THREE.Texture>();
+    root.traverse((obj) => {
+      if (isMesh(obj)) {
+        trackedGeos.add(obj.geometry);
+        if (obj.material instanceof THREE.Material) {
+          trackedMats.add(obj.material);
+          if (obj.material instanceof THREE.MeshBasicMaterial || obj.material instanceof THREE.MeshStandardMaterial) {
+            const map = obj.material.map;
+            if (map instanceof THREE.Texture) {
+              trackedTexs.add(map);
+            }
+          }
+        }
+      }
+    });
+    const disposeCount = { count: 0 };
+    for (const geo of trackedGeos) {
+      geo.addEventListener('dispose', () => {
+        disposeCount.count += 1;
+      });
+      trackedObjects.push(geo);
+    }
+    for (const mat of trackedMats) {
+      mat.addEventListener('dispose', () => {
+        disposeCount.count += 1;
+      });
+      trackedObjects.push(mat);
+    }
+    for (const tex of trackedTexs) {
+      tex.addEventListener('dispose', () => {
+        disposeCount.count += 1;
+      });
+      trackedObjects.push(tex);
+    }
+
+    reg.disposeAll();
+    expect(disposeCount.count).toBe(trackedObjects.length);
   });
 });

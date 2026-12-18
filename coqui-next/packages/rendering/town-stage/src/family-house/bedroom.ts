@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { DisposableRegistry } from '../materials.ts';
 import type { StageSceneDescriptor } from '../types.ts';
+import { createFeatheredRadialCanvas } from './artwork-materials.ts';
 import type { BespokeRoomBuildResult } from './front.ts';
 import { srgbTone, type FamilyHouseMaterials } from './materials.ts';
 import {
   addBox,
+  addFloorWallAoStrip,
   addFramedPainting,
   addLightQuads,
   buildInteriorShell,
@@ -46,6 +48,7 @@ export function buildFamilyHouseBedroom(
   );
 
   const northWall = cutawayWalls.find((w) => w.side === 'north')?.object ?? root;
+  const westWall = cutawayWalls.find((w) => w.side === 'west')?.object ?? root;
   const winX = 1.65;
   const winZ = -3.18;
 
@@ -133,6 +136,77 @@ export function buildFamilyHouseBedroom(
   patchMesh.position.set(winX + 0.08, 0.012, -1.75);
   markHitDisabled(patchMesh);
   root.add(patchMesh);
+
+  // Carved mahogany colonial dresser flush against the west wall (clear of walkBounds.minX = -3.25)
+  const dresserGroup = new THREE.Group();
+  dresserGroup.name = 'bedroom_dresser_mesh';
+  const dresserBatch = new GeometryBatcher();
+  // Short carved feet
+  for (const [fx, fz] of [
+    [-3.72, 0.22],
+    [-3.33, 0.22],
+    [-3.72, 1.22],
+    [-3.33, 1.22],
+  ] as const) {
+    dresserBatch.add(mats.mahoganyTrim, 0.07, 0.1, 0.07, fx, 0.05, fz);
+  }
+  // Wooden carcass body
+  dresserBatch.add(mats.mahoganyTrim, 0.46, 0.7, 1.06, -3.53, 0.45, 0.72);
+  // Stepped top cap
+  dresserBatch.add(mats.mahogany, 0.49, 0.03, 1.1, -3.52, 0.815, 0.72);
+  dresserBatch.add(mats.mahogany, 0.5, 0.03, 1.12, -3.52, 0.845, 0.72);
+  // Three inset drawer fronts & brass drawer pulls facing east into the room
+  for (const dy of [0.67, 0.45, 0.23] as const) {
+    dresserBatch.add(mats.doorFieldWood, 0.025, 0.175, 0.94, -3.29, dy, 0.72);
+    dresserBatch.add(mats.brass, 0.035, 0.035, 0.05, -3.275, dy, 0.48);
+    dresserBatch.add(mats.brass, 0.035, 0.035, 0.05, -3.275, dy, 0.96);
+  }
+  dresserBatch.flush(dresserGroup, reg, shadowsEnabled);
+  markHitDisabled(dresserGroup);
+  westWall.add(dresserGroup);
+  addFloorWallAoStrip(westWall, reg, mats, 1.16, 0.56, -3.51, 0.005, 0.72, Math.PI * 0.5, 'bedroom_dresser_ao');
+
+  // Localized soft warm nightstand lamp glow (non-shadow-casting PointLight + additive radial wash)
+  const lampGlowTone = srgbTone(255, 214, 148);
+  const lampLight = new THREE.PointLight(lampGlowTone, 1.15, 3.4, 2);
+  lampLight.name = 'bedroom_lamp_glow_light';
+  lampLight.position.set(0.02, 0.98, -2.62);
+  lampLight.castShadow = false;
+  root.add(lampLight);
+
+  const radialCanvas = createFeatheredRadialCanvas(lampGlowTone, 0.52, 64);
+  let haloTex: THREE.Texture;
+  if (radialCanvas) {
+    const canvasTex = new THREE.CanvasTexture(radialCanvas);
+    canvasTex.colorSpace = THREE.SRGBColorSpace;
+    canvasTex.needsUpdate = true;
+    haloTex = reg.trackTexture(canvasTex);
+  } else {
+    const fallbackData = new Uint8Array([255, 214, 148, 128]);
+    const dataTex = new THREE.DataTexture(fallbackData, 1, 1, THREE.RGBAFormat);
+    dataTex.colorSpace = THREE.SRGBColorSpace;
+    dataTex.needsUpdate = true;
+    haloTex = reg.trackTexture(dataTex);
+  }
+  const haloGeo = reg.trackGeometry(new THREE.PlaneGeometry(1.15, 1.15));
+  const haloMat = reg.trackMaterial(
+    new THREE.MeshBasicMaterial({
+      map: haloTex,
+      color: lampGlowTone,
+      transparent: true,
+      opacity: 0.72,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+  haloMesh.name = 'bedroom_lamp_glow_halo';
+  haloMesh.position.set(0.02, 0.98, -2.66);
+  haloMesh.castShadow = false;
+  haloMesh.receiveShadow = false;
+  markHitDisabled(haloMesh);
+  northWall.add(haloMesh);
 
   return {
     handledArchPropIds: BEDROOM_HANDLED_ARCH_IDS,

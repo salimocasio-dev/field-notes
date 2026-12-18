@@ -108,6 +108,11 @@ function glbProp(
   position: StageVec3,
   size: readonly [number, number, number],
   surfaceGroup?: string,
+  opts?: {
+    readonly rotationY?: number;
+    readonly targetHeight?: number;
+    readonly targetMaxDim?: number;
+  },
 ): StageScenePropPlacement {
   const [w, h, d] = size;
   const hitBox = box3FromCenter(position.x, position.y, position.z, w, h, d);
@@ -118,7 +123,9 @@ function glbProp(
     modelId,
     displayKind: 'glb',
     position,
-    rotationY: 0,
+    rotationY: opts?.rotationY ?? 0,
+    ...(opts?.targetHeight !== undefined ? { targetHeight: opts.targetHeight } : {}),
+    ...(opts?.targetMaxDim !== undefined ? { targetMaxDim: opts.targetMaxDim } : {}),
     ...(surfaceGroup ? { surfaceGroup } : {}),
     bounds3d: hitBox,
     hitBox,
@@ -475,6 +482,9 @@ function makeDescriptor(roomId: VisualRoomId): StageSceneDescriptor {
         archProp('kitchen_counter_main_support', null, null, { x: 1.42, y: 0, z: -3.02 }, box3(-0.44, 0, -3.46, 3.28, COUNTER_Y, -2.58)),
         glbProp('kitchen_fridge_prop', 'ta_fh_kitchen_fridge', 'item_fridge', 'prop_fridge', { x: -3.38, y: 0, z: -2.96 }, [0.9, 1.92, 0.9]),
         glbProp('decor_kitchen_stove', null, 'item_stove', 'prop_stove', { x: -1.38, y: 0, z: -3.0 }, [0.9, 0.92, 0.9]),
+        glbProp('kitchen_dining_table', null, 'item_table', 'prop_dining_table', { x: 1.65, y: 0, z: 0.25 }, [1.35, 0.94, 1.35], undefined, { targetMaxDim: 1.35 }),
+        glbProp('decor_kitchen_chair_1', null, 'item_chair', 'prop_bistro_chair', { x: 0.65, y: 0, z: 0.25 }, [0.5, 0.84, 0.5], undefined, { rotationY: Math.PI * 0.5, targetHeight: 0.84 }),
+        glbProp('decor_kitchen_chair_2', null, 'item_chair', 'prop_bistro_chair', { x: 2.65, y: 0, z: 0.25 }, [0.5, 0.84, 0.5], undefined, { rotationY: -Math.PI * 0.5, targetHeight: 0.84 }),
         glbProp('kitchen_apple', 'ta_fh_kitchen_apple', 'item_apple', 'prop_apple', { x: 1.68, y: COUNTER_Y, z: -2.84 }, [0.16, 0.16, 0.16], 'kitchen_counter_main'),
         glbProp('kitchen_bread', 'ta_fh_kitchen_bread', 'item_bread', 'prop_bread', { x: 1.65, y: 0.94, z: 0.02 }, [0.28, 0.14, 0.2], 'kitchen_dining_table'),
       ],
@@ -547,6 +557,8 @@ function makeDescriptor(roomId: VisualRoomId): StageSceneDescriptor {
         archProp('bedroom_afternoon_window', 'ta_fh_bedroom_afternoon', 'item_afternoon', { x: 1.65, y: 1.82, z: -3.27 }, box3FromCenter(1.65, 1.13, -3.27, 1.32, 1.38, 0.16), 'bedroom_north_wall'),
         archProp('bedroom_night_painting', 'ta_fh_bedroom_night', 'item_night', { x: -1.55, y: 1.95, z: -3.26 }, box3FromCenter(-1.55, 1.56, -3.26, 1.06, 0.78, 0.12), 'bedroom_north_wall'),
         archProp('bedroom_nightstand_table', null, null, { x: 0.18, y: 0, z: -2.62 }, box3(-0.18, 0, -2.94, 0.54, 0.6, -2.3)),
+        glbProp('bedroom_lamp', null, 'item_lamp', 'prop_desk_lamp', { x: 0.02, y: 0.6, z: -2.66 }, [0.36, 0.46, 0.22], 'bedroom_nightstand', { targetHeight: 0.46 }),
+        glbProp('bedroom_clothes_prop', null, 'item_clothes', 'prop_clothes_rack', { x: 2.55, y: 0, z: -1.65 }, [1.48, 1.4, 1.03], undefined, { rotationY: -0.35, targetHeight: 1.4 }),
       ],
       npcs: [],
       signAnchors: [],
