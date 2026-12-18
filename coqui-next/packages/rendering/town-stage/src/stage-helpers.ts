@@ -1,13 +1,14 @@
-import type {
-  SpatialRoom,
-  TownPoint,
-  TownStageAnimation,
-  TownStageQuality,
-  TownStageSnapshot,
-  TownStageTarget,
-  TownStageViewport,
+import {
+  type SpatialRoom,
+  type TownPoint,
+  type TownStageAnimation,
+  type TownStageQuality,
+  type TownStageSnapshot,
+  type TownStageTarget,
+  type TownStageViewport,
+  townStagePixelRatio,
+  validateTownStageSnapshot,
 } from '@coqui/contracts';
-import { townStagePixelRatio } from '@coqui/contracts';
 import type { NavMesh, NodeRef } from 'navcat';
 import * as THREE from 'three';
 import type { GuideBeacon, TapPulseRing } from './beacon.ts';
@@ -68,6 +69,7 @@ import {
   type CharacterPoseDiagnostics,
   getUserData,
   HITBOX_LAYER,
+  isMesh,
   MOBILE_STAGE_LIMITS,
   type StageLayoutAuditResult,
   type StageRigDiagnostics,
@@ -76,6 +78,44 @@ import {
   type ThreeTownStageFactoryConfig,
   type ThreeTownStageRendererAdapter,
 } from './types.ts';
+
+export function requestNextAnimationFrame(callback: FrameRequestCallback): number | null {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return null;
+  }
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    return null;
+  }
+  return requestAnimationFrame(callback);
+}
+
+export function isSystemReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+export function validatedSnapshot(snapshot: TownStageSnapshot): TownStageSnapshot {
+  const problems = validateTownStageSnapshot(snapshot);
+  if (problems.length > 0) {
+    throw new Error(`Invalid TownStage snapshot: ${problems.join(', ')}`);
+  }
+  return snapshot;
+}
+
+export function cancelActorWalkById(
+  actors: ReadonlyMap<string, ActorState>,
+  actorId: string,
+  onReject: (requestId: string, reason: 'unreachable') => void,
+): void {
+  const actor = actors.get(actorId);
+  if (!actor) return;
+  const reqId = cancelActorWalk(actor);
+  if (reqId !== null) {
+    onReject(reqId, 'unreachable');
+  }
+}
 
 export function createDefaultWebgl2Renderer(
   canvas: HTMLCanvasElement,
@@ -173,6 +213,9 @@ export interface ActorState {
   yaw: number;
   targetYaw: number | null;
   poseKind: TownStageAnimation;
+  snapshotPosition?: StageVec3;
+  snapshotYaw?: number;
+  snapshotPoseKind?: TownStageAnimation;
   walkQueue: StageVec3[];
   navWaypoints: NavWaypoint[];
   navNodeRef: NodeRef | null;
@@ -252,18 +295,41 @@ function buildActorVisual(
       )
     : buildFallbackCharacter(view.appearance, reg, shadowsEnabled);
 
-  const hitGeo = reg.trackGeometry(new THREE.BoxGeometry(0.62, 1.56, 0.62));
+  const isPlayer = view.kind === 'player';
+  let proxyW = 0.56;
+  let proxyH = 1.56;
+  let proxyD = 0.56;
+  if (isPlayer) {
+    rig.root.updateMatrixWorld(true);
+    const bodyBox = new THREE.Box3();
+    const meshBox = new THREE.Box3();
+    rig.root.traverse((obj) => {
+      if (!isMesh(obj) || !obj.visible) return;
+      const objUd = getUserData(obj);
+      if (objUd['hitDisabled'] === true || objUd['isHitProxy'] === true) return;
+      meshBox.setFromObject(obj);
+      if (!meshBox.isEmpty()) bodyBox.union(meshBox);
+    });
+    const size = new THREE.Vector3(0.36, 1.25, 0.32);
+    if (!bodyBox.isEmpty()) bodyBox.getSize(size);
+    proxyW = Math.min(0.42, Math.max(0.34, size.x));
+    proxyH = Math.min(1.48, Math.max(1.05, size.y));
+    proxyD = Math.min(0.38, Math.max(0.30, size.z));
+  }
+
+  const hitGeo = reg.trackGeometry(new THREE.BoxGeometry(proxyW, proxyH, proxyD));
   const hitMat = reg.trackMaterial(
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
   );
   const hitProxy = new THREE.Mesh(hitGeo, hitMat);
-  hitProxy.position.set(0, 0.78, 0);
+  hitProxy.position.set(0, proxyH * 0.5, 0);
   hitProxy.visible = true;
   hitProxy.layers.set(HITBOX_LAYER);
   prepareMeshForBvh(hitProxy, { registry: reg });
   const ud = getUserData(hitProxy);
   ud['stageTarget'] = { kind: 'actor', id: view.id };
-  ud['hitPriority'] = 4;
+  ud['hitPriority'] = isPlayer ? 3 : 4;
+  ud['isPlayerActor'] = isPlayer;
   ud['isHitProxy'] = true;
   rig.root.add(hitProxy);
   return { rig, hitProxy };
@@ -281,6 +347,7 @@ export function reconcileActorsState(
   onRejectWalk: (requestId: string, reason: 'unreachable') => void,
   spatialIndex?: FloorPartitionedSpatialIndex,
   shadowsEnabled = false,
+  isActionControlled?: (actorId: string) => boolean,
 ): { readonly missingAssetIds: readonly string[] } {
   const keepIds = new Set(snapshot.actors.map((a) => a.id));
   const missingAssets = new Set<string>();
@@ -331,6 +398,7 @@ export function reconcileActorsState(
         }`;
 
     let actor = actors.get(view.id);
+    const controlled = isActionControlled?.(view.id) === true;
     if (!actor) {
       const reg = new DisposableRegistry();
       const { rig, hitProxy } = buildActorVisual(
@@ -357,6 +425,9 @@ export function reconcileActorsState(
         yaw,
         targetYaw: null,
         poseKind: view.animation,
+        snapshotPosition: worldPos,
+        snapshotYaw: yaw,
+        snapshotPoseKind: view.animation,
         walkQueue: [],
         navWaypoints: [],
         navNodeRef: null,
@@ -367,7 +438,10 @@ export function reconcileActorsState(
       };
       actors.set(view.id, actor);
     } else {
-      if (actor.activeWalkRequestId === null) {
+      actor.snapshotPosition = worldPos;
+      actor.snapshotYaw = yaw;
+      actor.snapshotPoseKind = view.animation;
+      if (!controlled && actor.activeWalkRequestId === null) {
         actor.position = worldPos;
         actor.yaw = yaw;
         actor.navNodeRef = null;
@@ -391,19 +465,23 @@ export function reconcileActorsState(
         actor.rigSignature = nextSignature;
         scene.add(nextRig.root);
       }
-      actor.rig.root.position.set(actor.position.x, actor.position.y, actor.position.z);
-      actor.rig.root.rotation.y = actor.yaw;
-      actor.poseKind = view.animation;
+      if (!controlled) {
+        actor.rig.root.position.set(actor.position.x, actor.position.y, actor.position.z);
+        actor.rig.root.rotation.y = actor.yaw;
+        actor.poseKind = view.animation;
+      }
     }
 
-    updateCharacterAnimation(
-      actor.rig,
-      0.016,
-      elapsedSec,
-      actor.activeWalkRequestId ? 'walk' : actor.poseKind,
-      actor.phaseOffset,
-      reducedMotion,
-    );
+    if (!controlled) {
+      updateCharacterAnimation(
+        actor.rig,
+        0.016,
+        elapsedSec,
+        actor.activeWalkRequestId ? 'walk' : actor.poseKind,
+        actor.phaseOffset,
+        reducedMotion,
+      );
+    }
   }
 
   return { missingAssetIds: Array.from(missingAssets) };
@@ -1268,15 +1346,19 @@ export function stepStageActorsSimulation(params: {
   readonly elapsedSec: number;
   readonly reduced: boolean;
   readonly onFootstep: () => void;
+  readonly isActionControlled?: (actorId: string) => boolean;
 }): {
   readonly completedWalks: readonly { readonly actor: ActorState; readonly requestId: string }[];
   readonly rejectedWalks: readonly string[];
 } {
-  const { actors, builtScene, navController, simDt, elapsedSec, reduced, onFootstep } = params;
+  const { actors, builtScene, navController, simDt, elapsedSec, reduced, onFootstep, isActionControlled } = params;
   const completedWalks: { actor: ActorState; requestId: string }[] = [];
   const rejectedWalks: string[] = [];
 
   for (const actor of actors.values()) {
+    if (isActionControlled?.(actor.id)) {
+      continue;
+    }
     let isWalking = false;
     if (actor.walkQueue.length > 0 && !reduced) {
       const walkStep = advanceActorWalkOnNavMesh(
@@ -1318,7 +1400,7 @@ export function stepStageActorsSimulation(params: {
   const player = Array.from(actors.values()).find((a) => a.kind === 'player');
   if (player) {
     for (const actor of actors.values()) {
-      if (actor.kind === 'npc') {
+      if (actor.kind === 'npc' && !isActionControlled?.(actor.id)) {
         updateNpcHeadLook(
           actor.rig,
           new THREE.Vector3(player.position.x, player.position.y, player.position.z),

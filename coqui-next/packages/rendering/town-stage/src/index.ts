@@ -110,6 +110,7 @@ export {
   HAIR_FIT_TABLE,
   resetCharacterToIdle,
   type RiggedCharacter,
+  solveCharacterArmToWorldTarget,
   updateCharacterAnimation,
   updateNpcHeadLook,
 } from './rigging.ts';
@@ -196,8 +197,36 @@ export {
   type ThreeTownStagePaletteOverrides,
   type ThreeTownStageRendererAdapter,
   type ThreeTownStageRendererFactory,
+  type TownActionClipResolution,
+  type TownActionClipResolver,
   type TownRoomCorner,
   type TownSceneResolver,
   type TownStageTurnMode,
   type TownStageZoomStep,
 } from './types.ts';
+export {
+  type ActionClipTrackSummary,
+  bindActionClipToRig,
+  type BoundActionClip,
+  HOUSE_ACTION_SPECS,
+  type HouseActionKind,
+  type HouseActionSpec,
+  resolveActionCandidateAssetIds,
+  resolveHouseActionKind,
+  selectAuthoredActionClip,
+  TOWN_HOUSE_ACTION_NAMES,
+  TOWN_STAGE_ACTION_SUPPORT,
+} from './town-action-catalog.ts';
+export {
+  type ActorDimensions,
+  applyActionPoseFrame,
+  type LegBones,
+  measureRigDimensions,
+  resolveActionTargetInfo,
+  type ResolvedTargetInfo,
+} from './town-action-poses.ts';
+export {
+  type ActionStateSnapshotForTest,
+  TownActionRunner,
+  type TownActionRunnerContext,
+} from './town-action-runner.ts';

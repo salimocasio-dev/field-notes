@@ -32,7 +32,7 @@ export interface DynamicItemEntry {
   position: StageVec3;
 }
 
-function syncPropHitTargets(
+export function syncPropHitTargets(
   prop: BuiltScene['props'][number],
   targetId: string,
   hitDisabled: boolean,
@@ -101,7 +101,7 @@ export function resolveStagePropEntry(
   return null;
 }
 
-function resolveDynamicDimensions(itemId: string): readonly [number, number, number] {
+export function resolveDynamicDimensions(itemId: string): readonly [number, number, number] {
   const key = itemId.toLowerCase();
   if (key.includes('glass') || key.includes('vaso') || key.includes('cup')) {
     return [0.14, 0.22, 0.14];
@@ -182,6 +182,7 @@ export function reconcileItemsState(
   dynamicItems: Map<string, DynamicItemEntry>,
   shadowsEnabled = false,
   paletteOverrides?: ThreeTownStagePaletteOverrides,
+  hiddenHeldPropIds?: ReadonlySet<string>,
 ): { readonly guidedPos: StageVec3 | null; readonly guidedFloorY: number } {
   const seenDynamic = new Set<string>();
   const seenProps = new Set<BuiltScene['props'][number]>();
@@ -199,14 +200,15 @@ export function reconcileItemsState(
 
     if (resolved && !shouldSpawnIndependentDynamic) {
       const { prop, isAliasOrLink } = resolved;
-      const isHidden = itemView.state === 'hidden';
+      const isHeldInHand = Boolean(hiddenHeldPropIds?.has(itemView.id));
+      const isHidden = itemView.state === 'hidden' || isHeldInHand;
       const firstBind = !seenProps.has(prop);
       seenProps.add(prop);
 
       if (!isAliasOrLink) {
         prop.resolvedTargetId = itemView.id;
         prop.group.visible = !isHidden;
-        syncPropHitTargets(prop, itemView.id, isHidden);
+        syncPropHitTargets(prop, itemView.id, isHidden || !prop.spec.interactive);
 
         if (itemView.position !== null) {
           const worldXZ = layoutPointToWorld(descriptor.floorSpace, itemView.position, 0);
@@ -220,9 +222,12 @@ export function reconcileItemsState(
           prop.group.position.set(0, 0, 0);
         }
         prop.animal?.syncBaseOrigin();
-      } else if (firstBind || itemView.state === 'highlighted') {
+      } else if (firstBind || itemView.state === 'highlighted' || isHeldInHand) {
         prop.resolvedTargetId = itemView.id;
         prop.group.position.set(0, 0, 0);
+        if (isHeldInHand) {
+          prop.group.visible = false;
+        }
         syncPropHitTargets(prop, itemView.id, isHidden);
       }
 
@@ -254,7 +259,10 @@ export function reconcileItemsState(
       floorY = builtScene.getFloorY(worldXZ.x, worldXZ.z);
       worldPos = { x: worldXZ.x, y: floorY, z: worldXZ.z };
     }
-    const [, dynH] = resolveDynamicDimensions(itemView.id);
+    const [dynW, dynH, dynD] = resolveDynamicDimensions(itemView.id);
+    const proxyW = Math.min(0.42, Math.max(0.22, dynW + 0.08));
+    const proxyH = Math.min(0.48, Math.max(0.26, dynH + 0.06));
+    const proxyD = Math.min(0.42, Math.max(0.22, dynD + 0.08));
 
     let dyn = dynamicItems.get(itemView.id);
     if (!dyn) {
@@ -270,12 +278,12 @@ export function reconcileItemsState(
       group.add(visual);
 
       const hitProxy = new THREE.Mesh(
-        reg.trackGeometry(new THREE.BoxGeometry(0.42, Math.max(0.48, dynH), 0.42)),
+        reg.trackGeometry(new THREE.BoxGeometry(proxyW, proxyH, proxyD)),
         reg.trackMaterial(
           new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
         ),
       );
-      hitProxy.position.set(0, Math.max(0.24, dynH * 0.5), 0);
+      hitProxy.position.set(0, proxyH * 0.5, 0);
       hitProxy.visible = true;
       hitProxy.layers.set(HITBOX_LAYER);
       prepareMeshForBvh(hitProxy, { registry: reg });
@@ -291,7 +299,7 @@ export function reconcileItemsState(
 
     dyn.position = worldPos;
     dyn.group.position.set(worldPos.x, worldPos.y, worldPos.z);
-    const isHidden = itemView.state === 'hidden';
+    const isHidden = itemView.state === 'hidden' || Boolean(hiddenHeldPropIds?.has(itemView.id));
     dyn.group.visible = !isHidden;
     getUserData(dyn.hitProxy)['hitDisabled'] = isHidden;
 
@@ -304,11 +312,12 @@ export function reconcileItemsState(
   for (const prop of builtScene.props) {
     if (!seenProps.has(prop)) {
       const defaultId = prop.spec.itemId ?? prop.spec.touchAreaId ?? prop.spec.id;
-      prop.group.visible = true;
+      const isHeldInHand = Boolean(hiddenHeldPropIds?.has(defaultId) || hiddenHeldPropIds?.has(prop.spec.id));
+      prop.group.visible = !isHeldInHand;
       prop.group.position.set(0, 0, 0);
       prop.animal?.syncBaseOrigin();
       prop.resolvedTargetId = defaultId;
-      syncPropHitTargets(prop, defaultId, !prop.spec.interactive);
+      syncPropHitTargets(prop, defaultId, !prop.spec.interactive || isHeldInHand);
     }
   }
 
@@ -354,14 +363,30 @@ export function projectStageTarget(
   camera: THREE.PerspectiveCamera,
   builtScene: BuiltScene,
   descriptor: StageSceneDescriptor,
-  actors: ReadonlyMap<string, { readonly hitProxy: THREE.Mesh }>,
+  actors: ReadonlyMap<string, { readonly kind: 'player' | 'npc'; readonly rig: { readonly root: THREE.Group }; readonly hitProxy: THREE.Mesh }>,
   dynamicItems: ReadonlyMap<string, DynamicItemEntry>,
   width: number,
   height: number,
 ): StageScreenProjection | null {
   let obj: THREE.Object3D | null;
   if (target.kind === 'actor') {
-    obj = actors.get(target.id)?.hitProxy ?? null;
+    const actor = actors.get(target.id);
+    if (!actor) {
+      obj = null;
+    } else if (actor.kind === 'player') {
+      const worldPos = new THREE.Vector3();
+      actor.hitProxy.getWorldPosition(worldPos);
+      const box = new THREE.Box3().setFromObject(actor.hitProxy);
+      const canonicalCenterY = actor.rig.root.position.y + 0.78;
+      if (!box.isEmpty() && canonicalCenterY >= box.min.y && canonicalCenterY <= box.max.y) {
+        const marker = new THREE.Object3D();
+        marker.position.set(worldPos.x, canonicalCenterY, worldPos.z);
+        return projectTargetToScreen(marker, camera, width, height);
+      }
+      obj = actor.hitProxy;
+    } else {
+      obj = actor.hitProxy;
+    }
   } else if (target.kind === 'doorway') {
     obj = builtScene.doorwaysById.get(target.id)?.hitProxy ?? null;
   } else if (target.kind === 'item') {
