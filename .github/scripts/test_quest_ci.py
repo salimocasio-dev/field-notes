@@ -53,6 +53,7 @@ class PathMatchingTests(unittest.TestCase):
             "coqui-next/tools/guardrails/quest-input.mjs",
             "coqui-next/tools/guardrails/test/quest-flowchart.test.mjs",
             "coqui-next/tools/asset-pipeline/src/room-compiler.ts",
+            "coqui-next/tools/asset-pipeline/src/compile-rooms.ts",
             "coqui-next/tools/asset-pipeline/test/room-navmesh.test.ts",
             "coqui-next/packages/core/wiring/src/town-stage.ts",
             "coqui-next/packages/features/town/src/quest-sheet.tsx",
@@ -175,6 +176,7 @@ class PlanTests(unittest.TestCase):
         paths = [
             "coqui-next/tools/asset-pipeline/src/room-compiler.ts",
             "coqui-next/tools/asset-pipeline/src/room-navmesh.ts",
+            "coqui-next/tools/asset-pipeline/src/compile-rooms.ts",
             "coqui-next/packages/core/wiring/src/town-stage.ts",
             "coqui-next/apps/coqui/src/start/town-stage.ts",
             "coqui-next/packages/features/town/src/quest-sheet.tsx",
@@ -190,6 +192,39 @@ class PlanTests(unittest.TestCase):
         _write(self.root / "coqui-next/tools/asset-pipeline/src/other.ts", "x\n")
         self._commit()
         self.assertFalse(quest_ci.plan(self.root, "main", "pull_request")["run"])
+
+    def test_git_unusual_names_are_invalid_packs(self) -> None:
+        for i, name in enumerate(('q"uote', "back\\slash", "tab\tname")):
+            _git(self.root, "checkout", "-q", "-B", "feature", "main")
+            _write(self.root / QUESTS / name / "quest.json", "{}\n")
+            self._commit()
+            self.assertEqual(quest_ci.changed_paths(self.root, "main"), [f"{QUESTS}/{name}/quest.json"])
+            result = quest_ci.plan(self.root, "main", "pull_request")
+            self.assertTrue(result["run"], name)
+            self.assertTrue(result["comment"], name)
+            self.assertIn(name, [e["dir"] for e in result["invalid"]])
+            outcome = quest_ci.run(self.root, {k: result[k] for k in ("quests", "changed_quests", "invalid")}, Path(tempfile.mkdtemp()) / f"out{i}")
+            self.assertTrue(outcome["failed"])
+            self.assertIn("❌", outcome["body"])
+
+    def test_surrogate_escaped_name_renders_as_utf8(self) -> None:
+        bad = os.fsdecode(b"bad\xff")
+        out = Path(tempfile.mkdtemp()) / "out"
+        quest_ci.run(self.root, {"quests": [], "changed_quests": [], "invalid": [{"dir": bad, "reason": quest_ci.INVALID_REASON}]}, out)
+        self.assertIn("bad", (out / "comment.md").read_text(encoding="utf-8"))
+        json.dumps({"invalid": [bad]})
+
+    def test_non_utf8_name_does_not_crash(self) -> None:
+        bad = os.fsdecode(b"bad\xff")
+        try:
+            os.mkdir(os.path.join(self.root / QUESTS, bad))
+        except OSError:
+            self.skipTest("filesystem rejects non-UTF-8 names")
+        self.assertIn(bad, quest_ci.discover_packs(self.root)[1])
+        out = Path(tempfile.mkdtemp()) / "out"
+        outcome = quest_ci.run(self.root, {"quests": [], "changed_quests": [], "invalid": [{"dir": bad, "reason": quest_ci.INVALID_REASON}]}, out)
+        self.assertTrue(outcome["failed"])
+        (out / "comment.md").read_text(encoding="utf-8")
 
     def test_plan_out_round_trips_into_run(self) -> None:
         _write(self.root / QUESTS / "Bad_Name" / "quest.json", '{"a":1}\n')
@@ -218,7 +253,7 @@ class PlanTests(unittest.TestCase):
         self.assertIn("failed=true", text)
         body = (self.root / "out" / "comment.md").read_text()
         self.assertIn("Quests passed: 0/4", body)
-        row = [l for l in body.splitlines() if l.startswith("| Bad_Name")][0]
+        row = [l for l in body.splitlines() if l.startswith("| `Bad_Name`")][0]
         self.assertIn("❌", row)
         self.assertIn("0/7", row)
         self.assertIn("input · quest.id · quests/Bad_Name — directory name must be lowercase kebab case", row)
@@ -292,8 +327,8 @@ class MarkdownTests(unittest.TestCase):
         self.assertTrue(body.startswith(quest_ci.MARKER))
         self.assertIn("### Quest Factory: verify:quest", body)
         self.assertIn("Quests passed: 1/1 · Gates: SwiftShader WebGL2 (Playwright Chromium)", body)
-        self.assertIn("| q | ✅ | 7/7 | 7/8 (88%) | ✅ 2 steps, 18 rays |  |", body)
-        self.assertIn("#### q quest flow", body)
+        self.assertIn("| `q` | ✅ | 7/7 | 7/8 (88%) | ✅ 2 steps, 18 rays |  |", body)
+        self.assertIn("#### `q` quest flow", body)
         self.assertIn("```mermaid\nflowchart TD\n  a --> b\n```", body)
         self.assertEqual(body, summary)
 
@@ -308,10 +343,10 @@ class MarkdownTests(unittest.TestCase):
             "message": "stalled | at step\nnext line " + "x" * 400, "path": [],
         }]
         body, _ = quest_ci.build_markdown([self._result("q", report, False)], {}, [])
-        row = [line for line in body.splitlines() if line.startswith("| q |")][0]
+        row = [line for line in body.splitlines() if line.startswith("| `q` |")][0]
         self.assertIn("❌", row)
         self.assertIn("4/7", row)
-        self.assertIn("3 · quest.bot.stall · a/quest.json:4 — stalled \\| at step next line", row)
+        self.assertIn("`3 · quest.bot.stall · a/quest.json:4 — stalled \\| at step next line", row)
         self.assertNotIn("\n", row)
         first = row.split(" | ")[-1]
         self.assertLessEqual(len(first), 330)
@@ -320,7 +355,7 @@ class MarkdownTests(unittest.TestCase):
     def test_non_json_output(self) -> None:
         result = self._result("q", None, False, "verifier output was not JSON: boom")
         body, _ = quest_ci.build_markdown([result], {}, [])
-        row = [line for line in body.splitlines() if line.startswith("| q |")][0]
+        row = [line for line in body.splitlines() if line.startswith("| `q` |")][0]
         self.assertIn("0/7", row)
         self.assertIn("verifier output was not JSON: boom", row)
 
@@ -329,7 +364,7 @@ class MarkdownTests(unittest.TestCase):
         report["stages"]["2"]["metrics"] = {}
         del report["stages"]["5"]
         body, _ = quest_ci.build_markdown([self._result("q", report, True)], {}, [])
-        row = [line for line in body.splitlines() if line.startswith("| q |")][0]
+        row = [line for line in body.splitlines() if line.startswith("| `q` |")][0]
         self.assertIn("| — | — |", row)
 
     def test_mermaid_failure_and_fence_stripping(self) -> None:
@@ -346,7 +381,39 @@ class MarkdownTests(unittest.TestCase):
         self.assertLessEqual(len(body), 60_000)
         self.assertIn("Diagram omitted: comment size limit; see the job summary.", body)
         self.assertGreater(len(summary), 60_000)
-        self.assertIn("#### b quest flow", summary)
+        self.assertIn("#### `b` quest flow", summary)
+
+    def _body(self, results, diagrams=None, changed=()):
+        return quest_ci.build_markdown(results, diagrams or {}, list(changed))
+
+    def test_untrusted_text_is_only_in_code_spans(self) -> None:
+        name = "[label](#local)"
+        report = _good_report()
+        report["ok"] = False
+        report["diagnostics"] = [{"stage": "1", "rule": "r", "file": "f", "path": [],
+                                  "message": "see [x](https://example.com) and <img src=x>"}]
+        results = [self._result(name, report, False)]
+        body, summary = quest_ci.build_markdown(results, {}, [])
+        for text in (body, summary):
+            self.assertIn("`[label](#local)`", text)
+            self.assertIn("`1 · r · f — see [x](https://example.com) and <img src=x>`", text)
+            self.assertNotIn("](", re.sub(r"`[^`\n]*`", "", text))
+            self.assertNotIn("<img", re.sub(r"`[^`\n]*`", "", text))
+        body2, _ = quest_ci.build_markdown(results, {name: ("flowchart TD\n  a --> b\n", "")}, [name])
+        self.assertIn("#### `[label](#local)` quest flow", body2)
+
+    def test_code_span_fences(self) -> None:
+        self.assertEqual(quest_ci.code_span("a`b"), "``a`b``")
+        self.assertEqual(quest_ci.code_span("a``b`c"), "```a``b`c```")
+        self.assertEqual(quest_ci.code_span("`a"), "`` `a ``")
+        self.assertEqual(quest_ci.code_span("a|b"), "`a\\|b`")
+        self.assertEqual(quest_ci.code_span(" x \n y "), "`x y`")
+        self.assertEqual(quest_ci.code_span(""), "")
+
+    def test_id_with_trailing_newline_rejected(self) -> None:
+        self.assertFalse(quest_ci.valid_quest_id("qa-kitchen-tour\n"))
+        with self.assertRaises(ValueError):
+            quest_ci.run(Path("."), {"quests": ["qa-kitchen-tour\n"], "changed_quests": []}, Path(tempfile.mkdtemp()))
 
     def test_parse_last_json_object(self) -> None:
         self.assertEqual(quest_ci.parse_last_json_object('noise {"a": 1}\n{"b": {"c": 2}}\n'), {"b": {"c": 2}})
@@ -398,7 +465,7 @@ else:
         plan = {"quests": [], "changed_quests": [], "invalid": [{"dir": "A|b", "reason": quest_ci.INVALID_REASON}]}
         outcome = quest_ci.run(self.root, plan, self.root / "out")
         self.assertTrue(outcome["failed"])
-        self.assertIn("| A\\|b | ❌ | 0/7 | — | — |", outcome["body"])
+        self.assertIn("| `A\\|b` | ❌ | 0/7 | — | — |", outcome["body"])
 
     def test_missing_quest_json_pack_fails_via_verifier(self) -> None:
         _write(self.fake, "import json,sys\nprint(json.dumps({'ok': False, 'stages': {}, 'diagnostics': [{'stage':'input','rule':'quest.read','file':'quest.json','path':[],'message':'missing'}]}))\nsys.exit(1)\n")

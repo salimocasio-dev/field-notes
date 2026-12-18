@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import json
+import math
 import os
 import re
 import subprocess
@@ -31,7 +32,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 QUESTS_DIR = "coqui-next/tools/content-verification/quests"
 # Mirrors the verifier (content-verification dev/quest/pack.ts): lowercase kebab case, <= 80 chars.
-QUEST_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+QUEST_ID_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # always use fullmatch
 QUEST_ID_MAX = 80
 INVALID_REASON = "directory name must be lowercase kebab case (<=80 chars) to be verified"
 MARKER = "<!-- coqui-quest-flowchart -->"
@@ -50,6 +51,8 @@ QUEST_PATHS = (
     "coqui-next/tools/guardrails/test/quest-*",
     # QF10 WebGL2 visual QA.
     "coqui-next/e2e/town-visual-qa/**",
+    # QF05 `compile:rooms` entry point.
+    "coqui-next/tools/asset-pipeline/src/compile-rooms.ts",
     # QF05 room compiler and navmesh the spatial gate uses.
     "coqui-next/tools/asset-pipeline/src/room-*",
     "coqui-next/tools/asset-pipeline/test/room-*",
@@ -89,7 +92,7 @@ def matches_quest_paths(path: str) -> bool:
 
 
 def valid_quest_id(name: str) -> bool:
-    return len(name) <= QUEST_ID_MAX and QUEST_ID_RE.match(name) is not None
+    return len(name) <= QUEST_ID_MAX and QUEST_ID_RE.fullmatch(name) is not None
 
 
 def discover_packs(repo_root: Path) -> tuple[list[str], list[str]]:
@@ -115,12 +118,19 @@ def discover_quests(repo_root: Path) -> list[str]:
 
 def changed_paths(repo_root: Path, base: str) -> list[str]:
     res = subprocess.run(
-        ["git", "-C", str(repo_root), "-c", "core.quotepath=false", "diff", "--name-only", "--no-renames", f"{base}...HEAD"],
-        capture_output=True, text=True, check=False,
+        ["git", "-C", str(repo_root), "-c", "core.quotepath=false", "diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD"],
+        capture_output=True, check=False,
     )
     if res.returncode != 0:
-        raise RuntimeError(f"git diff against {base} failed: {res.stderr.strip()}")
-    return [line for line in res.stdout.splitlines() if line]
+        raise RuntimeError(f"git diff against {base} failed: {res.stderr.decode('utf-8', 'replace').strip()}")
+    # NUL-delimited so quotes, backslashes and tabs in names are never git-quoted. Decoded like
+    # Path.iterdir() names (os.fsdecode: UTF-8 with surrogateescape) so both sides compare equal.
+    return [p.decode("utf-8", "surrogateescape") for p in res.stdout.split(b"\0") if p]
+
+
+def clean(text: str) -> str:
+    """Make a possibly surrogate-escaped name safe to print or write as UTF-8."""
+    return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 
 
 def write_output(name: str, value: str) -> None:
@@ -255,11 +265,19 @@ def flowchart(repo_root: Path, quest_id: str) -> tuple[str | None, str]:
     return "\n".join(lines).strip("\n") + "\n", ""
 
 
-def cell(text: str, limit: int | None = None) -> str:
-    text = re.sub(r"\s+", " ", str(text)).strip()
+def code_span(text: str, limit: int | None = None) -> str:
+    """Render untrusted text as a literal Markdown code span (safe inside a table cell)."""
+    text = re.sub(r"\s+", " ", clean(str(text))).strip()
     if limit is not None and len(text) > limit:
         text = text[: limit - 1] + "…"
-    return text.replace("\\", "\\\\").replace("|", "\\|").replace("`", "'").replace("<", "&lt;").replace(">", "&gt;")
+    if not text:
+        return ""
+    text = text.replace("|", "\\|")  # table parsing splits on pipes even inside code spans
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * (longest + 1)
+    if text.startswith("`") or text.endswith("`"):
+        text = f" {text} "
+    return f"{fence}{text}{fence}"
 
 
 def _metrics(report: dict, stage: str) -> dict | None:
@@ -280,7 +298,7 @@ def summarize(result: dict) -> dict:
     entry = _metrics(report, "2")
     metrics = entry.get("metrics") if entry else None
     ped = metrics.get("pedagogy") if isinstance(metrics, dict) else None
-    if isinstance(ped, dict) and isinstance(ped.get("passRate"), (int, float)):
+    if isinstance(ped, dict) and isinstance(ped.get("passRate"), (int, float)) and math.isfinite(ped["passRate"]):
         rate = f"{round(ped['passRate'] * 100)}%"
         if isinstance(ped.get("passed"), int) and isinstance(ped.get("lines"), int):
             pedagogy = f"{ped['passed']}/{ped['lines']} ({rate})"
@@ -291,7 +309,8 @@ def summarize(result: dict) -> dict:
     if vis is not None:
         visual = "✅" if vis.get("ok") is True else "❌"
         vm = vis.get("metrics")
-        if isinstance(vm, dict) and "steps" in vm and "rays" in vm:
+        if (isinstance(vm, dict) and isinstance(vm.get("steps"), int) and isinstance(vm.get("rays"), int)
+                and not isinstance(vm.get("steps"), bool) and not isinstance(vm.get("rays"), bool)):
             visual += f" {vm['steps']} steps, {vm['rays']} rays"
     first = ""
     diagnostics = report.get("diagnostics")
@@ -326,12 +345,12 @@ def build_markdown(results: list[dict], diagrams: dict[str, tuple[str | None, st
         for r in results:
             s = summarize(r)
             lines.append(
-                f"| {cell(r['id'])} | {'✅' if r['ok'] else '❌'} | {s['gates']}/{GATE_TOTAL} | "
-                f"{cell(s['pedagogy'])} | {cell(s['visual'])} | {cell(s['first'], 300)} |"
+                f"| {code_span(r['id'])} | {'✅' if r['ok'] else '❌'} | {s['gates']}/{GATE_TOTAL} | "
+                f"{s['pedagogy']} | {s['visual']} | {code_span(s['first'], 300)} |"
             )
         for quest_id in with_diagrams:
             diagram, error = diagrams.get(quest_id, (None, "no diagram"))
-            lines += ["", f"#### {cell(quest_id)} quest flow", ""]
+            lines += ["", f"#### {code_span(quest_id)} quest flow", ""]
             if diagram is None:
                 lines += ["Mermaid export failed.", "", "```text", tail(error).replace("```", "'''") or "no output", "```"]
             else:
@@ -429,7 +448,7 @@ def main(argv: list[str] | None = None) -> int:
                 f"comment={str(result['comment']).lower()}"
             )
             for path in result["matched"][:20]:
-                print(f"  matched: {path}")
+                print(f"  matched: {clean(path)}")
             return 0
         plan_data = json.loads(Path(args.plan).read_text(encoding="utf-8"))
         outcome = run(root, plan_data, Path(args.out))
