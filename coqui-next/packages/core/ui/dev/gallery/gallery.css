@@ -15,3 +15,4 @@ html, body { margin: 0; background: var(--noche-ground); }
 .gallery__icons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 8px; inline-size: 100%; }
 .gallery__icon { display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--noche-text); text-align: center; }
 .gallery__icon span { color: var(--noche-label); font-size: 11px; line-height: 14px; text-transform: none; letter-spacing: 0; }
+.gallery__tabs { inline-size: 100%; }

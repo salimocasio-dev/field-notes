@@ -1,0 +1,56 @@
+/* [data-variant] lifts the specificity over .noche-pressable, whichever style sheet comes last. */
+.noche-card[data-variant] {
+  box-sizing: border-box;
+  border: 1px solid var(--noche-line);
+  border-radius: 24px;
+  background: var(--noche-panel);
+  color: var(--noche-text);
+  font-family: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  padding: 16px;
+}
+
+.noche-card[data-padding="0"] {
+  padding: 0;
+}
+
+.noche-card[data-padding="24"] {
+  padding: 24px;
+}
+
+.noche-card[data-variant="highlight"] {
+  border-width: 2px;
+  border-color: var(--noche-next);
+}
+
+.noche-card[data-variant="dashed"] {
+  border-style: dashed;
+  background: none;
+  color: var(--noche-label);
+}
+
+li.noche-card {
+  list-style: none;
+}
+
+/* A pressable card is a button: full width, text at the start. */
+button.noche-card[data-variant] {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 48px;
+  text-align: start;
+}
+
+.noche-chip {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  max-inline-size: 100%;
+  block-size: 32px;
+  padding-inline: 12px;
+  border-radius: 16px;
+  background: var(--noche-chip);
+  color: var(--noche-text);
+}

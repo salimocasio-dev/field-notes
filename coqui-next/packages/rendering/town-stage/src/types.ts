@@ -1,5 +1,6 @@
 import type {
   CefrLevel,
+  SpatialRoom,
   TownDoorwayDirection,
   TownDoorwayTargetKind,
   TownPoint,
@@ -8,8 +9,11 @@ import type {
   TownStageFactory,
   TownStageTarget,
 } from '@coqui/contracts';
+import type { NavMesh } from 'navcat';
 import type * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { RoomNavController, StageNavPortal } from './nav-locomotion.ts';
+import type { SpatialTriggerEntry, StageSpatialTriggerEvent } from './spatial-index.ts';
 
 export interface StageVec3 {
   readonly x: number;
@@ -164,6 +168,13 @@ export interface StageSceneObstacle {
   readonly height?: number;
 }
 
+export interface StageCameraZoneSpec {
+  readonly id: string;
+  readonly polygon: ReadonlyArray<readonly [number, number]>;
+  readonly floor?: number;
+  readonly cornerHint?: TownRoomCorner;
+}
+
 export interface StageSceneDoorway {
   readonly id: string;
   readonly targetKind: TownDoorwayTargetKind;
@@ -178,6 +189,8 @@ export interface StageSceneDoorway {
   readonly isFrontThreshold?: boolean;
   readonly touchAreaId?: string;
   readonly itemId?: string;
+  readonly locked?: boolean;
+  readonly traversal?: 'oneWay' | 'bidirectional';
 }
 
 export interface StageScenePropPlacement {
@@ -271,6 +284,11 @@ export interface StageSceneDescriptor {
   readonly guardrails: StageMobileGuardrails;
   readonly estimatedArchitectureTriangles: number;
   readonly estimatedArchitectureDrawCalls: number;
+  readonly navMesh?: NavMesh | string;
+  readonly navPortals?: readonly StageNavPortal[] | undefined;
+  readonly spatialRoom?: SpatialRoom;
+  readonly floorIndex?: number;
+  readonly cameraZones?: readonly StageCameraZoneSpec[];
 }
 
 export type TownSceneResolver = (sceneId: string) => StageSceneDescriptor | null;
@@ -395,6 +413,15 @@ export type ThreeTownStagePaletteOverrides = Readonly<Partial<Record<StageMateri
 
 export interface ThreeTownStageFactoryConfig {
   readonly sceneResolver?: TownSceneResolver | undefined;
+  readonly navMeshResolver?:
+    | ((sceneId: string) => NavMesh | string | null | Promise<NavMesh | string | null>)
+    | undefined;
+  readonly navPortals?: readonly StageNavPortal[] | undefined;
+  readonly spatialRoomResolver?:
+    | ((sceneId: string) => SpatialRoom | null | Promise<SpatialRoom | null>)
+    | undefined;
+  readonly onSpatialTrigger?: ((event: StageSpatialTriggerEvent) => void) | undefined;
+  readonly lockedDoorIds?: Iterable<string> | undefined;
   readonly allowFallbackScene?: boolean | undefined;
   readonly palette?: ThreeTownStagePaletteOverrides | undefined;
   readonly turnMode?: TownStageTurnMode | undefined;
@@ -419,6 +446,16 @@ export interface ThreeTownStageController extends TownStage {
   projectTargetToScreen(target: TownStageTarget): StageScreenProjection | null;
   pickTargetAtScreenPos(x: number, y: number): TownStageTarget | null;
   auditActiveSceneLayout(): StageLayoutAuditResult;
+  setDoorLocked(doorId: string, locked: boolean): void;
+  setLockedDoorIds(ids: Iterable<string>): void;
+  getActiveSpatialTriggers(actorId?: string): readonly SpatialTriggerEntry[];
+  querySpatialTriggersAt(
+    x: number,
+    z: number,
+    floor?: number,
+    queryRadius?: number,
+  ): readonly SpatialTriggerEntry[];
+  getNavController(): RoomNavController | null;
   stepFrameForTest(nowMs: number): void;
 }
 

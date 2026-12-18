@@ -1,4 +1,4 @@
-import { NocheIcon, NocheIconButton, NocheNextButton, typeClass } from '@coqui/ui';
+import { NocheIcon, typeClass, useNextAction, type NocheIconData } from '@coqui/ui';
 import type { ReactNode } from 'react';
 import type { Playlist } from '../playlists/playlist-registry.ts';
 import { WordKeeper } from '../transcripts/keep-word.ts';
@@ -7,13 +7,16 @@ import type {
   TranscriptOpenCard,
 } from '../transcripts/transcript-controller.ts';
 import { VIDEO_WORDING } from '../wording.ts';
+import { MIN_PLAYER_SIDE } from './player-size.ts';
 import { RemoveSubtitlesSheet } from './RemoveSubtitlesSheet.tsx';
+import { AddHereRow, OutlinePill, TranscriptLoadingDots } from './TranscriptChrome.tsx';
+import { VideoBackButton } from './VideoBackButton.tsx';
 import { formatCueTime } from './TranscriptCueList.tsx';
 import { TranscriptEditor } from './TranscriptEditor.tsx';
 import { TranscriptWordCard } from './TranscriptWordCard.tsx';
 import './video-styles.css';
 
-export const MIN_PLAYER_SIDE = 200;
+export { MIN_PLAYER_SIDE };
 
 export interface VideoSidewaysMetrics {
   readonly playerWidth: number;
@@ -77,23 +80,26 @@ export function VideoLandscapeStrip({
   const displayIdx = transcript.displayCueIndex;
   const activeCue = displayIdx >= 0 ? cues[displayIdx] : undefined;
   const card = transcript.card;
+  const startEditing = (): void => {
+    transcript.startEditing();
+  };
 
   return (
     <div data-testid="video-landscape-strip" className="coqui-video-landscape-strip">
       {activeCue !== undefined ? (
-        <>
+        <div className="coqui-video-strip-line">
           <button
             type="button"
             data-testid="video-landscape-line-time"
             aria-label={VIDEO_WORDING.playLineAgain}
-            className={`noche-pressable coqui-video-accent-listening ${typeClass('bodySmall')}`}
+            className={`noche-pressable coqui-video-strip-time ${typeClass('bodySmall')}`}
             onClick={() => {
               onReplayLine(activeCue.startMs / 1000);
             }}
           >
             {formatCueTime(activeCue.startMs)}
           </button>
-          <div className="coqui-video-cue-words">
+          <div className="coqui-video-strip-words">
             {activeCue.text
               .split(/\s+/)
               .filter((w) => w !== '')
@@ -102,7 +108,7 @@ export function VideoLandscapeStrip({
                   return (
                     <span
                       key={`${String(wordIndex)}-${written}`}
-                      className={`${typeClass('row')} coqui-video-text`}
+                      className={`coqui-video-strip-word ${typeClass('row')} coqui-video-text`}
                     >
                       {written}
                     </span>
@@ -118,7 +124,7 @@ export function VideoLandscapeStrip({
                     data-testid={`transcript-word-${String(displayIdx)}-${String(wordIndex)}`}
                     data-selected={selected ? 'true' : 'false'}
                     aria-label={VIDEO_WORDING.wordLabel(info.word)}
-                    className={`coqui-video-word-btn ${typeClass('row')}`}
+                    className={`coqui-video-word-btn coqui-video-strip-word ${typeClass('row')}`}
                     onClick={() => {
                       onSelectWord({
                         info,
@@ -134,74 +140,60 @@ export function VideoLandscapeStrip({
                 );
               })}
           </div>
-        </>
+        </div>
       ) : transcript.autoState === 'loading' ? (
-        <div role="status" aria-live="polite" data-testid="transcript-generate-loading">
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="transcript-generate-loading"
+          className="coqui-video-loading"
+        >
+          <TranscriptLoadingDots />
           <span className={`${typeClass('body')} coqui-video-text`}>
             {VIDEO_WORDING.generatingSubtitles}
           </span>
         </div>
       ) : transcript.autoState === 'failed' ? (
-        <div className="coqui-video-row-actions">
-          <span data-testid="transcript-generate-error" className={typeClass('bodySmall')}>
+        <div className="coqui-video-strip-notice">
+          <span
+            data-testid="transcript-generate-error"
+            className={`coqui-video-strip-message ${typeClass('bodySmall')} coqui-video-text`}
+          >
             {VIDEO_WORDING.generateFailed}
           </span>
           {transcript.canGenerate && (
-            <button
-              type="button"
-              data-testid="transcript-generate-retry"
-              className={`noche-pressable coqui-video-outline-pill ${typeClass('button')}`}
-              onClick={onGenerate}
-            >
-              {VIDEO_WORDING.tryAgain}
-            </button>
+            <OutlinePill
+              testId="transcript-generate-retry"
+              label={VIDEO_WORDING.tryAgain}
+              icon="sentenceAgain"
+              onPress={onGenerate}
+            />
           )}
-          <button
-            type="button"
-            data-testid="transcript-add"
-            className={`noche-pressable coqui-video-link-btn ${typeClass('bodySmall')}`}
-            onClick={() => { transcript.startEditing(); }}
-          >
-            {VIDEO_WORDING.addHere}
-          </button>
+          <AddHereRow compact onStartEditing={startEditing} />
         </div>
       ) : transcript.autoState === 'capReached' ? (
-        <div className="coqui-video-row-actions">
-          <span data-testid="transcript-generate-cap" className={typeClass('bodySmall')}>
+        <div className="coqui-video-strip-notice">
+          <span
+            data-testid="transcript-generate-cap"
+            className={`coqui-video-strip-message ${typeClass('bodySmall')} coqui-video-text`}
+          >
             {VIDEO_WORDING.generateCapReached}
           </span>
-          <button
-            type="button"
-            data-testid="transcript-add"
-            className={`noche-pressable coqui-video-link-btn ${typeClass('bodySmall')}`}
-            onClick={() => { transcript.startEditing(); }}
-          >
-            {VIDEO_WORDING.addHere}
-          </button>
+          <AddHereRow compact onStartEditing={startEditing} />
         </div>
       ) : cues.length === 0 ? (
-        <div className="coqui-video-row-actions">
-          <span data-testid="transcript-empty" className={typeClass('body')}>
+        <div className="coqui-video-strip-notice">
+          <span data-testid="transcript-empty" className={`${typeClass('body')} coqui-video-text`}>
             {VIDEO_WORDING.noTranscript}
           </span>
           {transcript.canGenerate && (
-            <button
-              type="button"
-              data-testid="transcript-generate"
-              className={`noche-pressable coqui-video-outline-pill ${typeClass('button')}`}
-              onClick={onGenerate}
-            >
-              {VIDEO_WORDING.generateSubtitles}
-            </button>
+            <OutlinePill
+              testId="transcript-generate"
+              label={VIDEO_WORDING.generateSubtitles}
+              onPress={onGenerate}
+            />
           )}
-          <button
-            type="button"
-            data-testid="transcript-add"
-            className={`noche-pressable coqui-video-link-btn ${typeClass('bodySmall')}`}
-            onClick={() => { transcript.startEditing(); }}
-          >
-            {VIDEO_WORDING.addHere}
-          </button>
+          <AddHereRow compact onStartEditing={startEditing} />
         </div>
       ) : null}
     </div>
@@ -236,6 +228,70 @@ export interface VideoLandscapeSidePanelProps {
   readonly onRequestRemoveSubtitles: () => void;
   readonly onConfirmRemoveSubtitles: () => void;
   readonly onCancelRemoveSubtitles: () => void;
+}
+
+/** The forward chevron of the sideways Next button (Flutter `forwardChevronIcon`). */
+const FORWARD_CHEVRON_ICON: NocheIconData = {
+  shapes: [{ d: 'M9 5l7 7-7 7', fill: false, stroke: true }],
+  strokeWidth: 2.6,
+  viewBox: 24,
+  matchTextDirection: true,
+};
+
+interface SidewaysPlayButtonProps {
+  readonly playing: boolean;
+  readonly onPress: () => void;
+}
+
+/** The play or pause pill: this screen's one orange action. */
+function SidewaysPlayButton({ playing, onPress }: SidewaysPlayButtonProps) {
+  const granted = useNextAction(true, 'VideoLandscape Play');
+  const label = playing ? VIDEO_WORDING.pause : VIDEO_WORDING.play;
+  return (
+    <div data-testid="video-play-wrap" className="coqui-video-landscape-play">
+      <button
+        type="button"
+        data-look={granted ? 'next' : 'quiet'}
+        className={`noche-pressable coqui-video-next-fill coqui-video-play-pill ${typeClass('rowTitle')}`}
+        onClick={onPress}
+      >
+        <NocheIcon icon={playing ? 'pause' : 'videoPlay'} size={20} />
+        <span className="coqui-video-ellipsis">{label}</span>
+      </button>
+    </div>
+  );
+}
+
+interface SidewaysQueueButtonProps {
+  readonly label: string;
+  readonly testId: string;
+  readonly enabled: boolean;
+  readonly onPress: () => void;
+  readonly leadingIcon?: 'back' | undefined;
+  readonly trailingIcon?: NocheIconData | undefined;
+}
+
+function SidewaysQueueButton({
+  label,
+  testId,
+  enabled,
+  onPress,
+  leadingIcon,
+  trailingIcon,
+}: SidewaysQueueButtonProps) {
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      disabled={!enabled}
+      className={`noche-pressable coqui-video-sideways-queue-btn ${typeClass('button')}`}
+      onClick={onPress}
+    >
+      {leadingIcon !== undefined && <NocheIcon icon={leadingIcon} size={16} />}
+      <span className="coqui-video-ellipsis">{label}</span>
+      {trailingIcon !== undefined && <NocheIcon icon={trailingIcon} size={16} />}
+    </button>
+  );
 }
 
 export function VideoLandscapeSidePanel(props: VideoLandscapeSidePanelProps) {
@@ -274,121 +330,135 @@ export function VideoLandscapeSidePanel(props: VideoLandscapeSidePanelProps) {
   return (
     <>
       <div className="coqui-video-landscape-topbar">
-        <div data-testid="video-back-wrap">
-          <NocheIconButton icon="back" label={backSemanticLabel} onPress={props.onBack} />
-        </div>
+        <VideoBackButton
+          wrapTestId="video-back-wrap"
+          label={backSemanticLabel}
+          onPress={props.onBack}
+        />
         <button
           type="button"
           data-testid="video-open-youtube"
           aria-label={VIDEO_WORDING.openInYouTube}
-          className={`noche-pressable coqui-video-link-btn ${typeClass('button')}`}
+          className={`noche-pressable coqui-video-youtube-link ${typeClass('button')}`}
           onClick={props.onOpenInYouTube}
         >
-          <span>{VIDEO_WORDING.onYouTube}</span>
+          <span className="coqui-video-ellipsis">{VIDEO_WORDING.onYouTube}</span>
+          <NocheIcon icon="externalLink" size={16} />
         </button>
       </div>
 
-      {confirmingRemove ? (
-        <RemoveSubtitlesSheet
-          onConfirm={props.onConfirmRemoveSubtitles}
-          onCancel={props.onCancelRemoveSubtitles}
-        />
-      ) : transcript.editing ? (
-        <TranscriptEditor
-          value={transcript.editorText}
-          note={transcript.editorNote}
-          canLoadFile={transcript.canLoadFile}
-          onChange={(text) => { transcript.setEditorText(text); }}
-          onLoadServiceFile={() => {
-            void transcript.loadFile();
-          }}
-          onSelectBrowserFile={(file) => {
-            void transcript.loadBrowserFile(file);
-          }}
-          onCancel={() => { transcript.cancelEditing(); }}
-          onSave={() => {
-            void transcript.commit(transcript.editorText);
-          }}
-        />
-      ) : (
-        <div className="coqui-video-stack">
-          {card !== null ? (
-            <TranscriptWordCard
-              word={card.info.word}
-              meaning={card.info.meaning}
-              keepState={transcript.keeper.stateOf(card.info.word)}
-              canKeep={transcript.keeper.canKeep}
-              askingMeaning={transcript.askingMeaning}
-              meaningMissing={transcript.meaningMissing}
-              meaningText={transcript.meaningText}
-              onClose={props.onCloseCard}
-              onKeep={() => transcript.keepWord()}
-              onMeaningChange={(text) => { transcript.setMeaningText(text); }}
-            />
-          ) : (
-            <div className="coqui-video-stack-xs">
-              {title !== '' && (
-                <div className={`${typeClass('rowTitle')} coqui-video-text`}>{title}</div>
-              )}
-              {meta !== '' && (
-                <div className={`${typeClass('bodySmall')} coqui-video-label`}>{meta}</div>
-              )}
-              {failed && (
-                <div data-testid="video-player-failed" className="coqui-video-lesson-card">
-                  <div className={`${typeClass('bodySmall')} coqui-video-text`}>
-                    {VIDEO_WORDING.playerLoadFailed}
-                  </div>
-                  <button
-                    type="button"
-                    data-testid="video-retry"
-                    className={`noche-pressable coqui-video-outline-pill ${typeClass('button')}`}
-                    onClick={props.onRetry}
-                  >
-                    <NocheIcon icon="sentenceAgain" size={18} />
-                    <span>{VIDEO_WORDING.tryAgain}</span>
-                  </button>
-                </div>
-              )}
-              {saveFeedback !== null && (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  data-testid="video-save-status"
-                  className={`${typeClass('bodySmall')} coqui-video-label`}
-                >
-                  {saveFeedback}
-                </div>
-              )}
-              {transcript.userRaw !== null && cues.length > 0 && (
-                <div className="coqui-video-row-actions">
-                  <button
-                    type="button"
-                    data-testid="transcript-add"
-                    className={`noche-pressable coqui-video-link-btn ${typeClass('bodySmall')}`}
-                    onClick={() => { transcript.startEditing(); }}
-                  >
-                    {VIDEO_WORDING.replaceSubtitles}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="transcript-remove"
-                    className={`noche-pressable coqui-video-link-btn ${typeClass('bodySmall')}`}
-                    onClick={props.onRequestRemoveSubtitles}
-                  >
-                    {VIDEO_WORDING.removeSubtitles}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="coqui-video-stack-sm">
-            <div data-testid="video-play-wrap">
-              <NocheNextButton
-                label={playing ? VIDEO_WORDING.pause : VIDEO_WORDING.play}
-                onPress={props.onPlayOrPause}
+      <div className="coqui-video-landscape-body">
+        {confirmingRemove ? (
+          <RemoveSubtitlesSheet
+            inline
+            onConfirm={props.onConfirmRemoveSubtitles}
+            onCancel={props.onCancelRemoveSubtitles}
+          />
+        ) : transcript.editing ? (
+          <TranscriptEditor
+            value={transcript.editorText}
+            note={transcript.editorNote}
+            canLoadFile={transcript.canLoadFile}
+            onChange={(text) => {
+              transcript.setEditorText(text);
+            }}
+            onLoadServiceFile={() => {
+              void transcript.loadFile();
+            }}
+            onSelectBrowserFile={(file) => {
+              void transcript.loadBrowserFile(file);
+            }}
+            onCancel={() => {
+              transcript.cancelEditing();
+            }}
+            onSave={() => {
+              void transcript.commit(transcript.editorText);
+            }}
+          />
+        ) : (
+          <>
+            {card !== null ? (
+              <TranscriptWordCard
+                word={card.info.word}
+                meaning={card.info.meaning}
+                keepState={transcript.keeper.stateOf(card.info.word)}
+                canKeep={transcript.keeper.canKeep}
+                askingMeaning={transcript.askingMeaning}
+                meaningMissing={transcript.meaningMissing}
+                meaningText={transcript.meaningText}
+                onClose={props.onCloseCard}
+                onKeep={() => transcript.keepWord()}
+                onMeaningChange={(text) => {
+                  transcript.setMeaningText(text);
+                }}
               />
-            </div>
+            ) : (
+              <>
+                {title !== '' && (
+                  <div className={`coqui-video-side-title ${typeClass('rowTitle')} coqui-video-text`}>
+                    {title}
+                  </div>
+                )}
+                {meta !== '' && (
+                  <div
+                    className={`coqui-video-side-meta ${typeClass('bodySmall')} coqui-video-label`}
+                  >
+                    {meta}
+                  </div>
+                )}
+                {failed && (
+                  <div data-testid="video-player-failed" className="coqui-video-side-failed">
+                    <div className={`${typeClass('bodySmall')} coqui-video-text`}>
+                      {VIDEO_WORDING.playerLoadFailed}
+                    </div>
+                    <OutlinePill
+                      testId="video-retry"
+                      label={VIDEO_WORDING.tryAgain}
+                      icon="sentenceAgain"
+                      expand
+                      onPress={props.onRetry}
+                    />
+                  </div>
+                )}
+                {saveFeedback !== null && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    data-testid="video-save-status"
+                    className={`coqui-video-side-feedback ${typeClass('bodySmall')} coqui-video-label`}
+                  >
+                    {saveFeedback}
+                  </div>
+                )}
+                {transcript.userRaw !== null && cues.length > 0 && (
+                  <div className="coqui-video-side-links">
+                    <button
+                      type="button"
+                      data-testid="transcript-add"
+                      data-compact="true"
+                      className={`noche-pressable coqui-video-link-btn ${typeClass('bodySmall')}`}
+                      onClick={() => {
+                        transcript.startEditing();
+                      }}
+                    >
+                      {VIDEO_WORDING.replaceSubtitles}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="transcript-remove"
+                      data-compact="true"
+                      className={`noche-pressable coqui-video-link-btn ${typeClass('bodySmall')}`}
+                      onClick={props.onRequestRemoveSubtitles}
+                    >
+                      {VIDEO_WORDING.removeSubtitles}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+
+            <div className="coqui-video-landscape-spacer" />
+            <SidewaysPlayButton playing={playing} onPress={props.onPlayOrPause} />
 
             {card === null && (
               <>
@@ -396,7 +466,7 @@ export function VideoLandscapeSidePanel(props: VideoLandscapeSidePanelProps) {
                   role="group"
                   aria-label={VIDEO_WORDING.playback}
                   data-testid="video-controls"
-                  className="coqui-video-controls-bar"
+                  className="coqui-video-controls-bar coqui-video-controls-bar--sideways"
                 >
                   <button
                     type="button"
@@ -406,7 +476,9 @@ export function VideoLandscapeSidePanel(props: VideoLandscapeSidePanelProps) {
                     onClick={props.onBack5}
                   >
                     <NocheIcon icon="sentenceAgain" size={22} />
-                    <span className={typeClass('tabLabel')}>{VIDEO_WORDING.back5}</span>
+                    <span className={`${typeClass('tabLabel')} coqui-video-ellipsis`}>
+                      {VIDEO_WORDING.back5}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -415,8 +487,12 @@ export function VideoLandscapeSidePanel(props: VideoLandscapeSidePanelProps) {
                     className="noche-pressable coqui-video-control-btn"
                     onClick={props.onNextSpeed}
                   >
-                    <span className={typeClass('rowTitle')}>{VIDEO_WORDING.rate(rate)}</span>
-                    <span className={typeClass('tabLabel')}>{VIDEO_WORDING.speed}</span>
+                    <span className={`${typeClass('rowTitle')} coqui-video-ellipsis`}>
+                      {VIDEO_WORDING.rate(rate)}
+                    </span>
+                    <span className={`${typeClass('tabLabel')} coqui-video-ellipsis`}>
+                      {VIDEO_WORDING.speed}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -428,7 +504,9 @@ export function VideoLandscapeSidePanel(props: VideoLandscapeSidePanelProps) {
                     onClick={props.onToggleLoop}
                   >
                     <NocheIcon icon="loop" size={22} />
-                    <span className={typeClass('tabLabel')}>{VIDEO_WORDING.loop}</span>
+                    <span className={`${typeClass('tabLabel')} coqui-video-ellipsis`}>
+                      {VIDEO_WORDING.loop}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -440,39 +518,39 @@ export function VideoLandscapeSidePanel(props: VideoLandscapeSidePanelProps) {
                     onClick={props.onToggleSaveVideo}
                   >
                     <NocheIcon icon="bookmark" size={20} />
-                    <span className={typeClass('tabLabel')}>
+                    <span className={`${typeClass('tabLabel')} coqui-video-ellipsis`}>
                       {videoSaved ? VIDEO_WORDING.savedLabel : VIDEO_WORDING.save}
                     </span>
                   </button>
                 </div>
 
                 {playlist !== null && (
-                  <div className="coqui-video-row-split">
-                    <button
-                      type="button"
-                      data-testid="video-prev"
-                      disabled={currentIndex <= 0}
-                      className={`noche-pressable coqui-video-outline-pill ${typeClass('button')}`}
-                      onClick={() => { props.onSelectIndex(currentIndex - 1); }}
-                    >
-                      {VIDEO_WORDING.previous}
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="video-next"
-                      disabled={currentIndex < 0 || currentIndex >= playlist.items.length - 1}
-                      className={`noche-pressable coqui-video-outline-pill ${typeClass('button')}`}
-                      onClick={() => { props.onSelectIndex(currentIndex + 1); }}
-                    >
-                      {VIDEO_WORDING.next}
-                    </button>
+                  <div className="coqui-video-sideways-queue">
+                    <SidewaysQueueButton
+                      testId="video-prev"
+                      label={VIDEO_WORDING.previous}
+                      leadingIcon="back"
+                      enabled={currentIndex > 0}
+                      onPress={() => {
+                        props.onSelectIndex(currentIndex - 1);
+                      }}
+                    />
+                    <SidewaysQueueButton
+                      testId="video-next"
+                      label={VIDEO_WORDING.next}
+                      trailingIcon={FORWARD_CHEVRON_ICON}
+                      enabled={currentIndex >= 0 && currentIndex < playlist.items.length - 1}
+                      onPress={() => {
+                        props.onSelectIndex(currentIndex + 1);
+                      }}
+                    />
                   </div>
                 )}
               </>
             )}
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </div>
     </>
   );
 }

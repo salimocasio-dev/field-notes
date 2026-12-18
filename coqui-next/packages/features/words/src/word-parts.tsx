@@ -18,10 +18,12 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
 import type { ClipLoop } from './clip-loop.ts';
+import { WORDS_MOTION } from './motion.ts';
 import { occurrences, wordTokens } from './text-rules.ts';
 import { dictionaryForCourse, formatDictionaryMeanings } from './word-lookup.ts';
 import { defaultWordImageUrl, isValidWordAssetPath } from './word-pictures.ts';
@@ -88,13 +90,15 @@ export function NocheCard({
 
 export interface NocheSectionLabelProps {
   readonly text: string;
-  readonly chart?: boolean;
+  /** Gap under the label in px: 16 by default (the Flutter `bottomGap`), 12 in the word sheet. */
+  readonly bottomGap?: number;
 }
 
-export function NocheSectionLabel({ text, chart = false }: NocheSectionLabelProps) {
+export function NocheSectionLabel({ text, bottomGap = 16 }: NocheSectionLabelProps) {
   return (
     <h2
-      className={`${typeClass('rowTitle')} words-section-label${chart ? ' words-section-label--chart' : ''}`}
+      className={`${typeClass('label')} words-section-label`}
+      style={bottomGap === 16 ? undefined : { marginBlockEnd: bottomGap }}
     >
       {text}
     </h2>
@@ -173,16 +177,21 @@ export function FieldLabel({ text, htmlFor }: { readonly text: string; readonly 
 export function NoteText({
   text,
   strong = false,
+  small = false,
   testId,
+  className,
 }: {
   readonly text: string;
   readonly strong?: boolean;
+  /** `bodySmall` in the label colour, as the dots legend of the word sheet. */
+  readonly small?: boolean;
   readonly testId?: string;
+  readonly className?: string;
 }) {
   return (
     <p
       data-testid={testId}
-      className={`${typeClass(strong ? 'bodyLarge' : 'body')} words-note${strong ? ' words-note--strong' : ''}`}
+      className={`${typeClass(strong ? 'bodyLarge' : small ? 'bodySmall' : 'body')} words-note${strong ? ' words-note--strong' : ''}${className !== undefined ? ` ${className}` : ''}`}
     >
       {text}
     </p>
@@ -365,6 +374,16 @@ export interface NocheBarItem {
   readonly highlighted?: boolean;
 }
 
+/** Height of the bar plot area, and the smallest bar with a positive value (Flutter `NocheBarChart`). */
+const CHART_PLOT_PX = 96;
+const CHART_MIN_BAR_PX = 12;
+
+/** Bar height in px: none for zero or less, else 12 up to 96 for the largest value. */
+export function chartBarHeight(value: number, max: number): number {
+  if (max <= 0 || value <= 0) return 0;
+  return CHART_MIN_BAR_PX + Math.min(1, value / max) * (CHART_PLOT_PX - CHART_MIN_BAR_PX);
+}
+
 export function NocheBarChart({
   items,
   semanticLabel,
@@ -372,27 +391,38 @@ export function NocheBarChart({
   readonly items: readonly NocheBarItem[];
   readonly semanticLabel: string;
 }) {
-  const maxVal = Math.max(1, ...items.map((item) => item.value));
+  const maxVal = items.reduce((max, item) => Math.max(max, item.value), 0);
+  const style = {
+    '--words-chart-delay': `${String(WORDS_MOTION.chartArrivalDelayMs)}ms`,
+  } as CSSProperties;
   return (
-    <div role="img" aria-label={semanticLabel} className="words-chart">
-      {items.map((item) => {
-        const pct = item.value <= 0 ? 0 : Math.max(8, Math.round((item.value / maxVal) * 100));
+    <div role="img" aria-label={semanticLabel} className="words-chart" style={style}>
+      {items.map((item, index) => {
+        const height = chartBarHeight(item.value, maxVal);
         const today = item.highlighted === true;
+        const barStyle = {
+          blockSize: height,
+          '--words-bar-i': Math.min(index, 4),
+        } as CSSProperties;
         return (
           <div key={item.label} className="words-chart__col">
             <span
-              className={`${typeClass('bodySmall')} words-chart__value${today ? ' words-chart__value--today' : ''}`}
+              className={`${typeClass('buttonStrong')} words-chart__value${today ? ' words-chart__value--today' : ''}`}
             >
               {item.value}
             </span>
-            <div className="words-chart__track">
-              <div
-                className={`words-chart__fill${today ? ' words-chart__fill--today' : ''}`}
-                style={{ blockSize: `${String(pct)}%` }}
-              />
+            <div className="words-chart__plot" style={{ blockSize: height }}>
+              {height > 0 && (
+                <div
+                  data-testid="words-chart-bar"
+                  data-height={height}
+                  className={`words-chart__bar${today ? ' words-chart__bar--today' : ''}`}
+                  style={barStyle}
+                />
+              )}
             </div>
             <span
-              className={`${typeClass('bodySmall')} words-chart__label${today ? ' words-chart__label--today' : ''}`}
+              className={`${typeClass('label')} words-chart__label${today ? ' words-chart__label--today' : ''}`}
             >
               {item.label}
             </span>
@@ -449,8 +479,22 @@ export function NocheSegmented<T extends string>({
     }
   }
 
+  const selectedIndex = options.findIndex((option) => option.value === selected);
+
   return (
     <div role="tablist" aria-label={semanticLabel} className="words-segmented">
+      <span
+        aria-hidden="true"
+        data-testid="words-segmented-thumb"
+        data-index={Math.max(0, selectedIndex)}
+        className="words-segmented__thumb"
+        style={
+          {
+            '--words-seg-i': Math.max(0, selectedIndex),
+            '--words-seg-n': Math.max(1, options.length),
+          } as CSSProperties
+        }
+      />
       {options.map((option, index) => {
         const isSelected = option.value === selected;
         return (
@@ -495,21 +539,23 @@ export function WordPicture({
 }) {
   const [failed, setFailed] = useState(false);
   const trimmed = path.trim();
-  if (!isValidWordAssetPath(trimmed) || failed) return null;
+  if (!isValidWordAssetPath(trimmed)) return null;
 
   return (
     <div
       dir="ltr"
       className={`words-picture-frame words-picture-frame--${size}`}
     >
-      <img
-        src={imageUrl(trimmed)}
-        alt={alt}
-        className="words-picture-img"
-        onError={() => {
-          setFailed(true);
-        }}
-      />
+      {!failed && (
+        <img
+          src={imageUrl(trimmed)}
+          alt={alt}
+          className="words-picture-img"
+          onError={() => {
+            setFailed(true);
+          }}
+        />
+      )}
     </div>
   );
 }

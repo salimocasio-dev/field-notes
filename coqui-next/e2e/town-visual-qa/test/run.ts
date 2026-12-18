@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser } from 'playwright';
-import { launch, openPage, send, snapshot, switchRoom, VIEWPORTS, type Viewport } from './browser.ts';
+import { launch, openPage, QUEST_VIEWPORT, send, snapshot, switchRoom, VIEWPORTS, type Viewport } from './browser.ts';
 import { BISTRO_TABLE, CORNERS, FRONT, KITCHEN, MAMA_OBSTACLE, MUG_TARGET, type Fault } from './cases.ts';
 import {
   checkAngles, checkContext, checkDoorTap, checkPointer, checkResources, checkWalk, inspect,
@@ -11,8 +11,11 @@ import {
 } from './checks.ts';
 import { buildRelease, startHost } from './vite-host.ts';
 import { capture, reportVisual } from './visual.ts';
+import type { runQuest } from './quest-run.ts';
 
 const visual = process.argv.includes('--visual');
+const questOnly = process.argv.includes('--quest-only');
+const checkpointInput = process.argv.find((value) => value.startsWith('--checkpoints='))?.slice('--checkpoints='.length);
 const faultArg = process.argv.find((value) => value.startsWith('--fault='))?.slice('--fault='.length);
 assert(faultArg === undefined || faultArg === 'overlap' || faultArg === 'drift', 'Unknown fault option');
 const runId = new Date().toISOString().replaceAll(':', '-') + `-${String(process.pid)}`;
@@ -31,11 +34,12 @@ interface RoomResult {
 
 const report = {
   runId, commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf-8' }).trim(),
-  mode: faultArg ?? (visual ? 'visual' : 'test'),
-  viewports: VIEWPORTS, browser: '', modelCount: 0,
+  mode: faultArg ?? (questOnly ? 'quest' : visual ? 'visual' : 'test'),
+  viewports: questOnly ? [QUEST_VIEWPORT] : VIEWPORTS, browser: '', modelCount: 0,
   rooms: [] as RoomResult[], authored: [] as object[], lifecycle: [] as object[], faults: [] as object[],
   findings: [] as Finding[], browserErrors: [] as string[], failures: [] as string[],
   visual: null as Awaited<ReturnType<typeof reportVisual>> | null,
+  quest: null as Awaited<ReturnType<typeof runQuest>> | null,
   release: null as Awaited<ReturnType<typeof buildRelease>> | null,
   critic: 'pending independent review',
 };
@@ -190,7 +194,7 @@ try {
   const running = await launch();
   browser = running.browser;
   report.browser = running.browserChannel;
-  for (const viewport of VIEWPORTS) {
+  for (const viewport of questOnly ? [] : VIEWPORTS) {
     if (faultArg) {
       const result = await runFault(browser, server.url, viewport, faultArg, true);
       report.faults.push(result);
@@ -224,13 +228,21 @@ try {
       }
     }
   }
-  if (visual) {
+  if (!faultArg) {
+    try {
+      const { runQuest } = await server.loadQuestRun();
+      report.quest = await runQuest(browser, server.url, directory, checkpointInput);
+    } catch (error) {
+      report.failures.push(`Quest run: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+    }
+  }
+  if (visual && !questOnly) {
     report.visual = await reportVisual(browser, directory, shots);
     if (shots.length !== report.rooms.length * CORNERS.length) {
       report.failures.push(`Incomplete visual capture: ${String(shots.length)} PNGs for ${String(report.rooms.length)} rooms`);
     }
   }
-  if (!visual && !faultArg) {
+  if (!visual && !faultArg && !questOnly) {
     report.release = await buildRelease(join(directory, 'release'));
   }
 } catch (error) {
@@ -250,6 +262,7 @@ try {
   const markdown = [
     '# Coquí Town QA', '', intro, '', '[Machine report](report.json)', '',
     ...report.visual?.sheets.map((file) => `- [${file}](${file})`) ?? [],
+    ...report.quest?.steps.map(({ stepId, sheet, stateFile }) => `- ${stepId} [Contact sheet](${sheet}) · [Step evidence](${stateFile})`) ?? [],
     '', 'Visual critic sign-off pending independent review.', '',
     '| Frame | Mean luma | P5–P95 luma | Pixel flags |', '|---|---:|---:|---|', ...visualRows,
     '', '## Failures', '', ...failures.map((failure) => `- ${failure}`), '',

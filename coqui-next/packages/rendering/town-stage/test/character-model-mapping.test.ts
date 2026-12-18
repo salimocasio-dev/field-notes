@@ -1,0 +1,320 @@
+// @vitest-environment jsdom
+import { MOBILE_TOWN_STAGE_QUALITY } from '@coqui/contracts';
+import * as THREE from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { describe, expect, it } from 'vitest';
+import {
+  buildRiggedCharacter,
+  buildSceneFromDescriptor,
+  CHARACTER_BODY_MODEL_MAP,
+  CHARACTER_HAIR_MODEL_MAP,
+  createTownStageFactory,
+  DisposableRegistry,
+  GlbAssetLoader,
+  MOBILE_STAGE_LIMITS,
+  resolveCharacterBodyModelId,
+  resolveCharacterHairModelId,
+  type StageSceneDescriptor,
+} from '../src/index.ts';
+import {
+  type ActorState,
+  collectSceneAssetIds,
+  reconcileActorsState,
+} from '../src/stage-helpers.ts';
+import {
+  createMockRendererHandle,
+  DEFAULT_APPEARANCE,
+  DEFAULT_VIEWPORT,
+  flushMicrotasks,
+  makeTestSceneDescriptor,
+  makeTestSnapshot,
+} from './helpers.ts';
+
+function makeRigGltf(skullRadiusX: number, skullHeight: number): GLTF {
+  const root = new THREE.Group();
+  const hips = new THREE.Bone();
+  hips.name = 'Hips';
+  hips.position.set(0, 0.72, 0);
+
+  const spine = new THREE.Bone();
+  spine.name = 'Spine';
+  spine.position.set(0, 0.24, 0);
+  hips.add(spine);
+
+  const head = new THREE.Bone();
+  head.name = 'Head';
+  head.position.set(0, 0.28, 0);
+  spine.add(head);
+
+  const torsoGeo = new THREE.BoxGeometry(0.3, 1.24, 0.2);
+  torsoGeo.translate(0, 0.62, 0);
+  const torsoMesh = new THREE.Mesh(torsoGeo, new THREE.MeshStandardMaterial());
+
+  // Skull mesh sitting strictly above Head bone (world y = 1.24)
+  const skullGeo = new THREE.BoxGeometry(skullRadiusX * 2, skullHeight, skullRadiusX * 1.8);
+  skullGeo.translate(0, 1.24 + skullHeight * 0.5, 0);
+  const skullMesh = new THREE.Mesh(skullGeo, new THREE.MeshStandardMaterial());
+
+  root.add(hips, torsoMesh, skullMesh);
+  return {
+    scene: root,
+    scenes: [root],
+    animations: [],
+    cameras: [],
+    asset: { version: '2.0' },
+    userData: {},
+  } as unknown as GLTF;
+}
+
+function makeHairGltf(): GLTF {
+  const root = new THREE.Group();
+  const geo = new THREE.BoxGeometry(0.28, 0.22, 0.28);
+  geo.translate(0, 0.11, 0);
+  root.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial()));
+  return {
+    scene: root,
+    scenes: [root],
+    animations: [],
+    cameras: [],
+    asset: { version: '2.0' },
+    userData: {},
+  } as unknown as GLTF;
+}
+
+describe('Character model ID resolution, skull-fitted hair, and grounding AO (#1794)', () => {
+  it('maps saved appearance body IDs to shipped *_walking GLBs in collectSceneAssetIds and reconcileActorsState with 0 raw /models/body_child.glb requests', async () => {
+    const bodyCases: ReadonlyArray<readonly [string, string]> = [
+      ['body_child', 'body_child_walking'],
+      ['body_kid_overalls', 'body_kid_overalls_walking'],
+      ['body_kid_dress', 'body_kid_dress_walking'],
+      ['body_kid_hoodie', 'body_kid_hoodie_walking'],
+      ['body_toddler', 'body_child_walking'],
+      ['body_casual_skirt', 'body_casual_skirt_walking'],
+      ['body_work_shirt', 'body_work_shirt_walking'],
+      ['body_cardigan', 'body_cardigan_walking'],
+      ['body_apron', 'body_apron_walking'],
+      ['body_casual_tee', 'body_work_shirt_walking'],
+      ['body_hoodie', 'body_cardigan_walking'],
+      ['default', 'body_child_walking'],
+      ['kid_default', 'body_child_walking'],
+      ['adult_default', 'body_work_shirt_walking'],
+    ];
+
+    for (const [rawBodyId, expectedModelId] of bodyCases) {
+      expect(resolveCharacterBodyModelId(rawBodyId)).toBe(expectedModelId);
+      expect(CHARACTER_BODY_MODEL_MAP[rawBodyId]).toBe(expectedModelId);
+    }
+    expect(resolveCharacterBodyModelId('body_child_walking')).toBe('body_child_walking');
+    expect(resolveCharacterBodyModelId('body_woman_casual')).toBe('body_woman_casual');
+
+    const requestedUrls: string[] = [];
+    const loader = new GlbAssetLoader({
+      assets: (id) => `/models/${id}.glb`,
+      loadGltf: (url) => {
+        requestedUrls.push(url);
+        if (url.includes('/hair_')) return Promise.resolve(makeHairGltf());
+        return Promise.resolve(makeRigGltf(0.14, 0.28));
+      },
+    });
+
+    const reg = new DisposableRegistry();
+    const descriptor: StageSceneDescriptor = {
+      ...makeTestSceneDescriptor('living'),
+      npcs: [
+        {
+          id: 'mama',
+          npcId: 'mama',
+          bodyModelId: 'body_woman_casual',
+          hairModelId: 'default',
+          hairTokenId: 'hair_espresso',
+          position: { x: -1, y: 0, z: -1 },
+          rotationY: 0,
+          walkTo: { x: -1, y: 0, z: 0 },
+          spotId: 'mama_spot',
+          interactive: true,
+        },
+      ],
+    };
+    const built = buildSceneFromDescriptor(descriptor, () => null, reg);
+
+    for (const [rawBodyId, expectedModelId] of bodyCases) {
+      const snap = makeTestSnapshot({
+        actors: [
+          {
+            id: 'player',
+            kind: 'player',
+            position: { x: 108, y: 281 },
+            heading: 0,
+            animation: 'idle',
+            appearance: {
+              ...DEFAULT_APPEARANCE,
+              bodyId: rawBodyId,
+              hairId: 'default',
+            },
+          },
+          {
+            id: 'mama',
+            kind: 'npc',
+            position: { x: 64, y: 240 },
+            heading: 0,
+            animation: 'idle',
+            appearance: null,
+          },
+        ],
+      });
+
+      const assetIds = collectSceneAssetIds(descriptor, snap);
+      expect(assetIds).toContain(expectedModelId);
+      expect(assetIds).toContain('hair_short_messy');
+      expect(assetIds).toContain('body_woman_casual');
+      expect(assetIds).not.toContain('body_child');
+      expect(assetIds).not.toContain('default');
+
+      await loader.preload(assetIds);
+      const scene = new THREE.Scene();
+      const actors = new Map<string, ActorState>();
+      const reconciled = reconcileActorsState(
+        scene,
+        built,
+        descriptor,
+        snap,
+        actors,
+        loader,
+        0,
+        true,
+        () => undefined,
+      );
+      expect(reconciled.missingAssetIds).toEqual([]);
+      const playerActor = actors.get('player');
+      expect(playerActor?.rig.isFallback).toBe(false);
+      const npcActor = actors.get('mama');
+      expect(npcActor?.rig.isFallback).toBe(false);
+
+      for (const actor of actors.values()) {
+        actor.registry.disposeAll();
+      }
+      actors.clear();
+    }
+
+    expect(requestedUrls).not.toContain('/models/body_child.glb');
+    expect(requestedUrls).not.toContain('/models/default.glb');
+    expect(requestedUrls).toContain('/models/body_child_walking.glb');
+
+    loader.dispose();
+    reg.disposeAll();
+  });
+
+  it('resolves hair aliases while preserving all 9 starter hair IDs', () => {
+    expect(CHARACTER_HAIR_MODEL_MAP['default']).toBe('hair_short_messy');
+    expect(CHARACTER_HAIR_MODEL_MAP['hair_long_straight']).toBe('hair_wavy_mid');
+    expect(resolveCharacterHairModelId('default')).toBe('hair_short_messy');
+    expect(resolveCharacterHairModelId('hair_long_straight')).toBe('hair_wavy_mid');
+
+    const starterHairIds = [
+      'hair_short_messy',
+      'hair_curly_afro',
+      'hair_ponytail',
+      'hair_bun',
+      'hair_bob',
+      'hair_wavy_mid',
+      'hair_side_part',
+      'hair_fade',
+      'hair_braids',
+    ];
+    for (const hairId of starterHairIds) {
+      expect(resolveCharacterHairModelId(hairId)).toBe(hairId);
+    }
+  });
+
+  it('adapts hair scale and crown position to measured skull vertices above the Head bone', () => {
+    const reg = new DisposableRegistry();
+    const hairGltf = makeHairGltf();
+
+    const narrowSkullBody = makeRigGltf(0.11, 0.24);
+    const wideSkullBody = makeRigGltf(0.24, 0.42);
+
+    const narrowRig = buildRiggedCharacter(narrowSkullBody, hairGltf, 'hair_short_messy', null, reg);
+    const wideRig = buildRiggedCharacter(wideSkullBody, hairGltf, 'hair_short_messy', null, reg);
+
+    const narrowHairGroup = narrowRig.headBone?.getObjectByName('hair_hair_short_messy');
+    const wideHairGroup = wideRig.headBone?.getObjectByName('hair_hair_short_messy');
+    expect(narrowHairGroup).toBeDefined();
+    expect(wideHairGroup).toBeDefined();
+
+    const narrowHairClone = narrowHairGroup?.children[0];
+    const wideHairClone = wideHairGroup?.children[0];
+    expect(narrowHairClone).toBeDefined();
+    expect(wideHairClone).toBeDefined();
+    if (narrowHairGroup && wideHairGroup && narrowHairClone && wideHairClone) {
+      expect(wideHairClone.scale.x).toBeGreaterThan(narrowHairClone.scale.x * 1.4);
+      expect(wideHairClone.scale.z).toBeGreaterThan(narrowHairClone.scale.z * 1.4);
+      narrowRig.root.updateMatrixWorld(true);
+      wideRig.root.updateMatrixWorld(true);
+      const narrowHairBox = new THREE.Box3().setFromObject(narrowHairGroup);
+      const wideHairBox = new THREE.Box3().setFromObject(wideHairGroup);
+      expect(wideHairBox.max.y).toBeGreaterThan(narrowHairBox.max.y);
+    }
+
+    reg.disposeAll();
+  });
+
+  it('adds floor-wall AO strips and batched prop contact shadows within mobile GPU draw budgets and 0 leaks', async () => {
+    const mock = createMockRendererHandle();
+    const descriptor = makeTestSceneDescriptor('ao_shadow_room');
+
+    const reg = new DisposableRegistry();
+    const built = buildSceneFromDescriptor(descriptor, () => null, reg);
+    const northWall = built.cutawayWalls.find((w) => w.side === 'north');
+    expect(northWall?.object.getObjectByName('wall_ao_north')).toBeDefined();
+    expect(built.group.getObjectByName('prop_contact_shadows')).toBeDefined();
+    reg.disposeAll();
+
+    const factory = createTownStageFactory({
+      createRenderer: mock.createRenderer,
+      sceneResolver: (id) => makeTestSceneDescriptor(id),
+    });
+    const mount = document.createElement('div');
+    const stage = await factory.create(mount, {
+      initial: makeTestSnapshot({ sceneId: 'room_0', reducedMotion: true }),
+      viewport: DEFAULT_VIEWPORT,
+      quality: MOBILE_TOWN_STAGE_QUALITY,
+      assets: (id) => `/models/${id}.glb`,
+    });
+    await flushMicrotasks();
+
+    const stats = stage.getStats();
+    expect(stats.shadowMapEnabled).toBe(false);
+    expect(stats.floatPmremEnabled).toBe(false);
+    expect(stats.draws).toBeLessThanOrEqual(MOBILE_STAGE_LIMITS.maxDrawCalls);
+
+    const baseGeos = mock.stats.activeGeometries.size;
+    const baseMats = mock.stats.activeMaterials.size;
+    const baseTexs = mock.stats.activeTextures.size;
+
+    for (let i = 1; i <= 6; i += 1) {
+      stage.apply(makeTestSnapshot({ sceneId: `room_${String(i)}`, reducedMotion: true }));
+      await flushMicrotasks();
+    }
+    expect(mock.stats.activeGeometries.size).toBe(baseGeos);
+    expect(mock.stats.activeMaterials.size).toBe(baseMats);
+    expect(mock.stats.activeTextures.size).toBe(baseTexs);
+
+    const canvas = mount.querySelector('canvas');
+    mock.stats.contextLost = true;
+    canvas?.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    expect(mock.stats.activeGeometries.size).toBe(0);
+    expect(mock.stats.activeMaterials.size).toBe(0);
+    expect(mock.stats.activeTextures.size).toBe(0);
+
+    mock.stats.contextLost = false;
+    canvas?.dispatchEvent(new Event('webglcontextrestored'));
+    expect(mock.stats.activeGeometries.size).toBe(baseGeos);
+    expect(mock.stats.activeMaterials.size).toBe(baseMats);
+    expect(mock.stats.activeTextures.size).toBe(baseTexs);
+
+    stage.dispose();
+    expect(mock.stats.activeGeometries.size).toBe(0);
+    expect(mock.stats.activeMaterials.size).toBe(0);
+    expect(mock.stats.activeTextures.size).toBe(0);
+  });
+});

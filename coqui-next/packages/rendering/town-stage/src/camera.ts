@@ -246,17 +246,6 @@ export class TownCameraController {
     const roomCenterX = (inputs.walkBounds.minX + inputs.walkBounds.maxX) * 0.5;
     const roomCenterZ = (inputs.walkBounds.minZ + inputs.walkBounds.maxZ) * 0.5;
 
-    if (inputs.mode === 'overview' || this.zoomStep === 1) {
-      const dist = 9.4 * portraitBoost;
-      const height = (7.4 + effectivePitch * 3.8) * portraitBoost;
-      const offset = new THREE.Vector3(0, height, dist).applyAxisAngle(Y_AXIS, effectiveYaw);
-      const look = new THREE.Vector3(roomCenterX, 0.85, roomCenterZ - 0.25);
-      return {
-        pos: look.clone().add(offset),
-        look,
-      };
-    }
-
     if (inputs.mode === 'focus' && inputs.focusTargetPos) {
       const tx = inputs.focusTargetPos.x;
       const ty = inputs.focusTargetPos.y;
@@ -273,17 +262,59 @@ export class TownCameraController {
       };
     }
 
-    const focusX = inputs.focusTargetPos
+    const rawFocusX = inputs.focusTargetPos
       ? inputs.playerPos.x * 0.62 + inputs.focusTargetPos.x * 0.38
       : inputs.playerPos.x * (isPortrait ? 0.38 : 0.55) + roomCenterX * (isPortrait ? 0.62 : 0.45);
-    const focusZ = inputs.focusTargetPos
+    const rawFocusZ = inputs.focusTargetPos
       ? inputs.playerPos.z * 0.62 + inputs.focusTargetPos.z * 0.38
       : inputs.playerPos.z * (isPortrait ? 0.38 : 0.55) + roomCenterZ * (isPortrait ? 0.62 : 0.45);
+    const minFocusX = roomCenterX + (inputs.walkBounds.minX - roomCenterX) * 0.72;
+    const maxFocusX = roomCenterX + (inputs.walkBounds.maxX - roomCenterX) * 0.72;
+    const minFocusZ = roomCenterZ + (inputs.walkBounds.minZ - roomCenterZ) * 0.75;
+    const maxFocusZ = roomCenterZ + (inputs.walkBounds.maxZ - roomCenterZ) * 0.82;
+    const focusX = Math.max(minFocusX, Math.min(maxFocusX, rawFocusX));
+    const focusZ = Math.max(minFocusZ, Math.min(maxFocusZ, rawFocusZ));
 
-    const followDist = 6.9 * portraitBoost;
-    const followHeight = (5.2 + effectivePitch * 2.8) * portraitBoost;
+    if (!this.supportsCornerTurn) {
+      const baseOffset = new THREE.Vector3(
+        inputs.sceneCamera.position.x - inputs.sceneCamera.target.x,
+        inputs.sceneCamera.position.y - inputs.sceneCamera.target.y,
+        inputs.sceneCamera.position.z - inputs.sceneCamera.target.z,
+      );
+      const scale =
+        inputs.mode === 'overview' || this.zoomStep === 1 ? 1.12 * portraitBoost : portraitBoost;
+      baseOffset.multiplyScalar(scale);
+      if (this.freeOrbitEnabled) {
+        baseOffset.applyAxisAngle(Y_AXIS, this.orbitYawOffset);
+        baseOffset.y += this.orbitPitchOffset * 2.8 * portraitBoost;
+      }
+      const look = new THREE.Vector3(
+        inputs.focusTargetPos ? focusX : inputs.sceneCamera.target.x * 0.5 + focusX * 0.5,
+        inputs.sceneCamera.target.y,
+        inputs.focusTargetPos ? focusZ : inputs.sceneCamera.target.z * 0.5 + focusZ * 0.5,
+      );
+      return {
+        pos: look.clone().add(baseOffset),
+        look,
+      };
+    }
+
+    if (inputs.mode === 'overview' || this.zoomStep === 1) {
+      const dist = 9.4 * portraitBoost;
+      const height = (7.6 + effectivePitch * 3.8) * portraitBoost;
+      const offset = new THREE.Vector3(0, height, dist).applyAxisAngle(Y_AXIS, effectiveYaw);
+      const look = new THREE.Vector3(roomCenterX, isPortrait ? 0.9 : 0.85, roomCenterZ - 0.4);
+      return {
+        pos: look.clone().add(offset),
+        look,
+      };
+    }
+
+    const followDist = 7.35 * portraitBoost;
+    const followHeight = (5.45 + effectivePitch * 2.8) * portraitBoost;
     const offset = new THREE.Vector3(0, followHeight, followDist).applyAxisAngle(Y_AXIS, effectiveYaw);
-    const look = new THREE.Vector3(focusX, isPortrait ? 0.92 : 0.96, focusZ);
+    const lookZBias = inputs.focusTargetPos ? 0 : -0.22;
+    const look = new THREE.Vector3(focusX, isPortrait ? 0.92 : 0.96, focusZ + lookZBias);
     return {
       pos: look.clone().add(offset),
       look,

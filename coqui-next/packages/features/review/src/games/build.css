@@ -1,0 +1,16 @@
+.rv-build { display: grid; gap: 24px; }
+
+/* The answer line: two rows of 56 px tiles 12 apart, 8 px above and below, and the 1.5 px baseline. */
+.rv-line {
+  display: grid;
+  box-sizing: border-box;
+  min-block-size: calc(2 * 56px + 12px + 16px + 1.5px);
+  padding-block: 8px;
+  border-block-end: 1.5px solid var(--noche-lesson-border);
+}
+
+.rv-tray { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 8px; }
+.rv-line > .rv-tray { grid-area: 1 / 1; align-content: start; justify-content: flex-start; }
+.rv-tray-measure { visibility: hidden; }
+.rv-bank { justify-content: center; }
+.rv-check-place { inline-size: 28px; block-size: 28px; display: grid; place-items: center; }

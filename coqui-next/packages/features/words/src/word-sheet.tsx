@@ -301,7 +301,7 @@ export function WordSheet({
         )}
 
         {editable ? (
-          <div className="words-sheet-stack">
+          <div className="words-meaning-block">
             <FieldLabel text={WORDS_WORDING.yourMeaning} htmlFor="word-sheet-meaning-input" />
             <NocheField
               id="word-sheet-meaning-input"
@@ -314,11 +314,11 @@ export function WordSheet({
               onSubmit={commitMeaning}
               onBlur={commitMeaning}
             />
-            <NoteText text={WORDS_WORDING.sheetMeaningNote} />
+            <NoteText text={WORDS_WORDING.sheetMeaningNote} className="words-above-8" />
           </div>
         ) : (
           displayedMeaning !== null && (
-            <div className="words-sheet-row">
+            <div className="words-sheet-row words-sheet-row--means">
               <span className={`${typeClass('bodyLarge')} words-sheet-row__label`}>
                 {WORDS_WORDING.means}
               </span>
@@ -366,11 +366,16 @@ export function WordSheet({
           </div>
         )}
 
-        <NoteText text={WORDS_WORDING.stageDotsLegend(stageMax)} testId="word-sheet-dots-legend" />
+        <NoteText
+          text={WORDS_WORDING.stageDotsLegend(stageMax)}
+          testId="word-sheet-dots-legend"
+          small
+          className="words-sheet-legend"
+        />
 
         {added !== null && added.sentence !== null && (
-          <div>
-            <NocheSectionLabel text={WORDS_WORDING.itsSentence} />
+          <div className="words-sheet-section">
+            <NocheSectionLabel text={WORDS_WORDING.itsSentence} bottomGap={12} />
             <NocheCard>
               <TappableSentenceLine
                 text={added.sentence}
@@ -385,8 +390,8 @@ export function WordSheet({
         )}
 
         {lines.length > 0 && (
-          <div>
-            <NocheSectionLabel text={WORDS_WORDING.heardIn} />
+          <div className="words-sheet-section">
+            <NocheSectionLabel text={WORDS_WORDING.heardIn} bottomGap={12} />
             <NocheCard flush>
               {lines.map((line, index) => (
                 <HeardLineRow
@@ -407,19 +412,19 @@ export function WordSheet({
         )}
 
         {added !== null && games.length > 0 && (
-          <div>
-            <NocheSectionLabel text={WORDS_WORDING.appearsIn} />
+          <div className="words-sheet-section">
+            <NocheSectionLabel text={WORDS_WORDING.appearsIn} bottomGap={12} />
             <div className="words-sheet-chips">
               {games.map((game) => (
                 <GameChip key={game} label={WORDS_WORDING.gameName(game)} />
               ))}
             </div>
-            <NoteText text={WORDS_WORDING.gamesNote} />
+            <NoteText text={WORDS_WORDING.gamesNote} className="words-above-12" />
           </div>
         )}
 
         {added !== null && (
-          <div>
+          <div className="words-sheet-remove">
             {!confirmingRemove ? (
               <div className="words-add-center-action">
                 <TextAction
@@ -436,14 +441,15 @@ export function WordSheet({
                 <p
                   lang={lang.code}
                   translate="no"
-                  className={`${typeClass('bodyLarge')} words-strong`}
+                  className={`${typeClass('bodyLarge')} words-remove-confirm__question`}
                 >
                   {WORDS_WORDING.removeQuestion(record.w)}
                 </p>
                 <NoteText
                   text={editable ? WORDS_WORDING.removeBodyOwn : WORDS_WORDING.removeBodyCourse}
+                  className="words-above-4"
                 />
-                <div data-testid="word-sheet-keep">
+                <div data-testid="word-sheet-keep" className="words-remove-confirm__keep">
                   <NocheOutlineButton
                     label={WORDS_WORDING.keepIt}
                     onPress={() => {
@@ -452,7 +458,7 @@ export function WordSheet({
                     }}
                   />
                 </div>
-                <div data-testid="word-sheet-remove-confirm">
+                <div data-testid="word-sheet-remove-confirm" className="words-remove-confirm__remove">
                   <NocheTextButton label={WORDS_WORDING.remove} onPress={handleRemove} />
                 </div>
               </div>

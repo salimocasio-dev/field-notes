@@ -64,9 +64,13 @@
   }
 }
 
+/* The ellipsis needs overflow hidden, and a line as tall as its font cuts descenders and accents.
+   The padding lets the glyphs be drawn and the equal negative margin keeps the layout size. */
 .noche-label {
   display: block;
   min-inline-size: 0;
+  padding-block: 0.25em;
+  margin-block: -0.25em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

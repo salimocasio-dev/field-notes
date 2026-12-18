@@ -70,7 +70,11 @@ export interface TownEntryScreenProps {
   readonly route: AppRoute;
   readonly pack?: TownPack | undefined;
   readonly assets?: TownStageAssetResolver | undefined;
+  /** True only when this build or device holds the 3D model files; the creator preview then loads them, else it draws plain shapes. Default false. */
+  readonly previewModels?: boolean | undefined;
   readonly onStartStageExam?: ((handoff: A1StageExamHandoff) => void) | undefined;
+  /** False pauses the scene, audio and timers while the screen stays mounted. Default true. */
+  readonly active?: boolean | undefined;
 }
 
 const DEFAULT_ASSETS: TownStageAssetResolver = (assetId: string) => assetId;
@@ -156,7 +160,9 @@ export function TownEntryScreen({
   route,
   pack: packOverride,
   assets = DEFAULT_ASSETS,
+  previewModels = false,
   onStartStageExam,
+  active = true,
 }: TownEntryScreenProps) {
   const wiredPack = useTownPack();
   const pack = packOverride ?? wiredPack;
@@ -391,6 +397,8 @@ export function TownEntryScreen({
         initialAppearance={initial}
         errorText={growUpErrorText}
         saving={saving}
+        assets={previewModels ? assets : undefined}
+        active={active}
         onConfirm={(appearance) => {
           void handleFirstOrEditConfirm(appearance);
         }}
@@ -406,6 +414,8 @@ export function TownEntryScreen({
         initialAppearance={normalizePlayerAppearance(engine.state.appearance)}
         errorText={growUpErrorText}
         saving={saving}
+        assets={previewModels ? assets : undefined}
+        active={active}
         onBack={openRoom}
         onConfirm={(appearance) => {
           void handleFirstOrEditConfirm(appearance);
@@ -439,6 +449,8 @@ export function TownEntryScreen({
         initialAppearance={adultInitial}
         errorText={growUpErrorText}
         saving={saving}
+        assets={previewModels ? assets : undefined}
+        active={active}
         onBack={() => {
           setMode('growUpSendOff');
         }}
@@ -481,7 +493,7 @@ export function TownEntryScreen({
         pack={pack}
         packCode={packCode}
         assets={assets}
-        active={true}
+        active={active}
         onOpenMap={openMap}
         onOpenCloset={() => {
           setGrowUpErrorText(null);

@@ -12,7 +12,7 @@ pnpm --dir coqui-next test
 pnpm --dir coqui-next test:visual
 ```
 
-Use Node 22.18 or newer and the workspace's pinned pnpm. The runner uses local Playwright Chromium when installed, or installed Google Chrome. CI uses installed Chrome with SwiftShader and WebGL enabled. Set `COQUI_QA_CHROME` to an installed Chrome executable if needed. The test host blocks remote requests and disables stage SFX.
+Use Node 22.18 or newer and the workspace's pinned pnpm. The runner tries Playwright Chromium first and falls back to installed Google Chrome when the pinned executable is missing. Set `COQUI_QA_CHROME` to select a local executable. Both launches use `--use-angle=swiftshader --enable-unsafe-swiftshader`. The test host blocks remote requests and disables stage SFX.
 
 The runner checks `coqui-next/assets/models` by default. Point `COQUI_QA_MODELS` at a local directory of GLBs to capture those assets. For example, point it at the original spike's `public/models` directory for a visual round. The report records files discovered and the models that actually loaded or were unavailable by ID. A missing file uses production procedural or character fallback rendering. A file in the inventory that fails to load is a browser failure. CI can check geometry and input with an empty model inventory. Use real local models for visual sign-off and record the asset source in the critic's notes.
 
@@ -39,7 +39,7 @@ The overlap copy places Mamá on the bistro table. The drift copy translates the
 
 ## Visual critic rounds
 
-The capture and report steps adapt `world-taste-check.mjs` and `verify-e2e.mjs` from the Coquí House prototype. Every run writes a new ignored `test-results/<run-id>/` directory. A visual run writes 184 CSS-resolution PNGs and eight labeled contact sheets when coverage is complete. Use `report.md` to open the sheets and `report.json` for shot keys, source commit, raw frame metrics, production camera evidence, errors, and asset coverage. The prototype's luminance and saturation flags are prompts for a critic to inspect the images.
+The capture and report steps adapt `world-taste-check.mjs` and `verify-e2e.mjs` from the Coquí House prototype. Every run writes a new ignored `test-results/<run-id>/` directory. A complete room sweep writes 184 CSS-resolution PNGs and eight labeled contact sheets. Use `report.md` to open the sheets and `report.json` for shot keys, source commit, raw frame metrics, production camera evidence, errors, and asset coverage. The prototype's luminance and saturation flags are prompts for a critic to inspect the images.
 
 1. An independent critic opens the contact sheets and the full PNG for each room and angle at both sizes. Compare each with the closest approved art reference or source-spike frame. Check light and shadow direction, texture and scale, legibility at the phone crop, grounded feet and props, and believable surfaces and placement.
 2. Copy the run's shot keys into a fresh critic-round JSON using the template command. Supply the reviewer, round number, reference and specific observation for each shot. Record each defect with `kind` (`fake`, `clipping`, `floating`, or `other`), `subject`, and `detail`. Use an empty list only for an inspected frame with no defects.
@@ -50,3 +50,36 @@ The capture and report steps adapt `world-taste-check.mjs` and `verify-e2e.mjs` 
 pnpm --dir coqui-next --filter @coqui/town-visual-qa check:critic /absolute/path/report.json /absolute/path/critic-round.json --template
 pnpm --dir coqui-next --filter @coqui/town-visual-qa check:critic /absolute/path/report.json /absolute/path/critic-round.json
 ```
+
+## Quest Factory capture
+
+`test` and `test:visual` also run the quest pass at 390×844. To run only the quest capture and its checks:
+
+```sh
+pnpm --dir coqui-next --filter @coqui/town-visual-qa test:quest
+pnpm --dir coqui-next --filter @coqui/town-visual-qa test:quest --checkpoints=/absolute/path/quest-checkpoints.json
+```
+
+The included fixture teaches `nevera` and `estufa` in the authored `home_kitchen` descriptor. The QA HUD, Spanish dialogue, and English word meanings come from the fixture and its live quest session. A stage pointer tap opens the dialogue, and tapping a word reveals its meaning. The bundled fixture and HUD are local QA tools for a workspace with no shipped quest pack. The optional input accepts a QF09 checkpoint object or an array produced against the matching harness. To adapt the host to another fixture, provide its harness, descriptor and navmesh map, step rules, and glossary to the QA adapter.
+
+The Node bot walks on a navcat mesh built from the authored walk bounds and obstacles. The browser restores the same serialized quest session, including virtual time, RNG, learner progress, player position and heading. The runner jumps to the last step first, reopens an active dialogue from its own checkpoint, and rejects corrupt inputs. Playwright pauses its clock before navigation and advances it in bounded 16 ms steps. Room readiness requires a new WebGL2 draw and settled local assets. The renderer, stage, and session stay private to the dev entry. Release builds scan both the harness and app outputs for the QA hooks, audit names, and fixture markers.
+
+- **Raycast** sends nine distinct interior rays through the target's projected visible geometry. QF08's BVH must yield the target as the first visible hit, with walls, actors, and other props participating as occluders. The production tap picker must independently agree at each point.
+- **Spatial layout** runs the existing scene and NPC footprint checks, verifies the spawn and restored pose on navcat polygons, and checks the doorway approach and landing clearances.
+- **Beacon** observes the rendered guide diamond, checks line of sight, and compares it with the independently projected descriptor anchor within the production bob range.
+- **Render health** samples the WebGL2 drawing buffer before DOM overlays, enforces the mobile draw-call cap, and compares geometry and texture counts for both rooms across 20 real rebuilds after warm-up. The report also records the controls for a missing target, a visible obstruction, a shifted beacon, a blank frame, an over-budget frame and a geometry leak.
+
+Every quest step has four unscaled PNGs, a labeled contact sheet and a JSON file with the prompt, target, room, draw count and audit evidence. `check:critic --template` validates those artifacts before writing notes for an independent reviewer. A focused report contains the quest panels. A full visual report includes the existing room sweeps as well.
+
+### Quest clarity rubric
+
+Use the approved Coquí room reference and the full-size PNGs alongside each sheet. Record where the player's eye lands first and what they would tap or do next from the screen alone.
+
+| Panel | Inspect |
+| --- | --- |
+| Arrival | The spawn reads as a believable place to enter. Feet and props are grounded, paths and surfaces read clearly, and light, shadow, and scale match the room reference. |
+| Objective + beacon | Someone new can name the next action and identify the exact object. The beacon sits over that object, stays visible, and agrees with the Spanish prompt. Check shadows, clipped props and anything competing for attention. |
+| Navmesh + hitboxes | Walkable areas lead to the target and door landings. The debug outlines line up with their visible subjects, and furniture and actors leave room to approach. |
+| Dialogue + glossary | The line is readable at phone size. The glossary chip corresponds to a word in the line and reveals its meaning. Check tap size, safe-area margins, overlapping elements and the room context around the panel. |
+
+An independent critic records their name, confirms independence, and fills in each step summary and frame observation. Record every must-fix in the frame's defects list with its subject and the observed problem. Correct and recapture with fresh evidence before the next round. The gate accepts rounds 1–3 with complete evidence and zero unresolved defects. The builder's report leaves critic sign-off pending.

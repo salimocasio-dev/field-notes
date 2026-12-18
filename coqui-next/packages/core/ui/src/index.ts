@@ -44,6 +44,21 @@ export type { NochePillProps } from "./controls/NochePill.tsx";
 export { NocheMapDisc } from "./controls/NocheMapDisc.tsx";
 export type { NocheMapDiscProps } from "./controls/NocheMapDisc.tsx";
 
+export { NocheCard } from "./card/NocheCard.tsx";
+export type { NocheCardProps, NocheCardVariant } from "./card/NocheCard.tsx";
+export { NocheChip } from "./card/NocheChip.tsx";
+export type { NocheChipProps } from "./card/NocheChip.tsx";
+export { NocheSectionLabel } from "./rows/NocheSectionLabel.tsx";
+export type { NocheSectionLabelProps } from "./rows/NocheSectionLabel.tsx";
+export { NocheSwitchRow } from "./rows/NocheSwitchRow.tsx";
+export type { NocheSwitchRowProps } from "./rows/NocheSwitchRow.tsx";
+export { NocheSegmented } from "./segmented/NocheSegmented.tsx";
+export type { NocheSegmentedProps, NocheSegmentOption } from "./segmented/NocheSegmented.tsx";
+export { NocheProgressBar } from "./progress/NocheProgressBar.tsx";
+export type { NocheProgressBarProps, NocheProgressTone } from "./progress/NocheProgressBar.tsx";
+export { NocheTabBar, nocheTabs } from "./tabbar/NocheTabBar.tsx";
+export type { NocheTabBarProps, NocheTabId } from "./tabbar/NocheTabBar.tsx";
+
 export { NocheTag, nocheTagIconSize, nocheTagMaxChipWidth, nocheTagTouchInset } from "./tag/NocheTag.tsx";
 export type { NocheTagGrow, NocheTagKind, NocheTagProps } from "./tag/NocheTag.tsx";
 

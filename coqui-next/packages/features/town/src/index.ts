@@ -1,6 +1,17 @@
 import './town.css';
 
 export {
+  AvatarPreview3D,
+  type AvatarPreview3DProps,
+} from './avatar-preview-3d.tsx';
+export {
+  AvatarPreviewScene,
+  createAvatarRenderer,
+  directionFromYaw,
+  type AvatarPreviewSceneOptions,
+  type AvatarRenderer,
+} from './avatar-preview-scene.ts';
+export {
   CaptionAndTurnDock,
   type CaptionAndTurnDockProps,
 } from './caption-and-turn.tsx';
@@ -70,6 +81,16 @@ export {
   type GoalRingButtonProps,
   type TownQuestSheetProps,
 } from './quest-sheet.tsx';
+export {
+  NeedsRing,
+  QuestPrompt,
+  type NeedsRingProps,
+  type QuestPromptProps,
+} from './hud-parts.tsx';
+export {
+  RoomTargetsSheet,
+  type RoomTargetsSheetProps,
+} from './room-targets-sheet.tsx';
 export {
   RoomHud,
   type RoomHudProps,

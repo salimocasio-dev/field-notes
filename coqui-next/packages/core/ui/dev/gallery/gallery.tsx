@@ -21,6 +21,7 @@ import "../../src/tokens/fonts.css";
 import "../../src/tokens/tokens.css";
 import "../../src/tokens/base.css";
 import "./gallery.css";
+import { Bars, Cards, Segments, Switches, Tabs } from "./pieces.tsx";
 import { arabicSample, galleryIcons, spanishSample } from "./samples.ts";
 import type { Sample } from "./samples.ts";
 
@@ -170,6 +171,21 @@ export function Gallery({ startDirection = "ltr", startOpen = null }: GalleryPro
         </Specimen>
         <Specimen title="Quiet buttons and pills">
           <Controls sample={sample} />
+        </Specimen>
+        <Specimen title="Cards, chips and section label">
+          <Cards sample={sample} />
+        </Specimen>
+        <Specimen title="Switch rows">
+          <Switches sample={sample} />
+        </Specimen>
+        <Specimen title="Segmented controls">
+          <Segments key={dir} sample={sample} />
+        </Specimen>
+        <Specimen title="Progress bars">
+          <Bars />
+        </Specimen>
+        <Specimen title="Tab bar">
+          <Tabs sample={sample} />
         </Specimen>
         <Specimen title="Mic, six states">
           <Mics sample={sample} />

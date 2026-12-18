@@ -1,14 +1,14 @@
+/* The Speak tab (Flutter `HablarTab`): one column, 480 wide, header / dashboard / fill / footer. */
 .coqui-speak-shell {
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   inline-size: 100%;
-  max-inline-size: 640px;
+  max-inline-size: 480px;
   margin-inline: auto;
   padding-inline: 16px;
   padding-block-end: calc(var(--noche-size-above-tab-bar, 104px) + 32px);
-  min-block-size: 100%;
-  gap: 16px;
+  min-block-size: 100dvh;
 }
 
 .coqui-speak-header {
@@ -16,6 +16,7 @@
   align-items: center;
   justify-content: space-between;
   min-block-size: 64px;
+  margin-block-end: 8px;
   gap: 12px;
 }
 
@@ -42,19 +43,30 @@
 }
 
 .coqui-minutes-pill[data-low="true"] {
-  background: var(--noche-call-halo);
   border-color: var(--noche-bar);
+  background: var(--noche-call-halo);
   color: var(--noche-text);
 }
 
-.coqui-speak-gate {
+/* The stretch between the dashboard and the footer. Locked: the gate sits in the middle of it. */
+.coqui-speak-fill {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 20px;
-  padding-block: 24px;
+  margin-block-end: 24px;
+}
+
+.coqui-speak-fill[data-open="false"] {
+  margin-block-end: 40px;
+}
+
+.coqui-speak-gate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  inline-size: 100%;
   text-align: center;
 }
 
@@ -64,19 +76,29 @@
   justify-content: center;
   inline-size: 64px;
   block-size: 64px;
+  margin-block-end: 24px;
   border: 1px solid var(--noche-line);
   border-radius: 50%;
   background: var(--noche-panel);
   color: var(--noche-label);
 }
 
-.coqui-speak-gate__count {
+/* Flutter `bigNumber` at 0.75 (48 px on a 52 px line): zoom scales the line height too. */
+.noche-type-big-number.coqui-speak-number {
   margin: 0;
   color: var(--noche-text);
+  zoom: 0.75;
+  line-height: calc(52px / 0.75);
+}
+
+/* The review count: 0.5 of `bigNumber` (32 px on a 40 px line). */
+.noche-type-big-number.coqui-speak-number.coqui-speak-number--review {
+  zoom: 0.5;
+  line-height: calc(40px / 0.5);
 }
 
 .coqui-speak-gate__subtitle {
-  margin: 0;
+  margin: 4px 0 24px;
   color: var(--noche-label);
 }
 
@@ -84,6 +106,7 @@
   inline-size: 100%;
   max-inline-size: 280px;
   block-size: 12px;
+  margin-block-end: 24px;
   overflow: hidden;
   border-radius: 6px;
   background: var(--noche-line);
@@ -93,12 +116,11 @@
   block-size: 100%;
   border-radius: 6px;
   background: var(--noche-text);
-  transition: inline-size var(--noche-motion-move, 220ms) var(--noche-ease-enter, ease);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .coqui-speak-gate__fill {
-    transition: none;
+@media (prefers-reduced-motion: no-preference) {
+  .coqui-speak-shell[data-reduce="false"] .coqui-speak-gate__fill {
+    transition: inline-size var(--noche-motion-move, 220ms) var(--noche-ease-enter, ease);
   }
 }
 
@@ -124,21 +146,19 @@
   flex-direction: column;
   align-items: flex-start;
   inline-size: 100%;
+  min-inline-size: 0;
   padding: 16px;
   border: 1px solid var(--noche-line);
   border-radius: var(--noche-size-card-radius, 24px);
   background: var(--noche-panel);
   color: var(--noche-text);
   text-align: start;
-  gap: 6px;
 }
 
-.coqui-speak-card__label {
+.noche-type-label-strong.coqui-speak-card__label {
+  margin-block-end: 4px;
   color: var(--noche-label);
-}
-
-.coqui-speak-card__number {
-  color: var(--noche-text);
+  line-height: 16px;
 }
 
 .coqui-speak-card__count-row {
@@ -151,32 +171,53 @@
   color: var(--noche-label);
 }
 
+/* One scrolling line of chips. The end edge fades while more lies past it. */
 .coqui-speak-word-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  align-self: stretch;
   gap: 8px;
-  margin-block-start: 6px;
+  min-inline-size: 0;
+  margin-block-start: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.coqui-speak-word-row::-webkit-scrollbar {
+  display: none;
+}
+
+.coqui-speak-word-row[data-more="true"] {
+  mask-image: linear-gradient(to right, var(--noche-text) 78%, transparent);
+}
+
+[dir="rtl"] .coqui-speak-word-row[data-more="true"] {
+  mask-image: linear-gradient(to left, var(--noche-text) 78%, transparent);
 }
 
 .coqui-call-word {
   display: inline-flex;
+  flex: none;
   align-items: center;
   padding: 8px 14px;
   border-radius: var(--noche-size-pill-radius, 24px);
   background: var(--noche-chip);
   color: var(--noche-text);
+  white-space: nowrap;
 }
 
 .coqui-call-word[data-lesson="true"] {
   background: var(--noche-lit-sentence);
 }
 
+.coqui-speak-diagnostics {
+  margin-block-start: 12px;
+}
+
 .coqui-speak-footer {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  margin-block-start: auto;
-  gap: 20px;
 }
 
 .coqui-speak-message {
@@ -185,8 +226,31 @@
   text-align: center;
 }
 
+.coqui-speak-footer__message {
+  font-weight: 600;
+}
+
+.coqui-speak-footer__message:not(:last-child) {
+  margin-block-end: 24px;
+}
+
 .coqui-speak-action {
   inline-size: 100%;
+}
+
+/* Flutter `HablarAction`: the one orange action above the raised Town tab. */
+.coqui-speak-action-button {
+  inline-size: 100%;
+  min-block-size: var(--noche-size-primary-height);
+  padding: 10px 16px;
+  gap: 10px;
+  border-radius: var(--noche-size-primary-radius);
+  background: var(--noche-next);
+  color: var(--noche-on-accent);
+}
+
+.coqui-speak-action-button__label {
+  text-align: center;
 }
 
 .coqui-diagnostics-card {
@@ -245,6 +309,11 @@
 }
 
 .coqui-call-screen {
+  display: flex;
+  flex-direction: column;
+  block-size: 100dvh;
+  max-block-size: 100%;
+  overflow: hidden;
   background: var(--noche-lesson-ground);
   color: var(--noche-text);
 }
@@ -252,133 +321,237 @@
 .coqui-call-shell {
   box-sizing: border-box;
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
   inline-size: 100%;
-  max-inline-size: 640px;
-  min-block-size: 100%;
+  max-inline-size: 480px;
+  min-block-size: 0;
   margin-inline: auto;
-  padding: 8px 16px 32px;
-  gap: 16px;
+  overflow: hidden;
+  background: var(--noche-lesson-ground);
 }
 
 .coqui-call-topbar {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
+  padding-block: 8px;
+  padding-inline-start: 14px;
+  padding-inline-end: 16px;
   gap: 12px;
 }
 
+/* A 48 px hit target around a 44 px circle. */
 .coqui-call-close {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--noche-lesson-border);
-  border-radius: 50%;
-  background: var(--noche-lesson-panel);
+  inline-size: 48px;
+  block-size: 48px;
   color: var(--noche-text);
 }
 
+.coqui-call-close::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border: 1px solid var(--noche-lesson-border);
+  border-radius: 50%;
+  background: var(--noche-lesson-panel);
+}
+
+.coqui-call-close .noche-icon-button {
+  position: relative;
+}
+
 .coqui-call-transcript {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  justify-content: center;
-  gap: 20px;
-  padding: 12px 8px;
+  flex: 1 1 0;
+  min-block-size: 0;
+  padding: 72px 24px 12px;
+  overflow-y: auto;
 }
 
 .coqui-call-line {
   margin: 0;
   color: var(--noche-text);
-  transition: opacity var(--noche-motion-move, 220ms) var(--noche-ease-enter, ease);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .coqui-call-line {
-    transition: none;
-  }
+.noche-type-lesson-line.coqui-call-line {
+  font-weight: 800;
 }
 
 .coqui-call-line[data-muted="true"] {
-  color: var(--noche-lesson-label);
+  color: var(--noche-label);
+}
+
+.coqui-call-heard-slot {
+  margin-block-start: 24px;
 }
 
 .coqui-call-heard {
+  min-block-size: 24px;
   margin: 0;
-  color: var(--noche-right);
+  color: color-mix(in srgb, var(--noche-right) 82%, var(--noche-text));
 }
 
-.coqui-call-note {
-  margin: 0;
-  color: var(--noche-lesson-label);
+/* Flutter `CallRisingLine` and `CallErrorArrival`: rise by `row` and fade in over `move`. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes coqui-call-rise {
+    from {
+      opacity: 0;
+      transform: translateY(var(--noche-motion-row));
+    }
+
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .coqui-call-shell[data-reduce="false"] .coqui-call-rise[data-rise="true"] {
+    animation: coqui-call-rise var(--noche-motion-move) var(--noche-ease-enter) both;
+  }
+
+  .coqui-call-shell[data-reduce="false"] .coqui-call-arrival {
+    animation: coqui-call-rise var(--noche-motion-move) var(--noche-ease-enter) 160ms both;
+  }
+
+  .coqui-call-shell[data-reduce="false"] .coqui-call-help {
+    transition:
+      opacity var(--noche-motion-quick) var(--noche-ease-enter),
+      visibility 0s linear;
+  }
 }
 
-.coqui-call-picture {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  align-self: flex-start;
-  padding: 8px 14px;
-  border: 1px solid var(--noche-lesson-border);
-  border-radius: var(--noche-size-pill-radius, 24px);
-  background: var(--noche-lesson-panel);
-  color: var(--noche-text);
+.coqui-call-shell[data-reduce="true"] .noche-mic__bar,
+.coqui-call-shell[data-reduce="true"] .noche-mic__dot,
+.coqui-call-mic-stage[data-reduce="true"] .noche-mic__bar,
+.coqui-call-mic-stage[data-reduce="true"] .noche-mic__dot {
+  animation: none;
+}
+
+.coqui-call-shell[data-reduce="true"] .noche-mic[data-state="right"] .noche-mic__ring,
+.coqui-call-mic-stage[data-reduce="true"] .noche-mic[data-state="right"] .noche-mic__ring {
+  display: none;
+  animation: none;
+}
+
+.coqui-call-shell[data-reduce="true"] .noche-mic__stage,
+.coqui-call-shell[data-reduce="true"] .noche-mic__disc,
+.coqui-call-shell[data-reduce="true"] .noche-mic__word,
+.coqui-call-mic-stage[data-reduce="true"] .noche-mic__stage,
+.coqui-call-mic-stage[data-reduce="true"] .noche-mic__disc,
+.coqui-call-mic-stage[data-reduce="true"] .noche-mic__word {
+  transition: none;
+}
+
+.coqui-call-shell[data-reduce="true"] .noche-mic__disc:not([aria-disabled="true"]):active,
+.coqui-call-mic-stage[data-reduce="true"] .noche-mic__disc:not([aria-disabled="true"]):active {
+  transform: none;
 }
 
 .coqui-call-controls {
   display: flex;
+  flex: none;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
-  padding-block-end: 12px;
+  gap: 28px;
+  padding-block-end: 32px;
 }
 
-.coqui-call-timer {
-  color: var(--noche-lesson-label);
-  font-variant-numeric: tabular-nums;
-}
-
+/* The Help button keeps its room before the call connects. */
 .coqui-call-help {
-  inline-size: 112px;
+  inline-size: 90px;
   border-radius: var(--noche-size-pill-radius, 24px);
+}
+
+.coqui-call-help[data-visible="false"] {
+  visibility: hidden;
+  opacity: 0;
 }
 
 .coqui-call-help[data-pressed="true"] {
   background: var(--noche-lesson-panel);
 }
 
-.coqui-call-centered {
+@media (max-height: 499px) {
+  .coqui-call-transcript {
+    padding-block-start: 0;
+  }
+
+  .coqui-call-controls {
+    gap: 8px;
+    padding-block-end: 8px;
+  }
+}
+
+.coqui-call-error {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-block-size: 0;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 20px;
-  padding: 24px 8px;
+  justify-content: flex-start;
+  padding: 24px;
+  overflow-y: auto;
+}
+
+.coqui-call-arrival {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  inline-size: 100%;
+}
+
+.coqui-call-error__line {
+  margin: 0 0 16px;
+  color: var(--noche-text);
   text-align: center;
 }
 
+.coqui-call-error__line:last-child {
+  margin-block-end: 0;
+}
+
 .coqui-call-summary {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 16px;
-  padding: 24px 8px;
+  flex: 1 1 0;
+  min-block-size: 0;
+  padding: 92px 24px 24px;
+  overflow-y: auto;
+}
+
+@media (max-height: 499px) {
+  .coqui-call-summary {
+    padding-block-start: 16px;
+  }
 }
 
 .coqui-call-summary__title {
-  margin: 0;
+  margin: 0 0 8px;
   color: var(--noche-text);
 }
 
 .coqui-call-summary__subtitle {
-  margin: 0;
-  color: var(--noche-lesson-label);
+  margin: 0 0 26px;
+  color: var(--noche-label);
 }
 
 .coqui-call-summary__section {
-  margin: 16px 0 0;
+  margin: 40px 0 12px;
   color: var(--noche-lesson-label);
+}
+
+.coqui-call-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.coqui-call-end {
+  flex: none;
+  padding: 12px 16px 32px;
 }
 
 .coqui-voice-screen {

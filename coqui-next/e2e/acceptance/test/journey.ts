@@ -99,6 +99,20 @@ async function libraryAndVideo(page: Page, record: AuditScreen): Promise<void> {
   await heading(page, 'Library').waitFor();
 }
 
+// The Level Check ported to the Flutter design (VP08) replaces the heading-and-"Start <skill>" screens, so the journey
+// detects which version is showing and holds both to the same steps. Drop the old branch once VP08 is on main.
+async function isPortedCheck(page: Page): Promise<boolean> {
+  const old = button(page, 'Start reading');
+  const ported = button(page, /^Reading,/);
+  await old.or(ported).first().waitFor();
+  return (await ported.count()) > 0;
+}
+
+async function checkQuestion(page: Page, number: number, ported: boolean): Promise<void> {
+  const label = `Question ${String(number)} of 5`;
+  await (ported ? page.getByText(label, { exact: true }) : heading(page, label)).waitFor();
+}
+
 async function speakingAndCheck(page: Page, record: AuditScreen): Promise<void> {
   await tab(page, 'speak').tap();
   await heading(page, 'Hablar').waitFor();
@@ -114,18 +128,24 @@ async function speakingAndCheck(page: Page, record: AuditScreen): Promise<void> 
   await tap(page, 'Start');
   await heading(page, 'Level check').waitFor();
   assert.equal(hash(page), '#/nivel');
-  for (const skill of ['reading', 'listening', 'writing', 'speaking']) {
-    assert(await button(page, `Start ${skill}`).isEnabled(), `Shipped Check paper: ${skill}`);
+  const ported = await isPortedCheck(page);
+  for (const skill of ['Reading', 'Listening', 'Writing', 'Speaking']) {
+    const start = ported ? button(page, new RegExp(`^${skill},`)) : button(page, `Start ${skill.toLowerCase()}`);
+    assert(await start.isEnabled(), `Shipped Check paper: ${skill.toLowerCase()}`);
   }
   await record('Check · four papers');
-  await tap(page, 'Start reading');
-  await heading(page, 'Question 1 of 5').waitFor();
+  await tap(page, ported ? /^Reading,/ : 'Start reading');
+  await checkQuestion(page, 1, ported);
   await tap(page, /Porque va a buscar a su mamá al aeropuerto/);
   await page.getByText('1 of 5 answered', { exact: true }).waitFor();
   await tap(page, 'Next');
-  await heading(page, 'Question 2 of 5').waitFor();
+  await checkQuestion(page, 2, ported);
   await record('Check · reading task');
-  await tap(page, 'Back');
+  if (ported) {
+    await tap(page, 'Leave the test');
+  } else {
+    await tap(page, 'Back');
+  }
   await tap(page, 'Leave for now');
   await heading(page, 'Level check').waitFor();
   await tap(page, 'Back');

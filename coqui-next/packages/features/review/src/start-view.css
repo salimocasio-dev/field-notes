@@ -1,0 +1,40 @@
+/* The title sits about 35 % down the screen (12 % when the card shows), lines 8 px apart. */
+.rv-text {
+  padding-block-start: max(0px, calc(35dvh - 56px - 8px - env(safe-area-inset-top, 0px)));
+}
+
+.rv-text[data-card] {
+  padding-block-start: max(8px, calc(12dvh - 56px - 8px - env(safe-area-inset-top, 0px)));
+}
+
+.rv-text h1 { margin: 0; color: var(--noche-text); text-align: start; }
+.rv-text p { margin: 8px 0 0; color: var(--noche-label); text-align: start; }
+
+.rv-card.rv-start-card {
+  margin-block-start: 24px;
+  border-width: 1px;
+  border-radius: var(--noche-size-tile-radius);
+  padding: 12px 16px 8px;
+  text-align: start;
+}
+
+.rv-start-card h2 { margin: 0; color: var(--noche-label); }
+.rv-start-card ul { margin: 0; padding: 0; list-style: none; }
+
+.rv-start-card li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  box-sizing: border-box;
+  min-block-size: 52px;
+  padding-block: 8px;
+  border-block-end: 1px solid var(--noche-lesson-border);
+}
+
+.rv-start-card li p { margin: 0; }
+.rv-start-card li > div > p:first-child { color: var(--noche-text); }
+.rv-start-card .rv-more { margin: 0; padding-block: 8px 4px; }
+
+.rv-note { margin: 0; color: var(--noche-label); text-align: center; }

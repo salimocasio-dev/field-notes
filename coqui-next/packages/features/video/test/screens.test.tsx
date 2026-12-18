@@ -227,10 +227,14 @@ describe('Video UI screens and VideoModule', () => {
     // Confirm Remove subtitles falls back to bundled transcript on LtCorVH5ukU and hides user track actions
     fireEvent.click(screen.getByTestId('transcript-remove'));
     expect(await screen.findByTestId('transcript-remove-sheet')).toBeInTheDocument();
+    // A pinned player shows the prompt as a bottom sheet over a scrim that cancels.
+    expect(screen.getByTestId('transcript-remove-scrim')).toBeInTheDocument();
+    expect(screen.getByTestId('transcript-remove-cancel')).toHaveTextContent(VIDEO_WORDING.cancel);
     fireEvent.click(screen.getByRole('button', { name: VIDEO_WORDING.remove }));
     await waitFor(() => {
       expect(screen.queryByTestId('transcript-remove')).not.toBeInTheDocument();
     });
+    expect(screen.queryByTestId('transcript-remove-sheet')).not.toBeInTheDocument();
     expect(screen.getByTestId('transcript-list')).toBeInTheDocument();
     // Word already added stays in Repaso
     expect(progressStore.addedWord('ventana')).not.toBeNull();
@@ -267,7 +271,11 @@ describe('Video UI screens and VideoModule', () => {
     );
 
     expect(screen.getByTestId('transcript-empty')).toBeInTheDocument();
+    expect(screen.getByText(VIDEO_WORDING.haveYourOwn)).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('transcript-add'));
+    // The editor's actions share one row: Cancel, then the Add subtitles pill.
+    const actions = screen.getByTestId('transcript-cancel').parentElement;
+    expect(actions).toContainElement(screen.getByTestId('transcript-save'));
     fireEvent.change(screen.getByTestId('transcript-text'), {
       target: { value: '1\n00:00:01,000 --> 00:00:03,000\nNueva línea\n' },
     });

@@ -1,8 +1,6 @@
 import { courseLanguage, type Language, type ProgressStore } from '@coqui/contracts';
 import {
-  a11yLabel,
   CourseText,
-  NocheIcon,
   NocheIconButton,
   NocheNextButton,
   NocheOutlineButton,
@@ -43,61 +41,44 @@ export interface CallScreenProps {
   readonly callId?: string | null;
 }
 
-function CallUnavailableView({
-  language,
-  message,
-  backLabel,
-  onBack,
+function CallTopBar({
+  onClose,
+  minutes,
 }: {
-  readonly language: Language;
-  readonly message: string;
-  readonly backLabel: string;
-  readonly onBack: () => void;
+  readonly onClose: () => void;
+  readonly minutes: number | null;
 }) {
   return (
-    <NocheScreen className="coqui-call-screen">
-      <div
-        data-testid="call-screen"
-        className="coqui-call-shell"
-        dir={language.direction}
-        aria-label={CALL_TEXTS.callPartner(language.partnerName)}
-      >
-        <div className="coqui-call-topbar">
-          <div data-testid="call-close" className="coqui-call-close">
-            <NocheIconButton icon="close" label={a11yLabel('close')} onPress={onBack} />
-          </div>
-        </div>
-        <div className="coqui-call-centered">
-          <p
-            data-testid="speak-coming-soon"
-            className={`${typeClass('lessonPrompt')} coqui-call-line`}
-          >
-            {message}
-          </p>
-          <div data-testid="call-error-back" className="coqui-speak-action">
-            <NocheNextButton label={backLabel} onPress={onBack} />
-          </div>
-        </div>
+    <div className="coqui-call-topbar">
+      <div data-testid="call-close" className="coqui-call-close">
+        <NocheIconButton icon="close" iconSize={20} label={CALL_TEXTS.closeCall} onPress={onClose} />
       </div>
-    </NocheScreen>
+      {minutes !== null && <MinutesPill minutes={minutes} variant="call" />}
+    </div>
   );
 }
 
-function CallErrorView({
-  errorLine,
-  errorBack,
+function CallArrival({
+  line,
+  lineTestId,
   backLabel,
   onBack,
 }: {
-  readonly errorLine: string;
-  readonly errorBack: boolean;
-  readonly backLabel: string;
+  readonly line: string;
+  readonly lineTestId?: string;
+  readonly backLabel: string | null;
   readonly onBack: () => void;
 }) {
   return (
-    <div className="coqui-call-centered" role="status" aria-live="polite">
-      <p className={`${typeClass('lessonPrompt')} coqui-call-line`}>{errorLine}</p>
-      {errorBack && (
+    <div className="coqui-call-arrival">
+      <p
+        data-testid={lineTestId}
+        dir="ltr"
+        className={`${typeClass('lessonPrompt')} coqui-call-error__line`}
+      >
+        {line}
+      </p>
+      {backLabel !== null && (
         <div data-testid="call-error-back" className="coqui-speak-action">
           <NocheNextButton label={backLabel} onPress={onBack} />
         </div>
@@ -106,19 +87,63 @@ function CallErrorView({
   );
 }
 
+function CallUnavailableView({
+  language,
+  message,
+  backLabel,
+  reduceMotion,
+  onBack,
+}: {
+  readonly language: Language;
+  readonly message: string;
+  readonly backLabel: string;
+  readonly reduceMotion: boolean;
+  readonly onBack: () => void;
+}) {
+  return (
+    <NocheScreen className="coqui-call-screen">
+      <section
+        data-testid="call-screen"
+        className="coqui-call-shell"
+        data-reduce={reduceMotion ? 'true' : 'false'}
+        dir={language.direction}
+        aria-label={CALL_TEXTS.callPartner(language.partnerName)}
+      >
+        <CallTopBar onClose={onBack} minutes={null} />
+        <div className="coqui-call-error" role="status" aria-live="polite">
+          <CallArrival
+            line={message}
+            lineTestId="speak-coming-soon"
+            backLabel={backLabel}
+            onBack={onBack}
+          />
+        </div>
+      </section>
+    </NocheScreen>
+  );
+}
+
 function CallDoneView({
   language,
   snapshot,
   backLabel,
+  reduceMotion,
   onBack,
 }: {
   readonly language: Language;
   readonly snapshot: CallSnapshot;
   readonly backLabel: string;
+  readonly reduceMotion: boolean;
   readonly onBack: () => void;
 }) {
   return (
-    <div className="coqui-call-shell" dir={language.direction}>
+    <section
+      data-testid="call-screen"
+      className="coqui-call-shell"
+      data-reduce={reduceMotion ? 'true' : 'false'}
+      dir={language.direction}
+      aria-label={CALL_TEXTS.callPartner(language.partnerName)}
+    >
       <div className="coqui-call-summary">
         <h1 className={`${typeClass('placeTitle')} coqui-call-summary__title`}>
           {CALL_TEXTS.done}
@@ -126,19 +151,17 @@ function CallDoneView({
         <p className={`${typeClass('row')} coqui-call-summary__subtitle`}>
           {snapshot.summaryLine}
         </p>
-        {snapshot.said.length > 0 && (
-          <div className="coqui-speak-word-row">
-            {snapshot.said.map((word) => (
-              <CallWord key={word} word={word} language={language} lesson />
-            ))}
-          </div>
-        )}
+        <div className="coqui-call-words">
+          {snapshot.said.map((word) => (
+            <CallWord key={word} word={word} language={language} lesson />
+          ))}
+        </div>
         {snapshot.helped.length > 0 && (
           <>
             <p className={`${typeClass('labelStrong')} coqui-call-summary__section`}>
               {SPEAK_WORDING.comingBack}
             </p>
-            <div className="coqui-speak-word-row">
+            <div className="coqui-call-words">
               {snapshot.helped.map((word) => (
                 <CallWord key={word} word={word} language={language} lesson />
               ))}
@@ -146,10 +169,10 @@ function CallDoneView({
           </>
         )}
       </div>
-      <div data-testid="call-end-back" className="coqui-speak-action">
+      <div data-testid="call-end-back" className="coqui-call-end">
         <NocheNextButton label={backLabel} onPress={onBack} />
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -266,6 +289,7 @@ function CallLiveScreen({ placeId, callId = null }: CallScreenProps) {
   );
   const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   const ticking = snapshot?.ticking ?? false;
+  const reduceMotion = options.reduceMotion ?? false;
 
   useEffect(() => {
     if (controller === null || !ticking) return undefined;
@@ -280,7 +304,13 @@ function CallLiveScreen({ placeId, callId = null }: CallScreenProps) {
   if (controller === null || snapshot === null) {
     return (
       <NocheScreen className="coqui-call-screen">
-        <div className="coqui-call-shell" data-testid="call-screen" />
+        <section
+          data-testid="call-screen"
+          className="coqui-call-shell"
+          data-reduce={reduceMotion ? 'true' : 'false'}
+          dir={language.direction}
+          aria-label={CALL_TEXTS.callPartner(language.partnerName)}
+        />
       </NocheScreen>
     );
   }
@@ -288,139 +318,130 @@ function CallLiveScreen({ placeId, callId = null }: CallScreenProps) {
   if (snapshot.state === 'done') {
     return (
       <NocheScreen className="coqui-call-screen">
-        <div
-          data-testid="call-screen"
-          aria-label={CALL_TEXTS.callPartner(language.partnerName)}
-        >
-          <CallDoneView
-            language={language}
-            snapshot={snapshot}
-            backLabel={backLabel}
-            onBack={() => {
-              controller.close();
-            }}
-          />
-        </div>
+        <CallDoneView
+          language={language}
+          snapshot={snapshot}
+          backLabel={backLabel}
+          reduceMotion={reduceMotion}
+          onBack={() => {
+            controller.close();
+          }}
+        />
       </NocheScreen>
     );
   }
 
   const isError = snapshot.state === 'err';
   const showHelp = snapshot.state !== 'idle' && snapshot.state !== 'connecting';
+  const partnerLine = snapshot.dannyLine;
+  const heardLine = snapshot.heardLine;
 
   return (
     <NocheScreen className="coqui-call-screen">
-      <div
+      <section
         data-testid="call-screen"
         className="coqui-call-shell"
+        data-reduce={reduceMotion ? 'true' : 'false'}
         dir={language.direction}
         aria-label={CALL_TEXTS.callPartner(language.partnerName)}
       >
-        <div className="coqui-call-topbar">
-          <div data-testid="call-close" className="coqui-call-close">
-            <NocheIconButton
-              icon="close"
-              label={a11yLabel('close')}
-              onPress={() => {
-                controller.closeX();
+        <CallTopBar
+          onClose={() => {
+            controller.closeX();
+          }}
+          minutes={isError ? null : snapshot.displayMinutes}
+        />
+
+        {isError ? (
+          <div className="coqui-call-error" role="status" aria-live="polite">
+            <CallArrival
+              line={snapshot.errorLine}
+              backLabel={snapshot.errorBack ? backLabel : null}
+              onBack={() => {
+                controller.close();
               }}
             />
           </div>
-          {!isError && snapshot.displayMinutes !== null && (
-            <MinutesPill minutes={snapshot.displayMinutes} variant="call" />
-          )}
-        </div>
-
-        {isError ? (
-          <CallErrorView
-            errorLine={snapshot.errorLine}
-            errorBack={snapshot.errorBack}
-            backLabel={backLabel}
-            onBack={() => {
-              controller.close();
-            }}
-          />
         ) : (
           <>
             <div className="coqui-call-transcript">
-              {snapshot.pictureShown && snapshot.pictureWord !== null && (
-                <div data-testid="call-picture" className="coqui-call-picture">
-                  <NocheIcon icon="bookmark" size={16} />
-                  <CourseText course={toCourseLanguage(language)} type="buttonStrong">
-                    {snapshot.pictureWord}
-                  </CourseText>
-                </div>
-              )}
-
               <div role="status" aria-live="polite">
-                {snapshot.lineMuted ? (
-                  <p
-                    data-muted="true"
-                    className={`${typeClass('bodyLarge')} coqui-call-line`}
-                  >
-                    {snapshot.dannyLine}
-                  </p>
-                ) : (
-                  <CourseText
-                    course={toCourseLanguage(language)}
-                    as="p"
-                    type="lessonLine"
-                    className="coqui-call-line"
-                  >
-                    {snapshot.dannyLine}
-                  </CourseText>
-                )}
+                <div
+                  key={partnerLine}
+                  className="coqui-call-rise"
+                  data-rise={partnerLine === '' ? 'false' : 'true'}
+                >
+                  {snapshot.lineMuted ? (
+                    <p
+                      data-muted="true"
+                      className={`${typeClass('bodyLarge')} coqui-call-line`}
+                    >
+                      {partnerLine}
+                    </p>
+                  ) : (
+                    <CourseText
+                      course={toCourseLanguage(language)}
+                      as="p"
+                      type="lessonLine"
+                      className="coqui-call-line"
+                    >
+                      {partnerLine}
+                    </CourseText>
+                  )}
+                </div>
               </div>
 
-              {snapshot.heardLine !== '' && (
-                <div role="status" aria-live="polite">
+              <div className="coqui-call-heard-slot" role="status" aria-live="polite">
+                <div
+                  key={heardLine}
+                  className="coqui-call-rise"
+                  data-rise={heardLine === '' ? 'false' : 'true'}
+                >
                   <CourseText
                     course={toCourseLanguage(language)}
                     as="p"
                     type="cardTitle"
                     className="coqui-call-heard"
                   >
-                    {snapshot.heardLine}
+                    {heardLine}
                   </CourseText>
                 </div>
-              )}
-
-              {snapshot.note !== '' && (
-                <p className={`${typeClass('body')} coqui-call-note`}>{snapshot.note}</p>
-              )}
+              </div>
             </div>
 
             <div className="coqui-call-controls">
-              <span className={`${typeClass('tabLabel')} coqui-call-timer`}>
-                {snapshot.timerText}
-              </span>
               <CallMicStage
                 state={snapshot.state}
                 language={language}
                 ring={snapshot.ring}
                 wave={snapshot.wave}
                 label={snapshot.label}
-                reduceMotion={options.reduceMotion ?? false}
+                reduceMotion={reduceMotion}
                 onTap={() => void controller.start()}
               />
-              {showHelp && (
-                <div
-                  className="coqui-call-help"
-                  data-pressed={snapshot.helpPressed ? 'true' : 'false'}
-                >
-                  <NocheOutlineButton
-                    label={CALL_TEXTS.help}
-                    ariaLabel={CALL_TEXTS.help}
-                    onPress={() => {
-                      controller.help();
-                    }}
-                  />
-                </div>
-              )}
+              <div
+                data-testid="call-help"
+                className="coqui-call-help"
+                data-visible={showHelp ? 'true' : 'false'}
+                data-pressed={snapshot.helpPressed ? 'true' : 'false'}
+                inert={!showHelp}
+              >
+                <NocheOutlineButton
+                  label={CALL_TEXTS.help}
+                  ariaLabel={CALL_TEXTS.help}
+                  onPress={
+                    showHelp
+                      ? () => {
+                          controller.help();
+                        }
+                      : undefined
+                  }
+                />
+              </div>
             </div>
           </>
         )}
-      </div>
+      </section>
     </NocheScreen>
   );
 }
@@ -444,6 +465,7 @@ export function CallScreen({ placeId, callId = null }: CallScreenProps) {
         language={language}
         message={unavailableLine}
         backLabel={backLabel}
+        reduceMotion={options.reduceMotion ?? false}
         onBack={() => {
           navigator.back();
         }}

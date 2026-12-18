@@ -64,7 +64,7 @@ describe('the accessible review screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByRole('heading', { name: 'Coming back soon' })).toBeVisible();
     expect(screen.getByTestId('review-end-action')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Words' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Palabras' }));
     expect(close).toHaveBeenCalledOnce();
     expect(answer).toHaveBeenCalledOnce();
   });

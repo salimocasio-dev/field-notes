@@ -68,7 +68,11 @@ export function CallMicStage({
   const level = reduced ? 0 : callMicLevel(state, ring, wave);
 
   return (
-    <div data-testid="call-mic-stage">
+    <div
+      data-testid="call-mic-stage"
+      className="coqui-call-mic-stage"
+      data-reduce={reduced ? 'true' : 'false'}
+    >
       <NocheMic
         state={nocheMicStateForCall(state)}
         words={words}

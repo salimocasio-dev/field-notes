@@ -45,6 +45,7 @@ export function mmss(seconds: number): string {
 export const CALL_TEXTS = Object.freeze({
   startCall: 'Start call',
   callAgain: 'Call again',
+  closeCall: 'Close call',
   calling: 'Calling…',
   yourTurn: 'Your turn',
   oneMoment: 'One moment',

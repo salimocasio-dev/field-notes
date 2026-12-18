@@ -431,4 +431,101 @@ describe('Grounding, realistic scale, and support fixtures (#1678)', () => {
       expect(result.ok, `${id} validation failed`).toBe(true);
     }
   });
+
+  it('includes grounded Family House architectural elements, porch deck extension, and wall-mounted patio markers (#1793)', () => {
+    const requireRoom = (id: string): TownSceneDescriptor => {
+      const scene = getTownScene(id);
+      if (scene === null) throw new Error(`Missing ${id}`);
+      return scene;
+    };
+    const requireProp = (scene: TownSceneDescriptor, id: string): ScenePropPlacement => {
+      const prop = scene.props.find((p) => p.id === id);
+      if (prop === undefined) throw new Error(`Missing prop ${id} in ${scene.id}`);
+      return prop;
+    };
+
+    const front = requireRoom('family_house_front');
+    const porchDeck = front.elevationZones.find((z) => z.id === 'front_porch_deck');
+    expect(porchDeck).toBeDefined();
+    expect(porchDeck?.minZ).toBeLessThanOrEqual(-3.1);
+    const frontWindowAlcove = front.shell.windows?.find((w) => w.id === 'front_window_alcove');
+    expect(frontWindowAlcove).toBeDefined();
+    expect(frontWindowAlcove?.position.z).toBeLessThan(-2.5);
+    expect(frontWindowAlcove?.hasShutters).toBe(false);
+
+    for (const id of [
+      'front_facade_left_pier',
+      'front_facade_mid_pier',
+      'front_facade_right_pier',
+      'front_facade_window_apron',
+      'front_balcony_rail_left',
+      'front_balcony_rail_right',
+      'front_entry_mat',
+    ]) {
+      expect(requireProp(front, id).bounds3d.minY, `${id} minY`).toBeCloseTo(0.16, 6);
+    }
+    const porchSteps = requireProp(front, 'front_porch_steps');
+    expect(porchSteps.bounds3d.minY).toBe(0);
+    expect(porchSteps.bounds3d.maxY).toBeCloseTo(0.16, 6);
+    expect(requireProp(front, 'front_facade_upper_lintel').bounds3d.minY).toBeCloseTo(2.52, 6);
+    expect(requireProp(front, 'front_porch_carport_roof').bounds3d.minY).toBeCloseTo(3.64, 6);
+    expect(requireProp(front, 'front_porch_lantern_light').touchAreaId).toBeNull();
+
+    const living = requireRoom('family_house_living');
+    for (const id of ['living_caribbean_rug', 'living_entry_mat']) {
+      expect(requireProp(living, id).bounds3d.minY, `${id} minY`).toBe(0);
+    }
+
+    const kitchen = requireRoom('family_house_kitchen');
+    const mainCounter = requireProp(kitchen, 'kitchen_counter_main_support');
+    const kitchenSink = requireProp(kitchen, 'kitchen_porcelain_sink');
+    expect(kitchenSink.bounds3d.minY).toBeCloseTo(mainCounter.bounds3d.maxY, 6);
+    expect(centerXZContains(mainCounter, kitchenSink)).toBe(true);
+    expect(requireProp(kitchen, 'kitchen_upper_cabinet').surfaceGroup).toBe('kitchen_north_wall');
+    expect(requireProp(kitchen, 'kitchen_entry_mat').bounds3d.minY).toBe(0);
+
+    const bedroom = requireRoom('family_house_bedroom');
+    for (const id of ['bedroom_woven_rug', 'bedroom_entry_mat']) {
+      expect(requireProp(bedroom, id).bounds3d.minY, `${id} minY`).toBe(0);
+    }
+    const wallShelf = requireProp(bedroom, 'bedroom_wall_shelf_support');
+    const shelfPlant = requireProp(bedroom, 'bedroom_shelf_plant');
+    expect(shelfPlant.bounds3d.minY).toBeCloseTo(wallShelf.bounds3d.maxY, 6);
+    expect(centerXZContains(wallShelf, shelfPlant)).toBe(true);
+
+    const bathroom = requireRoom('family_house_bathroom');
+    const wetPlatform = requireProp(bathroom, 'bath_wet_platform_counter');
+    const vanity = requireProp(bathroom, 'bath_vanity_cabinet');
+    expect(bathroom.props.some((p) => p.id === 'bath_shower_glass_side')).toBe(false);
+    expect(requireProp(bathroom, 'bath_shower_glass_front').bounds3d.minY).toBeCloseTo(
+      wetPlatform.bounds3d.maxY,
+      6,
+    );
+    const vanitySink = requireProp(bathroom, 'bath_vanity_sink');
+    expect(vanitySink.touchAreaId).toBe('bathroom_sink');
+    expect(vanitySink.interactive).toBe(true);
+    expect(vanitySink.bounds3d.minY).toBeCloseTo(vanity.bounds3d.maxY, 6);
+    expect(centerXZContains(vanity, vanitySink)).toBe(true);
+    for (const id of ['bath_wall_mirror', 'bath_sconce_light_l', 'bath_sconce_light_r']) {
+      expect(requireProp(bathroom, id).surfaceGroup).toBe('bath_north_wall');
+    }
+    for (const id of ['bath_woven_mat', 'bath_entry_mat']) {
+      expect(requireProp(bathroom, id).bounds3d.minY, `${id} minY`).toBe(0);
+    }
+
+    const patio = requireRoom('family_house_patio');
+    expect(requireProp(patio, 'patio_friend_marker').displayKind).toBe('architecture');
+    const boyMarker = requireProp(patio, 'patio_boy_marker');
+    expect(boyMarker.surfaceGroup).toBe('patio_north_wall');
+    expect(boyMarker.bounds3d.maxX - boyMarker.bounds3d.minX).toBeCloseTo(0.56, 6);
+    const smallBall = requireProp(patio, 'patio_ball_small');
+    expect(smallBall.touchAreaId).toBe('patio_ball_small');
+    expect(smallBall.displayKind).toBe('custom_sculpt');
+    expect(smallBall.interactive).toBe(true);
+    expect(smallBall.bounds3d.minY).toBe(0);
+    expect(requireProp(patio, 'patio_entry_mat').bounds3d.minY).toBe(0);
+    for (const id of ['patio_festoon_light_1', 'patio_festoon_light_2', 'patio_festoon_light_3']) {
+      expect(requireProp(patio, id).surfaceGroup).toBe('patio_north_wall');
+    }
+  });
 });

@@ -17,9 +17,9 @@ export function VideoInfoSection({ title, author, totalMinutes }: VideoInfoSecti
     VIDEO_WORDING.onYouTube,
   ];
   return (
-    <section className="coqui-video-section coqui-video-stack-xs">
+    <section className="coqui-video-info">
       {title !== '' && (
-        <div className={`${typeClass('row')} coqui-video-text`}>{title}</div>
+        <div className={`coqui-video-info-title ${typeClass('row')} coqui-video-text`}>{title}</div>
       )}
       <div className={`${typeClass('bodySmall')} coqui-video-label`}>
         {bylineParts.join(' · ')}
@@ -49,14 +49,14 @@ export function VideoQueueSection({
   const hasNext = currentIndex >= 0 && currentIndex < last;
 
   return (
-    <section data-testid="video-queue" className="coqui-video-section coqui-video-stack-sm">
-      <div className="coqui-video-row-split">
+    <section data-testid="video-queue" className="coqui-video-queue">
+      <div className="coqui-video-queue-nav">
         <button
           type="button"
           data-testid="video-prev"
           disabled={!hasPrev}
           aria-label={VIDEO_WORDING.previous}
-          className={`noche-pressable coqui-video-outline-pill ${typeClass('buttonStrong')}`}
+          className={`noche-pressable coqui-video-queue-btn ${typeClass('body')}`}
           onClick={() => {
             if (hasPrev) onSelectIndex(currentIndex - 1);
           }}
@@ -68,7 +68,7 @@ export function VideoQueueSection({
           data-testid="video-next"
           disabled={!hasNext}
           aria-label={VIDEO_WORDING.next}
-          className={`noche-pressable coqui-video-outline-pill ${typeClass('buttonStrong')}`}
+          className={`noche-pressable coqui-video-queue-btn ${typeClass('body')}`}
           onClick={() => {
             if (hasNext) onSelectIndex(currentIndex + 1);
           }}
@@ -82,10 +82,10 @@ export function VideoQueueSection({
         data-testid="video-queue-toggle"
         aria-expanded={queueOpen}
         aria-label={queueOpen ? VIDEO_WORDING.hideQueue : VIDEO_WORDING.showQueue}
-        className="noche-pressable coqui-video-header"
+        className="noche-pressable coqui-video-queue-toggle"
         onClick={onToggleQueue}
       >
-        <span className={`${typeClass('body')} coqui-video-text`}>
+        <span className={`coqui-video-queue-toggle-text ${typeClass('body')}`}>
           {`${VIDEO_WORDING.upNext} · ${playlist.title} · ${VIDEO_WORDING.position(
             currentIndex,
             playlist.items.length,
@@ -94,49 +94,48 @@ export function VideoQueueSection({
         <NocheIcon icon={queueOpen ? 'chevronUp' : 'chevronDown'} size={20} />
       </button>
 
-      {queueOpen && (
-        <div className="coqui-video-stack-xs">
-          {playlist.items.map((item, idx) => {
-            const isCurrent = idx === currentIndex;
-            return (
-              <button
-                key={item.videoId}
-                type="button"
-                data-testid={`video-queue-item-${String(idx)}`}
+      {queueOpen &&
+        playlist.items.map((item, idx) => {
+          const isCurrent = idx === currentIndex;
+          return (
+            <button
+              key={item.videoId}
+              type="button"
+              data-testid={`video-queue-item-${String(idx)}`}
+              data-current={isCurrent ? 'true' : 'false'}
+              aria-current={isCurrent ? 'true' : undefined}
+              aria-label={item.title}
+              className="noche-pressable coqui-video-queue-item"
+              onClick={() => {
+                onSelectIndex(idx);
+              }}
+            >
+              <span
                 data-current={isCurrent ? 'true' : 'false'}
-                aria-current={isCurrent ? 'true' : undefined}
-                aria-label={item.title}
-                className="noche-pressable coqui-video-queue-item"
-                onClick={() => {
-                  onSelectIndex(idx);
-                }}
+                className={`coqui-video-queue-num ${typeClass('bodySmall')}`}
               >
+                {String(idx + 1)}
+              </span>
+              <YouTubeThumbnail
+                videoId={item.videoId}
+                width={64}
+                height={36}
+                borderRadius={6}
+                testId={`video-queue-thumb-${item.videoId}`}
+              />
+              <span className="coqui-video-row-text">
                 <span
-                  data-current={isCurrent ? 'true' : 'false'}
-                  className={`coqui-video-index-num ${typeClass('bodySmall')}`}
+                  className={`coqui-video-queue-item-title coqui-video-row-title ${typeClass('body')}`}
                 >
-                  {String(idx + 1)}
+                  {item.title}
                 </span>
-                <YouTubeThumbnail
-                  videoId={item.videoId}
-                  width={64}
-                  height={36}
-                  borderRadius={6}
-                  testId={`video-queue-thumb-${item.videoId}`}
-                />
-                <span className="coqui-video-suggestion-body">
-                  <span className={`${typeClass('body')} coqui-video-queue-item-title`}>
-                    {item.title}
-                  </span>
-                  <span className={`${typeClass('bodySmall')} coqui-video-label`}>
-                    {`${String(item.minutes)} min`}
-                  </span>
+                <span className={`${typeClass('bodySmall')} coqui-video-label`}>
+                  {`${String(item.minutes)} min`}
                 </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
+              </span>
+            </button>
+          );
+        })}
     </section>
   );
 }

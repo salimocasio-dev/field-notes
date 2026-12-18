@@ -210,6 +210,9 @@ export function meSkillGoodLabel(good: number, total: number): string {
   return `${String(good)} of ${String(total)} good`;
 }
 
+/** Shown in place of "0 of 0 good" while a course has no counted words yet. */
+export const meSkillNoWordsYet = "No words yet";
+
 export function meSkillGoodSemanticLabel(good: number, total: number): string {
   return `${String(good)} of ${String(total)} words good`;
 }

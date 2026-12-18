@@ -1,0 +1,52 @@
+/* One round: the column is 480 wide. From 900 (of this screen) only the header and a side-by-side picture row are 760. */
+.rv-col {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-inline-size: 480px;
+  margin-inline: auto;
+}
+
+.rv-round { flex: 1 0 auto; display: flex; flex-direction: column; gap: 12px; }
+.rv-area { flex: 0 0 auto; display: grid; align-content: start; }
+.rv-area[data-fit] { flex: 1 1 0; min-block-size: calc(2 * 48px + 12px); align-content: center; }
+
+.rv-instruction {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px;
+  gap: 12px;
+  align-items: start;
+}
+
+.rv-instruction-spacer { display: none; }
+.rv-instruction-text { display: grid; }
+.rv-instruction-text > * { grid-area: 1 / 1; margin: 0; color: var(--noche-label); }
+
+/* A hidden line that holds the room of the tallest instruction. */
+.rv-sizer::before { content: attr(data-text); display: block; visibility: hidden; }
+
+.rv-reveal { display: grid; text-align: center; overflow-wrap: anywhere; }
+.rv-reveal[data-text]::before { content: attr(data-text); grid-area: 1 / 1; visibility: hidden; }
+.rv-reveal > p { grid-area: 1 / 1; margin: 0; }
+
+.rv-lit mark {
+  padding: 1.5px 3px;
+  margin: -1.5px -3px;
+  border-radius: 3px;
+  background: var(--noche-lit-sentence);
+  color: inherit;
+  font-weight: 700;
+  box-decoration-break: clone;
+}
+
+.rv-lit-underline mark { text-decoration: underline 2px var(--noche-listening); text-underline-offset: 4px; }
+
+@container review (min-width: 900px) {
+  .rv-col[data-round] { max-inline-size: 760px; }
+  .rv-round > :not(.rv-instruction):not([data-side]) { inline-size: 100%; max-inline-size: 480px; align-self: center; }
+  .rv-instruction { grid-template-columns: 132px minmax(0, 1fr) 132px; }
+  .rv-instruction-spacer { display: block; }
+  .rv-instruction-text { text-align: center; }
+}

@@ -55,7 +55,8 @@ The Town is the home screen and the centre tab. The welcome (`WelcomeGate`) is a
 
 A build copies the text the content loaders read (`content/`, `historia/` JSON, the shell names, the
 dictionary and its notice, the level check's and the stage exam's JSON). With no starter pack it also
-copies the level check's 14 recordings from `content/check/es/audio/`. With a starter pack it copies
+copies the level check's 14 recordings from `content/check/es/audio/`, and the course recordings under
+`historia/audio/` (the top-level mp3s, about 41 MB). With a starter pack it copies
 no audio: the recordings are used only if the pack holds them, and a define (`__COQUI_CHECK_AUDIO__`)
 lists the ones the build really holds, as repository paths with the empty files left out. A clip
 counts as recorded only when its manifest says so and its own file is in that list, for the level
@@ -165,7 +166,7 @@ app's own files, and the page's Content-Security-Policy allows no other origin.
 Not run on any device yet. It needs a physical iPhone and a physical Pixel.
 
 1. `NODE_ENV=development pnpm run build`. Only a development build has the hook.
-2. The clip steps need audio: `mkdir -p dist/historia/audio && cp -R ../../../historia/audio/. dist/historia/audio/`
+2. The clip steps need audio. A build without a starter pack already holds it; this step is needed only for a starter-pack build: `mkdir -p dist/historia/audio && cp -R ../../../historia/audio/. dist/historia/audio/`
 3. `pnpm run cap:sync`, then run the debug build on the phone from Xcode or `./gradlew installDebug`.
 4. Attach Safari's Web Inspector (iPhone) or `chrome://inspect` (Pixel) and run, in the console:
    `await coquiGateC('ahora_tu')`, or another clip id of the course.
@@ -183,8 +184,8 @@ Then build again with plain `pnpm run build` before any release.
 - Billing, and anything that takes what another app shares (no share inbox, page scanner or document
   worker is wired).
 - Calls in a real build: the App Check client (see Calls).
-- Video thumbnails and playback in a browser: the page policy has `frame-src 'none'` and
-  `img-src 'self' data: blob:` (request `1608-next-app-needs-orchestrator`).
+- Video playback in a browser: thumbnails load from `https://i.ytimg.com` (`img-src`), but the player
+  frame is still blocked by `frame-src 'none'` (request `1608-next-app-needs-orchestrator-video-page-policy`).
 - The Town does not pause in place when the app goes to the background (request
   `1608-next-app-needs-next-feature-town`).
 - The stage exam's audio manifest (`stage_exam_a1_form1_audio_manifest.json`) does not exist, so the

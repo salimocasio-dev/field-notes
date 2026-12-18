@@ -9,7 +9,14 @@ import {
   isAnimatedAnimalGltf,
   resolveAnimalKind,
 } from './animal-motion.ts';
-import { createMaterialForPreset, type DisposableRegistry } from './materials.ts';
+import { prepareMeshForBvh } from './bvh-raycast.ts';
+import {
+  createContactShadowMaterial,
+  createFloorWallAoMaterial,
+  createMaterialForPreset,
+  createSunPatchMaterial,
+  type DisposableRegistry,
+} from './materials.ts';
 import type { CutawayWallSide } from './occlusion.ts';
 import { resolveBeaconColors } from './palette.ts';
 import { layoutPointToWorld } from './raycast.ts';
@@ -103,6 +110,7 @@ function createHitProxy(
   proxy.layers.set(HITBOX_LAYER);
   proxy.castShadow = false;
   proxy.receiveShadow = false;
+  prepareMeshForBvh(proxy, { registry });
 
   const ud = getUserData(proxy);
   ud['stageTarget'] = target;
@@ -143,6 +151,30 @@ function disableShadowsAndHit(obj: THREE.Object3D): void {
     if (isMesh(child)) {
       child.castShadow = false;
       child.receiveShadow = false;
+    }
+  });
+}
+
+function configureInteractiveVisualGroup(
+  obj: THREE.Object3D,
+  target: { readonly kind: 'item' | 'doorway'; readonly id: string },
+  priority: number,
+  interactive: boolean,
+  registry: DisposableRegistry,
+): void {
+  obj.traverse((child) => {
+    if (!isMesh(child)) return;
+    child.castShadow = false;
+    child.receiveShadow = false;
+    prepareMeshForBvh(child, { registry });
+    if (interactive && !isSkinnedMesh(child)) {
+      child.layers.enable(HITBOX_LAYER);
+      const ud = getUserData(child);
+      ud['stageTarget'] = target;
+      ud['hitPriority'] = priority;
+      ud['hitDisabled'] = false;
+    } else {
+      getUserData(child)['hitDisabled'] = true;
     }
   });
 }
@@ -190,24 +222,49 @@ function appendWindowParts(
   addGeometryBucket(
     buckets,
     trimMat,
-    place(new THREE.BoxGeometry(win.width + 0.12, win.height + 0.12, 0.16), 0, 0, 0),
+    place(new THREE.BoxGeometry(win.width + 0.16, 0.08, 0.18), 0, win.height * 0.5 + 0.03, 0),
+  );
+  addGeometryBucket(
+    buckets,
+    trimMat,
+    place(new THREE.BoxGeometry(win.width + 0.24, 0.07, 0.24), 0, -win.height * 0.5 - 0.035, 0.04),
+  );
+  addGeometryBucket(
+    buckets,
+    trimMat,
+    place(new THREE.BoxGeometry(0.08, win.height + 0.08, 0.18), -win.width * 0.5 - 0.03, 0, 0),
+  );
+  addGeometryBucket(
+    buckets,
+    trimMat,
+    place(new THREE.BoxGeometry(0.08, win.height + 0.08, 0.18), win.width * 0.5 + 0.03, 0, 0),
+  );
+  addGeometryBucket(
+    buckets,
+    trimMat,
+    place(new THREE.BoxGeometry(0.035, win.height, 0.04), 0, 0, 0.09),
+  );
+  addGeometryBucket(
+    buckets,
+    trimMat,
+    place(new THREE.BoxGeometry(win.width, 0.035, 0.04), 0, 0, 0.09),
   );
   addGeometryBucket(
     buckets,
     glassMat,
-    place(new THREE.BoxGeometry(win.width, win.height, 0.08), 0, 0, 0),
+    place(new THREE.BoxGeometry(win.width, win.height, 0.04), 0, 0, 0.065),
   );
   if (win.hasShutters) {
     const sw = win.width * 0.28;
     addGeometryBucket(
       buckets,
       shutterMat,
-      place(new THREE.BoxGeometry(sw, win.height, 0.06), -win.width * 0.64, 0, 0.06),
+      place(new THREE.BoxGeometry(sw, win.height, 0.06), -win.width * 0.64, 0, 0.085),
     );
     addGeometryBucket(
       buckets,
       shutterMat,
-      place(new THREE.BoxGeometry(sw, win.height, 0.06), win.width * 0.64, 0, 0.06),
+      place(new THREE.BoxGeometry(sw, win.height, 0.06), win.width * 0.64, 0, 0.085),
     );
   }
 }
@@ -223,6 +280,7 @@ function buildCutawayWall(
   trimMat: THREE.Material,
   glassMat: THREE.Material,
   shutterMat: THREE.Material,
+  floorWallAoMat: THREE.Material,
   registry: DisposableRegistry,
 ): THREE.Group {
   const wallGroup = new THREE.Group();
@@ -243,6 +301,14 @@ function buildCutawayWall(
   mainGeo.translate(wallX, wallHeight * 0.5, wallZ);
   addGeometryBucket(buckets, wallMat, mainGeo);
 
+  const crownGeo = new THREE.BoxGeometry(
+    isNorthOrSouth ? span + 0.04 : thickness + 0.05,
+    0.06,
+    isNorthOrSouth ? thickness + 0.05 : span + 0.04,
+  );
+  crownGeo.translate(wallX, wallHeight + 0.03, wallZ);
+  addGeometryBucket(buckets, trimMat, crownGeo);
+
   if (zocaloMat) {
     const zocaloH = Math.min(0.62, wallHeight * 0.28);
     const zocaloGeo = new THREE.BoxGeometry(
@@ -252,6 +318,22 @@ function buildCutawayWall(
     );
     zocaloGeo.translate(wallX, zocaloH * 0.5, wallZ);
     addGeometryBucket(buckets, zocaloMat, zocaloGeo);
+
+    const zocaloCapGeo = new THREE.BoxGeometry(
+      isNorthOrSouth ? span + 0.03 : thickness + 0.04,
+      0.05,
+      isNorthOrSouth ? thickness + 0.04 : span + 0.03,
+    );
+    zocaloCapGeo.translate(wallX, zocaloH + 0.025, wallZ);
+    addGeometryBucket(buckets, trimMat, zocaloCapGeo);
+  } else {
+    const baseboardGeo = new THREE.BoxGeometry(
+      isNorthOrSouth ? span + 0.02 : thickness + 0.03,
+      0.08,
+      isNorthOrSouth ? thickness + 0.03 : span + 0.02,
+    );
+    baseboardGeo.translate(wallX, 0.04, wallZ);
+    addGeometryBucket(buckets, trimMat, baseboardGeo);
   }
 
   for (const win of windows) {
@@ -261,6 +343,26 @@ function buildCutawayWall(
   }
 
   flushGeometryBuckets(wallGroup, buckets, registry);
+
+  const aoDepth = 0.36;
+  const aoGeo = registry.trackGeometry(new THREE.PlaneGeometry(span, aoDepth));
+  aoGeo.rotateX(-Math.PI / 2);
+  const aoMesh = new THREE.Mesh(aoGeo, floorWallAoMat);
+  aoMesh.name = `wall_ao_${side}`;
+  if (side === 'north') {
+    aoMesh.position.set(0, 0.008, -halfD + thickness * 0.5 + aoDepth * 0.5);
+  } else if (side === 'south') {
+    aoGeo.rotateY(Math.PI);
+    aoMesh.position.set(0, 0.008, halfD - thickness * 0.5 - aoDepth * 0.5);
+  } else if (side === 'west') {
+    aoGeo.rotateY(Math.PI / 2);
+    aoMesh.position.set(-halfW + thickness * 0.5 + aoDepth * 0.5, 0.008, 0);
+  } else {
+    aoGeo.rotateY(-Math.PI / 2);
+    aoMesh.position.set(halfW - thickness * 0.5 - aoDepth * 0.5, 0.008, 0);
+  }
+  wallGroup.add(aoMesh);
+
   disableShadowsAndHit(wallGroup);
   return wallGroup;
 }
@@ -361,7 +463,13 @@ function buildDoorway(
     panelPivot.add(plateMesh);
     visualGroup.add(panelPivot);
 
-    disableShadowsAndHit(visualGroup);
+    configureInteractiveVisualGroup(
+      visualGroup,
+      { kind: 'doorway', id: spec.id },
+      2,
+      true,
+      registry,
+    );
   } else {
     const lintelGeo = new THREE.BoxGeometry(boxW, 0.14, frameDepth);
     lintelGeo.translate(0, boxH - 0.07, 0);
@@ -387,7 +495,13 @@ function buildDoorway(
     panelPivot.add(panelMesh);
     visualGroup.add(panelPivot);
 
-    disableShadowsAndHit(visualGroup);
+    configureInteractiveVisualGroup(
+      visualGroup,
+      { kind: 'doorway', id: spec.id },
+      2,
+      true,
+      registry,
+    );
     visualGroup.traverse((obj) => {
       if (isMesh(obj)) {
         getUserData(obj)['occludable'] = true;
@@ -625,6 +739,7 @@ function buildPropEntry(
 ): {
   entry: BuiltPropEntry;
   isOccludable: boolean;
+  isHitOnly: boolean;
   wallAttachment: { readonly side: CutawayWallSide; readonly object: THREE.Object3D } | null;
 } {
   const group = new THREE.Group();
@@ -634,6 +749,7 @@ function buildPropEntry(
   const boxH = Math.max(0.04, spec.bounds3d.maxY - spec.bounds3d.minY);
   const wallSide = resolvePropWallSide(spec, shell, builtWallSides);
   let isOccludable = wallSide === null && boxH >= 1.15;
+  let isHitOnly = false;
   let wallAttachment: { readonly side: CutawayWallSide; readonly object: THREE.Object3D } | null = null;
 
   const gltf = spec.modelId ? modelLookup(spec.modelId) : null;
@@ -694,7 +810,13 @@ function buildPropEntry(
     visualGroup.add(clone);
     visualGroup.position.set(spec.position.x, spec.bounds3d.minY, spec.position.z);
     visualGroup.rotation.y = spec.rotationY;
-    disableShadowsAndHit(visualGroup);
+    configureInteractiveVisualGroup(
+      visualGroup,
+      { kind: 'item', id: targetId },
+      3,
+      spec.interactive,
+      registry,
+    );
     group.add(visualGroup);
     if (wallSide !== null) {
       isOccludable = false;
@@ -703,6 +825,24 @@ function buildPropEntry(
 
     const animalKind = resolveAnimalKind(spec.modelId);
     if (animalKind !== null && isAnimatedAnimalGltf(spec.modelId, gltf)) {
+      const footRadius = Math.max(
+        spec.bounds3d.maxX - spec.bounds3d.minX,
+        spec.bounds3d.maxZ - spec.bounds3d.minZ,
+      ) * 0.48;
+      const animalShadowGeo = registry.trackGeometry(
+        new THREE.CircleGeometry(Math.max(0.14, Math.min(0.32, footRadius)), 14),
+      );
+      animalShadowGeo.rotateX(-Math.PI / 2);
+      const animalShadowMesh = new THREE.Mesh(
+        animalShadowGeo,
+        createContactShadowMaterial(registry, 0.46, -1),
+      );
+      animalShadowMesh.position.set(0, 0.009, 0);
+      animalShadowMesh.castShadow = false;
+      animalShadowMesh.receiveShadow = false;
+      getUserData(animalShadowMesh)['hitDisabled'] = true;
+      visualGroup.add(animalShadowMesh);
+
       animatedSetup = {
         kind: animalKind,
         clonedScene: clone,
@@ -715,6 +855,7 @@ function buildPropEntry(
     // Keep only the Layer-1 hitbox proxy for hit-only architectural zones,
     // shell-backed facades/windows, and NPC-spot props.
     isOccludable = false;
+    isHitOnly = true;
   } else {
     const visualGroup = buildProceduralPropVisual(
       spec,
@@ -723,7 +864,13 @@ function buildPropEntry(
       paletteOverrides,
       shell,
     );
-    disableShadowsAndHit(visualGroup);
+    configureInteractiveVisualGroup(
+      visualGroup,
+      { kind: 'item', id: targetId },
+      3,
+      spec.interactive,
+      registry,
+    );
     group.add(visualGroup);
     if (wallSide !== null) {
       isOccludable = false;
@@ -777,8 +924,28 @@ function buildPropEntry(
       resolvedTargetId: targetId,
     },
     isOccludable,
+    isHitOnly,
     wallAttachment,
   };
+}
+
+function shouldCastPropContactShadow(
+  spec: StageScenePropPlacement,
+  floorY: number,
+  isHitOnly: boolean,
+  wallAttachment: { readonly side: CutawayWallSide; readonly object: THREE.Object3D } | null,
+  animal: AnimalPropController | null,
+): boolean {
+  if (isHitOnly || wallAttachment !== null || animal !== null) return false;
+  if (Math.abs(spec.bounds3d.minY - floorY) > 0.06) return false;
+  const w = spec.bounds3d.maxX - spec.bounds3d.minX;
+  const d = spec.bounds3d.maxZ - spec.bounds3d.minZ;
+  if (w < 0.25 || d < 0.25) return false;
+  const key = `${spec.id} ${spec.itemId ?? ''}`.toLowerCase();
+  if (key.includes('rug') || key.includes('room_space') || key.includes('ball')) {
+    return false;
+  }
+  return true;
 }
 
 export function buildSceneFromDescriptor(
@@ -835,6 +1002,10 @@ export function buildSceneFromDescriptor(
         (zone.minZ + zone.maxZ) * 0.5,
       );
       addGeometryBucket(floorBuckets, accentMat, zoneGeo);
+
+      const curbGeo = new THREE.BoxGeometry(zw + 0.04, 0.05, 0.08);
+      curbGeo.translate((zone.minX + zone.maxX) * 0.5, zone.y - 0.02, zone.maxZ + 0.02);
+      addGeometryBucket(floorBuckets, trimMat, curbGeo);
     }
   }
 
@@ -859,6 +1030,7 @@ export function buildSceneFromDescriptor(
   ];
 
   const shellWindows = shell.windows ?? [];
+  const floorWallAoMat = createFloorWallAoMaterial(registry);
   for (const entry of sides) {
     if (!entry.enabled) continue;
     const wall = buildCutawayWall(
@@ -872,6 +1044,7 @@ export function buildSceneFromDescriptor(
       trimMat,
       glassMat,
       shutterMat,
+      floorWallAoMat,
       registry,
     );
     group.add(wall);
@@ -920,9 +1093,10 @@ export function buildSceneFromDescriptor(
   const occludableProps: THREE.Object3D[] = [];
   const wallAttachedVisuals: { side: CutawayWallSide; object: THREE.Object3D }[] = [];
   const animals: AnimalPropController[] = [];
+  const propShadowGeos: THREE.BufferGeometry[] = [];
 
   for (const propSpec of descriptor.props) {
-    const { entry, isOccludable, wallAttachment } = buildPropEntry(
+    const { entry, isOccludable, isHitOnly, wallAttachment } = buildPropEntry(
       propSpec,
       descriptor,
       shell,
@@ -951,7 +1125,50 @@ export function buildSceneFromDescriptor(
     if (entry.animal) {
       animals.push(entry.animal);
     }
+    if (shouldCastPropContactShadow(propSpec, entry.floorY, isHitOnly, wallAttachment, entry.animal)) {
+      const w = propSpec.bounds3d.maxX - propSpec.bounds3d.minX;
+      const d = propSpec.bounds3d.maxZ - propSpec.bounds3d.minZ;
+      const shadowW = Math.min(w * 1.18, w + 0.28);
+      const shadowD = Math.min(d * 1.18, d + 0.28);
+      const cx = (propSpec.bounds3d.minX + propSpec.bounds3d.maxX) * 0.5;
+      const cz = (propSpec.bounds3d.minZ + propSpec.bounds3d.maxZ) * 0.5;
+      const shadowGeo = new THREE.PlaneGeometry(shadowW, shadowD);
+      shadowGeo.rotateX(-Math.PI / 2);
+      shadowGeo.translate(cx, entry.floorY + 0.007, cz);
+      propShadowGeos.push(shadowGeo);
+    }
     group.add(entry.group);
+  }
+
+  if (propShadowGeos.length > 0) {
+    const mergedShadows = registry.trackGeometry(mergeUniformParts(propShadowGeos));
+    const shadowMesh = new THREE.Mesh(mergedShadows, createContactShadowMaterial(registry, 0.4, -1));
+    shadowMesh.name = 'prop_contact_shadows';
+    disableShadowsAndHit(shadowMesh);
+    group.add(shadowMesh);
+  }
+
+  if (shell.kind !== 'outdoor' && shell.atmosphere === 'warm_interior_day' && shellWindows.length > 0) {
+    const sunPatchGeos: THREE.BufferGeometry[] = [];
+    for (const win of shellWindows) {
+      if (win.wall !== 'north' && win.wall !== 'west') continue;
+      const patchGeo = new THREE.PlaneGeometry(win.width * 1.15, 1.65);
+      patchGeo.rotateX(-Math.PI / 2);
+      if (win.wall === 'north') {
+        patchGeo.translate(win.position.x, 0.009, win.position.z + 0.98);
+      } else {
+        patchGeo.rotateY(Math.PI / 2);
+        patchGeo.translate(win.position.x + 0.98, 0.009, win.position.z);
+      }
+      sunPatchGeos.push(patchGeo);
+    }
+    if (sunPatchGeos.length > 0) {
+      const mergedPatches = registry.trackGeometry(mergeUniformParts(sunPatchGeos));
+      const patchMesh = new THREE.Mesh(mergedPatches, createSunPatchMaterial(registry));
+      patchMesh.name = 'window_sun_patches';
+      disableShadowsAndHit(patchMesh);
+      group.add(patchMesh);
+    }
   }
 
   return {

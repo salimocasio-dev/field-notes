@@ -16,9 +16,10 @@ describe("the style sheets", () => {
   describe.each(styles.map((file) => [rel(file), file] as const))("%s", (_name, file) => {
     const css = code(file);
 
+    // env(safe-area-inset-left) and -right are the platform's own names; the tab bar reads them in an ltr block.
     it("uses logical properties only", () => {
       const physical = css.match(
-        /(?:^|[\s;{])(?:left|right)\s*:|(?:margin|padding|border|inset|scroll-margin|scroll-padding)-(?:left|right)\b|border-(?:top|bottom)-(?:left|right)-radius|(?:text-align|float|clear)\s*:\s*(?:left|right)|\b(?:translateX|translate)\(\s*-?\d/g,
+        /(?:^|[\s;{])(?:left|right)\s*:|(?<!safe-area-)(?:margin|padding|border|inset|scroll-margin|scroll-padding)-(?:left|right)\b|border-(?:top|bottom)-(?:left|right)-radius|(?:text-align|float|clear)\s*:\s*(?:left|right)|\b(?:translateX|translate)\(\s*-?\d/g,
       );
       expect(physical).toBeNull();
     });
