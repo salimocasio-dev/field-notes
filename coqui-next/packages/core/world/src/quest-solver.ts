@@ -1,18 +1,19 @@
 import { DirectedGraph } from 'graphology';
 import type { QuestAnchor } from './quest-definition';
-import type { CompiledQuest, QuestSnapshot } from './quest-machine';
-import { questOutcome, type QuestEvent, type QuestState } from './quest-model';
+import { questProofSteps, type CompiledQuest, type QuestSnapshot, type QuestTraceEvent } from './quest-machine';
+import { questOutcome, type QuestState } from './quest-model';
+import { dayAt } from './quest-state';
 
 export interface SolveQuestOptions {
   readonly maxStates?: number;
 }
 
 export type QuestSolveError =
-  | { readonly code: 'stateBudget'; readonly limit: number; readonly trace: readonly QuestEvent[] }
+  | { readonly code: 'stateBudget'; readonly limit: number; readonly trace: readonly QuestTraceEvent[] }
   | { readonly code: 'unsolvable' }
-  | { readonly code: 'softLock'; readonly count: number; readonly trace: readonly QuestEvent[] }
-  | { readonly code: 'affordance'; readonly count: number; readonly trace: readonly QuestEvent[]; readonly issues: readonly string[] }
-  | { readonly code: 'walkabilityEvidence'; readonly anchors: readonly QuestAnchor[]; readonly trace: readonly QuestEvent[] };
+  | { readonly code: 'softLock'; readonly count: number; readonly trace: readonly QuestTraceEvent[] }
+  | { readonly code: 'affordance'; readonly count: number; readonly trace: readonly QuestTraceEvent[]; readonly issues: readonly string[] }
+  | { readonly code: 'walkabilityEvidence'; readonly anchors: readonly QuestAnchor[]; readonly trace: readonly QuestTraceEvent[] };
 
 export interface QuestSolveResult {
   readonly ok: boolean;
@@ -23,28 +24,36 @@ export interface QuestSolveResult {
   readonly coReachableStates: number | null;
   readonly softLockStates: number | null;
   readonly affordanceFailureStates: number;
-  readonly witness: readonly QuestEvent[] | null;
-  readonly shortestSoftLock: readonly QuestEvent[] | null;
+  readonly witness: readonly QuestTraceEvent[] | null;
+  readonly shortestSoftLock: readonly QuestTraceEvent[] | null;
   readonly errors: readonly QuestSolveError[];
 }
 
 interface SearchNode {
   readonly id: string;
   readonly snapshot: QuestSnapshot;
-  readonly parent: { readonly node: SearchNode; readonly event: QuestEvent } | null;
+  readonly parent: { readonly node: SearchNode; readonly event: QuestTraceEvent } | null;
+}
+
+function entriesInKeyOrder(values: QuestState['fields']): readonly unknown[] {
+  return Object.keys(values).sort().map((key) => [key, values[key]]);
 }
 
 function stateKey(state: QuestState): string {
-  // Membership arrays in the reducer are sorted. Chart value is derived from context.
-  // Daily state and PRNG position cannot affect a QF02 trigger, effect, guard, or affordance.
+  // Membership and dictionary order cannot produce different quest behavior.
+  // Proof edges cover all draw choices and jump to the current time milestone. Absolute
+  // clock and PRNG values are retained in replay snapshots instead of multiplying graph states.
   return JSON.stringify([
-    state.roomId, state.spawnId, state.quests, state.heldPropIds, state.lockedDoorIds,
-    state.trueFlags, state.taughtVocabIds, state.dialogue,
+    state.roomId, state.spawnId, state.quests.map(({ status, stepIndex, prompted, assisted }) =>
+      [status, stepIndex, prompted === true, assisted === true]), state.heldPropIds, state.lockedDoorIds,
+    state.trueFlags, state.taughtVocabIds, state.dialogue, state.feedback, state.wait,
+    state.sleep === null ? null : [state.sleep.questIndex, state.sleep.roomId, dayAt(state.daily.nowMs) > state.sleep.fromDay],
+    entriesInKeyOrder(state.fields), entriesInKeyOrder(state.draws), state.provenNeeds, state.checks,
   ]);
 }
 
-function traceTo(node: SearchNode): QuestEvent[] {
-  const trace: QuestEvent[] = [];
+function traceTo(node: SearchNode): QuestTraceEvent[] {
+  const trace: QuestTraceEvent[] = [];
   for (let parent = node.parent; parent !== null; parent = parent.node.parent) {
     trace.push(parent.event);
   }
@@ -70,8 +79,9 @@ export function solveQuest(compiled: CompiledQuest, { maxStates = 50_000 }: Solv
   const completions: SearchNode[] = [];
   let firstAffordance: { readonly node: SearchNode; readonly issues: readonly string[] } | null = null;
   let affordanceFailureStates = 0;
-  let budgetTrace: readonly QuestEvent[] | null = null;
-  let unverifiedTrace: readonly QuestEvent[] | null = null;
+  let budgetTrace: readonly QuestTraceEvent[] | null = null;
+  let alternateDraws = 0;
+  let unverifiedTrace: readonly QuestTraceEvent[] | null = null;
   const unverifiedAnchors = new Set<QuestAnchor>();
 
   // Array iteration visits newly appended nodes in first-discovery order.
@@ -86,27 +96,36 @@ export function solveQuest(compiled: CompiledQuest, { maxStates = 50_000 }: Solv
     }
     const currentKey = stateKey(node.snapshot.context);
     for (const { event, anchors } of compiled.enabledActions(node.snapshot)) {
-      const snapshot = compiled.step(node.snapshot, event);
-      const key = stateKey(snapshot.context);
-      if (key === currentKey) continue;
-      for (const anchor of anchors) {
-        if (anchor.walkable !== undefined) continue;
-        unverifiedAnchors.add(anchor);
-        unverifiedTrace ??= [...traceTo(node), event];
-      }
-      let next = visited.get(key);
-      if (next === undefined) {
-        if (nodes.length >= maxStates) {
-          budgetTrace ??= [...traceTo(node), event];
-          continue;
+      for (const { event: recorded, snapshot } of compiled[questProofSteps](node.snapshot, event)) {
+        // Charge alternate outcomes even when a later effect overwrites the draw and graph states merge.
+        if (recorded.type === 'qaDraws') {
+          if (alternateDraws === maxStates) {
+            budgetTrace ??= [...traceTo(node), recorded];
+            break;
+          }
+          alternateDraws += 1;
         }
-        next = { id: String(nodes.length), snapshot, parent: { node, event } };
-        visited.set(key, next);
-        graph.addNode(next.id);
-        nodes.push(next);
-      }
-      if (!graph.hasDirectedEdge(node.id, next.id)) {
-        graph.addDirectedEdgeWithKey(`${node.id}/${next.id}`, node.id, next.id);
+        const key = stateKey(snapshot.context);
+        if (key === currentKey) continue;
+        for (const anchor of anchors) {
+          if (anchor.walkable !== undefined) continue;
+          unverifiedAnchors.add(anchor);
+          unverifiedTrace ??= [...traceTo(node), recorded];
+        }
+        let next = visited.get(key);
+        if (next === undefined) {
+          if (nodes.length >= maxStates) {
+            budgetTrace ??= [...traceTo(node), recorded];
+            break;
+          }
+          next = { id: String(nodes.length), snapshot, parent: { node, event: recorded } };
+          visited.set(key, next);
+          graph.addNode(next.id);
+          nodes.push(next);
+        }
+        if (!graph.hasDirectedEdge(node.id, next.id)) {
+          graph.addDirectedEdgeWithKey(`${node.id}/${next.id}`, node.id, next.id);
+        }
       }
     }
   }
