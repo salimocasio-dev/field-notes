@@ -8,7 +8,7 @@ import { localJudge, recordLine } from '../dev/quest/recordings.ts';
 import { questLines } from '../dev/quest/rubric.ts';
 import { checkInk, compileSpatial, playHeadless, verifySimulation } from '../dev/quest/simulation.ts';
 import { verifyQuest } from '../dev/quest/verify.ts';
-import { requireVisualSupport } from '../dev/quest/visual.ts';
+import { validateLegacyVisual } from '../dev/quest/visual.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const repo = resolve(root, '../../..');
@@ -52,7 +52,7 @@ describe('verify:quest', () => {
     expect(played.metrics.steps).toEqual(['find-fridge', 'find-stove']);
     expect(played.metrics.movementTicks).toBeGreaterThan(0);
     expect(played.checkpoints.every(({ step }) => step?.questId === id)).toBe(true);
-    expect(() => { requireVisualSupport(validated); }).not.toThrow();
+    expect(() => { validateLegacyVisual(validated); }).not.toThrow();
   });
 
   it('pinpoints invalid quest fields and checks the vocab mapping in both directions', async () => {
@@ -77,13 +77,18 @@ describe('verify:quest', () => {
     expect(() => { validateGlossary({ ...validated, quest: withoutTags }); }).toThrow('No quest dialogue uses vocabulary ID nevera');
   });
 
-  it('fails invalid Ink and unsupported browser content before Playwright can run', async () => {
+  it('fails invalid Ink before Playwright can run', async () => {
     const valid = validatePack(await readPack(root, [id]));
     const invalid = { ...valid, ink: '-> missing_knot\n' };
     await expect(checkInk(invalid)).rejects.toThrow(expect.objectContaining({
       findings: expect.arrayContaining([expect.objectContaining({ file: valid.inkFile, line: 1, rule: expect.stringMatching(/^quest\.ink\./u) as unknown })]) as unknown,
     }));
-    expect(() => { requireVisualSupport(invalid); }).toThrow(expect.objectContaining({
+  });
+
+  it('requires one local tap line for QF10 evidence without singling out an ID', async () => {
+    const valid = validatePack(await readPack(root, [id]));
+    expect(() => { validateLegacyVisual({ ...valid, id: 'other' }); }).not.toThrow();
+    expect(() => { validateLegacyVisual({ ...valid, ink: '-> END' }); }).toThrow(expect.objectContaining({
       findings: [expect.objectContaining({ rule: 'quest.visual.unsupported' })],
     }));
   });

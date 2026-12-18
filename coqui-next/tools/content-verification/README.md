@@ -47,15 +47,33 @@ The tests check full speech scorecards against the Dart pass and fail session fi
 
 ## Verify a Quest Factory pack
 
-From the repository root, with the Coquí Next workspace installed and QF10's Chromium available:
+From the repository root, install the Coquí Next workspace and Playwright Chromium before running the verifier.
 
 ```sh
+pnpm --dir coqui-next exec playwright install chromium
+pnpm --dir coqui-next/tools/content-verification --silent verify:quest family_house
+pnpm --dir coqui-next/tools/content-verification --silent verify:quest q12
 pnpm --dir coqui-next/tools/content-verification --silent verify:quest qa-kitchen-tour
 ```
 
-The command writes one JSON report to stdout and exits nonzero on a failed gate. It runs active Town spatial/navmesh compilation, Zod and wire-schema validation, TypeScript and QF03 lint, local dialogue evaluation, Ink and solver/fuzz checks, and the headless bot before starting Playwright. The first failed gate includes the source file and field, with a line or a replay trace when available. Repair the pack and rerun the same command. The command writes evidence under `artifacts.directory` and the QF10 test-results folder. It leaves pack source files untouched.
+The command writes one JSON report to stdout and exits nonzero at the first failed gate. Findings include the source file and field, with a replay trace when available. The report gives the paths of its generated artifacts.
 
-A green machine report includes the Mermaid source, replay checkpoints, per-step contact sheets and raycast evidence, and the pedagogy pass rate. The independent visual critic remains pending. QF10 currently renders only the kitchen-tour fixture and one line per step. The verifier checks the fixture's rendered objectives, dialogue, glossary and replay against the candidate before accepting its report.
+### Family House
+
+`family_house` audits all 16 authored quests in `packages/core/content/quests/family_house`. Exact aliases `q00` through `q15` select one quest's graph and visual evidence. The runtime proves and plays the prerequisite prefix from its first quest so the selected quest inherits real flags, inventory, dialogue and draws.
+
+1. Match quest targets, hints, door sources and alternatives to Town scene bindings. Test complete navcat paths from the authored spawns and door arrivals. Held items are runtime inventory actions.
+2. Validate the extended schema and chain identity, and write the deterministic Mermaid graph.
+3. Typecheck once. Count and check dialogue, short speech cues, hints, choice responses, Town vocabulary and the real recorded MP3 files for both Ink variants.
+4. Run the exhaustive Reverse-BFS solver and seeded fast-check exploration over enabled XState actions. Persist and restore sampled states during fuzzing.
+5. Replay solver witnesses and committed branch alternatives. Store the exact state, event and pose of each checkpoint in `quest-checkpoints.json`.
+6. Render restored checkpoints in local Chromium on the production TownStage. The audit checks WebGL2 on SwiftShader, nonblank scene frames, and real screen coordinates that return the expected item, door or actor ID. The report includes matching screen picks, checkpoint indices and a PNG per scene.
+
+The browser uses the TownStage's procedural assets when no local GLBs are installed. Set `COQUI_QA_MODELS` to a local directory of production GLBs to include them. `COQUI_QA_CHROME` optionally selects a local Chromium executable. The verifier uses only loopback and local assets.
+
+### Legacy kitchen fixture
+
+The legacy path uses the original QF03 lint and dialogue rubric, Ink check, solver, fuzzing, and headless bot. It keeps QF10's ordered checkpoints, nine ray probes per target, contact sheets, and evidence for objectives, dialogue and glossary. The QF10 fixture must agree with the candidate report before the command passes. Its independent visual critic remains pending.
 
 ### Add a local pack
 
