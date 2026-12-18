@@ -114,7 +114,20 @@ export {
   updateNpcHeadLook,
 } from './rigging.ts';
 export {
+  ALL_PBR_TEXTURE_KEYS,
+  acquirePbrTextures,
+  DEFAULT_PBR_TEXTURES_BASE_URL,
+  disposePbrTextures,
+  type PbrTextureKey,
+} from './family-house/pbr-loader.ts';
+export {
+  ALL_FAMILY_HOUSE_ROOM_KEYS,
+  type FamilyHouseRoomKey,
+  resolveFamilyHouseRoomKey,
+} from './family-house/index.ts';
+export {
   buildSceneFromDescriptor,
+  type BuildSceneOptions,
   type BuiltDoorwayEntry,
   type BuiltPropEntry,
   type BuiltScene,
@@ -155,6 +168,7 @@ export {
   type StageCameraZoneSpec,
   type StageElevationZone,
   type StageFloorSpaceMapping,
+  type StageInteractionAnchor,
   type StageLayoutAuditResult,
   type StageMaterialPreset,
   type StageMobileGuardrails,

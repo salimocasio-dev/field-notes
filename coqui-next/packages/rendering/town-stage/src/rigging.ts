@@ -443,6 +443,7 @@ function attachHairToHead(
   hairId: string,
   hairColor: THREE.Color | null,
   reg: DisposableRegistry,
+  shadowsEnabled = false,
 ): THREE.Group {
   const fit = HAIR_FIT_TABLE[hairId] ?? DEFAULT_HAIR_FIT;
   const hairGroup = new THREE.Group();
@@ -451,7 +452,7 @@ function attachHairToHead(
   const hairClone = hairGltf.scene.clone(true);
   hairClone.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
-    obj.castShadow = false;
+    obj.castShadow = shadowsEnabled;
     obj.receiveShadow = false;
     if (hairColor && obj.material instanceof THREE.MeshStandardMaterial) {
       const tinted = obj.material.clone();
@@ -592,6 +593,7 @@ export function buildRiggedCharacter(
   hairId: string,
   hairColor: THREE.Color | null,
   registry: DisposableRegistry,
+  shadowsEnabled = false,
 ): RiggedCharacter {
   const root = new THREE.Group();
   const cloned = SkeletonUtils.clone(bodyGltf.scene);
@@ -605,8 +607,8 @@ export function buildRiggedCharacter(
         obj.visible = false;
         return;
       }
-      obj.castShadow = false;
-      obj.receiveShadow = false;
+      obj.castShadow = shadowsEnabled;
+      obj.receiveShadow = shadowsEnabled;
     }
   });
 
@@ -814,7 +816,16 @@ export function buildRiggedCharacter(
   }
 
   if (hairGltf) {
-    attachHairToHead(cloned, headBone, headEndBone, hairGltf, hairId, hairColor, registry);
+    attachHairToHead(
+      cloned,
+      headBone,
+      headEndBone,
+      hairGltf,
+      hairId,
+      hairColor,
+      registry,
+      shadowsEnabled,
+    );
   }
 
   return {
@@ -862,6 +873,7 @@ export function buildRiggedCharacter(
 export function buildFallbackCharacter(
   appearance: CharacterAppearance | null,
   registry: DisposableRegistry,
+  shadowsEnabled = false,
 ): RiggedCharacter {
   const root = new THREE.Group();
   const skinColor = resolveSkinToneColor(appearance?.skinToneId ?? 'skin_tan');
@@ -873,6 +885,8 @@ export function buildFallbackCharacter(
   shadowGeo.rotateX(-Math.PI / 2);
   const shadowDisc = new THREE.Mesh(shadowGeo, createContactShadowMaterial(registry, 0.56, -2));
   shadowDisc.position.set(0, 0.012, 0);
+  shadowDisc.castShadow = false;
+  shadowDisc.receiveShadow = false;
   getUserData(shadowDisc)['hitDisabled'] = true;
   root.add(shadowDisc);
 
@@ -909,7 +923,10 @@ export function buildFallbackCharacter(
       { geometry: rightLegGeo, color: pantsColor },
     ]),
   );
-  torso.add(new THREE.Mesh(mergedBodyGeo, bodyVertexMat));
+  const bodyMesh = new THREE.Mesh(mergedBodyGeo, bodyVertexMat);
+  bodyMesh.castShadow = shadowsEnabled;
+  bodyMesh.receiveShadow = shadowsEnabled;
+  torso.add(bodyMesh);
 
   const headPivot = new THREE.Group();
   headPivot.position.set(0, 0.44, 0);
@@ -929,7 +946,10 @@ export function buildFallbackCharacter(
       { geometry: hairCapGeo, color: hairColor },
     ]),
   );
-  headPivot.add(new THREE.Mesh(mergedHeadGeo, bodyVertexMat));
+  const headMesh = new THREE.Mesh(mergedHeadGeo, bodyVertexMat);
+  headMesh.castShadow = shadowsEnabled;
+  headMesh.receiveShadow = shadowsEnabled;
+  headPivot.add(headMesh);
 
   const leftArmPivot = new THREE.Group();
   leftArmPivot.position.set(-0.21, 0.39, 0);

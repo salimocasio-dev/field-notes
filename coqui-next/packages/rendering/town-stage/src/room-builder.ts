@@ -10,6 +10,7 @@ import {
   resolveAnimalKind,
 } from './animal-motion.ts';
 import { prepareMeshForBvh } from './bvh-raycast.ts';
+import { buildFamilyHouseScene } from './family-house/index.ts';
 import {
   createContactShadowMaterial,
   createFloorWallAoMaterial,
@@ -62,6 +63,12 @@ export interface BuiltPropEntry {
   resolvedTargetId: string;
 }
 
+export interface BuildSceneOptions {
+  readonly shadowsEnabled?: boolean | undefined;
+  readonly texturesBaseUrl?: string | null | undefined;
+  readonly anisotropy?: number | undefined;
+}
+
 export interface BuiltScene {
   readonly descriptor: StageSceneDescriptor;
   readonly group: THREE.Group;
@@ -81,6 +88,8 @@ export interface BuiltScene {
   readonly propsById: ReadonlyMap<string, BuiltPropEntry>;
   readonly animals: readonly AnimalPropController[];
   getFloorY(x: number, z: number): number;
+  readonly update?: (dt: number, elapsed: number, reducedMotion: boolean) => void;
+  readonly setShuttersOpen?: (open: boolean) => void;
 }
 
 function createHitProxy(
@@ -161,11 +170,12 @@ function configureInteractiveVisualGroup(
   priority: number,
   interactive: boolean,
   registry: DisposableRegistry,
+  shadowsEnabled = false,
 ): void {
   obj.traverse((child) => {
     if (!isMesh(child)) return;
-    child.castShadow = false;
-    child.receiveShadow = false;
+    child.castShadow = shadowsEnabled;
+    child.receiveShadow = shadowsEnabled;
     prepareMeshForBvh(child, { registry });
     if (interactive && !isSkinnedMesh(child)) {
       child.layers.enable(HITBOX_LAYER);
@@ -736,6 +746,8 @@ function buildPropEntry(
   registry: DisposableRegistry,
   animalInstanceIndex: number,
   paletteOverrides?: ThreeTownStagePaletteOverrides,
+  shadowsEnabled = false,
+  forcedHitOnly = false,
 ): {
   entry: BuiltPropEntry;
   isOccludable: boolean;
@@ -752,7 +764,7 @@ function buildPropEntry(
   let isHitOnly = false;
   let wallAttachment: { readonly side: CutawayWallSide; readonly object: THREE.Object3D } | null = null;
 
-  const gltf = spec.modelId ? modelLookup(spec.modelId) : null;
+  const gltf = !forcedHitOnly && spec.modelId ? modelLookup(spec.modelId) : null;
   let animatedSetup: {
     readonly kind: NonNullable<ReturnType<typeof resolveAnimalKind>>;
     readonly clonedScene: THREE.Object3D;
@@ -770,8 +782,8 @@ function buildPropEntry(
         obj.frustumCulled = false;
       }
       if (!isMesh(obj)) return;
-      obj.castShadow = false;
-      obj.receiveShadow = false;
+      obj.castShadow = shadowsEnabled;
+      obj.receiveShadow = shadowsEnabled;
       if (isOccludable) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         const clonedMats = mats.map((m) => {
@@ -816,6 +828,7 @@ function buildPropEntry(
       3,
       spec.interactive,
       registry,
+      shadowsEnabled,
     );
     group.add(visualGroup);
     if (wallSide !== null) {
@@ -851,7 +864,7 @@ function buildPropEntry(
         animations: gltf.animations,
       };
     }
-  } else if (isHitOnlyArchitecturalProp(spec, shell, builtWallSides, npcs)) {
+  } else if (forcedHitOnly || isHitOnlyArchitecturalProp(spec, shell, builtWallSides, npcs)) {
     // Keep only the Layer-1 hitbox proxy for hit-only architectural zones,
     // shell-backed facades/windows, and NPC-spot props.
     isOccludable = false;
@@ -870,6 +883,7 @@ function buildPropEntry(
       3,
       spec.interactive,
       registry,
+      shadowsEnabled,
     );
     group.add(visualGroup);
     if (wallSide !== null) {
@@ -953,7 +967,27 @@ export function buildSceneFromDescriptor(
   modelLookup: (modelId: string) => GLTF | null,
   registry: DisposableRegistry,
   paletteOverrides?: ThreeTownStagePaletteOverrides,
+  options?: BuildSceneOptions,
 ): BuiltScene {
+  const familyHouseScene = buildFamilyHouseScene(
+    descriptor,
+    modelLookup,
+    registry,
+    paletteOverrides,
+    options,
+    {
+      createHitProxy,
+      buildFloorYFn,
+      configureInteractiveVisualGroup,
+      resolveDoorwayWallSide,
+      buildPropEntry,
+      shouldCastPropContactShadow,
+    },
+  );
+  if (familyHouseScene) {
+    return familyHouseScene;
+  }
+
   const group = new THREE.Group();
   group.name = `scene_${descriptor.id}`;
   const getFloorY = buildFloorYFn(descriptor.elevationZones);

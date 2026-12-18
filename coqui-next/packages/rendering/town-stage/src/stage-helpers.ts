@@ -17,6 +17,7 @@ import {
   resolveCharacterBodyModelId,
   resolveCharacterHairModelId,
 } from './character-models.ts';
+import { resolveFamilyHouseLighting, resolveFamilyHouseRoomKey } from './family-house/index.ts';
 import type { GlbAssetLoader } from './glb-loader.ts';
 import {
   createBackdropTexture,
@@ -38,6 +39,7 @@ import {
   resetCharacterToIdle,
   type RiggedCharacter,
   updateCharacterAnimation,
+  updateNpcHeadLook,
 } from './rigging.ts';
 import type { BuiltScene } from './room-builder.ts';
 import {
@@ -46,11 +48,26 @@ import {
   type StageSpatialTriggerEvent,
 } from './spatial-index.ts';
 import {
+  createStageBudgetStats,
+  type DynamicItemEntry,
+  projectStageTarget,
+  reconcileItemsState,
+  resolveStagePropEntry,
+  syncFamilyHouseAutoShutters,
+  syncStageFadeVisuals,
+} from './stage-items.ts';
+export {
+  createStageBudgetStats,
+  type DynamicItemEntry,
+  projectStageTarget,
+  reconcileItemsState,
+  syncFamilyHouseAutoShutters,
+  syncStageFadeVisuals,
+};
+import {
   type CharacterPoseDiagnostics,
   getUserData,
   HITBOX_LAYER,
-  isMesh,
-  isSkinnedMesh,
   MOBILE_STAGE_LIMITS,
   type StageLayoutAuditResult,
   type StageRigDiagnostics,
@@ -175,14 +192,6 @@ function cancelActorWalk(actor: ActorState): string | null {
   return reqId;
 }
 
-export interface DynamicItemEntry {
-  readonly id: string;
-  readonly group: THREE.Group;
-  readonly hitProxy: THREE.Mesh;
-  readonly registry: DisposableRegistry;
-  position: StageVec3;
-}
-
 export function headingToWorldYaw(heading: number): number {
   return Math.PI * 0.5 + heading;
 }
@@ -230,6 +239,7 @@ function buildActorVisual(
   bodyGltf: ReturnType<GlbAssetLoader['get']>,
   hairGltf: ReturnType<GlbAssetLoader['get']>,
   reg: DisposableRegistry,
+  shadowsEnabled = false,
 ): { readonly rig: RiggedCharacter; readonly hitProxy: THREE.Mesh } {
   const rig = bodyGltf
     ? buildRiggedCharacter(
@@ -238,8 +248,9 @@ function buildActorVisual(
         modelSpec.hairModelId ?? 'hair_short_messy',
         modelSpec.hairColorId ? resolveHairColor(modelSpec.hairColorId) : null,
         reg,
+        shadowsEnabled,
       )
-    : buildFallbackCharacter(view.appearance, reg);
+    : buildFallbackCharacter(view.appearance, reg, shadowsEnabled);
 
   const hitGeo = reg.trackGeometry(new THREE.BoxGeometry(0.62, 1.56, 0.62));
   const hitMat = reg.trackMaterial(
@@ -269,6 +280,7 @@ export function reconcileActorsState(
   reducedMotion: boolean,
   onRejectWalk: (requestId: string, reason: 'unreachable') => void,
   spatialIndex?: FloorPartitionedSpatialIndex,
+  shadowsEnabled = false,
 ): { readonly missingAssetIds: readonly string[] } {
   const keepIds = new Set(snapshot.actors.map((a) => a.id));
   const missingAssets = new Set<string>();
@@ -321,7 +333,14 @@ export function reconcileActorsState(
     let actor = actors.get(view.id);
     if (!actor) {
       const reg = new DisposableRegistry();
-      const { rig, hitProxy } = buildActorVisual(view, modelSpec, bodyGltf, hairGltf, reg);
+      const { rig, hitProxy } = buildActorVisual(
+        view,
+        modelSpec,
+        bodyGltf,
+        hairGltf,
+        reg,
+        shadowsEnabled,
+      );
 
       rig.root.position.set(worldPos.x, worldPos.y, worldPos.z);
       rig.root.rotation.y = yaw;
@@ -364,6 +383,7 @@ export function reconcileActorsState(
           bodyGltf,
           hairGltf,
           nextReg,
+          shadowsEnabled,
         );
         actor.rig = nextRig;
         actor.hitProxy = nextHitProxy;
@@ -387,142 +407,6 @@ export function reconcileActorsState(
   }
 
   return { missingAssetIds: Array.from(missingAssets) };
-}
-
-function syncPropHitTargets(
-  prop: BuiltScene['props'][number],
-  targetId: string,
-  hitDisabled: boolean,
-): void {
-  const target: TownStageTarget = { kind: 'item', id: targetId };
-  getUserData(prop.hitProxy)['stageTarget'] = target;
-  getUserData(prop.hitProxy)['hitDisabled'] = hitDisabled;
-  prop.group.traverse((obj) => {
-    if (!isMesh(obj) || isSkinnedMesh(obj) || obj === prop.hitProxy) return;
-    if (!obj.layers.isEnabled(HITBOX_LAYER)) return;
-    const ud = getUserData(obj);
-    ud['stageTarget'] = target;
-    ud['hitDisabled'] = hitDisabled;
-  });
-}
-
-export function reconcileItemsState(
-  scene: THREE.Scene,
-  builtScene: BuiltScene,
-  descriptor: StageSceneDescriptor,
-  snapshot: TownStageSnapshot,
-  dynamicItems: Map<string, DynamicItemEntry>,
-): { readonly guidedPos: StageVec3 | null; readonly guidedFloorY: number } {
-  const seenDynamic = new Set<string>();
-  const seenProps = new Set<BuiltScene['props'][number]>();
-  let guidedPos: StageVec3 | null = null;
-  let guidedFloorY = 0.03;
-
-  for (const itemView of snapshot.items) {
-    const prop = builtScene.propsById.get(itemView.id);
-    if (prop) {
-      seenProps.add(prop);
-      prop.resolvedTargetId = itemView.id;
-
-      const isHidden = itemView.state === 'hidden';
-      prop.group.visible = !isHidden;
-      syncPropHitTargets(prop, itemView.id, isHidden || !prop.spec.interactive);
-
-      if (itemView.position !== null) {
-        const worldXZ = layoutPointToWorld(descriptor.floorSpace, itemView.position, 0);
-        const dy = builtScene.getFloorY(worldXZ.x, worldXZ.z) - prop.floorY;
-        prop.group.position.set(
-          worldXZ.x - prop.spec.position.x,
-          dy,
-          worldXZ.z - prop.spec.position.z,
-        );
-      } else {
-        prop.group.position.set(0, 0, 0);
-      }
-      prop.animal?.syncBaseOrigin();
-
-      if (itemView.state === 'highlighted' && !isHidden) {
-        const animalOffset = prop.animal?.getLocalOffset() ?? { x: 0, y: 0, z: 0 };
-        guidedPos = {
-          x: prop.beaconPos.x + prop.group.position.x + animalOffset.x,
-          y: prop.beaconPos.y + prop.group.position.y + animalOffset.y,
-          z: prop.beaconPos.z + prop.group.position.z + animalOffset.z,
-        };
-        guidedFloorY = (prop.animal?.getCurrentFloorY() ?? prop.floorY) + 0.03;
-      }
-      continue;
-    }
-
-    if (itemView.position === null) continue;
-    seenDynamic.add(itemView.id);
-    const worldXZ = layoutPointToWorld(descriptor.floorSpace, itemView.position, 0);
-    const floorY = builtScene.getFloorY(worldXZ.x, worldXZ.z);
-    const worldPos: StageVec3 = { x: worldXZ.x, y: floorY, z: worldXZ.z };
-
-    let dyn = dynamicItems.get(itemView.id);
-    if (!dyn) {
-      const reg = new DisposableRegistry();
-      const group = new THREE.Group();
-      const box = new THREE.Mesh(
-        reg.trackGeometry(new THREE.BoxGeometry(0.45, 0.45, 0.45)),
-        reg.trackMaterial(new THREE.MeshStandardMaterial({ roughness: 0.7 })),
-      );
-      box.position.set(0, 0.225, 0);
-      getUserData(box)['hitDisabled'] = true;
-      group.add(box);
-
-      const hitProxy = new THREE.Mesh(
-        reg.trackGeometry(new THREE.BoxGeometry(0.55, 0.6, 0.55)),
-        reg.trackMaterial(
-          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
-        ),
-      );
-      hitProxy.position.set(0, 0.3, 0);
-      hitProxy.visible = true;
-      hitProxy.layers.set(HITBOX_LAYER);
-      prepareMeshForBvh(hitProxy, { registry: reg });
-      getUserData(hitProxy)['stageTarget'] = { kind: 'item', id: itemView.id };
-      getUserData(hitProxy)['hitPriority'] = 3;
-      getUserData(hitProxy)['isHitProxy'] = true;
-      group.add(hitProxy);
-
-      scene.add(group);
-      dyn = { id: itemView.id, group, hitProxy, registry: reg, position: worldPos };
-      dynamicItems.set(itemView.id, dyn);
-    }
-
-    dyn.position = worldPos;
-    dyn.group.position.set(worldPos.x, worldPos.y, worldPos.z);
-    const isHidden = itemView.state === 'hidden';
-    dyn.group.visible = !isHidden;
-    getUserData(dyn.hitProxy)['hitDisabled'] = isHidden;
-
-    if (itemView.state === 'highlighted' && !isHidden) {
-      guidedPos = { x: worldPos.x, y: worldPos.y + 0.85, z: worldPos.z };
-      guidedFloorY = floorY + 0.03;
-    }
-  }
-
-  for (const prop of builtScene.props) {
-    if (!seenProps.has(prop)) {
-      const defaultId = prop.spec.itemId ?? prop.spec.touchAreaId ?? prop.spec.id;
-      prop.group.visible = true;
-      prop.group.position.set(0, 0, 0);
-      prop.animal?.syncBaseOrigin();
-      prop.resolvedTargetId = defaultId;
-      syncPropHitTargets(prop, defaultId, !prop.spec.interactive);
-    }
-  }
-
-  for (const [id, dyn] of dynamicItems) {
-    if (!seenDynamic.has(id)) {
-      scene.remove(dyn.group);
-      dyn.registry.disposeAll();
-      dynamicItems.delete(id);
-    }
-  }
-
-  return { guidedPos, guidedFloorY };
 }
 
 export function reconcileDoorwaysState(
@@ -717,7 +601,11 @@ export function resolveStageTargetWorldPos(
     const dw = builtScene.doorwaysById.get(target.id);
     return dw ? { ...dw.spec.position } : null;
   }
-  const prop = builtScene.propsById.get(target.id);
+  const dyn = dynamicItems.get(target.id);
+  if (dyn) {
+    return { ...dyn.position };
+  }
+  const prop = resolveStagePropEntry(builtScene, descriptor, target.id)?.prop;
   if (prop) {
     const animalOffset = prop.animal?.getLocalOffset() ?? { x: 0, y: 0, z: 0 };
     return {
@@ -726,8 +614,7 @@ export function resolveStageTargetWorldPos(
       z: prop.spec.faceTarget.z + prop.group.position.z + animalOffset.z,
     };
   }
-  const dyn = dynamicItems.get(target.id);
-  return dyn ? { ...dyn.position } : null;
+  return null;
 }
 
 export function resolveStageCameraInputs(
@@ -1177,7 +1064,11 @@ export function applyStageLighting(
   fillLight: THREE.DirectionalLight | null,
   prevBackdropRegistry: DisposableRegistry | null,
 ): DisposableRegistry {
-  const lighting = resolveAtmosphereLighting(descriptor.shell.atmosphere, timeBlock);
+  const familyHouseKey = resolveFamilyHouseRoomKey(descriptor.id);
+  const fhLighting = familyHouseKey
+    ? resolveFamilyHouseLighting(familyHouseKey, timeBlock)
+    : null;
+  const lighting = fhLighting ?? resolveAtmosphereLighting(descriptor.shell.atmosphere, timeBlock);
   if (hemiLight) {
     hemiLight.color.copy(lighting.hemiSky);
     hemiLight.groundColor.copy(lighting.hemiGround);
@@ -1189,6 +1080,18 @@ export function applyStageLighting(
     keyLight.position.set(lighting.keyPosition.x, lighting.keyPosition.y, lighting.keyPosition.z);
     keyLight.target.position.set(lighting.keyTarget.x, lighting.keyTarget.y, lighting.keyTarget.z);
     keyLight.target.updateMatrixWorld(true);
+    if (keyLight.castShadow) {
+      const halfExtent = fhLighting?.shadowHalfExtent ?? 8.5;
+      keyLight.shadow.camera.left = -halfExtent;
+      keyLight.shadow.camera.right = halfExtent;
+      keyLight.shadow.camera.top = halfExtent;
+      keyLight.shadow.camera.bottom = -halfExtent;
+      keyLight.shadow.camera.near = 0.5;
+      keyLight.shadow.camera.far = 36;
+      keyLight.shadow.bias = -0.0005;
+      keyLight.shadow.normalBias = 0.02;
+      keyLight.shadow.camera.updateProjectionMatrix();
+    }
   }
   if (fillLight) {
     fillLight.color.copy(lighting.fillColor);
@@ -1326,6 +1229,107 @@ export function executeActorWalkCommand(params: {
   actor.activeWalkRequestId = requestId;
   actor.footstepTimer = 0.2;
   return { outcome: 'queued', goalWorld };
+}
+
+export function clearStageSceneObjects(params: {
+  readonly scene: THREE.Scene | null;
+  readonly builtScene: BuiltScene | null;
+  readonly roomRegistry: DisposableRegistry | null;
+  readonly actors: Map<string, ActorState>;
+  readonly dynamicItems: Map<string, DynamicItemEntry>;
+  readonly spatialIndex: FloorPartitionedSpatialIndex;
+  readonly beacon: GuideBeacon | null;
+}): void {
+  const { scene, builtScene, roomRegistry, actors, dynamicItems, spatialIndex, beacon } = params;
+  disposeBuiltAnimals(builtScene);
+  if (scene && builtScene) {
+    scene.remove(builtScene.group);
+  }
+  spatialIndex.clear();
+  roomRegistry?.disposeAll();
+  for (const actor of actors.values()) {
+    scene?.remove(actor.rig.root);
+    actor.registry.disposeAll();
+  }
+  actors.clear();
+  for (const item of dynamicItems.values()) {
+    scene?.remove(item.group);
+    item.registry.disposeAll();
+  }
+  dynamicItems.clear();
+  beacon?.setTarget(null);
+}
+
+export function stepStageActorsSimulation(params: {
+  readonly actors: ReadonlyMap<string, ActorState>;
+  readonly builtScene: BuiltScene;
+  readonly navController: RoomNavController | null;
+  readonly simDt: number;
+  readonly elapsedSec: number;
+  readonly reduced: boolean;
+  readonly onFootstep: () => void;
+}): {
+  readonly completedWalks: readonly { readonly actor: ActorState; readonly requestId: string }[];
+  readonly rejectedWalks: readonly string[];
+} {
+  const { actors, builtScene, navController, simDt, elapsedSec, reduced, onFootstep } = params;
+  const completedWalks: { actor: ActorState; requestId: string }[] = [];
+  const rejectedWalks: string[] = [];
+
+  for (const actor of actors.values()) {
+    let isWalking = false;
+    if (actor.walkQueue.length > 0 && !reduced) {
+      const walkStep = advanceActorWalkOnNavMesh(
+        actor,
+        navController,
+        (wx, wz) => builtScene.getFloorY(wx, wz),
+        simDt,
+        onFootstep,
+      );
+      isWalking = walkStep.isWalking;
+      for (const reqId of walkStep.rejectedWalks) {
+        rejectedWalks.push(reqId);
+      }
+      if (
+        walkStep.rejectedWalks.length === 0 &&
+        actor.walkQueue.length === 0 &&
+        actor.activeWalkRequestId !== null
+      ) {
+        const reqId = actor.activeWalkRequestId;
+        actor.activeWalkRequestId = null;
+        isWalking = false;
+        completedWalks.push({ actor, requestId: reqId });
+      }
+    }
+
+    actor.rig.root.position.set(actor.position.x, actor.position.y, actor.position.z);
+    actor.rig.root.rotation.y = actor.yaw;
+
+    updateCharacterAnimation(
+      actor.rig,
+      simDt,
+      elapsedSec,
+      isWalking ? 'walk' : actor.poseKind,
+      actor.phaseOffset,
+      reduced,
+    );
+  }
+
+  const player = Array.from(actors.values()).find((a) => a.kind === 'player');
+  if (player) {
+    for (const actor of actors.values()) {
+      if (actor.kind === 'npc') {
+        updateNpcHeadLook(
+          actor.rig,
+          new THREE.Vector3(player.position.x, player.position.y, player.position.z),
+          simDt,
+          reduced,
+        );
+      }
+    }
+  }
+
+  return { completedWalks, rejectedWalks };
 }
 
 export function disposeStageVisualObjects(params: {
