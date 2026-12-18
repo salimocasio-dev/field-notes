@@ -35,10 +35,21 @@ import {
   loadReaderSettings,
   saveReaderSettings,
 } from "../reader-model.ts";
+import {
+  type ReaderAnchor,
+  type ReaderPosition,
+  anchorForPage,
+  anchorFromSavedPlace,
+  firstPageOfChapter,
+  pageForReaderAnchor,
+  playClipPosition,
+  reflowPosition,
+  savedFieldsOf,
+  turnPosition,
+} from "../reader-anchor.ts";
 import type { PageMeasurer } from "../reader-measured-pack.ts";
 import {
   type ReaderPage,
-  pageForAnchor,
   paginateDocument,
 } from "../reader-pagination.ts";
 import { extractReaderSentence, ReaderWordKeeper } from "../reader-word-keeper.ts";
@@ -234,9 +245,9 @@ export function TextReader({
     initialPlace.totalPages !== null &&
     initialPlace.page >= initialPlace.totalPages - 1;
 
-  const [pageIndex, setPageIndex] = useState<number>(() => {
-    if (restartFromBeginning) return 0;
+  const [initialAnchor] = useState<ReaderAnchor>(() => {
     if (
+      !restartFromBeginning &&
       initialPlace.chapterIndex !== undefined &&
       initialPlace.chapterIndex !== null &&
       initialPlace.paragraphIndex !== undefined &&
@@ -244,14 +255,19 @@ export function TextReader({
       initialPlace.charOffset !== undefined &&
       initialPlace.charOffset !== null
     ) {
-      return pageForAnchor(pages, {
+      return anchorFromSavedPlace(pages, {
+        page: initialPlace.page,
         chapterIndex: initialPlace.chapterIndex,
         paragraphIndex: initialPlace.paragraphIndex,
         charOffset: initialPlace.charOffset,
       });
     }
-    return Math.max(0, Math.min(initialPlace.page, Math.max(0, pages.length - 1)));
+    const page = restartFromBeginning
+      ? 0
+      : Math.max(0, Math.min(initialPlace.page, Math.max(0, pages.length - 1)));
+    return anchorForPage(pages, page);
   });
+  const [pageIndex, setPageIndex] = useState<number>(() => pageForReaderAnchor(pages, initialAnchor));
   const pageIndexRef = useRef(pageIndex);
   pageIndexRef.current = pageIndex;
 
@@ -279,31 +295,16 @@ export function TextReader({
   const lastSentenceIdRef = useRef<string | null>(null);
   const wordPlaySeqRef = useRef(0);
 
-  const currentAnchorRef = useRef(
-    (() => {
-      if (
-        !restartFromBeginning &&
-        initialPlace.chapterIndex !== undefined &&
-        initialPlace.chapterIndex !== null &&
-        initialPlace.paragraphIndex !== undefined &&
-        initialPlace.paragraphIndex !== null &&
-        initialPlace.charOffset !== undefined &&
-        initialPlace.charOffset !== null
-      ) {
-        return {
-          chapterIndex: initialPlace.chapterIndex,
-          paragraphIndex: initialPlace.paragraphIndex,
-          charOffset: initialPlace.charOffset,
-        };
-      }
-      const firstSlice = pages[pageIndex]?.slices[0];
-      return {
-        chapterIndex: firstSlice?.chapterIndex ?? 0,
-        paragraphIndex: firstSlice?.paragraphIndex ?? 0,
-        charOffset: firstSlice?.charStart ?? 0,
-      };
-    })(),
-  );
+  /** The one reading anchor: only learner navigation, playback moving to a clip, or a lit sentence moves it. */
+  const anchorRef = useRef<ReaderAnchor>(initialAnchor);
+  /** The sentence being read, or still lit after reading stopped; it outranks the anchor on reflow. */
+  const litSentenceIdRef = useRef<string | null>(null);
+  const applyPosition = useCallback((position: ReaderPosition): void => {
+    anchorRef.current = position.anchor;
+    litSentenceIdRef.current = position.litSentenceId;
+    pageIndexRef.current = position.pageIndex;
+    setPageIndex(position.pageIndex);
+  }, []);
 
   const silentStartedAtRef = useRef<number | null>(null);
   const pageCreditedMsRef = useRef<number>(0);
@@ -350,7 +351,6 @@ export function TextReader({
     (nextPage: number, finishedOverride?: boolean): void => {
       const clampedPage = Math.max(0, Math.min(nextPage, Math.max(0, pages.length - 1)));
       const anchorPage = pages[clampedPage];
-      const firstSlice = anchorPage?.slices[0];
       const existing = store.place(doc.id);
       const trackWords = tracksReading(progressStore);
       if (trackWords && anchorPage !== undefined) {
@@ -369,16 +369,14 @@ export function TextReader({
       const words = trackWords ? new Set(metWordsRef.current) : new Set<string>();
       const nextFinished = finishedOverride ?? (finishedRef.current || existing.finished);
       if (nextFinished) finishedRef.current = true;
-      // One reading anchor: while it sits on this page it is saved as it is, so a reflow never
-      // moves the saved place. Otherwise (the end card, a page not yet anchored) the page start.
-      const anchor = currentAnchorRef.current;
-      const anchored = pageForAnchor(pages, anchor) === clampedPage;
+      // The saved place always comes from the one anchor (the chapter start for a heading page).
+      const where = savedFieldsOf(anchorRef.current);
       const place: ReadingPlace = makeReadingPlace({
         page: clampedPage,
         totalPages: Math.max(1, pages.length),
-        chapterIndex: anchored ? anchor.chapterIndex : (anchorPage?.chapterIndex ?? firstSlice?.chapterIndex ?? 0),
-        paragraphIndex: anchored ? anchor.paragraphIndex : (firstSlice?.paragraphIndex ?? 0),
-        charOffset: anchored ? anchor.charOffset : (firstSlice?.charStart ?? 0),
+        chapterIndex: where.chapterIndex,
+        paragraphIndex: where.paragraphIndex,
+        charOffset: where.charOffset,
         openedAt: clock.nowMs(),
         finished: nextFinished,
         words,
@@ -419,16 +417,15 @@ export function TextReader({
   useEffect(() => {
     if (prevPagesRef.current === pages) return;
     prevPagesRef.current = pages;
-    const nextIdx = pageForAnchor(pages, currentAnchorRef.current);
-    pageIndexRef.current = nextIdx;
-    setPageIndex((prev) => (prev === nextIdx ? prev : nextIdx));
-    // The anchor is only moved by the learner (or by playback reaching another page), never here.
-    if (showFinRef.current) {
-      persistPlace(Math.max(0, pages.length - 1), true);
-    } else {
-      persistPlace(nextIdx);
-    }
-  }, [pages, persistPlace]);
+    const change = reflowPosition(doc, pages, {
+      anchor: anchorRef.current,
+      pageIndex: pageIndexRef.current,
+      litSentenceId: litSentenceIdRef.current,
+    });
+    applyPosition(change.position);
+    // A pure reflow that left the anchor where it was saves nothing.
+    if (change.anchorChanged) persistPlace(change.position.pageIndex);
+  }, [applyPosition, doc, pages, persistPlace]);
 
   const earIndex = useMemo(() => {
     return new ReaderEarIndex(progressStore.words, langObj, {
@@ -505,6 +502,7 @@ export function TextReader({
     listeningRef.current = false;
     setListening(false);
     setActiveSentence(null);
+    litSentenceIdRef.current = null;
     void clipPlayer.stop().catch(() => undefined);
     beginSilentReadingTime();
   }, [beginSilentReadingTime, clipPlayer]);
@@ -622,6 +620,7 @@ export function TextReader({
       flushSilentReadingTime();
       setTappedWord(null);
       lastSentenceIdRef.current = null;
+      litSentenceIdRef.current = null;
       if (next >= pages.length) {
         showFinRef.current = true;
         finishedRef.current = true;
@@ -636,20 +635,17 @@ export function TextReader({
       }
       showFinRef.current = false;
       setShowFin(false);
-      const firstSlice = pages[clamped]?.slices[0];
-      if (firstSlice) {
-        currentAnchorRef.current = {
-          chapterIndex: firstSlice.chapterIndex,
-          paragraphIndex: firstSlice.paragraphIndex,
-          charOffset: firstSlice.charStart,
-        };
-      }
-      pageIndexRef.current = clamped;
-      setPageIndex(clamped);
-      persistPlace(clamped);
+      const turned = turnPosition(pages, {
+        anchor: anchorRef.current,
+        pageIndex: pageIndexRef.current,
+        litSentenceId: litSentenceIdRef.current,
+      }, clamped);
+      applyPosition(turned.position);
+      persistPlace(turned.position.pageIndex);
       beginSilentReadingTime();
     },
     [
+      applyPosition,
       beginSilentReadingTime,
       doc.id,
       flushSilentReadingTime,
@@ -790,25 +786,15 @@ export function TextReader({
         const clipId = item.sentence.clipId;
         if (clipId === undefined || clipId === null || clipId.length === 0) continue;
 
-        const livePages = pagesRef.current;
-        if (pageIndexRef.current < item.firstPage || pageIndexRef.current > item.lastPage) {
-          const nextPage = Math.max(0, Math.min(item.firstPage, Math.max(0, livePages.length - 1)));
-          const slice = livePages[nextPage]?.slices[0];
-          if (slice) {
-            // The anchor becomes the start of the clip (or of its first slice on this page).
-            const paragraph = doc.chapters[slice.chapterIndex]?.paragraphs[slice.paragraphIndex];
-            const range = paragraph?.sentenceRanges.find((r) => r.sentence.id === sentenceId);
-            currentAnchorRef.current = {
-              chapterIndex: slice.chapterIndex,
-              paragraphIndex: slice.paragraphIndex,
-              charOffset: Math.max(slice.charStart, range?.start ?? 0),
-            };
-          }
-          pageCreditedMsRef.current = 0;
-          pageIndexRef.current = nextPage;
-          setPageIndex(nextPage);
-          persistPlaceRef.current(nextPage);
-        }
+        // The active sentence outranks the anchor: its location in the layout as it is now.
+        const started = playClipPosition(doc, pagesRef.current, {
+          anchor: anchorRef.current,
+          pageIndex: pageIndexRef.current,
+          litSentenceId: litSentenceIdRef.current,
+        }, sentenceId);
+        if (started.position.pageIndex !== pageIndexRef.current) pageCreditedMsRef.current = 0;
+        applyPosition(started.position);
+        if (started.anchorChanged) persistPlaceRef.current(started.position.pageIndex);
 
         lastSentenceIdRef.current = item.sentence.id;
         setActiveSentence(settings.lightUpSentence ? item.sentence.text : null);
@@ -840,7 +826,7 @@ export function TextReader({
       if (playbackSeqRef.current === playbackId) {
         listeningRef.current = false;
         setListening(false);
-        setActiveSentence(null);
+        // The last sentence stays lit (and keeps its page on reflow) until the learner turns the page.
         beginSilentReadingTime();
       }
     }
@@ -848,7 +834,8 @@ export function TextReader({
     beginSilentReadingTime,
     clipPlayer,
     courseCatalog,
-    doc.chapters,
+    applyPosition,
+    doc,
     flushSilentReadingTime,
     progressStore,
     recordedSentences,
@@ -937,14 +924,12 @@ export function TextReader({
                   setShowFin(false);
                   setTappedWord(null);
                   pageCreditedMsRef.current = 0;
-                  const firstSlice = pages[0]?.slices[0];
-                  currentAnchorRef.current = {
-                    chapterIndex: firstSlice?.chapterIndex ?? 0,
-                    paragraphIndex: firstSlice?.paragraphIndex ?? 0,
-                    charOffset: firstSlice?.charStart ?? 0,
-                  };
-                  pageIndexRef.current = 0;
-                  setPageIndex(0);
+                  const restart = turnPosition(pages, {
+                    anchor: anchorRef.current,
+                    pageIndex: pageIndexRef.current,
+                    litSentenceId: null,
+                  }, 0);
+                  applyPosition(restart.position);
                   persistPlace(0);
                   beginSilentReadingTime();
                 }}
@@ -1045,11 +1030,7 @@ export function TextReader({
         >
           <div className="library-stack-gap">
             {doc.chapters.map((chapter, chapterIndex) => {
-              const targetPage = pageForAnchor(pages, {
-                chapterIndex,
-                paragraphIndex: 0,
-                charOffset: 0,
-              });
+              const targetPage = firstPageOfChapter(pages, chapterIndex);
               return (
                 <NocheOutlineButton
                   key={`${String(chapterIndex)}:${chapter.title}`}

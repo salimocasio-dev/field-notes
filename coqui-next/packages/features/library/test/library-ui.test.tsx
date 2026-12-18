@@ -41,6 +41,7 @@ import {
   createInProcessIsolatedDocumentParser,
 } from "../src/index.ts";
 import type * as DomMeasurerModule from "../src/ui/reader-dom-measurer.ts";
+import { ReaderParagraph } from "../src/reading.ts";
 import { createPrefixedKeyValueStore } from "../src/services.ts";
 import { STORY_PLOTS, readingWords, LibraryWording } from "../src/index.ts";
 import { nocheStableHash } from "../src/ui/LibraryCover.tsx";
@@ -50,6 +51,7 @@ const lab = vi.hoisted(() => ({
   on: false,
   width: 393,
   height: 560,
+  header: 0,
   observers: [] as (() => void)[],
 }));
 vi.mock("../src/ui/reader-dom-measurer.ts", async (importOriginal) => {
@@ -64,6 +66,7 @@ vi.mock("../src/ui/reader-dom-measurer.ts", async (importOriginal) => {
           textHeight: (text: string, o: { width: number; lineHeight: number }) =>
             Math.max(1, Math.ceil((text.length * 10) / Math.max(40, o.width))) * o.lineHeight,
           dropCapWidth: () => 40,
+          ...(lab.header > 0 ? { chapterHeaderHeight: () => lab.header } : {}),
         },
         dispose: () => undefined,
       };
@@ -1199,6 +1202,8 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
     const startLab = (): void => {
       lab.on = true;
       lab.width = 393;
+      lab.height = 560;
+      lab.header = 0;
       lab.observers.length = 0;
       Object.defineProperty(HTMLElement.prototype, "clientWidth", {
         configurable: true,
@@ -1325,6 +1330,122 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
         const place = store.place(doc.id);
         expect(place.page).toBeLessThan(total);
         expect(place.totalPages).toBe(total);
+      } finally {
+        stopLab();
+      }
+    });
+
+    it("narrowing during the last clip shows and saves the page of that clip, and it stays lit", async () => {
+      startLab();
+      try {
+        lab.width = 1280;
+        const word = "palabra ";
+        const ids = ["c1", "c2", "c3", "c4"];
+        const text = (n: number): string => `${String(n)} ${word.repeat(60).trim()}.`;
+        const courseBook: Book = {
+          id: "pato-book",
+          title: "Libro Pato",
+          readable: true,
+          pages: ids.map((id) => ({ clips: [id] })),
+        } as unknown as Book;
+        const clips = ids.map((id, i) => ({
+          id, who: "n", text: text(i + 1), habla: null, startMs: 0, endMs: 1_000, url: "",
+        }));
+        const h = makeHarness({ books: [courseBook], clips, pairs: [] });
+        const doc = ReaderDocument.fromCourseBook(
+          courseBook,
+          { clips: Object.fromEntries(ids.map((id, i) => [id, { text: text(i + 1) }])) },
+          h.services.courseCatalog,
+        );
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        render(
+          <CoquiProvider services={h.services}>
+            <TextReader document={doc} store={store} onClose={vi.fn()} />
+          </CoquiProvider>,
+        );
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThanOrEqual(1);
+        });
+        const wideTotal = counter().total;
+        h.clipPlayer.outcomes.push(true, true, true, "pending");
+        fireEvent.click(screen.getByRole("button", { name: "Listen" }));
+        await waitFor(() => {
+          expect(h.clipPlayer.calls.filter((c) => c.kind === "playAtRate")).toHaveLength(4);
+        });
+        setStage(393);
+        expect(counter().total).toBeGreaterThan(wideTotal);
+        const shown = (): string =>
+          [...document.querySelectorAll(".library-reader-pageview .library-word--lit")]
+            .map((el) => el.textContent)
+            .join(" ");
+        // The last clip's page is shown, lit, and saved: paragraph 3, not the page before.
+        expect(shown()).toContain("palabra");
+        expect(document.querySelector(".library-reader-pageview")?.textContent).toContain("4 palabra");
+        expect(store.place(doc.id).paragraphIndex).toBe(3);
+        const pageWhileReading = counter().n;
+        const last = h.clipPlayer.calls.filter((c) => c.kind === "playAtRate")[3];
+        act(() => {
+          if (last && "finish" in last) last.finish(true);
+        });
+        await waitFor(() => {
+          expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+        });
+        // After playback ends the sentence stays lit and keeps its page through another reflow.
+        setStage(423);
+        expect(document.querySelector(".library-reader-pageview")?.textContent).toContain("4 palabra");
+        expect(shown()).toContain("palabra");
+        expect(store.place(doc.id).paragraphIndex).toBe(3);
+        expect(pageWhileReading).toBeGreaterThan(0);
+      } finally {
+        stopLab();
+      }
+    });
+
+    it("a heading-only page of chapter 2 keeps the chapter and the bookmark through a resize", async () => {
+      startLab();
+      try {
+        lab.height = 150;
+        lab.header = 130;
+        const h = makeHarness();
+        const store = new ReadingStore(h.kv, h.bookFiles);
+        const para = (n: number): ReaderParagraph =>
+          new ReaderParagraph([{ id: `s${String(n)}`, text: `${String(n)} ${"hola ".repeat(25).trim()}.`, clipId: null }]);
+        const doc = new ReaderDocument(
+          "chapters-doc",
+          "Capitulos",
+          [
+            { label: "1", title: "Uno", paragraphs: [para(1), para(2)] },
+            { label: "2", title: "Dos", paragraphs: [para(3), para(4)] },
+            { label: "3", title: "Tres", paragraphs: [para(5)] },
+          ],
+          false,
+        );
+        render(
+          <CoquiProvider services={h.services}>
+            <TextReader document={doc} store={store} onClose={vi.fn()} />
+          </CoquiProvider>,
+        );
+        await waitFor(() => {
+          expect(counter().total).toBeGreaterThan(3);
+        });
+        const words = (): number => document.querySelectorAll(".library-reader-pageview .library-word").length;
+        // The first page of every chapter is only its heading.
+        expect(words()).toBe(0);
+        for (let i = 0; i < 40 && store.place(doc.id).chapterIndex !== 1; i += 1) {
+          fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+        }
+        expect(store.place(doc.id).chapterIndex).toBe(1);
+        expect(words()).toBe(0);
+        const mark = store.place(doc.id);
+        expect([mark.paragraphIndex, mark.charOffset]).toEqual([0, 0]);
+        const before = counter();
+        setStage(423);
+        expect(store.place(doc.id).chapterIndex).toBe(1);
+        expect(words()).toBe(0);
+        expect(counter().n).toBe(before.n);
+        setStage(393);
+        expect(store.place(doc.id).chapterIndex).toBe(1);
+        expect(words()).toBe(0);
       } finally {
         stopLab();
       }
