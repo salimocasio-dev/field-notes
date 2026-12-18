@@ -126,7 +126,7 @@ describe('content', () => {
     ]) {
       expect(files).toContain(expected);
     }
-    expect(files.filter((path) => !/\.(?:json|tsv|md)$/u.test(path))).toEqual([]);
+    expect(files.filter((path) => !/\.(?:json|tsv|md|ink)$/u.test(path))).toEqual([]);
   });
 
   it.each([
