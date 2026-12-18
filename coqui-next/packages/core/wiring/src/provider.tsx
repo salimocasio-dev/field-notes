@@ -1,4 +1,4 @@
-import type { LoadedTownPack } from "@coqui/content";
+import type { LoadedFamilyHouseQuests, LoadedTownPack } from "@coqui/content";
 import { UNAVAILABLE_CALL_SESSION } from "@coqui/contracts";
 import type {
   AppInfo,
@@ -65,6 +65,7 @@ export interface CoquiServices {
   readonly credentials?: CredentialStore;
   readonly microphone?: MicCapture;
   readonly townPack?: LoadedTownPack;
+  readonly familyHouseQuests?: LoadedFamilyHouseQuests;
   readonly intents?: IntentInbox;
   readonly videoShelf?: VideoShelfSource;
   readonly callSession?: CallSession;
@@ -138,6 +139,8 @@ const [NativeHttpGetContext, useNativeHttpGet] = optionalContext<NativeHttpGet>(
 const [CredentialsContext, useCredentials] = optionalContext<CredentialStore>("Credentials");
 const [MicrophoneContext, useMicrophone] = optionalContext<MicCapture>("Microphone");
 const [TownPackContext, useTownPack] = optionalContext<LoadedTownPack>("TownPack");
+const [FamilyHouseQuestsContext, useFamilyHouseQuests] =
+  optionalContext<LoadedFamilyHouseQuests>("FamilyHouseQuests");
 const [IntentsContext, useIntents] = optionalContext<IntentInbox>("Intents");
 const [VideoShelfContext, useOptionalVideoShelf] = optionalContext<VideoShelfSource>("VideoShelf");
 const [CallSessionContext, useOptionalCallSession] = optionalContext<CallSession>("CallSession");
@@ -158,6 +161,7 @@ export {
   useCredentials,
   useEntitlements,
   useExternalUrlOpener,
+  useFamilyHouseQuests,
   useFilePicker,
   useHaptics,
   useIntents,
@@ -204,7 +208,9 @@ function OptionalServiceProviders({ services, children }: CoquiProviderProps) {
                 <CredentialsContext value={services.credentials}>
                   <MicrophoneContext value={services.microphone}>
                     <TownPackContext value={services.townPack}>
-                      <IntentsContext value={services.intents}>{children}</IntentsContext>
+                      <FamilyHouseQuestsContext value={services.familyHouseQuests}>
+                        <IntentsContext value={services.intents}>{children}</IntentsContext>
+                      </FamilyHouseQuestsContext>
                     </TownPackContext>
                   </MicrophoneContext>
                 </CredentialsContext>

@@ -1,3 +1,4 @@
+import type { LoadedFamilyHouseQuests } from "@coqui/content";
 import type { KeyValueStore } from "@coqui/contracts";
 import type { AppIntent } from "@coqui/platform";
 import { render, renderHook } from "@testing-library/react";
@@ -9,6 +10,7 @@ import {
   type IntentInbox,
   useBackupFileSaver,
   useCredentials,
+  useFamilyHouseQuests,
   useIntents,
   useMicrophone,
   useNativeHttpGet,
@@ -31,12 +33,21 @@ function useOptionalServices() {
     credentials: useCredentials(),
     microphone: useMicrophone(),
     townPack: useTownPack(),
+    familyHouseQuests: useFamilyHouseQuests(),
     intents: useIntents(),
   };
 }
 
 function fakeAppServices() {
   const required = fakeServices();
+  const familyHouseQuests: LoadedFamilyHouseQuests = {
+    get world(): never { return unexpected(); },
+    quests: [],
+    get ink(): never { return unexpected(); },
+    get inkCoverage(): never { return unexpected(); },
+    cues: { boy: {}, girl: {} },
+    get houseTurns(): never { return unexpected(); },
+  };
   const services = {
     ...required,
     progressBackup: {
@@ -77,6 +88,7 @@ function fakeAppServices() {
       audioReport: { total: 0, recorded: 0, skippedIds: [] },
       castVoices: null,
     },
+    familyHouseQuests,
     intents: { take: unexpected },
   } satisfies CoquiServices;
   return services;
@@ -113,6 +125,7 @@ it("exposes injected optional services by identity without initializing or dispo
   expect(result.current.credentials).toBe(services.credentials);
   expect(result.current.microphone).toBe(services.microphone);
   expect(result.current.townPack).toBe(services.townPack);
+  expect(result.current.familyHouseQuests).toBe(services.familyHouseQuests);
   expect(result.current.intents).toBe(services.intents);
   expect(services.storageSpace).toHaveBeenCalledExactlyOnceWith("library");
   expect(result.current.storageSpace).toBe(services.storageSpace.mock.results[0]?.value);
@@ -137,6 +150,7 @@ it.each([
   ["Credentials", useCredentials],
   ["Microphone", useMicrophone],
   ["TownPack", useTownPack],
+  ["FamilyHouseQuests", useFamilyHouseQuests],
   ["Intents", useIntents],
 ] as const)("requires a provider for %s", (name, useService) => {
   expect(() => renderHook(() => { useService(); }))
@@ -166,6 +180,7 @@ it("returns undefined for omissions in a provider, including inside an outer pro
     credentials: undefined,
     microphone: undefined,
     townPack: undefined,
+    familyHouseQuests: undefined,
     intents: undefined,
   });
   expect(outer.storageSpace).not.toHaveBeenCalled();

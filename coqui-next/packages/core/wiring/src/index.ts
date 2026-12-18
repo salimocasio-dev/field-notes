@@ -12,6 +12,7 @@ export {
   useCredentials,
   useEntitlements,
   useExternalUrlOpener,
+  useFamilyHouseQuests,
   useFilePicker,
   useHaptics,
   useIntents,
