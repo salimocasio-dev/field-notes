@@ -1,4 +1,10 @@
-import { ContentCatalog, OfflineDictionary, TownPackLoader, type LoadedTownPack } from '@coqui/content';
+import {
+  ContentCatalog,
+  loadFamilyHouseQuests,
+  OfflineDictionary,
+  TownPackLoader,
+  type LoadedTownPack,
+} from '@coqui/content';
 import {
   languageProgressKey,
   LEGACY_PALABRAS_KEY,
@@ -402,7 +408,11 @@ async function assemble(
   const requested = stores.currentLanguageCode;
   const packCode = tryNormalizeTownPackCode(requested) ?? 'es';
   const pack = prepareActiveTownPack(await new TownPackLoader(host.readText).load(packCode));
-  const { catalog, language } = await loadCourse(host, packCode, pack);
+  // The Family House quests are Spanish only. A failed load fails the start, like the Town pack.
+  const [{ catalog, language }, familyHouseQuests] = await Promise.all([
+    loadCourse(host, packCode, pack),
+    packCode === 'es' ? loadFamilyHouseQuests(host.readText, pack) : undefined,
+  ]);
   if (language.code !== requested) stores.currentLanguageCode = language.code;
   const recordKey = languageProgressKey(language.code);
   const record = storage.progress.read(recordKey) ?? '';
@@ -659,6 +669,7 @@ async function assemble(
       credentials,
       intents: options.intents,
       townPack: pack,
+      ...(familyHouseQuests === undefined ? {} : { familyHouseQuests }),
       microphone: audio.mic,
       callSession,
       filePicker: host.createFilePicker(),

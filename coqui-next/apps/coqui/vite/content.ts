@@ -9,6 +9,11 @@ import { isFile, requestPath, sendFile, type Middleware } from './serve.ts';
 const CONTENT: readonly { readonly folder: string; readonly file: RegExp }[] = [
   { folder: 'content/town', file: /^content\/town\/(?:es|fr|ar)\/(?:[^/]+\/)*[^/]+\.json$/u },
   { folder: 'content/lines', file: /^content\/lines\/(?:[^/]+\/)*[^/]+\.json$/u },
+  // The Family House quest pack `loadFamilyHouseQuests` reads: no other file of the folder.
+  {
+    folder: 'coqui-next/packages/core/content/quests/family_house',
+    file: /^coqui-next\/packages\/core\/content\/quests\/family_house\/(?:(?:world|q(?:0\d|1[0-5]))\.json|family_house\.ink)$/u,
+  },
   { folder: 'content/games', file: /^content\/games\/[^/]+\.json$/u },
   {
     folder: 'content/check',

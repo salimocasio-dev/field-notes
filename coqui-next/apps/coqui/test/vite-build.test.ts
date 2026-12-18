@@ -413,3 +413,86 @@ describe('the course recordings in a build', () => {
     ]);
   });
 });
+
+describe('the Family House quest pack', () => {
+  const FOLDER = 'coqui-next/packages/core/content/quests/family_house';
+  const pack = [
+    `${FOLDER}/world.json`,
+    ...Array.from({ length: 16 }, (_, index) => `${FOLDER}/q${String(index).padStart(2, '0')}.json`),
+    `${FOLDER}/family_house.ink`,
+  ];
+  type Generate = (this: { emitFile: (file: { fileName: string; source: Buffer }) => void }) => void;
+
+  it('is the 18 files the loader reads, and no other path', () => {
+    expect(pack).toHaveLength(18);
+    for (const path of pack) expect(isContentPath(path), path).toBe(true);
+    for (const bad of [
+      `${FOLDER}/q16.json`,
+      `${FOLDER}/q1.json`,
+      `${FOLDER}/notes.json`,
+      `${FOLDER}/world.ink`,
+      `${FOLDER}/family_house.json`,
+      `${FOLDER}/sub/q00.json`,
+      `${FOLDER}/sub/family_house.ink`,
+      'coqui-next/packages/core/content/quests/other/q00.json',
+      'coqui-next/packages/core/content/quests/q00.json',
+    ]) {
+      expect(isContentPath(bad), bad).toBe(false);
+    }
+  });
+
+  it('is held by the build as exactly those files', () => {
+    const held = contentFiles(repoRoot).filter((path) => path.startsWith('coqui-next/'));
+    expect(held).toEqual([...pack].sort());
+  });
+
+  it('is emitted by a build, with the Ink', () => {
+    const files: { fileName: string; source: Buffer }[] = [];
+    const plugin = contentPlugin({ repoRoot, starterPack: null });
+    (plugin.generateBundle as unknown as Generate).call({ emitFile: (file) => files.push(file) });
+    const names = files.map((file) => file.fileName);
+    for (const path of pack) expect(names, path).toContain(path);
+    const ink = files.find((file) => file.fileName === `${FOLDER}/family_house.ink`);
+    expect(ink?.source.toString()).toContain('VAR learner_is_girl');
+  });
+
+  it('is served by the dev server, the Ink as plain text', async () => {
+    const plugin = contentPlugin({ repoRoot, starterPack: null });
+    let middleware: ((request: unknown, response: unknown, next: () => void) => void) | undefined;
+    (plugin.configureServer as unknown as (server: unknown) => void)({
+      middlewares: { use: (fn: typeof middleware) => (middleware = fn) },
+    });
+    const ask = (path: string) =>
+      new Promise<{ passed: boolean; status: number; type: string; body: string }>((done) => {
+        const chunks: Buffer[] = [];
+        let type = '';
+        const response = Object.assign(
+          new Writable({
+            write(chunk: Buffer, _encoding, next) {
+              chunks.push(chunk);
+              next();
+            },
+          }),
+          {
+            statusCode: 0,
+            setHeader: (name: string, value: string) => {
+              if (name === 'Content-Type') type = value;
+            },
+          },
+        );
+        response.on('finish', () => {
+          done({ passed: false, status: response.statusCode, type, body: Buffer.concat(chunks).toString() });
+        });
+        middleware?.({ url: `/${path}` }, response, () => {
+          done({ passed: true, status: 0, type: '', body: '' });
+        });
+      });
+    const ink = await ask(`${FOLDER}/family_house.ink`);
+    expect([ink.passed, ink.status, ink.type]).toEqual([false, 200, 'text/plain; charset=utf-8']);
+    expect(ink.body).toContain('VAR learner_is_girl');
+    const world = await ask(`${FOLDER}/world.json`);
+    expect([world.status, world.type]).toEqual([200, 'application/json; charset=utf-8']);
+    const unlisted = await ask(`${FOLDER}/q16.json`);
+    expect([unlisted.passed, unlisted.status]).toEqual([false, 404]);
+  });
+});
