@@ -98,7 +98,10 @@ export async function runHouseVisual(candidate: HouseCandidate, spatial: HouseSp
   try {
     await server.listen();
     const address = server.httpServer?.address();
-    const first = plan.cases[0];
+    // Each frame restores its own state. Keep adjacent audits in the same
+    // room so the stage can reuse geometry while still rendering every checkpoint.
+    const cases = [...plan.cases].sort((a, b) => a.snapshot.sceneId.localeCompare(b.snapshot.sceneId));
+    const first = cases[0];
     if (!address || typeof address === 'string' || !first) return fail(reportFile, 'quest.visual.boot', 'Missing verifier server or browser case.');
     const url = `http://${host}:${String(address.port)}`;
     browser = await launchBrowser();
@@ -125,7 +128,7 @@ export async function runHouseVisual(candidate: HouseCandidate, spatial: HouseSp
     await page.evaluate(({ snapshot, scenes, ids }) => window.houseQuestQa.initialize(snapshot, scenes, ids), {
       snapshot: first.snapshot, scenes: [...spatial.scenes.values()], ids: [...models.keys()],
     });
-    for (const entry of plan.cases) {
+    for (const entry of cases) {
       const evidence = await page.evaluate(({ snapshot, shuttersOpen, targets }) =>
         window.houseQuestQa.show(snapshot, shuttersOpen, targets), {
         snapshot: entry.snapshot, shuttersOpen: entry.shuttersOpen,
