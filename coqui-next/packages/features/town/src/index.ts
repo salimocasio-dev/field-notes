@@ -83,9 +83,9 @@ export {
 } from './quest-sheet.tsx';
 export {
   NeedsRing,
-  QuestPrompt,
+  RoomPlate,
   type NeedsRingProps,
-  type QuestPromptProps,
+  type RoomPlateProps,
 } from './hud-parts.tsx';
 export {
   RoomTargetsSheet,

@@ -319,7 +319,8 @@ describe('porch props: projected screen taps, floor-tap fixture (props not inter
       const flag = wrapped.exportSave().worldFlags['quest.family_house'];
       return (flag as { scriptState?: { step?: string } } | undefined)?.scriptState?.step;
     };
-    const walks = () => ui?.commands.filter((cmd) => cmd.type === 'walkTo').length ?? 0;
+    const walks = () =>
+      ui?.commands.filter((cmd) => cmd.type === 'walkTo' && cmd.actorId === 'player').length ?? 0;
     return { ui, step, walks };
   }
 
@@ -370,7 +371,8 @@ describe('porch props: projected screen taps, floor-tap fixture (props not inter
     await waitFor(() => {
       expect(step()).toBe('q5TapSmall');
     });
-    expect(walks()).toBe(0);
+    // The child walks up to the planter first (one walk), then waters it.
+    expect(walks()).toBe(1);
 
     const smallHit = rig.tap(bodyPoint(rig, small.anchor, TOP));
     if (smallHit?.kind !== 'point') throw new Error('expected a floor point');
@@ -380,7 +382,7 @@ describe('porch props: projected screen taps, floor-tap fixture (props not inter
     await waitFor(() => {
       expect(step()).toBe('q5PickWater2');
     });
-    expect(walks()).toBe(0);
+    expect(walks()).toBe(2);
 
     // Empty ground, well clear of every prop, walks.
     const clearHit = rig.tap(rig.project(1.2, 0, 1.6));
@@ -388,7 +390,7 @@ describe('porch props: projected screen taps, floor-tap fixture (props not inter
     act(() => {
       ui?.emitTap({ kind: 'point', point: clearHit.point }, clearHit.point);
     });
-    expect(walks()).toBe(1);
+    expect(walks()).toBe(3);
     rig.stage.dispose();
   });
 });

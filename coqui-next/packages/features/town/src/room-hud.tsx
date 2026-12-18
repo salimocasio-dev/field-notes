@@ -6,17 +6,14 @@ import type {
 import { filterActiveTownRooms } from '@coqui/town-overlays';
 import {
   CourseText,
-  NocheIcon,
   NocheIconButton,
-  NocheMapDisc,
   NocheOutlineButton,
-  NochePill,
   NocheSheet,
   type CourseLanguage,
   typeClass,
 } from '@coqui/ui';
 import type { A1StageExamHandoff, FamilyHouseView } from '@coqui/world';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { FamilyHouseRoomTarget } from './engine-bridge.ts';
 import {
   activeNeedsForRoom,
@@ -24,7 +21,8 @@ import {
   resolveItemLabel,
   resolveRoomLabel,
 } from './labels.ts';
-import { NeedsRing, QuestPrompt } from './hud-parts.tsx';
+import { hasRoomCues, NeedsRing, RoomCues, RoomPlate, type RoomCuesProps } from './hud-parts.tsx';
+import { GoalRingButton } from './quest-sheet.tsx';
 import { RoomTargetsSheet } from './room-targets-sheet.tsx';
 import { TOWN_WORDING } from './wording.ts';
 
@@ -42,6 +40,7 @@ export interface RoomHudProps {
   readonly hasA1DueReview: boolean;
   readonly hasA1ExtraIntro: boolean;
   readonly itemsDrawerOpen: boolean;
+  readonly roomTargetsOpen: boolean;
   readonly shopFeedback: string | null;
   readonly shopCatalogIds: readonly string[];
   readonly priceOf: (itemId: string) => number;
@@ -53,6 +52,7 @@ export interface RoomHudProps {
   readonly onOpenQuests: () => void;
   readonly onOpenCloset: () => void;
   readonly onToggleItemsDrawer: (open: boolean) => void;
+  readonly onToggleRoomTargets: (open: boolean) => void;
   readonly onBuyItem: (itemId: string) => void;
   readonly onPlaceItem: (itemId: string) => void;
   readonly onStartA1DueReview: () => void;
@@ -78,6 +78,7 @@ export function RoomHud({
   hasA1DueReview,
   hasA1ExtraIntro,
   itemsDrawerOpen,
+  roomTargetsOpen,
   shopFeedback,
   shopCatalogIds,
   priceOf,
@@ -89,6 +90,7 @@ export function RoomHud({
   onOpenQuests,
   onOpenCloset,
   onToggleItemsDrawer,
+  onToggleRoomTargets,
   onBuyItem,
   onPlaceItem,
   onStartA1DueReview,
@@ -110,7 +112,6 @@ export function RoomHud({
 
   const roomName = resolveRoomLabel(pack, snapshot.currentRoomId, snapshot.currentBuildingId);
   const activeNeeds = activeNeedsForRoom(snapshot);
-  const [targetsOpen, setTargetsOpen] = useState(false);
   const questInfo = resolveActiveQuestInfo(pack, familyHouse, snapshot.appearance.sex);
 
   const buildingRooms = useMemo(
@@ -124,57 +125,69 @@ export function RoomHud({
   const showItemsToggle = !isHome || snapshot.ownedHomeItems.length > 0;
   const showExamButton = a1ExamHandoff !== null && !a1Done;
   const showGrowUpButton = canMoveOut || (isA1KidMode && a1Done);
+  // While the house story is being played, the room shows two things only: where you are and
+  // how far along the goal is. Everything else waits for free roam.
+  const scripted = familyHouse !== null && familyHouse.step !== 'q15Done';
+  const showSecondRow = !scripted && (canOpenCloset || showItemsToggle);
+  // The two milestones (the stage exam, growing up) always show. The everyday ones (a review,
+  // more words) wait behind the goal ring while a story quest is on.
+  const cues: RoomCuesProps = {
+    hasA1DueReview: hasA1DueReview && !scripted,
+    hasA1ExtraIntro: hasA1ExtraIntro && !scripted,
+    examHandoff: showExamButton ? a1ExamHandoff : null,
+    showGrowUp: showGrowUpButton,
+    onStartA1DueReview,
+    onStartA1ExtraIntro,
+    onStartStageExam,
+    onStartGrowUp,
+  };
+  const waitingBehindRing = scripted && (hasA1DueReview || hasA1ExtraIntro);
 
   return (
     <>
-      <header className="town-hud-top">
+      <header className="town-hud-top" data-mode={scripted ? 'scripted' : 'free'}>
         <div className="town-hud-row">
           <div className="town-hud-start">
-            {showRoomSwitcher ? (
-              <button
-                type="button"
-                className="noche-pressable town-room-pill"
-                aria-label={TOWN_WORDING.housePlanToggleSemantic(roomName)}
-                onClick={onOpenRoomSwitcher}
-              >
-                <span className="town-room-pill__dot" aria-hidden="true" />
-                <CourseText course={course} type="buttonStrong">
-                  {roomName}
-                </CourseText>
-                <NocheIcon icon="chevronDown" size={16} />
-              </button>
-            ) : (
-              <span className="town-room-pill town-room-pill--static">
-                <span className="town-room-pill__dot" aria-hidden="true" />
-                <CourseText course={course} type="buttonStrong">
-                  {roomName}
-                </CourseText>
-              </span>
-            )}
-            <span className={`${typeClass('bodySmall')} town-clock-pill`}>
-              {`${TOWN_WORDING.dayLabel(snapshot.townDay)} · ${TOWN_WORDING.timeBlockLabel(snapshot.timeBlock)}`}
-            </span>
-            {!isA1KidMode ? (
-              <span className={`${typeClass('labelStrong')} town-coins-pill`}>
-                {String(snapshot.money)}
-              </span>
-            ) : null}
+            <RoomPlate
+              course={course}
+              roomName={roomName}
+              opens={showRoomSwitcher ? 'rooms' : 'targets'}
+              onPress={
+                showRoomSwitcher
+                  ? onOpenRoomSwitcher
+                  : () => {
+                      onToggleRoomTargets(true);
+                    }
+              }
+            />
           </div>
 
           <div className="town-hud-actions">
-            <NeedsRing activeNeeds={activeNeeds} />
-
-            <span className="town-hud-chip">
+            {/* Off screen until the keyboard reaches it. Touch reaches the same list from the room
+                plate: straight away in a one-room place, through the list of rooms otherwise. */}
+            <span className="town-hud-chip town-hud-chip--quiet">
               <NocheIconButton
                 icon="search"
                 label={TOWN_WORDING.roomTargetsLabel}
                 onPress={() => {
-                  setTargetsOpen(true);
+                  onToggleRoomTargets(true);
                 }}
               />
             </span>
 
-            {questInfo === null ? (
+            {scripted ? null : <NeedsRing activeNeeds={activeNeeds} />}
+
+            {questInfo !== null ? (
+              <GoalRingButton
+                sentence={questInfo.sentence}
+                stepNumber={questInfo.stepNumber}
+                stepCount={questInfo.stepCount}
+                progressFraction={questInfo.progressFraction}
+                done={familyHouse?.step === 'q15Done'}
+                waiting={waitingBehindRing}
+                onPress={onOpenQuests}
+              />
+            ) : (
               <span className="town-hud-chip">
                 <NocheIconButton
                   icon="chapters"
@@ -182,25 +195,20 @@ export function RoomHud({
                   onPress={onOpenQuests}
                 />
               </span>
-            ) : null}
+            )}
 
-            <NocheMapDisc label={TOWN_WORDING.townMapButton} onPress={onOpenMap} />
+            {/* The tab bar's Map disc is the screen's one orange thing, so this way to the town
+                map is a quiet chip. It waits for free roam: the house story is played at home. */}
+            {scripted ? null : (
+              <span className="town-hud-chip">
+                <NocheIconButton icon="map" label={TOWN_WORDING.townMapButton} onPress={onOpenMap} />
+              </span>
+            )}
           </div>
         </div>
 
-        {questInfo !== null || canOpenCloset || showItemsToggle ? (
+        {showSecondRow ? (
           <div className="town-hud-quest-row">
-            {questInfo !== null ? (
-              <QuestPrompt
-                course={course}
-                sentence={questInfo.sentence}
-                stepNumber={questInfo.stepNumber}
-                stepCount={questInfo.stepCount}
-                progressFraction={questInfo.progressFraction}
-                done={familyHouse?.step === 'q15Done'}
-                onPress={onOpenQuests}
-              />
-            ) : null}
             {canOpenCloset ? (
               <NocheOutlineButton
                 label={TOWN_WORDING.closetButton}
@@ -220,43 +228,15 @@ export function RoomHud({
           </div>
         ) : null}
 
-        {hasA1DueReview || hasA1ExtraIntro || showExamButton || showGrowUpButton ? (
+        {hasRoomCues(cues) ? (
           <div className="town-hud-cues">
-            {hasA1DueReview ? (
-              <NochePill
-                label={TOWN_WORDING.a1DueReviewButton}
-                ariaLabel={TOWN_WORDING.a1DueReviewSemantic()}
-                onPress={onStartA1DueReview}
-              />
-            ) : null}
-            {hasA1ExtraIntro ? (
-              <NochePill
-                label={TOWN_WORDING.a1ExtraIntroButton}
-                ariaLabel={TOWN_WORDING.a1ExtraIntroSemantic()}
-                onPress={onStartA1ExtraIntro}
-              />
-            ) : null}
-            {showExamButton ? (
-              <NocheOutlineButton
-                label={TOWN_WORDING.takeA1DeleExamButton}
-                onPress={() => {
-                  onStartStageExam(a1ExamHandoff);
-                }}
-              />
-            ) : null}
-            {showGrowUpButton ? (
-              <NocheOutlineButton
-                label={TOWN_WORDING.a1GrowUpButton}
-                ariaLabel={TOWN_WORDING.a1GrowUpSemantic()}
-                onPress={onStartGrowUp}
-              />
-            ) : null}
+            <RoomCues {...cues} />
           </div>
         ) : null}
       </header>
 
       <RoomTargetsSheet
-        open={targetsOpen}
+        open={roomTargetsOpen}
         pack={pack}
         course={course}
         snapshot={snapshot}
@@ -264,7 +244,7 @@ export function RoomHud({
         npcIdsInRoom={npcIdsInRoom}
         extraRoomTargets={extraRoomTargets}
         onClose={() => {
-          setTargetsOpen(false);
+          onToggleRoomTargets(false);
         }}
         onTapNpc={onTapNpc}
         onTapObject={onTapObject}
@@ -280,6 +260,11 @@ export function RoomHud({
         }}
       >
         <div className="town-items-drawer">
+          {!isA1KidMode ? (
+            <p className={`${typeClass('labelStrong')} town-items-coins`}>
+              {TOWN_WORDING.coinsLabel(snapshot.money)}
+            </p>
+          ) : null}
           {shopFeedback !== null ? (
             <p className={`${typeClass('bodySmall')} town-items-feedback`} role="status">
               {shopFeedback}
