@@ -1,0 +1,396 @@
+import type {
+  TownStageQuality,
+  TownStageSnapshot,
+  TownStageTarget,
+} from '@coqui/contracts';
+import * as THREE from 'three';
+import { prepareMeshForBvh } from './bvh-raycast.ts';
+import { resolveFamilyHouseRoomKey } from './family-house/index.ts';
+import { DisposableRegistry } from './materials.ts';
+import { layoutPointToWorld, projectTargetToScreen } from './raycast.ts';
+import type { BuiltPropEntry, BuiltScene } from './room-builder.ts';
+import { buildProceduralPropVisual } from './sculpts.ts';
+import {
+  getUserData,
+  HITBOX_LAYER,
+  isMesh,
+  isSkinnedMesh,
+  type StageBudgetStats,
+  type StageSceneDescriptor,
+  type StageScenePropPlacement,
+  type StageScreenProjection,
+  type StageVec3,
+  type ThreeTownStagePaletteOverrides,
+  type ThreeTownStageRendererAdapter,
+} from './types.ts';
+
+export interface DynamicItemEntry {
+  readonly id: string;
+  readonly group: THREE.Group;
+  readonly hitProxy: THREE.Mesh;
+  readonly registry: DisposableRegistry;
+  position: StageVec3;
+}
+
+function syncPropHitTargets(
+  prop: BuiltScene['props'][number],
+  targetId: string,
+  hitDisabled: boolean,
+): void {
+  const target: TownStageTarget = { kind: 'item', id: targetId };
+  getUserData(prop.hitProxy)['stageTarget'] = target;
+  getUserData(prop.hitProxy)['hitDisabled'] = hitDisabled;
+  prop.group.traverse((obj) => {
+    if (!isMesh(obj) || isSkinnedMesh(obj) || obj === prop.hitProxy) return;
+    if (!obj.layers.isEnabled(HITBOX_LAYER)) return;
+    const ud = getUserData(obj);
+    ud['stageTarget'] = target;
+    ud['hitDisabled'] = hitDisabled;
+  });
+}
+
+const FAMILY_HOUSE_ITEM_PROP_ALIASES: Readonly<Record<string, string>> = {
+  porch_shutters: 'front_window',
+  porch_side_table: 'front_bistro_table',
+  plant_big_planter: 'decor_porch_plant',
+  plant_small_pot_1: 'decor_street_planter_l',
+  plant_small_pot_2: 'decor_street_planter_r',
+  bathroom_sink: 'bath_vanity_sink',
+  patio_flowers: 'patio_flower_prop',
+  patio_ball_big: 'patio_ball_prop',
+  living_table: 'living_coffee_table_prop',
+  living_sofa: 'living_sofa_prop',
+  living_chair: 'living_chair_prop',
+  bedroom_bed: 'bedroom_bed_prop',
+  kitchen_guineo: 'kitchen_banana',
+};
+
+function resolveSnapshotProp(
+  builtScene: BuiltScene,
+  descriptor: StageSceneDescriptor,
+  itemId: string,
+): { readonly prop: BuiltPropEntry; readonly isAliasOrLink: boolean } | null {
+  const direct = builtScene.propsById.get(itemId);
+  if (direct) {
+    return { prop: direct, isAliasOrLink: false };
+  }
+  const linkedId = descriptor.interactionAnchors?.[itemId]?.linkedPlacementId;
+  if (linkedId) {
+    const linked = builtScene.propsById.get(linkedId);
+    if (linked) {
+      return { prop: linked, isAliasOrLink: true };
+    }
+  }
+  const aliasId = FAMILY_HOUSE_ITEM_PROP_ALIASES[itemId];
+  if (aliasId) {
+    const aliased = builtScene.propsById.get(aliasId);
+    if (aliased) {
+      return { prop: aliased, isAliasOrLink: true };
+    }
+  }
+  return null;
+}
+
+function resolveDynamicDimensions(itemId: string): readonly [number, number, number] {
+  const key = itemId.toLowerCase();
+  if (key.includes('glass') || key.includes('vaso') || key.includes('cup')) {
+    return [0.14, 0.22, 0.14];
+  }
+  if (key.includes('umbrella') || key.includes('sombrilla') || key.includes('paraguas')) {
+    return [0.24, 0.72, 0.24];
+  }
+  if (
+    key.includes('flower') ||
+    key.includes('flor') ||
+    key.includes('plant') ||
+    key.includes('planter') ||
+    key.includes('pot')
+  ) {
+    return [0.42, 0.56, 0.42];
+  }
+  return [0.36, 0.42, 0.36];
+}
+
+function createProceduralDynamicItemVisual(
+  itemId: string,
+  descriptor: StageSceneDescriptor,
+  reg: DisposableRegistry,
+  shadowsEnabled: boolean,
+  paletteOverrides?: ThreeTownStagePaletteOverrides,
+): THREE.Group {
+  const [w, h, d] = resolveDynamicDimensions(itemId);
+  const spec: StageScenePropPlacement = {
+    id: itemId,
+    touchAreaId: itemId,
+    itemId,
+    modelId: null,
+    displayKind: 'custom_sculpt',
+    position: { x: 0, y: 0, z: 0 },
+    rotationY: 0,
+    bounds3d: {
+      minX: -w * 0.5,
+      minY: 0,
+      minZ: -d * 0.5,
+      maxX: w * 0.5,
+      maxY: h,
+      maxZ: d * 0.5,
+    },
+    hitBox: {
+      minX: -Math.max(0.24, w * 0.6),
+      minY: 0,
+      minZ: -Math.max(0.24, d * 0.6),
+      maxX: Math.max(0.24, w * 0.6),
+      maxY: Math.max(0.35, h),
+      maxZ: Math.max(0.24, d * 0.6),
+    },
+    walkTo: null,
+    faceTarget: { x: 0, y: h * 0.5, z: 0 },
+    interactive: true,
+  };
+  const visual = buildProceduralPropVisual(
+    spec,
+    false,
+    reg,
+    paletteOverrides,
+    descriptor.shell,
+  );
+  visual.traverse((child) => {
+    getUserData(child)['hitDisabled'] = true;
+    if (isMesh(child)) {
+      child.castShadow = shadowsEnabled;
+      child.receiveShadow = shadowsEnabled;
+    }
+  });
+  return visual;
+}
+
+export function reconcileItemsState(
+  scene: THREE.Scene,
+  builtScene: BuiltScene,
+  descriptor: StageSceneDescriptor,
+  snapshot: TownStageSnapshot,
+  dynamicItems: Map<string, DynamicItemEntry>,
+  shadowsEnabled = false,
+  paletteOverrides?: ThreeTownStagePaletteOverrides,
+): { readonly guidedPos: StageVec3 | null; readonly guidedFloorY: number } {
+  const seenDynamic = new Set<string>();
+  const seenProps = new Set<BuiltScene['props'][number]>();
+  let guidedPos: StageVec3 | null = null;
+  let guidedFloorY = 0.03;
+
+  for (const itemView of snapshot.items) {
+    const resolved = resolveSnapshotProp(builtScene, descriptor, itemView.id);
+    if (resolved) {
+      const { prop, isAliasOrLink } = resolved;
+      const isHidden = itemView.state === 'hidden';
+      const firstBind = !seenProps.has(prop);
+      seenProps.add(prop);
+
+      if (!isAliasOrLink) {
+        prop.resolvedTargetId = itemView.id;
+        prop.group.visible = !isHidden;
+        syncPropHitTargets(prop, itemView.id, isHidden || !prop.spec.interactive);
+
+        if (itemView.position !== null) {
+          const worldXZ = layoutPointToWorld(descriptor.floorSpace, itemView.position, 0);
+          const dy = builtScene.getFloorY(worldXZ.x, worldXZ.z) - prop.floorY;
+          prop.group.position.set(
+            worldXZ.x - prop.spec.position.x,
+            dy,
+            worldXZ.z - prop.spec.position.z,
+          );
+        } else {
+          prop.group.position.set(0, 0, 0);
+        }
+        prop.animal?.syncBaseOrigin();
+      } else if (firstBind || itemView.state === 'highlighted') {
+        prop.resolvedTargetId = itemView.id;
+        prop.group.position.set(0, 0, 0);
+        syncPropHitTargets(prop, itemView.id, isHidden || !prop.spec.interactive);
+      }
+
+      if (itemView.state === 'highlighted' && !isHidden) {
+        const animalOffset = prop.animal?.getLocalOffset() ?? { x: 0, y: 0, z: 0 };
+        guidedPos = {
+          x: prop.beaconPos.x + prop.group.position.x + animalOffset.x,
+          y: prop.beaconPos.y + prop.group.position.y + animalOffset.y,
+          z: prop.beaconPos.z + prop.group.position.z + animalOffset.z,
+        };
+        guidedFloorY = (prop.animal?.getCurrentFloorY() ?? prop.floorY) + 0.03;
+      }
+      continue;
+    }
+
+    if (itemView.position === null) continue;
+    seenDynamic.add(itemView.id);
+    const worldXZ = layoutPointToWorld(descriptor.floorSpace, itemView.position, 0);
+    const floorY = builtScene.getFloorY(worldXZ.x, worldXZ.z);
+    const worldPos: StageVec3 = { x: worldXZ.x, y: floorY, z: worldXZ.z };
+
+    let dyn = dynamicItems.get(itemView.id);
+    if (!dyn) {
+      const reg = new DisposableRegistry();
+      const group = new THREE.Group();
+      const visual = createProceduralDynamicItemVisual(
+        itemView.id,
+        descriptor,
+        reg,
+        shadowsEnabled,
+        paletteOverrides,
+      );
+      group.add(visual);
+
+      const [, dynH] = resolveDynamicDimensions(itemView.id);
+      const hitProxy = new THREE.Mesh(
+        reg.trackGeometry(new THREE.BoxGeometry(0.55, Math.max(0.6, dynH), 0.55)),
+        reg.trackMaterial(
+          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
+        ),
+      );
+      hitProxy.position.set(0, Math.max(0.3, dynH * 0.5), 0);
+      hitProxy.visible = true;
+      hitProxy.layers.set(HITBOX_LAYER);
+      prepareMeshForBvh(hitProxy, { registry: reg });
+      getUserData(hitProxy)['stageTarget'] = { kind: 'item', id: itemView.id };
+      getUserData(hitProxy)['hitPriority'] = 3;
+      getUserData(hitProxy)['isHitProxy'] = true;
+      group.add(hitProxy);
+
+      scene.add(group);
+      dyn = { id: itemView.id, group, hitProxy, registry: reg, position: worldPos };
+      dynamicItems.set(itemView.id, dyn);
+    }
+
+    dyn.position = worldPos;
+    dyn.group.position.set(worldPos.x, worldPos.y, worldPos.z);
+    const isHidden = itemView.state === 'hidden';
+    dyn.group.visible = !isHidden;
+    getUserData(dyn.hitProxy)['hitDisabled'] = isHidden;
+
+    if (itemView.state === 'highlighted' && !isHidden) {
+      guidedPos = { x: worldPos.x, y: worldPos.y + 0.85, z: worldPos.z };
+      guidedFloorY = floorY + 0.03;
+    }
+  }
+
+  for (const prop of builtScene.props) {
+    if (!seenProps.has(prop)) {
+      const defaultId = prop.spec.itemId ?? prop.spec.touchAreaId ?? prop.spec.id;
+      prop.group.visible = true;
+      prop.group.position.set(0, 0, 0);
+      prop.animal?.syncBaseOrigin();
+      prop.resolvedTargetId = defaultId;
+      syncPropHitTargets(prop, defaultId, !prop.spec.interactive);
+    }
+  }
+
+  for (const [id, dyn] of dynamicItems) {
+    if (!seenDynamic.has(id)) {
+      scene.remove(dyn.group);
+      dyn.registry.disposeAll();
+      dynamicItems.delete(id);
+    }
+  }
+
+  return { guidedPos, guidedFloorY };
+}
+
+export function syncFamilyHouseAutoShutters(
+  builtScene: BuiltScene | null,
+  descriptor: StageSceneDescriptor | null,
+  actors: ReadonlyMap<string, { readonly kind: string; readonly position: StageVec3 }>,
+  explicitOverride: boolean | null,
+): void {
+  if (!builtScene?.setShuttersOpen || !descriptor) return;
+  if (resolveFamilyHouseRoomKey(descriptor.id) !== 'front') return;
+  if (explicitOverride !== null) {
+    builtScene.setShuttersOpen(explicitOverride);
+    return;
+  }
+  let nearWindow = false;
+  for (const actor of actors.values()) {
+    if (
+      actor.kind === 'npc' &&
+      Math.abs(actor.position.x - -2.11) <= 1.25 &&
+      actor.position.z < -0.8
+    ) {
+      nearWindow = true;
+      break;
+    }
+  }
+  builtScene.setShuttersOpen(nearWindow);
+}
+
+export function projectStageTarget(
+  target: TownStageTarget,
+  camera: THREE.PerspectiveCamera,
+  builtScene: BuiltScene,
+  descriptor: StageSceneDescriptor,
+  actors: ReadonlyMap<string, { readonly hitProxy: THREE.Mesh }>,
+  dynamicItems: ReadonlyMap<string, DynamicItemEntry>,
+  width: number,
+  height: number,
+): StageScreenProjection | null {
+  let obj: THREE.Object3D | null;
+  if (target.kind === 'actor') {
+    obj = actors.get(target.id)?.hitProxy ?? null;
+  } else if (target.kind === 'doorway') {
+    obj = builtScene.doorwaysById.get(target.id)?.hitProxy ?? null;
+  } else if (target.kind === 'item') {
+    obj =
+      builtScene.propsById.get(target.id)?.hitProxy ??
+      dynamicItems.get(target.id)?.hitProxy ??
+      null;
+  } else {
+    const worldXZ = layoutPointToWorld(descriptor.floorSpace, target.point, 0);
+    const y = builtScene.getFloorY(worldXZ.x, worldXZ.z);
+    const marker = new THREE.Object3D();
+    marker.position.set(worldXZ.x, y, worldXZ.z);
+    return projectTargetToScreen(marker, camera, width, height);
+  }
+  return obj ? projectTargetToScreen(obj, camera, width, height) : null;
+}
+
+export function syncStageFadeVisuals(
+  renderer: ThreeTownStageRendererAdapter,
+  baseExposure: number,
+  fadeOpacity: number,
+  reducedMotion: boolean,
+): void {
+  const fade = reducedMotion ? 1 : fadeOpacity;
+  const clamped = Math.max(0.55, Math.min(1, fade));
+  const isOpaque = reducedMotion || clamped >= 0.999;
+  renderer.domElement.style.opacity = isOpaque ? '1' : clamped.toFixed(3);
+  renderer.toneMappingExposure = isOpaque
+    ? baseExposure
+    : baseExposure * (0.45 + 0.55 * clamped);
+}
+
+export function createStageBudgetStats(params: {
+  readonly renderer: ThreeTownStageRendererAdapter | null;
+  readonly currentFps: number;
+  readonly pixelRatio: number;
+  readonly roomSwitches: number;
+  readonly contextLostCount: number;
+  readonly currentSceneId: string;
+  readonly activeConcurrentGlbs: number;
+  readonly peakConcurrentGlbs: number;
+  readonly quality: TownStageQuality;
+}): StageBudgetStats {
+  const info = params.renderer?.info;
+  return {
+    fps: params.currentFps,
+    draws: info?.render.calls ?? 0,
+    triangles: info?.render.triangles ?? 0,
+    geometries: info?.memory.geometries ?? 0,
+    textures: info?.memory.textures ?? 0,
+    pixelRatio: params.pixelRatio,
+    roomSwitches: params.roomSwitches,
+    contextLostCount: params.contextLostCount,
+    currentSceneId: params.currentSceneId,
+    activeConcurrentGlbs: params.activeConcurrentGlbs,
+    peakConcurrentGlbs: params.peakConcurrentGlbs,
+    shadowMapEnabled: params.renderer?.shadowMap.enabled ?? false,
+    floatPmremEnabled: params.quality.floatEnvironmentMaps,
+  };
+}

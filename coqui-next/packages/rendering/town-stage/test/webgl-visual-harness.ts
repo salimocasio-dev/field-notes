@@ -20,7 +20,14 @@ export type VisualRoomId =
   | 'family_house_living'
   | 'family_house_kitchen'
   | 'family_house_bedroom'
-  | 'family_house_bathroom';
+  | 'family_house_bathroom'
+  | 'family_house_patio';
+
+export interface RenderRoomOptions {
+  readonly abuelaAtWindow?: boolean;
+  readonly shuttersOpen?: boolean;
+  readonly cameraPreset?: 'hero' | 'window';
+}
 
 export interface RoomRenderResult {
   readonly roomId: VisualRoomId;
@@ -35,7 +42,8 @@ export interface RoomRenderResult {
 }
 
 export interface TownStageVisualHarness {
-  renderRoom(roomId: VisualRoomId): Promise<RoomRenderResult>;
+  renderRoom(roomId: VisualRoomId, options?: RenderRoomOptions): Promise<RoomRenderResult>;
+  setShuttersOpen(open: boolean): void;
   dispose(): void;
 }
 
@@ -242,8 +250,8 @@ function makeDescriptor(roomId: VisualRoomId): StageSceneDescriptor {
           'front_house_facade',
           'ta_fh_front_house',
           'item_house',
-          { x: 0, y: 1.92, z: FACADE_Z },
-          box3(-3.6, 0.16, -2.18, 3.6, 3.68, -1.84),
+          { x: 0, y: 3.11, z: FACADE_Z },
+          box3(-3.6, 2.54, -2.18, 3.6, 3.68, -1.84),
         ),
         archProp(
           'front_window',
@@ -265,7 +273,20 @@ function makeDescriptor(roomId: VisualRoomId): StageSceneDescriptor {
         glbProp('decor_front_coqui', null, 'item_coqui', 'ani_coqui', { x: -1.55, y: PORCH_Y + 0.86, z: 0.06 }, [0.24, 0.19, 0.24]),
         glbProp('decor_front_dog', null, 'item_dog', 'ani_dog', { x: 1.58, y: 0, z: 1.62 }, [0.62, 0.56, 0.62]),
       ],
-      npcs: [],
+      npcs: [
+        {
+          id: 'abuela',
+          npcId: 'abuela',
+          bodyModelId: 'body_cardigan_walking',
+          hairModelId: 'hair_bun',
+          hairTokenId: 'hair_silver',
+          position: { x: -2.11, y: PORCH_Y, z: -2.25 },
+          rotationY: 0,
+          walkTo: { x: -2.11, y: PORCH_Y, z: -1.12 },
+          spotId: 'abuela_window_a1',
+          interactive: true,
+        },
+      ],
       signAnchors: [],
       dynamicOverlays: [],
       camera: baseCamera,
@@ -314,6 +335,54 @@ function makeDescriptor(roomId: VisualRoomId): StageSceneDescriptor {
       spots: {},
       obstacles: [],
       doorways: [
+        {
+          id: 'door_to_patio',
+          targetKind: 'room',
+          targetRoomId: 'family_house_patio',
+          direction: 'north',
+          labelKey: 'sign_family_patio',
+          position: { x: 2.75, y: 0, z: -3.56 },
+          rotationY: 0,
+          walkTo: { x: 2.75, y: 0, z: -2.68 },
+          arrival: { x: 2.75, y: 0, z: -2.45 },
+          hitBox: box3FromCenter(2.75, 0, -3.38, 1.35, 2.65, 0.85),
+        },
+        {
+          id: 'door_to_kitchen',
+          targetKind: 'room',
+          targetRoomId: 'family_house_kitchen',
+          direction: 'west',
+          labelKey: 'sign_family_kitchen',
+          position: { x: -4.16, y: 0, z: -0.35 },
+          rotationY: Math.PI * 0.5,
+          walkTo: { x: -3.28, y: 0, z: -0.35 },
+          arrival: { x: -3.05, y: 0, z: -0.35 },
+          hitBox: box3FromCenter(-3.98, 0, -0.35, 0.85, 2.65, 1.35),
+        },
+        {
+          id: 'door_to_bedroom',
+          targetKind: 'room',
+          targetRoomId: 'family_house_bedroom',
+          direction: 'east',
+          labelKey: 'sign_family_bedroom',
+          position: { x: 4.16, y: 0, z: -1.25 },
+          rotationY: -Math.PI * 0.5,
+          walkTo: { x: 3.28, y: 0, z: -1.25 },
+          arrival: { x: 3.05, y: 0, z: -1.25 },
+          hitBox: box3FromCenter(3.98, 0, -1.25, 0.85, 2.65, 1.35),
+        },
+        {
+          id: 'door_to_bathroom',
+          targetKind: 'room',
+          targetRoomId: 'family_house_bathroom',
+          direction: 'east',
+          labelKey: 'sign_family_bathroom',
+          position: { x: 4.16, y: 0, z: 1.45 },
+          rotationY: -Math.PI * 0.5,
+          walkTo: { x: 3.28, y: 0, z: 1.45 },
+          arrival: { x: 3.05, y: 0, z: 1.45 },
+          hitBox: box3FromCenter(3.98, 0, 1.45, 0.85, 2.65, 1.35),
+        },
         {
           id: 'door_to_front',
           targetKind: 'room',
@@ -489,12 +558,12 @@ function makeDescriptor(roomId: VisualRoomId): StageSceneDescriptor {
     };
   }
 
-  // family_house_bathroom
-  const floorSpace = makeFloorSpace(3.6, 3.2);
-  const V_X = 0.85;
-  const V_Z = -2.62;
-  const V_Y = 0.86;
-  return {
+  if (roomId === 'family_house_bathroom') {
+    const floorSpace = makeFloorSpace(3.6, 3.2);
+    const V_X = 0.85;
+    const V_Z = -2.62;
+    const V_Y = 0.86;
+    return {
     schemaVersion: 1,
     id: roomId,
     buildingId: 'family_house',
@@ -559,6 +628,66 @@ function makeDescriptor(roomId: VisualRoomId): StageSceneDescriptor {
     estimatedArchitectureTriangles: 2648,
     estimatedArchitectureDrawCalls: 13,
   };
+  }
+
+  // family_house_patio
+  const patioSpace = makeFloorSpace(4.2, 3.6);
+  return {
+    schemaVersion: 1,
+    id: 'family_house_patio',
+    buildingId: 'family_house',
+    level: 'a1',
+    sourceKind: 'house_spike',
+    floorSpace: patioSpace,
+    shell: {
+      kind: 'outdoor',
+      outdoorKind: 'plaza',
+      halfW: 4.2,
+      halfD: 3.6,
+      wallHeight: 2.75,
+      floorMaterial: 'patio_coral_pavers',
+      wallMaterial: 'patio_stucco',
+      trimMaterial: 'cream_trim',
+      plinthMaterial: 'plinth_stone',
+      atmosphere: 'courtyard_sunlight',
+      hasNorthWall: true,
+      hasWestWall: true,
+      hasEastWall: true,
+    },
+    spawn: { x: 0, y: 0, z: 2.2 },
+    walkBounds: { minX: -3.7, maxX: 3.7, minZ: -3.1, maxZ: 3.1 },
+    elevationZones: [],
+    spots: {},
+    obstacles: [],
+    doorways: [
+      {
+        id: 'door_to_living',
+        targetKind: 'room',
+        targetRoomId: 'family_house_living',
+        direction: 'south',
+        labelKey: 'sign_family_living',
+        position: { x: 0, y: 0, z: 3.45 },
+        rotationY: 0,
+        walkTo: { x: 0, y: 0, z: 2.6 },
+        arrival: { x: 0, y: 0, z: 2.2 },
+        hitBox: box3FromCenter(0, 0, 3.25, 1.45, 0.35, 0.95),
+        isFrontThreshold: true,
+      },
+    ],
+    props: [
+      glbProp('patio_tree_prop', 'ta_fh_patio_tree', 'item_tree', 'ext_tree_shade', { x: -2.65, y: 0, z: -2.05 }, [1.5, 3.35, 1.4]),
+      glbProp('patio_flower_prop', 'ta_fh_patio_flower', 'item_flower', 'prop_houseplant', { x: -0.55, y: 0, z: -2.55 }, [0.79, 0.92, 0.75]),
+      glbProp('decor_patio_bench', null, null, 'ext_park_bench', { x: 1.55, y: 0, z: -2.35 }, [1.6, 0.9, 0.7]),
+      archProp('patio_ball_big', 'ta_fh_patio_ball', 'item_ball', { x: -0.25, y: 0, z: 0.25 }, box3FromCenter(-0.25, 0, 0.25, 0.56, 0.56, 0.56)),
+    ],
+    npcs: [],
+    signAnchors: [],
+    dynamicOverlays: [],
+    camera: baseCamera,
+    guardrails: DEFAULT_GUARDRAILS,
+    estimatedArchitectureTriangles: 2248,
+    estimatedArchitectureDrawCalls: 12,
+  };
 }
 
 const DESCRIPTORS: Readonly<Record<VisualRoomId, StageSceneDescriptor>> = {
@@ -567,6 +696,7 @@ const DESCRIPTORS: Readonly<Record<VisualRoomId, StageSceneDescriptor>> = {
   family_house_kitchen: makeDescriptor('family_house_kitchen'),
   family_house_bedroom: makeDescriptor('family_house_bedroom'),
   family_house_bathroom: makeDescriptor('family_house_bathroom'),
+  family_house_patio: makeDescriptor('family_house_patio'),
 };
 
 function snapshotForRoom(roomId: VisualRoomId): TownStageSnapshot {
@@ -639,12 +769,16 @@ function waitForReady(stage: ThreeTownStage, roomId: VisualRoomId): Promise<void
     const timer = setTimeout(() => {
       unsub();
       reject(new Error(`Timed out waiting for ready:${roomId}`));
-    }, 10_000);
+    }, 30_000);
     const unsub = stage.subscribe((evt: TownStageEvent) => {
       if (evt.type === 'ready' && evt.sceneId === roomId) {
         clearTimeout(timer);
         unsub();
         resolve();
+      } else if (evt.type === 'error' && evt.code === 'sceneMissing') {
+        clearTimeout(timer);
+        unsub();
+        reject(new Error(`Scene missing: ${evt.detail}`));
       }
     });
   });
@@ -652,9 +786,50 @@ function waitForReady(stage: ThreeTownStage, roomId: VisualRoomId): Promise<void
 
 let activeStage: ThreeTownStage | null = null;
 
-async function renderRoom(roomId: VisualRoomId): Promise<RoomRenderResult> {
-  const viewport = { width: 390, height: 844, devicePixelRatio: 1 };
-  const snapshot = snapshotForRoom(roomId);
+async function renderRoom(
+  roomId: VisualRoomId,
+  options: RenderRoomOptions = {},
+): Promise<RoomRenderResult> {
+  const params = new URLSearchParams(window.location.search);
+  const qW = Number(params.get('w'));
+  const qH = Number(params.get('h'));
+  const viewport = {
+    width: Number.isFinite(qW) && qW > 0 ? qW : 390,
+    height: Number.isFinite(qH) && qH > 0 ? qH : 844,
+    devicePixelRatio: 1,
+  };
+  const texturesBaseUrlParam = params.get('texturesBaseUrl');
+  const texturesBaseUrl = texturesBaseUrlParam ? texturesBaseUrlParam : null;
+  const modelsBaseUrl = params.get('modelsBaseUrl');
+  const shadows = params.get('shadows') === '1';
+
+  const baseSnapshot = snapshotForRoom(roomId);
+  const desc = DESCRIPTORS[roomId];
+  const snapshot: TownStageSnapshot =
+    roomId === 'family_house_front' && options.abuelaAtWindow
+      ? {
+          ...baseSnapshot,
+          timeBlock: 'afternoon',
+          actors: [
+            ...baseSnapshot.actors,
+            {
+              id: 'abuela',
+              kind: 'npc',
+              position: worldPointToLayout(desc.floorSpace, { x: -2.11, z: -2.25 }),
+              heading: -Math.PI * 0.5,
+              animation: 'wave',
+              appearance: null,
+            },
+          ],
+          camera:
+            options.cameraPreset === 'window'
+              ? { mode: 'focus', target: { kind: 'actor', id: 'abuela' } }
+              : baseSnapshot.camera,
+        }
+      : {
+          ...baseSnapshot,
+          timeBlock: 'afternoon',
+        };
 
   if (!activeStage) {
     const mount = getStageMount(viewport.width, viewport.height);
@@ -663,25 +838,38 @@ async function renderRoom(roomId: VisualRoomId): Promise<RoomRenderResult> {
       {
         initial: snapshot,
         viewport,
-        quality: MOBILE_TOWN_STAGE_QUALITY,
-        assets: (id) => `/missing/${id}.glb`,
+        quality: {
+          ...MOBILE_TOWN_STAGE_QUALITY,
+          shadows,
+        },
+        assets: (id) =>
+          modelsBaseUrl ? `${modelsBaseUrl}/${id}.glb` : `/missing/${id}.glb`,
       },
       {
+        texturesBaseUrl,
         sceneResolver: (id): StageSceneDescriptor | null => {
           const map: Readonly<Record<string, StageSceneDescriptor>> = DESCRIPTORS;
           return map[id] ?? null;
         },
-        loadGltf: () => Promise.reject(new Error('procedural-only')),
+        ...(modelsBaseUrl
+          ? {}
+          : { loadGltf: () => Promise.reject(new Error('procedural-only')) }),
       },
     );
     const ready = waitForReady(stage, roomId);
     await stage.initialize();
     await ready;
     activeStage = stage;
+  } else if (activeStage.getStats().currentSceneId === roomId) {
+    activeStage.apply(snapshot);
   } else {
     const ready = waitForReady(activeStage, roomId);
     activeStage.apply(snapshot);
     await ready;
+  }
+
+  if (options.shuttersOpen !== undefined) {
+    activeStage.setShuttersOpen(options.shuttersOpen);
   }
 
   await waitForFrames(2);
@@ -720,7 +908,7 @@ async function renderRoom(roomId: VisualRoomId): Promise<RoomRenderResult> {
           cam.updateMatrixWorld();
           const pt =
             target.id === 'door_to_living'
-              ? new THREE.Vector3(0, 0.35, -1.44)
+              ? new THREE.Vector3(0, 0.56, -1.46)
               : target.id === 'exit_to_town_map'
                 ? new THREE.Vector3(0.65, 0.15, 3.05)
                 : new THREE.Vector3(1.2, 0.07, 0.35);
@@ -748,8 +936,8 @@ async function renderRoom(roomId: VisualRoomId): Promise<RoomRenderResult> {
         };
       };
       // Project the upper-right ochre section of wall_north (away from the west window and center door)
-      const tl = projectPt(0.9, 3.0, -3.15);
-      const br = projectPt(2.8, 1.0, -3.15);
+      const tl = projectPt(1.05, 3.1, -2.0);
+      const br = projectPt(2.85, 1.35, -2.0);
       northWallScreenBand = {
         minX: Math.max(0, Math.min(tl.x, br.x)),
         minY: Math.max(0, Math.min(tl.y, br.y)),
@@ -769,6 +957,9 @@ async function renderRoom(roomId: VisualRoomId): Promise<RoomRenderResult> {
 
 window.townStageVisualHarness = {
   renderRoom,
+  setShuttersOpen(open: boolean): void {
+    activeStage?.setShuttersOpen(open);
+  },
   dispose(): void {
     activeStage?.dispose();
     activeStage = null;

@@ -16,21 +16,19 @@ import type { AnimalPropStateSnapshot } from './animal-motion.ts';
 import { GuideBeacon, TapPulseRing } from './beacon.ts';
 import { installMeshBvhExtensions } from './bvh-raycast.ts';
 import { TownCameraController } from './camera.ts';
+import { resolveFamilyHouseRoomKey } from './family-house/index.ts';
+import {
+  acquirePbrTextures,
+  DEFAULT_PBR_TEXTURES_BASE_URL,
+} from './family-house/pbr-loader.ts';
 import { GlbAssetLoader } from './glb-loader.ts';
 import {
   DisposableRegistry,
 } from './materials.ts';
 import type { RoomNavController } from './nav-locomotion.ts';
 import { OcclusionManager } from './occlusion.ts';
-import {
-  layoutPointToWorld,
-  pickTargetAtScreenPos,
-  projectTargetToScreen,
-} from './raycast.ts';
-import {
-  updateCharacterAnimation,
-  updateNpcHeadLook,
-} from './rigging.ts';
+import { pickTargetAtScreenPos } from './raycast.ts';
+import { updateCharacterAnimation } from './rigging.ts';
 import {
   buildSceneFromDescriptor,
   type BuiltScene,
@@ -44,18 +42,19 @@ import {
 import {
   type ActorState,
   AdaptiveDprController,
-  advanceActorWalkOnNavMesh,
   applyStageLighting,
   auditStageSceneLayout,
+  clearStageSceneObjects,
   collectSceneAssetIds,
   configureStageNavAndSpatialIndex,
   createDefaultWebgl2Renderer,
-  disposeBuiltAnimals,
+  createStageBudgetStats,
   disposeStageVisualObjects,
   type DynamicItemEntry,
   evaluateStageSpatialTriggers,
   executeActorWalkCommand,
   measureStageRigDiagnostics,
+  projectStageTarget,
   reconcileActorsState,
   reconcileDoorwaysState,
   reconcileItemsState,
@@ -66,6 +65,9 @@ import {
   resolveStageCameraInputs,
   resolveStageTargetWorldPos,
   settleActiveWalksState,
+  stepStageActorsSimulation,
+  syncFamilyHouseAutoShutters,
+  syncStageFadeVisuals,
   syncStageLockedDoorIds,
   updateBuiltAnimals,
 } from './stage-helpers.ts';
@@ -144,6 +146,8 @@ export class ThreeTownStage implements ThreeTownStageController {
   private pulseRing: TapPulseRing | null = null;
 
   private roomRegistry: DisposableRegistry | null = null;
+  private pbrRelease: (() => void) | null = null;
+  private shuttersOpenOverride: boolean | null = null;
   private builtScene: BuiltScene | null = null;
   private currentDescriptor: StageSceneDescriptor | null = null;
   private navController: RoomNavController | null = null;
@@ -192,7 +196,7 @@ export class ThreeTownStage implements ThreeTownStageController {
         MOBILE_STAGE_LIMITS.maxPixelRatio,
         Math.max(1, options.quality.maxPixelRatio || MOBILE_TOWN_STAGE_QUALITY.maxPixelRatio),
       ),
-      shadows: false,
+      shadows: options.quality.shadows,
       floatEnvironmentMaps: false,
     };
     this.dprController = new AdaptiveDprController(this.viewport, this.quality);
@@ -242,7 +246,10 @@ export class ThreeTownStage implements ThreeTownStageController {
 
     this.canvas = renderer.domElement;
     this.renderer = renderer;
-    renderer.shadowMap.enabled = false;
+    renderer.shadowMap.enabled = this.quality.shadows;
+    if (this.quality.shadows) {
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+    }
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = BASE_TONE_MAPPING_EXPOSURE;
     renderer.setPixelRatio(this.dprController.currentPixelRatio);
@@ -263,7 +270,10 @@ export class ThreeTownStage implements ThreeTownStageController {
     const hemi = new THREE.HemisphereLight();
     const key = new THREE.DirectionalLight();
     key.position.set(8.5, 8.0, 7.5);
-    key.castShadow = false;
+    key.castShadow = this.quality.shadows;
+    if (this.quality.shadows) {
+      key.shadow.mapSize.set(2048, 2048);
+    }
     const fill = new THREE.DirectionalLight();
     fill.position.set(-6.0, 6.0, 4.0);
     fill.castShadow = false;
@@ -367,7 +377,10 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (this.disposed) return;
     this.contextLost = false;
     if (this.renderer && this.camera) {
-      this.renderer.shadowMap.enabled = false;
+      this.renderer.shadowMap.enabled = this.quality.shadows;
+      if (this.quality.shadows) {
+        this.renderer.shadowMap.type = THREE.PCFShadowMap;
+      }
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = BASE_TONE_MAPPING_EXPOSURE;
       this.renderer.setPixelRatio(this.dprController.currentPixelRatio);
@@ -564,7 +577,26 @@ export class ThreeTownStage implements ThreeTownStageController {
       }
     }
 
+    let nextPbrRelease: (() => void) | null = null;
+    const rawBaseUrl = this.config.texturesBaseUrl;
+    const pbrBaseUrl =
+      rawBaseUrl === undefined ? DEFAULT_PBR_TEXTURES_BASE_URL : rawBaseUrl;
+    if (
+      resolveFamilyHouseRoomKey(descriptor.id) !== null &&
+      pbrBaseUrl !== null &&
+      pbrBaseUrl !== ''
+    ) {
+      nextPbrRelease = await acquirePbrTextures(pbrBaseUrl);
+      if (this.disposed || myLoadGen !== this.sceneLoadGen) {
+        nextPbrRelease();
+        return false;
+      }
+    }
+
     this.clearSceneObjects();
+    this.pbrRelease?.();
+    this.pbrRelease = nextPbrRelease;
+    this.shuttersOpenOverride = null;
     if (!isInitial) {
       this.roomSwitches += 1;
     }
@@ -579,6 +611,11 @@ export class ThreeTownStage implements ThreeTownStageController {
       (id) => this.glbLoader.get(id),
       reg,
       this.config.palette,
+      {
+        shadowsEnabled: this.quality.shadows,
+        texturesBaseUrl: this.config.texturesBaseUrl,
+        anisotropy: this.quality.maxPixelRatio <= 1.5 ? 1 : 4,
+      },
     );
     this.builtScene = built;
     this.scene.add(built.group);
@@ -615,6 +652,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     const latestSnapshot = this.snapshot;
     this.applyLighting();
     const { missingAssetIds } = this.reconcileAll(latestSnapshot);
+    built.update?.(0, this.elapsedSec, true);
     if (missingAssetIds.length > 0 && this.shouldPreloadGlbs()) {
       void this.preloadMissingActorAssets(missingAssetIds, myLoadGen, latestSnapshot.sceneId);
     }
@@ -654,31 +692,19 @@ export class ThreeTownStage implements ThreeTownStageController {
   private clearSceneObjects(): void {
     this.rejectAllActiveWalks('unreachable');
     this.occlusionManager.reset();
-    disposeBuiltAnimals(this.builtScene);
-    if (this.scene && this.builtScene) {
-      this.scene.remove(this.builtScene.group);
-    }
+    clearStageSceneObjects({
+      scene: this.scene,
+      builtScene: this.builtScene,
+      roomRegistry: this.roomRegistry,
+      actors: this.actors,
+      dynamicItems: this.dynamicItems,
+      spatialIndex: this.spatialIndex,
+      beacon: this.beacon,
+    });
     this.builtScene = null;
     this.currentDescriptor = null;
     this.navController = null;
-    this.spatialIndex.clear();
-
-    this.roomRegistry?.disposeAll();
     this.roomRegistry = null;
-
-    for (const actor of this.actors.values()) {
-      this.scene?.remove(actor.rig.root);
-      actor.registry.disposeAll();
-    }
-    this.actors.clear();
-
-    for (const item of this.dynamicItems.values()) {
-      this.scene?.remove(item.group);
-      item.registry.disposeAll();
-    }
-    this.dynamicItems.clear();
-
-    this.beacon?.setTarget(null);
   }
 
   private applyLighting(): void {
@@ -712,6 +738,7 @@ export class ThreeTownStage implements ThreeTownStageController {
         this.emit({ type: 'rejected', requestId, reason });
       },
       this.spatialIndex,
+      this.quality.shadows,
     );
     const { guidedPos, guidedFloorY } = reconcileItemsState(
       this.scene,
@@ -719,10 +746,31 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.currentDescriptor,
       snapshot,
       this.dynamicItems,
+      this.quality.shadows,
+      this.config.palette,
     );
     this.beacon?.setTarget(guidedPos, guidedFloorY, reduced);
     reconcileDoorwaysState(this.builtScene, snapshot);
+    syncFamilyHouseAutoShutters(
+      this.builtScene,
+      this.currentDescriptor,
+      this.actors,
+      this.shuttersOpenOverride,
+    );
     return { missingAssetIds };
+  }
+
+  setShuttersOpen(open: boolean): void {
+    if (this.disposed) return;
+    this.shuttersOpenOverride = open;
+    syncFamilyHouseAutoShutters(
+      this.builtScene,
+      this.currentDescriptor,
+      this.actors,
+      open,
+    );
+    this.builtScene?.update?.(0, this.elapsedSec, this.isReducedMotion());
+    this.renderNow();
   }
 
   apply(snapshot: TownStageSnapshot): void {
@@ -1088,66 +1136,22 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (reduced) {
       this.settleActiveWalksForReducedMotion();
     }
-    const completedWalks: { actor: ActorState; requestId: string }[] = [];
-    const rejectedWalks: string[] = [];
-
     const built = this.builtScene;
-    for (const actor of this.actors.values()) {
-      let isWalking = false;
-      if (actor.walkQueue.length > 0 && !reduced) {
-        const walkStep = advanceActorWalkOnNavMesh(
-          actor,
-          this.navController,
-          (wx, wz) => built.getFloorY(wx, wz),
-          simDt,
-          () => {
-            this.sfxEngine?.playFootstep();
-          },
-        );
-        isWalking = walkStep.isWalking;
-        for (const reqId of walkStep.rejectedWalks) {
-          rejectedWalks.push(reqId);
-        }
-        if (
-          walkStep.rejectedWalks.length === 0 &&
-          actor.walkQueue.length === 0 &&
-          actor.activeWalkRequestId !== null
-        ) {
-          const reqId = actor.activeWalkRequestId;
-          actor.activeWalkRequestId = null;
-          isWalking = false;
-          completedWalks.push({ actor, requestId: reqId });
-        }
-      }
-
-      actor.rig.root.position.set(actor.position.x, actor.position.y, actor.position.z);
-      actor.rig.root.rotation.y = actor.yaw;
-
-      updateCharacterAnimation(
-        actor.rig,
-        simDt,
-        this.elapsedSec,
-        isWalking ? 'walk' : actor.poseKind,
-        actor.phaseOffset,
-        reduced,
-      );
-    }
-
-    const player = Array.from(this.actors.values()).find((a) => a.kind === 'player');
-    if (player) {
-      for (const actor of this.actors.values()) {
-        if (actor.kind === 'npc') {
-          updateNpcHeadLook(
-            actor.rig,
-            new THREE.Vector3(player.position.x, player.position.y, player.position.z),
-            simDt,
-            reduced,
-          );
-        }
-      }
-    }
+    const { completedWalks, rejectedWalks } = stepStageActorsSimulation({
+      actors: this.actors,
+      builtScene: built,
+      navController: this.navController,
+      simDt,
+      elapsedSec: this.elapsedSec,
+      reduced,
+      onFootstep: () => {
+        this.sfxEngine?.playFootstep();
+      },
+    });
 
     updateBuiltAnimals(this.builtScene, simDt, reduced);
+    syncFamilyHouseAutoShutters(built, this.currentDescriptor, this.actors, this.shuttersOpenOverride);
+    built.update?.(simDt, this.elapsedSec, reduced);
     this.beacon?.update(this.elapsedSec, reduced);
     this.pulseRing?.update(simDt);
 
@@ -1187,55 +1191,39 @@ export class ThreeTownStage implements ThreeTownStageController {
     }
   }
 
-  private applyFadeVisuals(): void {
-    if (!this.renderer) return;
-    const reduced = this.isReducedMotion();
-    const fade = reduced ? 1 : this.cameraController.getState().fadeOpacity;
-    const clampedFade = Math.max(0.55, Math.min(1, fade));
-    const isOpaque = reduced || clampedFade >= 0.999;
-    this.renderer.domElement.style.opacity = isOpaque ? '1' : clampedFade.toFixed(3);
-    this.renderer.toneMappingExposure = isOpaque
-      ? BASE_TONE_MAPPING_EXPOSURE
-      : BASE_TONE_MAPPING_EXPOSURE * (0.45 + 0.55 * clampedFade);
-  }
-
   private renderNow(): void {
     if (
       this.disposed ||
       this.contextLost ||
       !this.renderer ||
       !this.scene ||
-      !this.camera
+      !this.camera ||
+      !this.active ||
+      this.renderer.getContext().isContextLost()
     ) {
       return;
     }
-    if (!this.active) {
-      return;
-    }
-    if (this.renderer.getContext().isContextLost()) {
-      return;
-    }
-    this.applyFadeVisuals();
+    syncStageFadeVisuals(
+      this.renderer,
+      BASE_TONE_MAPPING_EXPOSURE,
+      this.cameraController.getState().fadeOpacity,
+      this.isReducedMotion(),
+    );
     this.renderer.render(this.scene, this.camera);
   }
 
   getStats(): StageBudgetStats {
-    const info = this.renderer?.info;
-    return {
-      fps: this.currentFps,
-      draws: info?.render.calls ?? 0,
-      triangles: info?.render.triangles ?? 0,
-      geometries: info?.memory.geometries ?? 0,
-      textures: info?.memory.textures ?? 0,
+    return createStageBudgetStats({
+      renderer: this.renderer,
+      currentFps: this.currentFps,
       pixelRatio: this.dprController.currentPixelRatio,
       roomSwitches: this.roomSwitches,
       contextLostCount: this.contextLostCount,
       currentSceneId: this.snapshot.sceneId,
       activeConcurrentGlbs: this.glbLoader.activeConcurrentLoads,
       peakConcurrentGlbs: this.glbLoader.peakConcurrentLoads,
-      shadowMapEnabled: this.renderer?.shadowMap.enabled ?? false,
-      floatPmremEnabled: false,
-    };
+      quality: this.quality,
+    });
   }
 
   getCameraState(): StageCameraState {
@@ -1300,27 +1288,16 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   projectTargetToScreen(target: TownStageTarget): StageScreenProjection | null {
     if (this.disposed || !this.camera || !this.builtScene || !this.currentDescriptor) return null;
-
-    let obj: THREE.Object3D | null;
-    if (target.kind === 'actor') {
-      obj = this.actors.get(target.id)?.hitProxy ?? null;
-    } else if (target.kind === 'doorway') {
-      obj = this.builtScene.doorwaysById.get(target.id)?.hitProxy ?? null;
-    } else if (target.kind === 'item') {
-      obj =
-        this.builtScene.propsById.get(target.id)?.hitProxy ??
-        this.dynamicItems.get(target.id)?.hitProxy ??
-        null;
-    } else {
-      const worldXZ = layoutPointToWorld(this.currentDescriptor.floorSpace, target.point, 0);
-      const y = this.builtScene.getFloorY(worldXZ.x, worldXZ.z);
-      const marker = new THREE.Object3D();
-      marker.position.set(worldXZ.x, y, worldXZ.z);
-      return projectTargetToScreen(marker, this.camera, this.viewport.width, this.viewport.height);
-    }
-
-    if (!obj) return null;
-    return projectTargetToScreen(obj, this.camera, this.viewport.width, this.viewport.height);
+    return projectStageTarget(
+      target,
+      this.camera,
+      this.builtScene,
+      this.currentDescriptor,
+      this.actors,
+      this.dynamicItems,
+      this.viewport.width,
+      this.viewport.height,
+    );
   }
 
   private pickAtScreenInternal(x: number, y: number) {
@@ -1414,6 +1391,8 @@ export class ThreeTownStage implements ThreeTownStageController {
     this.unbindEvents();
 
     this.clearSceneObjects();
+    this.pbrRelease?.();
+    this.pbrRelease = null;
     disposeStageVisualObjects({
       scene: this.scene,
       backdropRegistry: this.backdropRegistry,

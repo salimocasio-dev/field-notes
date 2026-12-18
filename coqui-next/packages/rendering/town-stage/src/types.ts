@@ -245,6 +245,19 @@ export interface StageSceneOverlayBinding {
   readonly position: StageVec3;
 }
 
+export interface StageInteractionAnchor {
+  readonly id: string;
+  readonly roomId: string;
+  readonly kind: 'prop' | 'seat' | 'door' | 'npc';
+  readonly linkedPlacementId: string | null;
+  readonly touchAreaId: string | null;
+  readonly itemId: string | null;
+  readonly approach: StageVec3;
+  readonly facing: StageVec3;
+  readonly contact: StageVec3;
+  readonly seatRoles?: readonly string[];
+}
+
 export interface StageCameraConfig {
   readonly position: StageVec3;
   readonly target: StageVec3;
@@ -280,6 +293,7 @@ export interface StageSceneDescriptor {
   readonly npcs: readonly StageSceneNpcAnchor[];
   readonly signAnchors: readonly StageSceneSignAnchor[];
   readonly dynamicOverlays: readonly StageSceneOverlayBinding[];
+  readonly interactionAnchors?: Readonly<Record<string, StageInteractionAnchor>>;
   readonly camera: StageCameraConfig;
   readonly guardrails: StageMobileGuardrails;
   readonly estimatedArchitectureTriangles: number;
@@ -430,6 +444,7 @@ export interface ThreeTownStageFactoryConfig {
   readonly antialias?: boolean | undefined;
   readonly createRenderer?: ThreeTownStageRendererFactory | undefined;
   readonly loadGltf?: ((url: string) => Promise<GLTF>) | undefined;
+  readonly texturesBaseUrl?: string | null | undefined;
   readonly sfxEnabled?: boolean | undefined;
 }
 
@@ -442,6 +457,7 @@ export interface ThreeTownStageController extends TownStage {
   toggleZoomStep(): void;
   setTurnMode(mode: TownStageTurnMode): void;
   setFreeOrbitEnabled(enabled: boolean): void;
+  setShuttersOpen?(open: boolean): void;
   getRigDiagnostics(): StageRigDiagnostics | null;
   projectTargetToScreen(target: TownStageTarget): StageScreenProjection | null;
   pickTargetAtScreenPos(x: number, y: number): TownStageTarget | null;

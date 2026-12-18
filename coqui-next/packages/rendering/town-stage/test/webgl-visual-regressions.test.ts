@@ -139,6 +139,7 @@ describe('Real headless Chromium WebGL2 visual regressions (#1703)', () => {
           'family_house_kitchen',
           'family_house_bedroom',
           'family_house_bathroom',
+          'family_house_patio',
         ];
 
         for (const roomId of rooms) {

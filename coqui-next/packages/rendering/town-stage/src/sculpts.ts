@@ -632,6 +632,41 @@ function buildNamedDetailSculpt(ctx: PropSculptContext): THREE.Group | null {
     return group;
   }
 
+  // Umbrella / parasol
+  if (
+    tokens.has('umbrella') ||
+    key.includes('umbrella') ||
+    tokens.has('sombrilla') ||
+    tokens.has('paraguas')
+  ) {
+    const shaftR = Math.max(0.015, Math.min(boxW, boxD) * 0.08);
+    const canopyR = Math.max(0.14, Math.min(boxW, boxD) * 0.46);
+    const canopyH = Math.max(0.12, boxH * 0.34);
+    const canopyMatColor = resolveMaterialColor('terracotta_tile', overrides);
+    const tipColor = resolveMaterialColor('brass', overrides);
+    const shaftColor = resolveMaterialColor('mahogany', overrides);
+    return finalizeMergedParts(
+      group,
+      [
+        {
+          geometry: makeCyl(shaftR, shaftR * 1.1, boxH * 0.94, cx, minY + boxH * 0.47, cz, 8),
+          color: shaftColor,
+        },
+        {
+          geometry: makeCyl(shaftR * 0.5, canopyR, canopyH, cx, minY + boxH * 0.72, cz, 8),
+          color: canopyMatColor,
+        },
+        {
+          geometry: makeCyl(shaftR * 0.7, shaftR * 0.9, 0.06, cx, minY + boxH * 0.93, cz, 8),
+          color: tipColor,
+        },
+      ],
+      registry,
+      0.62,
+      0.08,
+    );
+  }
+
   // Plate
   if (tokens.has('plate') || key.includes('_plate') || ctx.idTokens.has('plate')) {
     const r = Math.min(boxW, boxD) * 0.46;
@@ -967,7 +1002,7 @@ export function buildProceduralPropVisual(
     );
   }
 
-  // Shower / glass partitions
+  // Shower / glass partitions (orientation-aware along X or Z)
   if (
     key.includes('shower') ||
     key.includes('ducha') ||
@@ -977,21 +1012,32 @@ export function buildProceduralPropVisual(
         key.includes('screen') ||
         boxH >= 1.0))
   ) {
+    const alongZ = boxD > boxW + 0.05 || (Math.abs(Math.sin(spec.rotationY)) > 0.5 && Math.abs(boxW - boxD) <= 0.15);
+    const span = alongZ ? boxD : boxW;
     const postW = 0.05;
+    const frameParts: ColoredGeometryPart[] = alongZ
+      ? [
+          { geometry: makeBox(postW, boxH, postW, cx, minY + boxH * 0.5, cz - span * 0.5 + postW * 0.5), color: metalColor },
+          { geometry: makeBox(postW, boxH, postW, cx, minY + boxH * 0.5, cz + span * 0.5 - postW * 0.5), color: metalColor },
+          { geometry: makeBox(0.05, 0.05, span, cx, minY + boxH - 0.025, cz), color: metalColor },
+        ]
+      : [
+          { geometry: makeBox(postW, boxH, postW, cx - span * 0.5 + postW * 0.5, minY + boxH * 0.5, cz), color: metalColor },
+          { geometry: makeBox(postW, boxH, postW, cx + span * 0.5 - postW * 0.5, minY + boxH * 0.5, cz), color: metalColor },
+          { geometry: makeBox(span, 0.05, 0.05, cx, minY + boxH - 0.025, cz), color: metalColor },
+        ];
     finalizeMergedParts(
       group,
-      [
-        { geometry: makeBox(postW, boxH, postW, cx - boxW * 0.5 + postW * 0.5, minY + boxH * 0.5, cz), color: metalColor },
-        { geometry: makeBox(postW, boxH, postW, cx + boxW * 0.5 - postW * 0.5, minY + boxH * 0.5, cz), color: metalColor },
-        { geometry: makeBox(boxW, 0.05, 0.05, cx, minY + boxH - 0.025, cz), color: metalColor },
-      ],
+      frameParts,
       registry,
       0.35,
       0.7,
     );
 
     const glassGeo = registry.trackGeometry(
-      new THREE.BoxGeometry(Math.max(0.1, boxW - 0.08), boxH - 0.06, 0.03),
+      alongZ
+        ? new THREE.BoxGeometry(0.03, boxH - 0.06, Math.max(0.1, span - 0.08))
+        : new THREE.BoxGeometry(Math.max(0.1, span - 0.08), boxH - 0.06, 0.03),
     );
     const glassMat = registry.trackMaterial(
       new THREE.MeshStandardMaterial({
@@ -1008,30 +1054,47 @@ export function buildProceduralPropVisual(
     return group;
   }
 
-  // Planters / plants / trees / bushes
+  // Planters / plants / flowers / potted macetas / trees / bushes
+  const isCookingPot = key.includes('cook') || key.includes('kitchen') || idKey === 'item_pot';
+  const isFlowerOrPlant =
+    key.includes('flower') ||
+    tokens.has('flor') ||
+    (!isCookingPot && (tokens.has('pot') || tokens.has('maceta')));
   if (
     key.includes('planter') ||
     key.includes('plant') ||
+    isFlowerOrPlant ||
     tokens.has('mata') ||
     key.includes('bush') ||
     key.includes('tree')
   ) {
-    const potH = Math.min(boxH * 0.45, 0.45);
+    const potH = Math.min(boxH * 0.44, 0.42);
     const potR = Math.min(boxW, boxD) * 0.34;
-    const crownR = Math.min(boxW, boxD) * 0.45;
+    const crownR = Math.min(boxW, boxD) * 0.44;
+    const soilColor = cedarColor.clone().multiplyScalar(0.45);
+    const parts: ColoredGeometryPart[] = [
+      { geometry: makeCyl(potR, potR * 0.76, potH, cx, minY + potH * 0.5, cz, 10), color: potColor },
+      { geometry: makeCyl(potR * 1.06, potR * 1.02, Math.max(0.03, potH * 0.18), cx, minY + potH * 0.94, cz, 10), color: potColor },
+      { geometry: makeCyl(potR * 0.9, potR * 0.9, 0.025, cx, minY + potH * 0.98, cz, 10), color: soilColor },
+    ];
     const crown = new THREE.IcosahedronGeometry(crownR, 1);
     crown.scale(1, Math.max(0.7, (boxH - potH * 0.6) / Math.max(0.2, crownR * 2)), 1);
-    crown.translate(cx, minY + potH + (boxH - potH) * 0.48, cz);
-    return finalizeMergedParts(
-      group,
-      [
-        { geometry: makeCyl(potR, potR * 0.78, potH, cx, minY + potH * 0.5, cz, 10), color: potColor },
-        { geometry: crown, color: foliageColor },
-      ],
-      registry,
-      0.84,
-      0.02,
-    );
+    crown.translate(cx, minY + potH + (boxH - potH) * 0.45, cz);
+    parts.push({ geometry: crown, color: foliageColor });
+    if (isFlowerOrPlant) {
+      const bloomR = Math.max(0.035, crownR * 0.24);
+      const bloomColor = resolveMaterialColor('ochre_stucco', overrides);
+      for (const [bx, by, bz] of [
+        [cx - crownR * 0.42, minY + potH + (boxH - potH) * 0.62, cz + crownR * 0.28],
+        [cx + crownR * 0.38, minY + potH + (boxH - potH) * 0.68, cz - crownR * 0.22],
+        [cx + 0.04, minY + boxH - bloomR, cz + crownR * 0.32],
+      ] as const) {
+        const bloom = new THREE.IcosahedronGeometry(bloomR, 0);
+        bloom.translate(bx, by, bz);
+        parts.push({ geometry: bloom, color: bloomColor });
+      }
+    }
+    return finalizeMergedParts(group, parts, registry, 0.84, 0.02);
   }
 
   // Lamps / lights
@@ -1068,15 +1131,25 @@ export function buildProceduralPropVisual(
     key.includes('marker') ||
     idTokens.has('marker')
   ) {
-    const frameThick = Math.min(0.08, boxD);
+    const alongZ = boxD > boxW + 0.05 || (Math.abs(Math.sin(spec.rotationY)) > 0.5 && Math.abs(boxW - boxD) <= 0.15);
+    const frameW = alongZ ? boxD : boxW;
+    const frameThick = Math.min(0.08, alongZ ? boxW : boxD);
+    const makeOrientedPanel = (w: number, h: number, t: number, y: number): THREE.BoxGeometry =>
+      alongZ ? makeBox(t, h, w, cx, y, cz) : makeBox(w, h, t, cx, y, cz);
+
     if (key.includes('mirror') || idTokens.has('mirror')) {
       const panelColor = resolveMaterialColor('shower_glass', overrides);
       return finalizeMergedParts(
         group,
         [
-          { geometry: makeBox(boxW, boxH, frameThick, cx, minY + boxH * 0.5, cz), color: cedarColor },
+          { geometry: makeOrientedPanel(frameW, boxH, frameThick, minY + boxH * 0.5), color: cedarColor },
           {
-            geometry: makeBox(Math.max(0.1, boxW - 0.12), Math.max(0.1, boxH - 0.12), frameThick + 0.015, cx, minY + boxH * 0.5, cz),
+            geometry: makeOrientedPanel(
+              Math.max(0.1, frameW - 0.12),
+              Math.max(0.1, boxH - 0.12),
+              frameThick + 0.015,
+              minY + boxH * 0.5,
+            ),
             color: panelColor,
           },
         ],
@@ -1086,22 +1159,37 @@ export function buildProceduralPropVisual(
       );
     }
 
-    const panelW = Math.max(0.1, boxW - 0.12);
+    const panelW = Math.max(0.1, frameW - 0.12);
     const panelH = Math.max(0.1, boxH - 0.12);
     const skyColor = resolveMaterialColor('coastal_water', overrides);
     const groundColor = resolveMaterialColor('ochre_stucco', overrides);
     const parts: ColoredGeometryPart[] = [
-      { geometry: makeBox(boxW, boxH, frameThick, cx, minY + boxH * 0.5, cz), color: cedarColor },
+      { geometry: makeOrientedPanel(frameW, boxH, frameThick, minY + boxH * 0.5), color: cedarColor },
       {
-        geometry: makeBox(panelW, panelH * 0.56, frameThick + 0.014, cx, minY + boxH * 0.5 + panelH * 0.22, cz),
+        geometry: makeOrientedPanel(
+          panelW,
+          panelH * 0.56,
+          frameThick + 0.014,
+          minY + boxH * 0.5 + panelH * 0.22,
+        ),
         color: skyColor,
       },
       {
-        geometry: makeBox(panelW, panelH * 0.44, frameThick + 0.014, cx, minY + boxH * 0.5 - panelH * 0.28, cz),
+        geometry: makeOrientedPanel(
+          panelW,
+          panelH * 0.44,
+          frameThick + 0.014,
+          minY + boxH * 0.5 - panelH * 0.28,
+        ),
         color: groundColor,
       },
       {
-        geometry: makeBox(panelW * 0.34, panelH * 0.28, frameThick + 0.024, cx, minY + boxH * 0.54, cz),
+        geometry: makeOrientedPanel(
+          panelW * 0.34,
+          panelH * 0.28,
+          frameThick + 0.024,
+          minY + boxH * 0.54,
+        ),
         color: glowColor,
       },
     ];
