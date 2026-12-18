@@ -44,7 +44,7 @@ vi.mock('@coqui/town-scenes', async (importOriginal) => {
 });
 
 afterEach(() => {
-  porchMode.value = 'current';
+  porchMode.value = 'floor';
 });
 
 /** The stage id of each bound porch target as the (possibly patched) scene gives it. */
@@ -1052,7 +1052,7 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     expect(HOUSE_DRAWS).toContain(readHouseScript(wrapped)['q12Draw']);
   });
 
-  for (const mode of ['current', 'interactive'] as const satisfies readonly PorchMode[]) {
+  for (const mode of ['floor', 'interactive'] as const satisfies readonly PorchMode[]) {
   it(`[${mode}] binds the porch targets to their real props (one unpositioned item each, no stand-in boxes), walks direct 3D doorway taps to authored walkTo approach points, and hides Review when only a non-Town word is due`, async () => {
     porchMode.value = mode;
     const pack = await loadActiveSpanishTownPack();
@@ -1126,7 +1126,7 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
   });
   }
 
-  for (const mode of ['current', 'interactive'] as const satisfies readonly PorchMode[]) {
+  for (const mode of ['floor', 'interactive'] as const satisfies readonly PorchMode[]) {
     it(`[${mode}] acts on the porch props themselves and the targets sheet still lists them`, async () => {
       porchMode.value = mode;
       const pack = await loadActiveSpanishTownPack();
@@ -1201,7 +1201,7 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
       act(() => {
         stage?.emitTap({ kind: 'point', point: onPlanter }, onPlanter);
       });
-      if (mode === 'current') {
+      if (mode === 'floor') {
         await waitFor(() => {
           expect(readHouseScript(wrapped)['step']).toBe('q5PickWater2');
         });

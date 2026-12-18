@@ -53,7 +53,7 @@ vi.mock('@coqui/town-scenes', async (importOriginal) => {
 });
 
 afterEach(() => {
-  porchMode.value = 'current';
+  porchMode.value = 'floor';
 });
 
 /**
@@ -71,8 +71,8 @@ type ChoiceMode = 'chip' | 'target';
 interface RunPlan {
   readonly name: string;
   readonly seed: number;
-  /** How Q0 is answered: said into the mic, or Quiet mode (no speaking). */
-  readonly q0: 'mic' | 'quiet';
+  /** How Q0 is answered: said into the mic, Quiet mode (no speaking), or (no mic offered) the turn times out. */
+  readonly q0: 'mic' | 'quiet' | 'timeout';
   readonly q6: { readonly yes: boolean; readonly mode: ChoiceMode };
   readonly q9Hungry: { readonly yes: boolean; readonly mode: ChoiceMode };
   readonly q9Another: { readonly yes: boolean; readonly mode: ChoiceMode };
@@ -83,6 +83,8 @@ interface RunPlan {
   readonly engine: 'wrapped' | 'native';
   /** How the front porch is authored in town-scenes for this run. */
   readonly porch: PorchMode;
+  /** Native engine only: `app-default` leaves `speechAvailable` out of the house options, as the app does. */
+  readonly speech?: 'on' | 'app-default';
   /** Checkpoints: unmount and resume at the first sight of each step. `fresh` also rebuilds the engine from the saved JSON. */
   readonly checkpoints: Readonly<Partial<Record<FamilyHouseStep, 'same' | 'fresh'>>>;
 }
@@ -148,6 +150,17 @@ async function flush(): Promise<void> {
   });
 }
 
+/** Polls (UI flush plus a real macrotask) until `done()`, at most `UNTIL_TRIES` times. */
+const UNTIL_TRIES = 400;
+async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < UNTIL_TRIES && !done(); i += 1) {
+    await flush();
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+  }
+}
+
 async function advance(ms: number): Promise<void> {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -193,7 +206,13 @@ class Session {
       ...(save !== null ? { initialSave: save } : {}),
       // Native: Family House is built into the world engine and its ball draw comes from the
       // engine's own rng, which the run pins.
-      ...(native ? { withFamilyHouse: true, worldRng: constantRng(this.plan.draw) } : {}),
+      ...(native
+        ? {
+            withFamilyHouse: true,
+            worldRng: constantRng(this.plan.draw),
+            houseSpeechAvailable: this.plan.speech !== 'app-default',
+          }
+        : {}),
     });
     // Audio never finishes by itself: the driver ends each line, so every caption is observable.
     env.host.clipPlayer.outcomes.shift = () => 'pending';
@@ -524,18 +543,30 @@ async function playBeat(s: Session, h: HouseNow, beat: string, failures: string[
     throw new Error(`missing recording for beat ${beat} at ${s.describeState(h)}`);
   }
   const calls = s.env.host.clipPlayer.calls;
-  const play = calls
-    .slice(s.playCursor)
-    .find((call) => 'clipId' in call && call.clipId === playback.clipId && 'finish' in call);
+  const findPlay = () =>
+    calls
+      .slice(s.playCursor)
+      .find((call) => 'clipId' in call && call.clipId === playback.clipId && 'finish' in call);
+  const expectedLine = resolveBeatLine(s.pack, playback.lineKey, s.wrapped.state.appearance.sex);
+  expect(expectedLine, `Spanish text for beat ${beat}`).not.toBeNull();
+  const shownNow = (): string =>
+    screen.queryByTestId('town-caption-card')?.querySelector('.town-caption-card__words')?.textContent ?? '';
+  // The saved house state moves on the instant a tap lands, but the audio request and the caption
+  // follow on the next renders. Wait for them (never a fixed number of ticks) so a slow machine
+  // cannot read the previous beat's caption.
+  await until(
+    () => findPlay() !== undefined && normalizeCaption(shownNow()) === normalizeCaption(expectedLine ?? ''),
+  );
+  const play = findPlay();
   expect(play, `audio requested for ${playback.clipId} (${beat}) at ${s.describeState(h)}`).toBeDefined();
   s.playCursor = calls.length;
 
-  const expectedLine = resolveBeatLine(s.pack, playback.lineKey, s.wrapped.state.appearance.sex);
-  expect(expectedLine, `Spanish text for beat ${beat}`).not.toBeNull();
   const caption = screen.getByTestId('town-caption-card');
-  const shown = caption.querySelector('.town-caption-card__words')?.textContent ?? '';
+  const shown = shownNow();
   expect(shown.trim(), `caption shown for ${beat}`).not.toBe('');
-  expect(normalizeCaption(shown)).toBe(normalizeCaption(expectedLine ?? ''));
+  expect(normalizeCaption(shown), `caption for ${beat} at ${s.describeState(h)}`).toBe(
+    normalizeCaption(expectedLine ?? ''),
+  );
 
   const speakerName = resolveNpcName(s.pack, playback.speakerId);
   expect(within(caption).queryByText(speakerName ?? '__none__')).not.toBeNull();
@@ -599,7 +630,10 @@ async function answerTurn(s: Session, h: HouseNow): Promise<void> {
     fireEvent.click(within(wrap).getByRole('button', { name: /Microphone/i }));
     return;
   }
-  if (h.step === 'q0SayMami' && screen.queryByTestId('town-mic-wrap') !== null) {
+  if (h.step === 'q0SayMami' && s.plan.q0 === 'timeout') {
+    expect(screen.queryByTestId('town-mic-wrap'), 'no mic is offered without speechAvailable').toBeNull();
+  }
+  if (h.step === 'q0SayMami' && s.plan.q0 === 'quiet' && screen.queryByTestId('town-mic-wrap') !== null) {
     s.lastInput = 'quiet mode';
     s.inputs += 1;
     s.quietTaps += 1;
@@ -765,7 +799,7 @@ const COVERAGE_PLANS: readonly RunPlan[] = [
     q12Play: { yes: true, mode: 'chip' },
     draw: 'GG',
     engine: 'wrapped',
-    porch: 'current',
+    porch: 'floor',
     checkpoints: { q5PickWater1: 'same', q10PickGuineo: 'fresh', q14GoFront: 'same' },
   },
   {
@@ -778,7 +812,7 @@ const COVERAGE_PLANS: readonly RunPlan[] = [
     q12Play: { yes: true, mode: 'chip' },
     draw: 'GP',
     engine: 'wrapped',
-    porch: 'current',
+    porch: 'floor',
     checkpoints: { q5PickWater1: 'fresh', q10PickGuineo: 'same', q14GoFront: 'fresh' },
   },
   {
@@ -791,7 +825,7 @@ const COVERAGE_PLANS: readonly RunPlan[] = [
     q12Play: { yes: true, mode: 'target' },
     draw: 'PP',
     engine: 'wrapped',
-    porch: 'current',
+    porch: 'floor',
     checkpoints: { q9HungryChoice: 'same', q12MeetSofia: 'same', q15GoBedroom: 'fresh' },
   },
   {
@@ -817,8 +851,22 @@ const COVERAGE_PLANS: readonly RunPlan[] = [
     q12Play: { yes: true, mode: 'chip' },
     draw: 'PG',
     engine: 'native',
-    porch: 'current',
+    porch: 'floor',
     checkpoints: { q5PickWater1: 'fresh', q10PickGuineo: 'same', q14GoFront: 'same' },
+  },
+  {
+    name: 'native engine with the app default house options (speechAvailable omitted), pinned draw GG',
+    seed: seedForDraw('GG'),
+    q0: 'timeout',
+    q6: { yes: true, mode: 'chip' },
+    q9Hungry: { yes: true, mode: 'chip' },
+    q9Another: { yes: true, mode: 'chip' },
+    q12Play: { yes: true, mode: 'chip' },
+    draw: 'GG',
+    engine: 'native',
+    porch: 'floor',
+    speech: 'app-default',
+    checkpoints: { q5PickWater1: 'same', q10PickGuineo: 'fresh', q14GoFront: 'fresh' },
   },
 ];
 
@@ -860,7 +908,7 @@ describe('Family House Q0 to Q15 playthrough (fresh learner, real UI)', () => {
           expect(s.resumes, 'save and resume checkpoints').toBe(Object.keys(plan.checkpoints).length);
           expect(s.resumes).toBeGreaterThanOrEqual(3);
           expect(s.stageMisses, 'targets only reachable through the accessible list').toEqual([]);
-          if (plan.porch === 'current') {
+          if (plan.porch === 'floor') {
             expect(s.floorTaps, 'taps on the porch props that are not interactive yet').toBeGreaterThan(0);
           } else {
             expect(s.floorTaps, 'interactive porch props never need the floor-tap path').toBe(0);

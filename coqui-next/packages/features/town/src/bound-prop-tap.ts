@@ -1,10 +1,13 @@
 import type { TownPoint, TownStageSnapshot } from '@coqui/contracts';
-import { getTownScene, layoutPointToWorld } from '@coqui/town-scenes';
+import { getTownScene, type TownSceneDescriptor } from '@coqui/town-scenes';
 import { bindingAnchorProp, familyHouseBindingTargets } from './family-house-targets.ts';
 import { PLAYER_ACTOR_ID } from './stage-snapshot.ts';
 
 /** Slack, in metres, around a bound prop's footprint that still counts as a tap on it. */
 export const BOUND_PROP_TAP_MARGIN = 0.25;
+
+/** Metres past the floor's edge a bound-prop tap may still land (see `boundPropAtPoint`). */
+const FLOOR_EDGE_SLACK = 0.5;
 
 /**
  * How far, in metres of floor per metre of prop height, the stage's floor-plane pick lands behind
@@ -16,6 +19,21 @@ export const BOUND_PROP_TAP_MARGIN = 0.25;
  * margin over that worst case. See `test/porch-screen-taps.test.ts`.
  */
 export const BOUND_PROP_TAP_BODY_REACH = 1.35;
+
+type FloorSpace = TownSceneDescriptor['floorSpace'];
+
+/**
+ * Layout to world WITHOUT clamping (the scene package's `layoutPointToWorld` clamps to the floor
+ * edges, which would pull a pick far off the playable floor onto the edge and onto a prop).
+ */
+function unclampedWorld(floor: FloorSpace, point: TownPoint): { readonly x: number; readonly z: number } {
+  const tx = (point.x - floor.minLx) / Math.max(1e-6, floor.maxLx - floor.minLx);
+  const tz = (point.y - floor.minLy) / Math.max(1e-6, floor.maxLy - floor.minLy);
+  return {
+    x: floor.minWx + tx * (floor.maxWx - floor.minWx),
+    z: floor.minWz + tz * (floor.maxWz - floor.minWz),
+  };
+}
 
 interface Candidate {
   readonly stageId: string;
@@ -52,12 +70,24 @@ function distanceToSegment(
 export function boundPropAtPoint(snapshot: TownStageSnapshot, point: TownPoint): string | null {
   const scene = snapshot.roomId !== null ? getTownScene(snapshot.roomId) : null;
   if (scene === null) return null;
-  const world = layoutPointToWorld(scene.floorSpace, point);
+  const floor = scene.floorSpace;
+  const world = unclampedWorld(floor, point);
+  // A tap off the room's floor never counts. The props at the floor's edge are the exception for
+  // the little the tap on their body can land past it (the small planters' tops land up to ~0.1 m
+  // outside), so the floor is allowed `FLOOR_EDGE_SLACK` more on every side.
+  if (
+    world.x < floor.minWx - FLOOR_EDGE_SLACK ||
+    world.x > floor.maxWx + FLOOR_EDGE_SLACK ||
+    world.z < floor.minWz - FLOOR_EDGE_SLACK ||
+    world.z > floor.maxWz + FLOOR_EDGE_SLACK
+  ) {
+    return null;
+  }
   // The follow camera sits straight behind the player (its x follows the player's x, it looks
   // along -z), so the floor point of a tap on a prop's body lies along the line from the camera
   // through the prop: radially away from the camera's ground position.
   const player = snapshot.actors.find((actor) => actor.id === PLAYER_ACTOR_ID);
-  const playerWorld = player === undefined ? null : layoutPointToWorld(scene.floorSpace, player.position);
+  const playerWorld = player === undefined ? null : unclampedWorld(floor, player.position);
   const cameraX = playerWorld?.x ?? scene.camera.position.x;
   const cameraZ = scene.camera.position.z;
   let best: Candidate | null = null;

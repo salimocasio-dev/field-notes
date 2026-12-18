@@ -2,29 +2,32 @@ import type { TownSceneDescriptor } from '@coqui/town-scenes';
 import { FAMILY_HOUSE_FRONT_PORCH_BINDINGS } from '../src/porch-bindings.ts';
 
 /**
- * Two ways the front porch can be authored in `@coqui/town-scenes`:
- * - `current`: whatever the scene says today (the four bound props are not interactive and have no
- *   `touchAreaId`);
- * - `interactive`: a patched COPY where every bound prop has its own unique `touchAreaId` and is
- *   interactive, which is what the town-scenes request asks for. town-scenes itself is not edited.
- * Tests mock `getTownScene` through `applyPorchMode`, so the feature code sees either one.
+ * How the front porch is authored in `@coqui/town-scenes`, as explicit fixtures built from the
+ * authored scene (town-scenes itself is never edited; tests mock `getTownScene` through
+ * `applyPorchMode`):
+ * - `floor`: the four bound props are NOT interactive and have no `touchAreaId` (the stage can
+ *   only report a floor point for a tap on them);
+ * - `interactive`: each has its own unique `touchAreaId` and `interactive: true`;
+ * - `authored`: the scene exactly as authored today, whatever its flags are (smoke tests only).
  */
-export type PorchMode = 'current' | 'interactive';
+export type PorchMode = 'authored' | 'floor' | 'interactive';
 
-export const porchMode: { value: PorchMode } = { value: 'current' };
+export const porchMode: { value: PorchMode } = { value: 'floor' };
 
 const ANCHOR_IDS: ReadonlySet<string> = new Set(
   FAMILY_HOUSE_FRONT_PORCH_BINDINGS.map((binding) => binding.sceneAnchorPropId),
 );
 
 export function applyPorchMode(scene: TownSceneDescriptor | null): TownSceneDescriptor | null {
-  if (scene === null || porchMode.value === 'current') return scene;
+  if (scene === null || porchMode.value === 'authored') return scene;
+  const interactive = porchMode.value === 'interactive';
   return {
     ...scene,
-    props: scene.props.map((prop) =>
-      ANCHOR_IDS.has(prop.id)
+    props: scene.props.map((prop) => {
+      if (!ANCHOR_IDS.has(prop.id)) return prop;
+      return interactive
         ? { ...prop, touchAreaId: `ta_probe_${prop.id}`, interactive: true }
-        : prop,
-    ),
+        : { ...prop, touchAreaId: null, interactive: false };
+    }),
   };
 }

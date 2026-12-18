@@ -99,13 +99,17 @@ export async function loadActiveSpanishTownPack(): Promise<LoadedTownPack> {
   return cachedPack;
 }
 
-export function createFamilyHouseOptions(pack: LoadedTownPack): FamilyHouseOptions | undefined {
+/** `speechAvailable: false` leaves the option out, as the app's `familyHouseOptionsOf` does. */
+export function createFamilyHouseOptions(
+  pack: LoadedTownPack,
+  speechAvailable = true,
+): FamilyHouseOptions | undefined {
   if (pack.houseTurns === null) return undefined;
   return {
     houseTurns: pack.houseTurns,
     availableRecordings: pack.recordedClipIds,
     scriptedPropIds: SCRIPTED_PROP_IDS,
-    speechAvailable: true,
+    ...(speechAvailable ? { speechAvailable: true } : {}),
   };
 }
 
@@ -133,6 +137,8 @@ export interface TownTestEnvOptions {
   readonly a1Done?: boolean;
   /** The world engine's rng: the Family House ball draw comes from it, so a test can pin it. */
   readonly worldRng?: Rng;
+  /** Default true. False builds the house options the way the app does (no `speechAvailable`). */
+  readonly houseSpeechAvailable?: boolean;
   readonly seedProgress?: (progress: PalabrasStore) => void;
 }
 
@@ -151,7 +157,9 @@ export function createTownTestEnv(options: TownTestEnvOptions) {
   });
 
   const familyHouse =
-    options.withFamilyHouse === true ? createFamilyHouseOptions(options.pack) : undefined;
+    options.withFamilyHouse === true
+      ? createFamilyHouseOptions(options.pack, options.houseSpeechAvailable ?? true)
+      : undefined;
   const townEngine = new TownWorldEngine({
     pack: options.pack,
     clock: host.clock,

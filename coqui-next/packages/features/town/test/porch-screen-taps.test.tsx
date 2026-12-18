@@ -32,7 +32,7 @@ vi.mock('@coqui/town-scenes', async (importOriginal) => {
 });
 
 afterEach(() => {
-  porchMode.value = 'current';
+  porchMode.value = 'floor';
 });
 
 /**
@@ -185,12 +185,12 @@ function worldDistance(a: { x: number; z: number }, b: { x: number; z: number })
   return Math.hypot(a.x - b.x, a.z - b.z);
 }
 
-describe('porch props: projected screen taps, current scene (props not interactive yet)', () => {
+describe('porch props: projected screen taps, floor-tap fixture (props not interactive)', () => {
   for (const viewport of VIEWPORTS) {
     const label = `${String(viewport.width)}x${String(viewport.height)}`;
 
     it(`${label}: a tap on the base, middle or top of an asked-for prop acts on it`, async () => {
-      porchMode.value = 'current';
+      porchMode.value = 'floor';
       const rig = await buildRig(viewport.width, viewport.height);
       const scene = getTownScene(ROOM);
       if (scene === null) throw new Error('no scene');
@@ -212,7 +212,7 @@ describe('porch props: projected screen taps, current scene (props not interacti
     });
 
     it(`${label}: a prop that is not asked for keeps the tight footprint (its top is a walk)`, async () => {
-      porchMode.value = 'current';
+      porchMode.value = 'floor';
       const rig = await buildRig(viewport.width, viewport.height);
       const scene = getTownScene(ROOM);
       if (scene === null) throw new Error('no scene');
@@ -229,7 +229,7 @@ describe('porch props: projected screen taps, current scene (props not interacti
     });
 
     it(`${label}: empty ground at least ${String(GROUND_RING_METRES)} m from every prop still walks`, async () => {
-      porchMode.value = 'current';
+      porchMode.value = 'floor';
       const rig = await buildRig(viewport.width, viewport.height);
       const scene = getTownScene(ROOM);
       if (scene === null) throw new Error('no scene');
@@ -278,11 +278,7 @@ describe('porch props: projected screen taps, current scene (props not interacti
     });
   }
 
-  it('the quest action fires from the projected taps (Q5: big planter middle, small planter top), and empty ground walks', async () => {
-    porchMode.value = 'current';
-    const rig = await buildRig(393, 852);
-    const scene = getTownScene(ROOM);
-    if (scene === null) throw new Error('no scene');
+  async function mountQ5() {
     const pack = await loadActiveSpanishTownPack();
     const save = makeKidTownSave({
       currentBuildingId: 'family_house',
@@ -321,6 +317,43 @@ describe('porch props: projected screen taps, current scene (props not interacti
       return (flag as { scriptState?: { step?: string } } | undefined)?.scriptState?.step;
     };
     const walks = () => ui?.commands.filter((cmd) => cmd.type === 'walkTo').length ?? 0;
+    return { ui, step, walks };
+  }
+
+  it('off-floor picks walk and never advance Q5 (screen taps far left and right of the porch, 1280x800)', async () => {
+    porchMode.value = 'floor';
+    const rig = await buildRig(1280, 800);
+    const { ui, step, walks } = await mountQ5();
+    expect(step()).toBe('q5WaterBig');
+    const scene = getTownScene(ROOM);
+    if (scene === null) throw new Error('no scene');
+    let tapped = 0;
+    for (const screen of [
+      { x: 100, y: 345 },
+      { x: 1160, y: 445 },
+    ]) {
+      const hit = rig.tap(screen);
+      if (hit?.kind !== 'point') throw new Error('expected a floor point');
+      // The pick is well outside the room's floor layout.
+      expect(hit.point.x < scene.floorSpace.minLx || hit.point.x > scene.floorSpace.maxLx).toBe(true);
+      const before = walks();
+      act(() => {
+        ui?.emitTap({ kind: 'point', point: hit.point }, hit.point);
+      });
+      tapped += 1;
+      expect(walks(), `screen (${String(screen.x)},${String(screen.y)}) walks`).toBe(before + 1);
+      expect(step()).toBe('q5WaterBig');
+    }
+    expect(tapped).toBe(2);
+    rig.stage.dispose();
+  });
+
+  it('the quest action fires from the projected taps (Q5: big planter middle, small planter top), and empty ground walks', async () => {
+    porchMode.value = 'floor';
+    const rig = await buildRig(393, 852);
+    const scene = getTownScene(ROOM);
+    if (scene === null) throw new Error('no scene');
+    const { ui, step, walks } = await mountQ5();
     const props = boundProps();
     const big = props.find((entry) => entry.bindingId === 'plant_big_planter');
     const small = props.find((entry) => entry.bindingId === 'plant_small_pot_1');
@@ -384,4 +417,27 @@ describe('porch props: projected screen taps, interactive scene (the town-scenes
       rig.stage.dispose();
     });
   }
+});
+
+describe('porch props: authored scene smoke test (follows the scene\'s actual flags)', () => {
+  it('acts through the floor-tap path if the authored props are not interactive, through item taps if they are', async () => {
+    porchMode.value = 'authored';
+    const rig = await buildRig(393, 852);
+    const scene = getTownScene(ROOM);
+    if (scene === null) throw new Error('no scene');
+    const highlighted = snapshotFor('highlighted', worldPointToLayout(scene.floorSpace, scene.spawn));
+    for (const entry of boundProps()) {
+      for (const fraction of [BASE, MIDDLE, TOP]) {
+        const hit = rig.tap(bodyPoint(rig, entry.anchor, fraction));
+        if (entry.anchor.interactive) {
+          expect(hit, `${entry.bindingId} interactive`).toEqual({ kind: 'item', id: entry.stageId });
+        } else {
+          expect(hit?.kind).toBe('point');
+          if (hit?.kind !== 'point') continue;
+          expect(boundPropAtPoint(highlighted, hit.point), `${entry.bindingId} floor`).toBe(entry.stageId);
+        }
+      }
+    }
+    rig.stage.dispose();
+  });
 });
