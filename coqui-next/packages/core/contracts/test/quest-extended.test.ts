@@ -131,8 +131,7 @@ describe('a strict superset of the core quest', () => {
     expect(result.data?.steps[1]?.skipIf).toEqual([]);
   });
 
-  // A byte copy of tools/content-verification/quests/qa-kitchen-tour: a test may not import across
-  // packages (check:boundaries), so the real pack is copied here.
+  // The fixture is a byte-for-byte copy of coqui-next/tools/content-verification/quests/qa-kitchen-tour/ (tests may not read outside the package); the live pack is checked by verify:quest.
   test('the qa-kitchen-tour pack parses unchanged under both schemas', () => {
     const read = (file: URL): unknown => JSON.parse(readFileSync(file, 'utf8'));
     const world = read(

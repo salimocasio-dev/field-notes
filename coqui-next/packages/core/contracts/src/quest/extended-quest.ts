@@ -103,13 +103,18 @@ export function createExtendedDeclarativeQuestSchema<I extends WorldIdSchemas>(w
     effects: z.array(ExtendedEffect),
     lines: z.array(Line),
   });
-  const coreTriggers = createCoreTriggerOptions(ids);
+  const [tapTrigger, talkToTrigger, givePropTrigger, useDoorTrigger, enterRoomTrigger] =
+    createCoreTriggerOptions(ids);
   const tapAnyTrigger = z.strictObject({
     kind: z.literal('tapAny'),
     entityIds: z.array(ids.EntityIdSchema),
   });
   const ExtendedTrigger = z.discriminatedUnion('kind', [
-    ...coreTriggers,
+    tapTrigger,
+    talkToTrigger,
+    givePropTrigger,
+    useDoorTrigger,
+    enterRoomTrigger,
     tapAnyTrigger,
     z.strictObject({ kind: z.literal('useHeld'), propId: ids.PropIdSchema }),
     z.strictObject({ kind: z.literal('choice'), options: z.array(ChoiceOption) }),
@@ -122,11 +127,11 @@ export function createExtendedDeclarativeQuestSchema<I extends WorldIdSchemas>(w
   ]);
   const WrongHint = z.strictObject({
     trigger: z.discriminatedUnion('kind', [
-      coreTriggers[0],
+      tapTrigger,
       tapAnyTrigger,
-      coreTriggers[1],
-      coreTriggers[2],
-      coreTriggers[3],
+      talkToTrigger,
+      givePropTrigger,
+      useDoorTrigger,
     ]),
     line: Line,
   });
