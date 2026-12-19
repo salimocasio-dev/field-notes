@@ -96,6 +96,60 @@ const drinks = ['ta_fh_front_water', 'ta_fh_front_juice'];
 const porchItems = [...drinks, 'ta_fh_front_drinking_glass', 'ta_fh_front_table', 'ta_fh_front_window'];
 
 describe('Porch interactions', () => {
+  it('opens only for an alcove visitor and switches picks between pane, visitor and leaves', async () => {
+    const { stage, initial, player } = await mountStage(front, false, porchPhone);
+    const { actors, builtScene, camera } = liveScene(stage);
+    const windowTarget = { kind: 'item' as const, id: 'ta_fh_front_window' };
+    const pane = builtScene.propsById.get('front_window')?.hitProxy;
+    if (!pane || !builtScene.shutterProxies) throw new Error('Window hitboxes missing');
+    const leaves = builtScene.shutterProxies;
+    const visit = (z: number) => {
+      stage.apply({
+        ...initial, items: [{ id: windowTarget.id, state: 'normal', position: null }],
+        actors: [player, { ...player, kind: 'npc', id: 'abuela', appearance: null,
+          position: worldPointToLayout(front.floorSpace, { x: -2.11, z }) }],
+      });
+    };
+    const pick = (mesh: THREE.Object3D) => {
+      const p = pixel(mesh.getWorldPosition(new THREE.Vector3()), camera, 393, 852);
+      return stage.pickTargetAtScreenPos(p.clientX, p.clientY);
+    };
+    visit(-1.1);
+    expect(pane.userData['hitDisabled']).toBe(false);
+    expect(leaves).toHaveLength(2);
+    expect(leaves.every((leaf) => leaf.userData['hitDisabled'])).toBe(true);
+    stage.send({ type: 'walkTo', actorId: 'abuela', requestId: 'interrupted', to: player.position });
+    visit(-2.3);
+    for (let t = 0; t <= 960; t += 32) stage.stepFrameForTest(t);
+    const visitor = actors.get('abuela');
+    if (!visitor) throw new Error('Missing visitor');
+    expect(visitor.position).toEqual({ x: -2.11, y: 0.16, z: -2.3 });
+    expect(visitor.yaw).toBe(0);
+    expect(visitor.rig.currentAnimation).toBe('wave');
+    expect(pane.userData['hitDisabled']).toBe(true);
+    expect(pick(visitor.hitProxy)).toEqual({ kind: 'actor', id: 'abuela' });
+    for (const leaf of leaves) expect(pick(leaf)).toEqual(windowTarget);
+    stage.setShuttersOpen(false);
+    visit(-2.3);
+    expect(visitor.hitProxy.userData['hitDisabled']).toBe(true);
+    expect(pick(pane)).toEqual(windowTarget);
+    expect(leaves.every((leaf) => leaf.userData['hitDisabled'])).toBe(true);
+    stage.setShuttersOpen(true);
+    expect(visitor.hitProxy.userData['hitDisabled']).toBe(false);
+    expect(visitor.waveUntil).toBeDefined();
+    for (let t = 992; t <= 4800; t += 32) stage.stepFrameForTest(t);
+    expect(visitor.rig.currentAnimation).toBe('idle');
+  });
+
+  it('reserves radius around plinths and the open door, leaving a clear central approach', async () => {
+    const { nav } = await mountStage(front);
+    for (const x of [-3.44, -0.92, 0.92, 3.44]) {
+      expect(nav.isPointWalkable({ x, y: 0.16, z: 0.18 + AVATAR_RADIUS - 0.05 })).toBe(false);
+    }
+    expect(nav.isPointWalkable({ x: -0.3, y: 0.16, z: -1.04 })).toBe(false);
+    expect(nav.hasClearSurfaceLine({ x: 0, y: 0, z: 1.4 }, { x: 0, y: 0.16, z: -1.16 })).toBe(true);
+  });
+
   it.each(['handOff', 'water', 'drink', 'normal', 'highlighted'])('restores a carried vessel after %s', async (action) => {
     const { stage, initial, player, actor } = await mountStage(front, true, porchPhone);
     const id = action === 'drink' ? 'ta_fh_front_juice' : 'ta_fh_front_water';
@@ -285,7 +339,7 @@ describe('Porch interactions', () => {
     const { camera } = liveScene(stage);
     const projectY = (y: number, z: number) => pixel(new THREE.Vector3(0, y, z), camera, 393, 852).clientY;
     expect(projectY(3.8, -1.82)).toBeGreaterThan(140);
-    expect(projectY(0, 1.3) / 852).toBeGreaterThan(0.63);
+    expect(projectY(0, 1.3) / 852).toBeGreaterThan(0.59);
     expect(projectY(0, 1.3) / 852).toBeLessThan(0.75);
     expect(projectY(0, front.spawn.z) / 852).toBeLessThan(0.72);
     const tap = stage.pickTargetAtScreenPos(80, 620);
@@ -551,8 +605,8 @@ describe('Camera framing', () => {
     const { stage } = await mountStage(front);
     const { position, target } = stage.getCameraState();
     const { position: eye, target: aim } = front.camera;
-    const boost = Math.min(1.88, 0.92 * phone.height / phone.width);
-    expect(position.y).toBeCloseTo(aim.y + (eye.y - aim.y) * boost);
+    const boost = Math.min(1.65, 0.88 * phone.height / phone.width);
+    expect(position.y - target.y).toBeCloseTo((eye.y - aim.y) * boost * 1.12);
     expect(target.y).toBeGreaterThan(aim.y);
   });
 
@@ -688,30 +742,29 @@ describe('Camera framing', () => {
     expect(beacon.diamond.userData['hitDisabled']).toBe(true);
   });
 
-  it.each([front, makeTestSceneDescriptor()])('fits the player and a distant target in $id across zoom and orbit', (scene) => {
+  it.each([front, makeTestSceneDescriptor()])('bounds guided zoom in $id independently of orbit', (scene) => {
     const controller = new TownCameraController();
     const playerPos = { x: -2.45, y: 0, z: 2.3 };
     const target = { x: 3.1, y: 0.16, z: -2.0 };
     for (const { width, height } of [phone, DEFAULT_VIEWPORT]) {
       const camera = new THREE.PerspectiveCamera(38, width / height, 0.1, 120);
-      for (const mode of ['follow', 'focus', 'overview'] as const) {
-        controller.resetForScene(scene.camera);
-        for (const dx of [0, 500, -500]) {
-          controller.applyOrbitDrag(dx, -dx);
-          controller.snap(camera, {
-            mode, playerPos, focusTargetPos: target, sceneCamera: scene.camera,
-            walkBounds: scene.walkBounds, reducedMotion: true,
-          });
-          for (const subject of [playerPos, target]) {
-            for (const y of [subject.y, 1.8]) {
-              const ndc = new THREE.Vector3(subject.x, y, subject.z).project(camera);
-              expect(Math.abs(ndc.x)).toBeLessThan(0.9);
-              expect(ndc.y).toBeLessThan(0.85);
-              expect(ndc.y).toBeGreaterThan(width < height ? -0.3 : -0.85);
-              expect(Math.abs(ndc.z)).toBeLessThan(1);
-            }
-          }
-        }
+      const inputs = {
+        mode: 'follow' as const, playerPos, sceneCamera: scene.camera, frontPorch: scene === front,
+        walkBounds: scene.walkBounds, reducedMotion: true,
+      };
+      controller.resetForScene(scene.camera);
+      const distance = () => camera.position.distanceTo(new THREE.Vector3().copy(controller.getState().target));
+      controller.snap(camera, { ...inputs, focusTargetPos: null });
+      const baseline = distance();
+      controller.snap(camera, { ...inputs, focusTargetPos: target });
+      const guided = distance();
+      expect(guided).toBeGreaterThanOrEqual(baseline - 1e-6);
+      expect(guided).toBeLessThanOrEqual(baseline * (width < height ? 1.48 : 1.42) + 1e-6);
+      for (const dx of [500, -500]) {
+        controller.applyOrbitDrag(dx, 0);
+        controller.snap(camera, { ...inputs, focusTargetPos: target });
+        expect(distance()).toBeCloseTo(guided, 6);
+        expect(Math.abs(controller.getState().orbitYawOffset)).toBeCloseTo(0.65);
       }
     }
   });
@@ -746,6 +799,81 @@ describe('Family House snapshot and portrait regressions (#1869)', () => {
   const base = {
     version: TOWN_ACTION_CONTRACT_VERSION, mode: 'oneShot' as const, actor, gear: [], partner: null,
   };
+
+  it('moves the glass from its chair to its own place on the table in a single action', async () => {
+    const { stage, initial } = await mountStage(front, true, porchPhone);
+    const prop = { kind: 'item' as const, id: 'ta_fh_front_drinking_glass' };
+    const chair = front.interactionAnchors?.['porch_chair_empty_glass_on_chair']?.contact;
+    const glass = liveScene(stage).builtScene.propsById.get(prop.id);
+    if (!chair || !glass) throw new Error('Missing chair or glass');
+    stage.apply({ ...initial, items: [
+      { id: prop.id, state: 'normal', position: worldPointToLayout(front.floorSpace, chair) },
+    ] });
+    expect(glass.group.position.y + glass.spec.position.y).toBeCloseTo(chair.y);
+    stage.startAction({
+      ...base, roomId: front.id, action: 'place', actionId: 'move', vessel: null,
+      target: { kind: 'spot', id: 'porch_side_table' },
+      contacts: [{ id: 'take', effect: 'grab', prop }, { id: 'set', effect: 'release', prop }],
+    });
+    expect(glass.group.position.toArray()).toEqual([0, 0, 0]);
+    expect(glass.group.visible).toBe(true);
+    expect(stage.getHeldPropOwner(prop.id)).toBeNull();
+  });
+
+  it('keeps one glass through a movement echo, transfer, placement and repeat pickup', async () => {
+    const { stage, initial, player, nav } = await mountStage(front, true, porchPhone);
+    const { actors, builtScene } = liveScene(stage);
+    const prop = { kind: 'item' as const, id: 'ta_fh_front_drinking_glass' };
+    const table = { kind: 'item' as const, id: 'ta_fh_front_table' };
+    const partner = { kind: 'actor' as const, id: 'papa' };
+    const snapshot = {
+      ...initial, actors: [player, { ...player, kind: 'npc' as const, id: partner.id, appearance: null }],
+      items: [prop, table].map(({ id }) => ({ id, state: 'normal' as const, position: null })),
+    };
+    stage.apply(snapshot);
+    const glass = builtScene.propsById.get('front_drinking_glass');
+    const giver = actors.get(actor.id);
+    const receiver = actors.get(partner.id);
+    if (!glass || !giver || !receiver) throw new Error('Missing glass or handoff actor');
+    const pick = (actionId: string) => {
+      stage.startAction({
+        ...base, roomId: front.id, action: 'pickUp', actionId, target: prop, vessel: null,
+        contacts: [{ id: 'take', effect: 'grab', prop }],
+      });
+    };
+    pick('first');
+    expect(nav.isPointWalkable(giver.position)).toBe(true);
+    expect(giver.rig.root.position.distanceTo(receiver.rig.root.position)).toBeGreaterThan(2 * AVATAR_RADIUS);
+    const carried = giver.rig.heldPropGroup;
+    expect(carried).not.toBeNull();
+    stage.apply(snapshot);
+    expect(giver.rig.heldPropGroup).toBe(carried);
+    stage.apply({ ...snapshot, items: [{ id: prop.id, state: 'hidden', position: null }, ...snapshot.items.slice(1)] });
+    expect(giver.rig.heldPropGroup).toBe(carried);
+    expect(glass.group.visible).toBe(false);
+    stage.apply(snapshot);
+    pick('again');
+    stage.startAction({
+      ...base, roomId: front.id, action: 'handOff', actionId: 'give', partner, target: partner, vessel: prop,
+      contacts: [{ id: 'give', effect: 'handOff', prop }],
+    });
+    expect(stage.getHeldPropOwner(prop.id)).toEqual(partner);
+    expect(giver.rig.heldPropGroup).toBeNull();
+    expect(receiver.rig.heldPropGroup).not.toBeNull();
+    expect(glass.group.visible).toBe(false);
+    stage.startAction({
+      ...base, actor: partner, roomId: front.id, action: 'place', actionId: 'set-down', target: table, vessel: prop,
+      contacts: [{ id: 'set-down', effect: 'release', prop }],
+    });
+    expect(receiver.rig.heldPropGroup).toBeNull();
+    expect(stage.getHeldPropOwner(prop.id)).toBeNull();
+    expect(glass.group.position.toArray()).toEqual([0, 0, 0]);
+    expect(glass.group.visible).toBe(true);
+    expect(glass.hitProxy.userData['hitDisabled']).toBe(false);
+    pick('repeat');
+    expect(stage.getHeldPropOwner(prop.id)).toEqual(actor);
+    expect(glass.group.visible).toBe(false);
+  });
 
   it.each(['eatGuineo', 'handOff'])('returns the kitchen banana after %s and accepts the next pickup', async (action) => {
     const room = buildFamilyHouseKitchenScene();
@@ -842,22 +970,27 @@ describe('Family House snapshot and portrait regressions (#1869)', () => {
   it.each([
     buildFamilyHouseLivingScene(), buildFamilyHouseKitchenScene(), buildFamilyHouseBedroomScene(),
     buildFamilyHouseBathroomScene(), buildFamilyHousePatioScene(),
-  ])('centers the whole $id shell even with off-center guidance', async (room) => {
+  ])('fills the portrait width in $id and keeps the player above captions', async (room) => {
     const { stage, initial } = await mountStage(room, true, porchPhone);
     const { camera } = liveScene(stage);
     const { halfW, halfD, wallHeight } = room.shell;
     const side = room.doorways[0];
     if (!side) throw new Error('Expected doorway');
-    stage.apply({ ...initial, doorways: [{ id: side.id, highlighted: true, open: false }] });
     const corners = [-halfW, halfW].flatMap((x) => [-halfD, halfD].flatMap((z) =>
       [0, wallHeight].map((y) => pixel(new THREE.Vector3(x, y, z), camera, 393, 852))));
     const xs = corners.map((p) => p.clientX);
     const ys = corners.map((p) => p.clientY);
-    expect(Math.min(...xs)).toBeGreaterThan(12);
-    expect(Math.max(...xs) + Math.min(...xs)).toBeCloseTo(393);
-    expect(Math.min(...ys)).toBeGreaterThan(140);
-    expect(Math.max(...ys)).toBeGreaterThan(580);
-    expect(Math.max(...ys)).toBeLessThan(678);
+    expect(Math.min(...xs)).toBeLessThan(0);
+    expect(Math.max(...xs)).toBeGreaterThan(393);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(0.48 * porchPhone.height);
+    const feet = pixel(new THREE.Vector3().copy(room.spawn), camera, 393, 852);
+    const head = pixel(new THREE.Vector3().copy(room.spawn).setY(room.spawn.y + 1.4), camera, 393, 852);
+    expect(feet.clientY).toBeLessThan(0.71 * 852);
+    expect(feet.clientY - head.clientY).toBeGreaterThan(65);
+    const before = stage.getCameraState().target;
+    stage.apply({ ...initial, doorways: [{ id: side.id, highlighted: true, open: false }] });
+    expect(stage.getCameraState().target).not.toEqual(before);
+    expect(stage.projectTargetToScreen({ kind: 'doorway', id: side.id })?.visible).toBe(true);
   });
 
   it('keeps street walks north of the map while the direct exit stays tappable', async () => {

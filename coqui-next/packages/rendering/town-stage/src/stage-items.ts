@@ -8,6 +8,7 @@ import { prepareMeshForBvh } from './bvh-raycast.ts';
 import { FRONT_WINDOW_X, resolveFamilyHouseRoomKey } from './family-house/index.ts';
 import { DisposableRegistry } from './materials.ts';
 import { layoutPointToWorld, projectTargetToScreen } from './raycast.ts';
+import type { ActorState } from './stage-helpers.ts';
 import type { RiggedCharacter } from './rigging.ts';
 import type { BuiltPropEntry, BuiltScene } from './room-builder.ts';
 import { buildProceduralPropVisual } from './sculpts.ts';
@@ -37,6 +38,10 @@ function isRefillableDrink(placementId: string): boolean {
   return placementId === 'front_water' || placementId === 'front_juice';
 }
 
+export function isPorchVessel(id: string): boolean {
+  return id === 'front_drinking_glass' || isRefillableDrink(id);
+}
+
 export function isRefillableProp(placementId: string): boolean {
   return isRefillableDrink(placementId) || placementId === 'kitchen_banana';
 }
@@ -52,7 +57,8 @@ export function syncPropHitTargets(
   data['stageTarget'] = target;
   data['hitDisabled'] = hitDisabled;
   if (prop.spec.id === 'front_window') {
-    // Abuela stands behind the shutters. Restore actor priority when guidance changes.
+    data['windowHidden'] = hitDisabled;
+    data['hitDisabled'] = hitDisabled || data['windowOpen'] === true;
     data['hitPriority'] = state === 'highlighted' ? 5 : 3;
   }
   if (prop.spec.surfaceGroup === 'front_bistro_table' || prop.spec.id === 'front_bistro_table') {
@@ -226,7 +232,7 @@ export function reconcileItemsState(
     if (itemView.id.startsWith(actorPrefix)) {
       const id = itemView.id.slice(actorPrefix.length);
       const actor = actors?.get(id);
-      if (actor && itemView.state === 'highlighted') {
+      if (actor && !getUserData(actor.rig.root)['hitDisabled'] && itemView.state === 'highlighted') {
         guidedTarget = { kind: 'actor', id };
         guidedPos = actor.rig.root.position.clone();
       }
@@ -238,7 +244,7 @@ export function reconcileItemsState(
     const shouldSpawnIndependentDynamic =
       resolved !== null &&
       resolved.isAliasOrLink &&
-      seenProps.has(resolved.prop);
+      seenProps.has(resolved.prop) && !isPorchVessel(resolved.prop.spec.id);
 
     if (resolved && !shouldSpawnIndependentDynamic) {
       const { prop, isAliasOrLink } = resolved;
@@ -253,7 +259,10 @@ export function reconcileItemsState(
         syncPropHitTargets(prop, itemView.id, isHidden || !prop.spec.interactive, itemView.state);
         if (itemView.position !== null) {
           const worldXZ = layoutPointToWorld(descriptor.floorSpace, itemView.position, 0);
-          const dy = builtScene.getFloorY(worldXZ.x, worldXZ.z) - prop.floorY;
+          const chair = prop.spec.id === 'front_drinking_glass'
+            ? descriptor.interactionAnchors?.['porch_chair_empty_glass_on_chair']?.contact : undefined;
+          const dy = chair && Math.hypot(chair.x - worldXZ.x, chair.z - worldXZ.z) < 0.02
+            ? chair.y - prop.spec.position.y : builtScene.getFloorY(worldXZ.x, worldXZ.z) - prop.floorY;
           prop.group.position.set(
             worldXZ.x - prop.spec.position.x,
             dy,
@@ -266,14 +275,17 @@ export function reconcileItemsState(
       } else if (firstBind || itemView.state === 'highlighted' || isHeldInHand) {
         prop.resolvedTargetId = itemView.id;
         prop.group.position.set(0, 0, 0);
-        prop.group.visible = isRefillableProp(prop.spec.id) ? !isHidden : !isHeldInHand;
+        prop.group.visible = isRefillableProp(prop.spec.id) || isPorchVessel(prop.spec.id) ? !isHidden : !isHeldInHand;
         syncPropHitTargets(prop, itemView.id, isHidden, itemView.state);
       }
 
       if (itemView.state === 'highlighted' && !isHidden) {
         guidedTarget = { kind: 'item', id: itemView.id };
         const animalOffset = prop.animal?.getLocalOffset() ?? { x: 0, y: 0, z: 0 };
-        const anchor = prop.spec.id === 'front_window' ? prop.spec.position : prop.beaconPos;
+        const anchor = prop.spec.id === 'front_window'
+          ? (getUserData(prop.hitProxy)['windowOpen'] === true
+            ? { x: FRONT_WINDOW_X + 0.78, y: 1.93, z: -1.55 } : prop.spec.position)
+          : prop.beaconPos;
         guidedPos = {
           x: anchor.x + prop.group.position.x + animalOffset.x,
           y: anchor.y + prop.group.position.y + animalOffset.y,
@@ -371,6 +383,8 @@ export function reconcileItemsState(
     }
   }
 
+  const pane = builtScene.propsById.get('front_window');
+  if (pane) builtScene.setShuttersOpen?.(getUserData(pane.hitProxy)['windowOpen'] === true);
   return { guidedPos, guidedFloorY, guidedTarget };
 }
 
@@ -391,7 +405,8 @@ export function reconcileDoorwaysState(
     }
     built.highlighted = dwView.highlighted;
     built.panelPivot.rotation.y =
-      !built.isLowProfileThreshold && dwView.open ? -Math.PI * 0.42 : 0;
+      !built.isLowProfileThreshold && dwView.open
+        ? -Math.PI * (built.spec.touchAreaId === 'ta_fh_front_door' ? 0.5 : 0.42) : 0;
     if (built.highlightMaterial) {
       built.highlightMaterial.emissiveIntensity = dwView.highlighted ? 0.45 : 0;
     }
@@ -410,30 +425,40 @@ export function reconcileDoorwaysState(
   }
 }
 
+export function inWindowAlcove(position: StageVec3): boolean {
+  return Math.abs(position.x - FRONT_WINDOW_X) <= 0.75 && position.z <= -1.95;
+}
+
 export function syncFamilyHouseAutoShutters(
   builtScene: BuiltScene | null,
   descriptor: StageSceneDescriptor | null,
-  actors: ReadonlyMap<string, { readonly kind: string; readonly position: StageVec3 }>,
+  actors: ReadonlyMap<string, ActorState>,
   explicitOverride: boolean | null,
+  elapsedSec: number,
 ): void {
-  if (!builtScene?.setShuttersOpen || !descriptor) return;
-  if (resolveFamilyHouseRoomKey(descriptor.id) !== 'front') return;
-  if (explicitOverride !== null) {
-    builtScene.setShuttersOpen(explicitOverride);
-    return;
-  }
-  let nearWindow = false;
+  if (!builtScene?.setShuttersOpen || !descriptor || resolveFamilyHouseRoomKey(descriptor.id) !== 'front') return;
+  let occupied = false;
   for (const actor of actors.values()) {
-    if (
-      actor.kind === 'npc' &&
-      Math.abs(actor.position.x - FRONT_WINDOW_X) <= 1.25 &&
-      actor.position.z < -0.8
-    ) {
-      nearWindow = true;
-      break;
+    if (actor.kind !== 'npc') continue;
+    const inside = inWindowAlcove(actor.position);
+    occupied ||= inside;
+    const revealed = inside && explicitOverride !== false;
+    if (revealed && !actor.windowRevealed) actor.waveUntil = elapsedSec + 3.2;
+    if (!revealed) delete actor.waveUntil;
+    actor.windowRevealed = revealed;
+    const disabled = inside && !revealed;
+    getUserData(actor.rig.root)['hitDisabled'] = disabled;
+    const data = getUserData(actor.hitProxy);
+    data['hitDisabled'] = disabled;
+    // Only expose the upper body above the sill. Restore the ordinary proxy
+    // when the same actor steps out onto the porch.
+    if (inside || data['alcove'] === true) {
+      data['alcove'] = inside;
+      actor.hitProxy.position.y = inside ? 1.37 : 0.78;
+      actor.hitProxy.scale.y = inside ? 0.54 : 1;
     }
   }
-  builtScene.setShuttersOpen(nearWindow);
+  builtScene.setShuttersOpen(explicitOverride ?? occupied);
 }
 
 export function projectStageTarget(
@@ -445,12 +470,19 @@ export function projectStageTarget(
   dynamicItems: ReadonlyMap<string, DynamicItemEntry>,
   width: number,
   height: number,
+  overview = false,
 ): StageScreenProjection | null {
   let obj: THREE.Object3D | null;
   if (target.kind === 'actor') {
     const actor = actors.get(target.id);
     if (!actor) {
       obj = null;
+    } else if (overview && getUserData(actor.hitProxy)['alcove'] === true) {
+      // Overview labels use canonical standing centers, independent of the
+      // sill and other foreground occluders. Follow projects the visible target.
+      const { x, z } = actor.rig.root.position;
+      obj = new THREE.Object3D();
+      obj.position.set(x, builtScene.getFloorY(x, z) + 0.78, z);
     } else if (actor.kind === 'player') {
       const worldPos = new THREE.Vector3();
       actor.hitProxy.getWorldPosition(worldPos);
@@ -475,10 +507,11 @@ export function projectStageTarget(
       obj.position.set((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2);
     }
   } else if (target.kind === 'item') {
-    obj =
-      dynamicItems.get(target.id)?.hitProxy ??
-      resolveStagePropEntry(builtScene, descriptor, target.id)?.prop.hitProxy ??
-      null;
+    const prop = resolveStagePropEntry(builtScene, descriptor, target.id)?.prop;
+    obj = dynamicItems.get(target.id)?.hitProxy ?? prop?.hitProxy ?? null;
+    if (!overview && prop?.spec.id === 'front_window' && getUserData(prop.hitProxy)['windowOpen'] === true) {
+      obj = builtScene.shutterProxies?.[1] ?? obj;
+    }
   } else {
     const worldXZ = layoutPointToWorld(descriptor.floorSpace, target.point, 0);
     const y = builtScene.getFloorY(worldXZ.x, worldXZ.z);

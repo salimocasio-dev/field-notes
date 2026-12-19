@@ -96,12 +96,18 @@ export function releaseObjectTreeGpuResources(
  * material, texture, skeleton, and instanced mesh while preserving shared GLB/PBR assets.
  */
 export class DisposableRegistry {
+  private readonly lights = new Set<THREE.Light>();
   private readonly textures = new Set<THREE.Texture>();
   private readonly materials = new Set<THREE.Material>();
   private readonly geometries = new Set<THREE.BufferGeometry>();
   private readonly skeletons = new Set<THREE.Skeleton>();
   private readonly instancedMeshes = new Set<THREE.InstancedMesh>();
   private readonly presetCache = new Map<StageMaterialPreset, THREE.Material>();
+
+  trackLight<T extends THREE.Light>(light: T): T {
+    this.lights.add(light);
+    return light;
+  }
 
   trackTexture<T extends THREE.Texture>(tex: T): T {
     const ud = getUserData(tex);
@@ -208,6 +214,8 @@ export class DisposableRegistry {
   }
 
   disposeAll(): void {
+    for (const light of this.lights) light.dispose();
+    this.lights.clear();
     for (const im of this.instancedMeshes) {
       im.dispose();
     }

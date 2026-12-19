@@ -272,62 +272,26 @@ export function buildIdleClip(
         const sway = Math.cos(phase);
         tmpQuat.copy(baseQuat);
 
-        if (shortName === 'Spine02') {
-          if (rollAxis) {
-            tmpDelta.setFromAxisAngle(rollAxis, breath * 0.012);
-            tmpQuat.premultiply(tmpDelta);
-          }
-        } else if (shortName === 'Spine01') {
-          if (pitchAxis) {
-            tmpDelta.setFromAxisAngle(pitchAxis, breath * 0.018);
-            tmpQuat.premultiply(tmpDelta);
-          }
-        } else if (shortName === 'Spine') {
-          if (pitchAxis) {
-            tmpDelta.setFromAxisAngle(pitchAxis, breath * 0.016);
-            tmpQuat.premultiply(tmpDelta);
-          }
-          if (rollAxis) {
-            tmpDelta.setFromAxisAngle(rollAxis, breath * 0.008);
-            tmpQuat.premultiply(tmpDelta);
-          }
-        } else if (shortName === 'LeftShoulder' || shortName === 'RightShoulder') {
-          if (rollAxis) {
-            const sign = shortName === 'LeftShoulder' ? -1 : 1;
-            tmpDelta.setFromAxisAngle(rollAxis, sign * breath * 0.014);
-            tmpQuat.premultiply(tmpDelta);
-          }
-        } else if (
-          shortName === 'LeftArm' ||
-          shortName === 'RightArm' ||
-          shortName === 'mixamorigLeftArm' ||
-          shortName === 'mixamorigRightArm'
-        ) {
-          if (rollAxis) {
-            const sign = shortName.includes('Left') ? -1 : 1;
-            tmpDelta.setFromAxisAngle(rollAxis, sign * breath * 0.018);
-            tmpQuat.premultiply(tmpDelta);
-          }
-        } else if (
-          shortName === 'LeftForeArm' ||
-          shortName === 'RightForeArm' ||
-          shortName === 'mixamorigLeftForeArm' ||
-          shortName === 'mixamorigRightForeArm'
-        ) {
-          if (pitchAxis) {
-            tmpDelta.setFromAxisAngle(pitchAxis, -breath * 0.012);
-            tmpQuat.premultiply(tmpDelta);
-          }
-        } else if (shortName === 'neck') {
-          if (pitchAxis) {
-            tmpDelta.setFromAxisAngle(pitchAxis, -breath * 0.009);
-            tmpQuat.premultiply(tmpDelta);
-          }
-        } else if (shortName === 'Head' || shortName === 'mixamorigHead') {
-          if (yawAxis) {
-            tmpDelta.setFromAxisAngle(yawAxis, sway * 0.008);
-            tmpQuat.premultiply(tmpDelta);
-          }
+        const bone = lower.replace(/^mixamorig/, '');
+        const sign = bone.startsWith('left') ? -1 : 1;
+        const apply = (axis: THREE.Vector3 | null, angle: number): void => {
+          if (axis) tmpQuat.premultiply(tmpDelta.setFromAxisAngle(axis, angle));
+        };
+        switch (bone) {
+          case 'spine': apply(pitchAxis, breath * 0.032); break;
+          case 'spine01': apply(pitchAxis, breath * 0.036); break;
+          case 'spine02': apply(rollAxis, breath * 0.022); break;
+          case 'leftshoulder':
+          case 'rightshoulder': apply(rollAxis, sign * breath * 0.028); break;
+          case 'leftarm':
+          case 'rightarm': apply(rollAxis, sign * breath * 0.035); break;
+          case 'leftforearm':
+          case 'rightforearm': apply(pitchAxis, -breath * 0.026); break;
+          case 'neck': apply(pitchAxis, -breath * 0.02); break;
+          case 'head':
+            apply(yawAxis, sway * 0.045);
+            apply(pitchAxis, breath * 0.018);
+            break;
         }
 
         values.push(tmpQuat.x, tmpQuat.y, tmpQuat.z, tmpQuat.w);
@@ -344,7 +308,9 @@ export function buildIdleClip(
     addTrackForProperty(nodeName, prop);
   }
 
-  for (const boneName of relaxedArmQuats.keys()) {
+  // Exporters may omit stationary upper-body bones from the walk clip.
+  for (const boneName of restTransforms.keys()) {
+    if (!/^(mixamorig)?(spine(01|02)?|head|neck|(left|right)(shoulder|arm|forearm))$/i.test(boneName)) continue;
     if (!coveredQuaternionBones.has(boneName)) {
       addTrackForProperty(boneName, 'quaternion');
     }

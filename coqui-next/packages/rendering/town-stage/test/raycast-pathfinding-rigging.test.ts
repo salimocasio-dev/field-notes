@@ -190,6 +190,31 @@ describe('Raycast picking, A* pathfinding, rigging, and zero-React check', () =>
     expect(audit.ok).toBe(true);
   });
 
+  it('shifts weight above the hips without sliding either foot or accumulating head rotations', () => {
+    const reg = new DisposableRegistry();
+    const rig = buildRiggedCharacter(makeSkeletonBodyGltf(), null, 'hair_short_messy', null, reg);
+    const positions = () => ['LeftFoot', 'RightFoot'].map((name) =>
+      rig.root.getObjectByName(name)?.getWorldPosition(new THREE.Vector3()).toArray());
+    const feet = positions();
+    const spine = rig.spineBone;
+    if (!spine) throw new Error('Missing spine');
+    const rest = spine.quaternion.clone();
+    let maxAngle = 0;
+    for (let frame = 1; frame <= 240; frame++) {
+      updateCharacterAnimation(rig, 1 / 30, frame / 30, 'idle', 0.6, false);
+      updateNpcHeadLook(rig, new THREE.Vector3(1, 0, 1), 1 / 30, false);
+      expect(positions()).toEqual(feet);
+      maxAngle = Math.max(maxAngle, rest.angleTo(spine.quaternion));
+    }
+    expect(maxAngle).toBeGreaterThan(0.1);
+    expect(maxAngle).toBeLessThan(0.21);
+    expect(rig.headLookYaw).toBeCloseTo(0.55);
+    updateCharacterAnimation(rig, 1 / 30, 9, 'idle', 0, true);
+    updateNpcHeadLook(rig, new THREE.Vector3(1, 0, 1), 1 / 30, true);
+    expect(rig.headLookYaw).toBe(0);
+    reg.disposeAll();
+  });
+
   it('animates fallback and rigged characters across idle, walk, talk, wave, head-look, and hand props', () => {
     const reg = new DisposableRegistry();
     const fallback = buildFallbackCharacter(DEFAULT_APPEARANCE, reg);

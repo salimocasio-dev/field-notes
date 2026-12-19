@@ -206,6 +206,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       getSnapshot: () => this.snapshot,
       getDescriptor: () => this.currentDescriptor,
       getBuiltScene: () => this.builtScene,
+      getNavController: () => this.navController,
       getActors: () => this.actors,
       getDynamicItems: () => this.dynamicItems,
       getGlbLoader: () => this.glbLoader,
@@ -758,13 +759,11 @@ export class ThreeTownStage implements ThreeTownStageController {
       reentering ? this.navController : null,
     );
     reconcileDoorwaysState(this.builtScene, snapshot);
-    this.syncItems(snapshot);
     syncFamilyHouseAutoShutters(
-      this.builtScene,
-      this.currentDescriptor,
-      this.actors,
-      this.shuttersOpenOverride,
+      this.builtScene, this.currentDescriptor, this.actors, this.shuttersOpenOverride, this.elapsedSec,
     );
+    if (reduced) this.builtScene.update?.(0, this.elapsedSec, true);
+    this.syncItems(snapshot);
     return { missingAssetIds };
   }
 
@@ -793,11 +792,9 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (this.disposed) return;
     this.shuttersOpenOverride = open;
     syncFamilyHouseAutoShutters(
-      this.builtScene,
-      this.currentDescriptor,
-      this.actors,
-      open,
+      this.builtScene, this.currentDescriptor, this.actors, open, this.elapsedSec,
     );
+    this.syncItems(this.snapshot);
     this.builtScene?.update?.(0, this.elapsedSec, this.isReducedMotion());
     this.renderNow();
   }
@@ -1191,7 +1188,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     });
 
     updateBuiltAnimals(this.builtScene, simDt, reduced);
-    syncFamilyHouseAutoShutters(built, this.currentDescriptor, this.actors, this.shuttersOpenOverride);
+    syncFamilyHouseAutoShutters(built, this.currentDescriptor, this.actors, this.shuttersOpenOverride, this.elapsedSec);
     built.update?.(simDt, this.elapsedSec, reduced);
     this.pulseRing?.update(simDt);
 
@@ -1242,6 +1239,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.isReducedMotion(),
     );
     this.beacon?.update(this.elapsedSec, this.isReducedMotion());
+    this.actionRunner.syncCarriedVessels();
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -1329,7 +1327,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.actors,
       this.dynamicItems,
       this.viewport.width,
-      this.viewport.height,
+      this.viewport.height, this.snapshot.camera.mode === 'overview' && !this.cameraModeOverride,
     );
   }
 

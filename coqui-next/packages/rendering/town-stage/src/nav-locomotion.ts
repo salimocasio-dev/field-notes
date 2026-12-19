@@ -32,7 +32,7 @@ export const NAV_FLAG_DOOR_OPEN = 0x02;
 export const NAV_FLAG_DOOR_LOCKED = 0x04;
 export const NAV_POINT_TOLERANCE = 1e-3;
 
-const DEFAULT_WALK_PADDING = 0.26;
+export const AVATAR_RADIUS = 0.26;
 const WALK_GOAL_RADIUS = 2.5;
 const DEFAULT_HALF_EXTENTS: [number, number, number] = [0.5, 2.0, 0.5];
 const STRICT_HALF_EXTENTS: [number, number, number] = [0.05, 2.0, 0.05];
@@ -128,7 +128,7 @@ function pushUniqueSortedCoord(target: number[], value: number, eps = 1e-9): voi
 export function buildNavMeshFromDescriptor(
   bounds: StageWalkBounds,
   obstacles: readonly StageSceneObstacle[],
-  padding = DEFAULT_WALK_PADDING,
+  padding = AVATAR_RADIUS,
 ): NavMesh {
   const minX = bounds.minX + padding;
   const maxX = bounds.maxX - padding;
@@ -331,7 +331,7 @@ export class RoomNavController {
     obstacles: readonly StageSceneObstacle[],
     portals: readonly StageNavPortal[] = [],
     lockedDoorIds?: Iterable<string>,
-    padding = DEFAULT_WALK_PADDING,
+    padding = AVATAR_RADIUS,
   ): RoomNavController {
     return new RoomNavController(
       buildNavMeshFromDescriptor(bounds, obstacles, padding),
