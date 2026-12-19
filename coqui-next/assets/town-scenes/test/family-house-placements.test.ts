@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AVATAR_RADIUS,
   buildFamilyHouseRoomScene,
   FAMILY_HOUSE_INTERACTION_ANCHORS,
   FAMILY_HOUSE_ROOM_IDS,
@@ -653,6 +654,71 @@ describe('Family House measured interaction anchors and placements (#1736)', () 
     expect(Math.max(...coquiSize)).toBeLessThan(Math.max(...catSize));
     expect(firstBlockingPropFromCamera(patio, 'patio_flower_prop')).toBeNull();
     expect(firstBlockingPropFromCamera(patio, 'patio_ball_big')).toBeNull();
+  });
+
+  it('keeps the avatar beyond the swinging door and Abuela inside the window', () => {
+    const front = requireScene('family_house_front');
+    const door = front.doorways.find((d) => d.id === 'door_to_living');
+    if (!door) throw new Error('Missing front door');
+    // Town Stage offsets the hinge by 4 cm. The outer leaf corner is
+    // 1 m along the panel and 4 cm off its center line at every angle.
+    const swingLimit = door.position.z + 0.04 + Math.hypot(1, 0.04);
+    for (const point of [door.walkTo, door.arrival, requireAnchor(front, door.id).approach]) {
+      expect(point.y).toBe(0.16);
+      expect(point.z - AVATAR_RADIUS).toBeGreaterThan(swingLimit);
+      expect(Math.abs(point.x) + AVATAR_RADIUS).toBeLessThan(0.78);
+      expect(point.z + AVATAR_RADIUS).toBeLessThan(requireProp(front, 'front_porch_steps').bounds3d.minZ);
+    }
+    expect(pointBlocked(-0.5, -1, front.walkBounds, front.obstacles)).toBe(true);
+    expect(front.npcs.find((npc) => npc.id === 'abuela')).toMatchObject({
+      position: { x: -2.11, y: 0.16, z: -2.3 },
+      walkTo: { x: -2.11, y: 0.16, z: -1.12 },
+    });
+  });
+
+  it('separates the three drink targets on the table and leaves a clear porch aisle', () => {
+    const front = requireScene('family_house_front');
+    const table = requireProp(front, 'front_bistro_table');
+    const glass = requireProp(front, 'front_drinking_glass');
+    const juice = requireProp(front, 'front_juice');
+    const water = requireProp(front, 'front_water');
+    const [width, height, depth] = boxSize(glass.hitBox);
+    expect(width).toBeCloseTo(0.16);
+    expect(height).toBeCloseTo(0.22);
+    expect(depth).toBeCloseTo(0.16);
+    expect(juice.hitBox.maxX + 0.08).toBeLessThan(glass.hitBox.minX);
+    expect(water.hitBox.maxZ + 0.08).toBeLessThan(glass.hitBox.minZ);
+    expect(juice.hitBox.maxX + 0.08).toBeLessThan(water.hitBox.minX);
+    for (const { hitBox } of [juice, glass, water]) {
+      expect(hitBox.minY).toBeCloseTo(table.bounds3d.maxY);
+      for (const x of [hitBox.minX, hitBox.maxX]) {
+        for (const z of [hitBox.minZ, hitBox.maxZ]) {
+          expect(Math.hypot(x - table.position.x, z - table.position.z)).toBeLessThan(0.49);
+        }
+      }
+    }
+    const chairs = [requireProp(front, 'front_chair_1'), requireProp(front, 'front_chair_2')];
+    for (const prop of [table, juice, glass, water, ...chairs]) {
+      const point = prop.walkTo;
+      if (!point) throw new Error(`No approach for ${prop.id}`);
+      expect(point.y).toBe(0.16);
+      expect(point.z - AVATAR_RADIUS).toBeGreaterThan(table.bounds3d.maxZ);
+      expect(point.z + AVATAR_RADIUS).toBeLessThan(-0.1);
+    }
+  });
+
+  it('matches the porch and street plant targets to their distinct model heights', () => {
+    const front = requireScene('family_house_front');
+    for (const [id, height] of [
+      ['decor_porch_plant', 1.28],
+      ['decor_street_planter_l', 0.44],
+      ['decor_street_planter_r', 0.44],
+    ] as const) {
+      const plant = requireProp(front, id);
+      expect(plant.targetHeight).toBe(height);
+      expect(boxSize(plant.hitBox)[1]).toBeCloseTo(height);
+      expect(plant.beaconPos?.y).toBeCloseTo(plant.hitBox.maxY + 0.36);
+    }
   });
 
   it('leaves the porch door and window clear of the house vocabulary target', () => {
