@@ -1,12 +1,16 @@
+import { prepareActiveTownPack } from '@coqui/content';
 import {
   MOBILE_TOWN_STAGE_QUALITY,
   type TownPack,
   type TownStageFactory,
 } from '@coqui/contracts';
 import { createDefaultTownStageFactory } from '@coqui/feature-town';
-import { prepareActiveTownPack } from '@coqui/town-overlays';
-import { buildActiveTownScenes, getTownScene } from '@coqui/town-scenes';
-import { createTownStageFactory, type StageSceneDescriptor } from '@coqui/town-stage';
+import {
+  buildActiveTownScenes,
+  createTownStageFactory,
+  getTownScene,
+  type StageSceneDescriptor,
+} from '@coqui/town-stage';
 
 /**
  * The Town's stage for `pack`. With models it is the feature's own factory. Without any, the

@@ -1,4 +1,10 @@
-import { ContentCatalog, OfflineDictionary, TownPackLoader, type LoadedTownPack } from '@coqui/content';
+import {
+  ContentCatalog,
+  OfflineDictionary,
+  prepareActiveTownPack,
+  TownPackLoader,
+  type LoadedTownPack,
+} from '@coqui/content';
 import {
   languageProgressKey,
   LEGACY_PALABRAS_KEY,
@@ -33,7 +39,6 @@ import {
   type CredentialStore,
 } from '@coqui/platform';
 import { ProgressStores } from '@coqui/progress';
-import { prepareActiveTownPack } from '@coqui/town-overlays';
 import type { CoquiServices } from '@coqui/wiring';
 
 import { createMediaManager, type MediaManager } from '../media/manager.ts';
