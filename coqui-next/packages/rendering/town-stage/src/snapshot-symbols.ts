@@ -5,8 +5,8 @@ import type {
   TownStageItemView,
   TownStageSnapshot,
 } from '@coqui/contracts';
-import { worldPointToLayout } from './scenes/helpers.ts';
-import type { StageSceneDescriptor } from './types.ts';
+import { layoutPointToWorld, worldPointToLayout } from './scenes/helpers.ts';
+import type { StageSceneDescriptor, StageVec3 } from './types.ts';
 
 /**
  * Places a snapshot names by symbol, resolved on the scene the stage draws. A `spotId` is a stand
@@ -100,6 +100,63 @@ export function apertureDoorwayViews(
   return [...byId.values()];
 }
 
+function sceneSpotWorldPosition(
+  descriptor: StageSceneDescriptor,
+  spotId: string | undefined,
+  getFloorY: (x: number, z: number) => number,
+): StageVec3 | null {
+  if (spotId === undefined) return null;
+  const { standSpots, spots } = descriptor;
+  const spot = (standSpots !== undefined && Object.hasOwn(standSpots, spotId) ? standSpots[spotId] : undefined) ??
+    (Object.hasOwn(spots, spotId) ? spots[spotId] : undefined);
+  if (spot === undefined) return null;
+  const { x, y, z } = spot.position;
+  return { x, y: Number.isFinite(y) ? y : getFloorY(x, z), z };
+}
+
+function itemAnchorWorldPosition(
+  descriptor: StageSceneDescriptor,
+  anchorId: string | undefined,
+): StageVec3 | null {
+  if (anchorId === undefined) return null;
+  const anchors = descriptor.interactionAnchors;
+  const anchor = anchors !== undefined && Object.hasOwn(anchors, anchorId) ? anchors[anchorId] : undefined;
+  if (anchor === undefined) return null;
+  return { x: anchor.contact.x, y: anchor.contact.y, z: anchor.contact.z };
+}
+
+/**
+ * Resolves an item's explicit symbolic placement (`spotId`, then `anchorId`) directly in 3D so
+ * elevated contact surfaces (tables, chairs) keep their authored Y height.
+ */
+export function resolveItemExplicitWorldPosition(
+  item: TownStageItemView,
+  descriptor: StageSceneDescriptor,
+  getFloorY: (x: number, z: number) => number,
+): StageVec3 | null {
+  return sceneSpotWorldPosition(descriptor, item.spotId, getFloorY) ??
+    itemAnchorWorldPosition(descriptor, item.anchorId);
+}
+
+/**
+ * Full 3D placement for a dynamic item: explicit symbol (`spotId` -> `anchorId`) wins first, then
+ * an explicit 2D `position`, and only when none of those is provided does it fall back to the
+ * interaction anchor named by `item.id`.
+ */
+export function resolveItemWorldPosition(
+  item: TownStageItemView,
+  descriptor: StageSceneDescriptor,
+  getFloorY: (x: number, z: number) => number,
+): StageVec3 | null {
+  const explicit = resolveItemExplicitWorldPosition(item, descriptor, getFloorY);
+  if (explicit !== null) return explicit;
+  if (item.position !== null) {
+    const worldXZ = layoutPointToWorld(descriptor.floorSpace, item.position, 0);
+    return { x: worldXZ.x, y: getFloorY(worldXZ.x, worldXZ.z), z: worldXZ.z };
+  }
+  return itemAnchorWorldPosition(descriptor, item.id);
+}
+
 /**
  * Whether the snapshot opens the scene's shuttered window: true or false when it sends an
  * aperture for one, null when it leaves the shutters to the stage (they open for whoever stands
@@ -113,4 +170,14 @@ export function shutterApertureOpen(
   if (ids === undefined || snapshot.apertures === undefined) return null;
   const aperture = snapshot.apertures.find((entry) => ids.includes(entry.id));
   return aperture === undefined ? null : aperture.open && aperture.locked !== true;
+}
+
+/** Whether the snapshot highlights the scene's shuttered window via `apertures`. */
+export function shutterApertureHighlighted(
+  snapshot: TownStageSnapshot,
+  descriptor: StageSceneDescriptor | null,
+): boolean {
+  const ids = descriptor?.shutterApertureIds;
+  if (ids === undefined || snapshot.apertures === undefined) return false;
+  return snapshot.apertures.some((entry) => ids.includes(entry.id) && entry.highlighted);
 }

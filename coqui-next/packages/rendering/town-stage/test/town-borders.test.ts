@@ -73,7 +73,12 @@ function snapshotOn(scene: StageSceneDescriptor, overrides: Partial<TownStageSna
 interface LiveStage {
   readonly actors: Map<string, ActorState>;
   readonly camera: THREE.PerspectiveCamera;
-  readonly builtScene: { readonly group: THREE.Group; readonly doorwaysById: ReadonlyMap<string, { open: boolean }> };
+  readonly dynamicItems: ReadonlyMap<string, { readonly position: { readonly x: number; readonly y: number; readonly z: number }; readonly group: THREE.Group }>;
+  readonly builtScene: {
+    readonly group: THREE.Group;
+    readonly doorwaysById: ReadonlyMap<string, { open: boolean }>;
+    readonly propsById: ReadonlyMap<string, { readonly hitProxy: THREE.Object3D }>;
+  };
 }
 
 async function mountStage(scene: StageSceneDescriptor, initial: TownStageSnapshot, viewport: TownStageViewport) {
@@ -284,5 +289,83 @@ describe('The room is framed inside the HUD’s safe area', () => {
     expect(camera.view?.offsetY).toBe(-insets.top);
     expect(camera.view?.width).toBe(PHONE.width);
     expect(camera.view?.height).toBe(PHONE.height);
+  });
+
+  it('on the live stage, dynamic items move and re-pick at explicit anchorId / spotId and preserve 3D contact height', async () => {
+    const tableAnchor = living.interactionAnchors?.['living_table']?.contact;
+    const mamaSpot = living.spots['mama_spot']?.position;
+    if (tableAnchor === undefined || mamaSpot === undefined) throw new Error('living room missing table anchor or mama_spot');
+
+    const { stage, live } = await mountStage(
+      living,
+      snapshotOn(living, {
+        items: [{ id: 'living_empty_glass', position: null, state: 'highlighted' }],
+      }),
+      PHONE,
+    );
+    const initialProj = stage.projectTargetToScreen({ kind: 'item', id: 'living_empty_glass' });
+    expect(initialProj).not.toBeNull();
+
+    // Move living_empty_glass to explicit anchorId 'living_table' — must move off the sofa and preserve table Y height!
+    stage.apply(snapshotOn(living, {
+      items: [{ id: 'living_empty_glass', anchorId: 'living_table', position: null, state: 'highlighted' }],
+    }));
+    stage.stepFrameForTest(2032);
+    const onTable = live.dynamicItems.get('living_empty_glass');
+    expect(onTable?.position.x).toBeCloseTo(tableAnchor.x, 2);
+    expect(onTable?.position.y).toBeCloseTo(tableAnchor.y, 2);
+    expect(onTable?.position.z).toBeCloseTo(tableAnchor.z, 2);
+    const tableProj = stage.projectTargetToScreen({ kind: 'item', id: 'living_empty_glass' });
+    expect(tableProj).not.toBeNull();
+    if (initialProj && tableProj) {
+      expect(Math.hypot(tableProj.x - initialProj.x, tableProj.y - initialProj.y)).toBeGreaterThan(20);
+      expect(stage.pickTargetAtScreenPos(tableProj.x, tableProj.y)).toEqual({ kind: 'item', id: 'living_empty_glass' });
+    }
+
+    // Move living_empty_glass to explicit spotId 'mama_spot' — must move & pick there too!
+    stage.apply(snapshotOn(living, {
+      items: [{ id: 'living_empty_glass', spotId: 'mama_spot', position: null, state: 'highlighted' }],
+    }));
+    stage.stepFrameForTest(2064);
+    const atSpot = live.dynamicItems.get('living_empty_glass');
+    expect(atSpot?.position.x).toBeCloseTo(mamaSpot.x, 2);
+    expect(atSpot?.position.z).toBeCloseTo(mamaSpot.z, 2);
+    const spotProj = stage.projectTargetToScreen({ kind: 'item', id: 'living_empty_glass' });
+    expect(spotProj).not.toBeNull();
+    if (spotProj) {
+      expect(stage.pickTargetAtScreenPos(spotProj.x, spotProj.y)).toEqual({ kind: 'item', id: 'living_empty_glass' });
+    }
+
+    // A separately named cup on the porch chair preserves the chair seat contact height Y (not deck floor Y).
+    const chairContact = front.interactionAnchors?.['porch_chair_empty_glass_on_chair']?.contact;
+    if (chairContact === undefined) throw new Error('front porch missing chair glass anchor');
+    const porchMount = await mountStage(
+      front,
+      snapshotOn(front, {
+        items: [{ id: 'custom_cup', anchorId: 'porch_chair_empty_glass_on_chair', position: null, state: 'normal' }],
+      }),
+      PHONE,
+    );
+    const cup = porchMount.live.dynamicItems.get('custom_cup');
+    expect(cup?.position.x).toBeCloseTo(chairContact.x, 2);
+    expect(cup?.position.y).toBeCloseTo(chairContact.y, 2);
+    expect(cup?.position.z).toBeCloseTo(chairContact.z, 2);
+    expect(chairContact.y).toBeGreaterThan(0.3);
+  });
+
+  it('highlighting the front window via snapshot.apertures alone raises hit priority and guides without a duplicate item', async () => {
+    const { stage, live } = await mountStage(
+      front,
+      snapshotOn(front, {
+        items: [],
+        apertures: [{ id: FRONT_WINDOW_APERTURE_ID, open: false, highlighted: true }],
+      }),
+      PHONE,
+    );
+    const winProp = live.builtScene.propsById.get('front_window');
+    if (winProp === undefined) throw new Error('front_window prop missing');
+    expect(winProp.hitProxy.userData['hitPriority']).toBe(5);
+    const proj = stage.projectTargetToScreen({ kind: 'item', id: 'ta_fh_front_window' });
+    expect(proj).not.toBeNull();
   });
 });
