@@ -46,6 +46,7 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
   const [, refresh] = useState(0);
   const mounted = useRef(false);
   const closed = useRef(false);
+  const pendingTaskTabFocus = useRef(false);
   const [speech] = useState(() => new SpeechFinalizer(run));
   const timingOut = useRef(false);
 
@@ -206,7 +207,8 @@ export function PaperRunner({ run, media, picture, soundClip, unlock, storageErr
       {phase === 'run' && task !== undefined && (state.startedAtMs !== undefined || preparing) ? (
         preparing ? <ExamPreparation ctx={ctx} /> : speaking ? (
           run.mode === 'exam' ? <ExamSpeaking key={key} task={task} ctx={ctx} /> : <PlacementSpeaking key={key} task={task} ctx={ctx} />
-        ) : writing ? <WritingRunner key={key} task={task} ctx={ctx} /> : <ObjectiveRunner key={key} task={task} ctx={ctx} />
+        ) : writing ? <WritingRunner key={key} task={task} ctx={ctx} pendingTaskTabFocus={pendingTaskTabFocus} />
+          : <ObjectiveRunner key={key} task={task} ctx={ctx} />
       ) : null}
       <ConfirmSheet request={confirmation} close={() => { setConfirmation(undefined); }} />
     </RunnerScaffold>
