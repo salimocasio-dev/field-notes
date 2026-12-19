@@ -27,9 +27,11 @@ export function BootLoading() {
 /** A part loading: the dots alone, from the first frame. */
 export function PartLoading() {
   return (
-    <div className="state-column" role="status" aria-label={WORDS.loading}>
-      <Dots />
-    </div>
+    <NocheScreen as="div" className="state-screen">
+      <div className="state-column" role="status" aria-label={WORDS.loading}>
+        <Dots />
+      </div>
+    </NocheScreen>
   );
 }
 

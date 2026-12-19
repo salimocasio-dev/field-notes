@@ -5,6 +5,7 @@ import { isAppRoute, type AppModule } from '../types.ts';
 /** Hablar: the tab `speak`, a call and the voice test. */
 export const speakModule: AppModule = {
   id: 'speak',
+  layout: { bleed: true },
   owns(route) {
     switch (route.type) {
       case 'tabRoute':

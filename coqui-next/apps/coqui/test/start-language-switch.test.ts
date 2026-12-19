@@ -2,7 +2,7 @@
 // Choosing another language starts the app again with its course. That must never throw away what
 // the device has not taken: a refused save keeps the run, tells the learner, and a later switch
 // works once the device takes writes again.
-import { languageProgressKey, SHARED_PROGRESS_KEY, SPANISH } from '@coqui/contracts';
+import { courseLanguage, languageProgressKey, SHARED_PROGRESS_KEY, SPANISH } from '@coqui/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { startCoqui, type CoquiRun } from '../src/start/start.ts';
@@ -409,6 +409,22 @@ describe('the line about a language that did not change', { timeout: 30_000 }, (
     await eventually(() => {
       expect(run.extras.progressStores.currentLanguageCode).toBe('fr');
     });
+    await run.dispose();
+  });
+});
+
+describe('available courses when switched away from Spanish', { timeout: 30_000 }, () => {
+  it.each(['fr', 'ar'] as const)('keeps Spanish selectable when active language is %s', async (code) => {
+    const phone = device('browser', {
+      [SHARED_PROGRESS_KEY]: JSON.stringify({ idioma: code }),
+    });
+    const run = await startCoqui(phone.host, startOptions);
+    expect(run.services.language.code).toBe(code);
+    expect(run.extras.availableCourses.map((course) => courseLanguage(course).code)).toEqual([
+      'es',
+      'fr',
+      'ar',
+    ]);
     await run.dispose();
   });
 });

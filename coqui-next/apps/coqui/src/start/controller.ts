@@ -7,6 +7,7 @@ import {
   ProgressNotOpenedError,
   startCoqui,
   type CoquiRun,
+  type RestartOptions,
   type StartOptions,
 } from './start.ts';
 
@@ -24,7 +25,7 @@ export interface RunController {
   /** Tries again after a load that failed. */
   readonly retry: () => void;
   /** Ends the run and begins a cold one; one asked for during a start follows it. */
-  readonly restart: () => void;
+  readonly restart: (options?: RestartOptions) => void;
 }
 
 export interface RunControllerOptions {
@@ -43,10 +44,10 @@ export function createRunController(host: Host, options: RunControllerOptions): 
   let started = false;
   let number = 0;
   // The run being started has already asked for another one.
-  let again = false;
+  let again: RestartOptions | null = null;
   // The welcome is asked once per app: a new language takes the setting of the one before it.
   const welcomeOnce = createWelcomeOnce();
-  const askedAgain = (): boolean => again;
+  const askedAgain = (): RestartOptions | null => again;
 
   const set = (next: RunState): void => {
     state = next;
@@ -55,14 +56,15 @@ export function createRunController(host: Host, options: RunControllerOptions): 
 
   const begin = async (): Promise<void> => {
     set({ phase: 'loading' });
-    again = false;
+    again = null;
     intents ??= createIntentInbox(host.lifecycle, { launchRepeats: host.appInfo.isIos });
     try {
       const run = await start(host, { navigator: options.navigator, intents, restart });
       welcomeOnce(run.services.progressStore);
       number += 1;
       set({ phase: 'ready', run, number });
-      if (askedAgain()) restart();
+      const pending = askedAgain();
+      if (pending !== null) restart(pending);
     } catch (error) {
       console.error('the app could not start', error);
       const reason = error instanceof ProgressNotOpenedError ? 'progress' : 'load';
@@ -70,8 +72,14 @@ export function createRunController(host: Host, options: RunControllerOptions): 
     }
   };
 
-  function restart(): void {
-    if (state.phase === 'loading') again = true;
+  function restart(restartOptions?: RestartOptions): void {
+    if (restartOptions?.resetWelcome === true) welcomeOnce.reset();
+    if (state.phase === 'loading') {
+      again =
+        again?.resetWelcome === true || restartOptions?.resetWelcome === true
+          ? { resetWelcome: true }
+          : {};
+    }
     if (state.phase !== 'ready') return;
     const { run } = state;
     set({ phase: 'loading' });

@@ -436,6 +436,39 @@ describe('modules', { timeout: 30000 }, () => {
     }).toThrow('a and b both own the tabRoute address.');
   });
 
+  it('canonicalizes unknown or malformed hashes to #/town in the shell', async () => {
+    window.history.replaceState(null, '', '#/unknown-route');
+    await open();
+    expect(window.location.hash).toBe('#/town');
+    expect(screen.getByText('the town part')).toBeTruthy();
+
+    act(() => {
+      window.location.hash = '#/%E0%A4%A';
+    });
+    await vi.waitFor(async () => {
+      await settle();
+      expect(window.location.hash).toBe('#/town');
+    });
+  });
+
+  it('centers PartLoading inside a .state-screen wrapper while a part loads', async () => {
+    let resolveLoad!: (loaded: { Screen: () => null }) => void;
+    const slow: AppModule = {
+      id: 'words',
+      owns: owns('words'),
+      load: () =>
+        new Promise((resolve) => {
+          resolveLoad = resolve;
+        }),
+    };
+    await open([townStandIn, slow]);
+    await press('Palabras');
+    const status = screen.getByRole('status', { name: 'Loading' });
+    expect(status.closest('.state-screen')).not.toBeNull();
+    resolveLoad({ Screen: () => null });
+    await settle();
+  });
+
   it('keeps the bar under tabs, and gives other screens the whole window', () => {
     expect(chromeFor(tabRoute('me'), null)).toBe('tabBar');
     expect(chromeFor({ type: 'videosRoute' }, null)).toBe('full');

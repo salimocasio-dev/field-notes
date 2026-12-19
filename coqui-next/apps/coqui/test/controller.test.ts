@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createRunController, type RunState } from '../src/start/controller.ts';
 import { createIntentInbox } from '../src/start/intents.ts';
-import type { CoquiRun, StartOptions } from '../src/start/start.ts';
+import type { CoquiRun, RestartOptions, StartOptions } from '../src/start/start.ts';
 import { fakeHost, fakeLifecycle, fakeNavigator } from './fake-host.ts';
 
 const fakeRun = (dispose = vi.fn(() => Promise.resolve())) =>
@@ -46,6 +46,38 @@ describe('run controller', () => {
     await settle();
     await settle();
     expect(second.setting('bienvenida')).toBeTruthy();
+    expect(phase(controller.get())).toBe('ready');
+  });
+
+  it('does not carry bienvenida when restarted with resetWelcome', async () => {
+    const stores = new ProgressStores(new FakeKeyValueStore(), new FakeClock(0));
+    const first = stores.forLanguage(SPANISH);
+    const second = new ProgressStores(new FakeKeyValueStore(), new FakeClock(0)).forLanguage(
+      SPANISH,
+    );
+    const runOf = (progressStore: typeof first) =>
+      ({ dispose: () => Promise.resolve(), services: { progressStore } }) as unknown as CoquiRun;
+    const run = vi
+      .fn<() => Promise<CoquiRun>>()
+      .mockResolvedValueOnce(runOf(first))
+      .mockResolvedValueOnce(runOf(second));
+    let restart: (options?: RestartOptions) => void = () => undefined;
+    const controller = createRunController(fakeHost().host, {
+      navigator: fakeNavigator,
+      run: (_host, options) => {
+        restart = (restartOptions) => {
+          options.restart(restartOptions);
+        };
+        return run();
+      },
+    });
+    controller.start();
+    await settle();
+    first.setSetting('bienvenida', 1);
+    restart({ resetWelcome: true });
+    await settle();
+    await settle();
+    expect(second.setting('bienvenida')).toBeFalsy();
     expect(phase(controller.get())).toBe('ready');
   });
 

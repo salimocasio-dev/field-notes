@@ -42,6 +42,14 @@ export function isCourseAudioPath(path: string): boolean {
   return COURSE_AUDIO.test(path);
 }
 
+/** Word pictures in `historia/libros/word_assets/*.png`, no subfolders. */
+const WORD_PICTURES = /^historia\/libros\/word_assets\/[\w-]+\.png$/u;
+const WORD_PICTURES_FOLDER = 'historia/libros/word_assets';
+
+export function isWordPicturePath(path: string): boolean {
+  return WORD_PICTURES.test(path);
+}
+
 /** The audio indexes the course reads: the root ones and the optional per-dialect ones. */
 const AUDIO_INDEX = /^historia\/audio\/(?:[^/]+\/)?(?:ready|marcas)\.json$/u;
 
@@ -113,8 +121,8 @@ export function hasModels(starterPack: string | null): boolean {
   return starterPack !== null && existsSync(join(starterPack, 'models'));
 }
 
-function mp3sIn(folder: string): string[] {
-  return existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith('.mp3')).sort() : [];
+function filesWithExt(folder: string, ext: string): string[] {
+  return existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith(ext)).sort() : [];
 }
 
 /**
@@ -125,7 +133,7 @@ function mp3sIn(folder: string): string[] {
  */
 export function checkRecordingPaths(repoRoot: string, starterPack: string | null): readonly string[] {
   const folder = join(starterPack === null ? repoRoot : starterPack, CHECK_AUDIO_FOLDER);
-  return mp3sIn(folder)
+  return filesWithExt(folder, '.mp3')
     .filter((name) => statSync(join(folder, name)).size > 0)
     .map((name) => `${CHECK_AUDIO_FOLDER}/${name}`)
     .filter(isCheckAudioPath);
@@ -149,7 +157,10 @@ export function contentPlugin({ repoRoot, starterPack }: ContentOptions): Plugin
       next();
       return;
     }
-    if (starterPack === null && (isCheckAudioPath(path) || isCourseAudioPath(path))) {
+    if (
+      starterPack === null &&
+      (isCheckAudioPath(path) || isCourseAudioPath(path) || isWordPicturePath(path))
+    ) {
       sendFile(response, join(repoRoot, path));
       return;
     }
@@ -178,14 +189,20 @@ export function contentPlugin({ repoRoot, starterPack }: ContentOptions): Plugin
       // The pipeline refuses output it does not know, so with a starter pack the recordings are
       // left to the pack.
       if (starterPack === null) {
-        for (const name of mp3sIn(join(repoRoot, CHECK_AUDIO_FOLDER))) {
+        for (const name of filesWithExt(join(repoRoot, CHECK_AUDIO_FOLDER), '.mp3')) {
           const path = `${CHECK_AUDIO_FOLDER}/${name}`;
           this.emitFile({ type: 'asset', fileName: path, source: readFileSync(join(repoRoot, path)) });
         }
         // The course's clips follow the same rule, the empty ones included.
-        for (const name of mp3sIn(join(repoRoot, COURSE_AUDIO_FOLDER))) {
+        for (const name of filesWithExt(join(repoRoot, COURSE_AUDIO_FOLDER), '.mp3')) {
           const path = `${COURSE_AUDIO_FOLDER}/${name}`;
           if (!isCourseAudioPath(path)) continue;
+          this.emitFile({ type: 'asset', fileName: path, source: readFileSync(join(repoRoot, path)) });
+        }
+        // Word pictures follow the same rule.
+        for (const name of filesWithExt(join(repoRoot, WORD_PICTURES_FOLDER), '.png')) {
+          const path = `${WORD_PICTURES_FOLDER}/${name}`;
+          if (!isWordPicturePath(path)) continue;
           this.emitFile({ type: 'asset', fileName: path, source: readFileSync(join(repoRoot, path)) });
         }
       }
