@@ -6,6 +6,7 @@ import {
   worldPointToLayout,
   type TownSceneDescriptor,
 } from '@coqui/town-scenes';
+import { familyHouseStandApproach } from './family-house-targets.ts';
 
 type FloorSpace = TownSceneDescriptor['floorSpace'];
 
@@ -125,6 +126,10 @@ function actorApproach(
   const actor = snapshot.actors.find((entry) => entry.id === actorId);
   if (actor === undefined || actor.kind !== 'npc') return null;
   const at = unclampedWorld(scene.floorSpace, actor.position);
+  // A staged porch place says where its person is reached from: beside them in the same bay of
+  // the porch (so a column is never between the two), or in front of the window they are behind.
+  const staged = familyHouseStandApproach(snapshot.roomId, at);
+  if (staged !== null) return approachOf(scene, staged, at);
   const anchor = scene.npcs.find((npc) => npc.npcId === actorId);
   if (anchor !== undefined && worldDistance(at, anchor.position) <= NPC_ANCHOR_REACH) {
     return approachOf(scene, anchor.walkTo, at);

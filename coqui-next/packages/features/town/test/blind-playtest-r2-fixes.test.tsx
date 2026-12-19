@@ -33,6 +33,8 @@ import {
   familyHouseHeldHiddenStageIds,
   familyHouseStandPoint,
   FRONT_PORCH_STAND_SPOT_KEYS,
+  FRONT_WINDOW_SPOT_KEY,
+  windowTapTarget,
 } from '../src/family-house-targets.ts';
 import { TOWN_WORDING, TownEntryScreen } from '../src/index.ts';
 import { resolveBeatCaption, resolveBuildingLabel, resolveRoomLabel } from '../src/labels.ts';
@@ -262,7 +264,9 @@ const PORCH_MOMENTS = [
     quest: 1,
     fields: { abuelaAt: 'at_window', porchShutters: 'open' },
     people: { mama: 'mama_window_mw', abuela: 'abuela_window_a1' },
-    things: [{ kind: 'item', id: 'ta_fh_front_window' }],
+    // Abuela stands in the window: the two are drawn in the same place, and a tap there is read
+    // as her while the step asks for her (`test/porch-greeting-picks.test.tsx`).
+    things: [],
   },
   {
     name: 'Quest 3, "get the water": Mamá by the table, Abuela out on the porch',
@@ -303,6 +307,15 @@ describe('(A) Nobody on the porch stands behind a column', () => {
     ];
     for (const key of FRONT_PORCH_STAND_SPOT_KEYS) {
       const at = standWorld(key);
+      if (key === FRONT_WINDOW_SPOT_KEY) {
+        // The window place is the alcove inside the house (issue #1890): behind the wall, where
+        // nobody walks, and where the scene itself puts whoever looks out of the window.
+        const alcove = scene.npcs.find((npc) => npc.npcId === 'abuela')?.position;
+        if (alcove === undefined) throw new Error('the scene has no window alcove');
+        expect(Math.hypot(at.x - alcove.x, at.z - alcove.z)).toBeLessThan(0.02);
+        expect(at.z).toBeLessThan(scene.walkBounds.minZ);
+        continue;
+      }
       expect(
         pointBlocked(at.x, at.z, scene.walkBounds, scene.obstacles, AVATAR_RADIUS),
         `${key} is blocked`,
@@ -325,15 +338,22 @@ describe('(A) Nobody on the porch stands behind a column', () => {
         ).toBeGreaterThanOrEqual(0.6);
       }
     }
-    // She is in the middle bay, well inside the two inner columns, and moves between her places.
-    for (const mamaKey of ['mama_door_m1', 'mama_window_mw', 'mama_table_m2']) {
+    // By the door and by the window she is in the middle bay, well inside the two inner columns:
+    // right of the door, and left of it (the window's side).
+    for (const mamaKey of ['mama_door_m1', 'mama_window_mw']) {
       expect(Math.abs(standWorld(mamaKey).x), `${mamaKey} is inside the middle bay`).toBeLessThanOrEqual(0.5);
     }
     expect(standWorld('mama_door_m1').x).toBeGreaterThan(0);
     expect(standWorld('mama_window_mw').x).toBeLessThan(0);
-    const door = standWorld('mama_door_m1');
+    // By the table she is in the table's own bay, between the right inner column and the end
+    // one, so a drink is handed to her with no column in front of it (issue #1890).
     const table = standWorld('mama_table_m2');
-    expect(Math.hypot(door.x - table.x, door.z - table.z)).toBeGreaterThan(0.2);
+    expect(table.x).toBeGreaterThan(0.92 + 0.5);
+    expect(table.x).toBeLessThan(3.44 - 0.4);
+    // Abuela's place on the porch is in the window's bay, the same way.
+    const abuela = standWorld('abuela_door_a2');
+    expect(abuela.x).toBeLessThan(-0.92 - 0.5);
+    expect(abuela.x).toBeGreaterThan(-3.44 + 0.4);
   });
 
   for (const moment of PORCH_MOMENTS) {
@@ -367,8 +387,11 @@ describe('(A) Nobody on the porch stands behind a column', () => {
               expect(at.x).toBeGreaterThan(8);
               expect(at.x).toBeLessThan(viewport.width - 8);
               for (const dx of [-5, 0, 5]) {
+                // Someone in the window is drawn where the window is: the room reads a tap there
+                // as the one the step asks for.
+                const raw = stage.pickTargetAtScreenPos(at.x + dx, at.y);
                 expect(
-                  stage.pickTargetAtScreenPos(at.x + dx, at.y),
+                  raw === null ? null : (windowTapTarget(base, raw) ?? raw),
                   `${label}: a tap on ${npcId}`,
                 ).toEqual({ kind: 'actor', id: npcId });
               }
@@ -376,7 +399,7 @@ describe('(A) Nobody on the porch stands behind a column', () => {
             for (const thing of moment.things) {
               // Standing at the table the learner's own body is in front of what is on it: that
               // is the learner's doing, not a standing place's, so it is not looked at from there.
-              if (thing.kind === 'item' && thing.id !== 'ta_fh_front_window' && place.startsWith('the porch table')) {
+              if (thing.kind === 'item' && place.startsWith('the porch table')) {
                 continue;
               }
               const at = stage.projectTargetToScreen(thing);
@@ -417,20 +440,37 @@ describeHouseModes('(B) A held drink hides its own glass on the table, never the
   const JUICE_IDS = ['ta_fh_front_juice', 'porch_table_juice', 'front_juice'];
 
   it('maps what the house calls the held drink to every stage id of its table glass', () => {
-    const water = familyHouseHeldHiddenStageIds(FRONT, 'porch_water_glass_full');
+    const water = familyHouseHeldHiddenStageIds(FRONT, 'porch_water_glass_full', 'porch');
     expect([...water]).toEqual(expect.arrayContaining(['porch_water_glass_full', ...WATER_IDS]));
     for (const id of JUICE_IDS) expect(water.has(id), `water hides ${id}`).toBe(false);
 
-    const juice = familyHouseHeldHiddenStageIds(FRONT, 'porch_juice_glass_full');
+    const juice = familyHouseHeldHiddenStageIds(FRONT, 'porch_juice_glass_full', 'porch');
     expect([...juice]).toEqual(expect.arrayContaining(['porch_juice_glass_full', ...JUICE_IDS]));
     for (const id of WATER_IDS) expect(juice.has(id), `juice hides ${id}`).toBe(false);
+    // Which empty glass the save says is held matters for nothing but the empty glass.
+    expect(familyHouseHeldHiddenStageIds(FRONT, 'porch_water_glass_full', 'living')).toEqual(water);
+    expect(familyHouseHeldHiddenStageIds(FRONT, 'porch_juice_glass_full', 'living')).toEqual(juice);
 
     // Nothing held hides nothing; anything else held hides only itself.
-    expect(familyHouseHeldHiddenStageIds(FRONT, null).size).toBe(0);
-    expect(familyHouseHeldHiddenStageIds(FRONT, undefined).size).toBe(0);
-    expect([...familyHouseHeldHiddenStageIds(FRONT, 'item_drinking_glass')]).toEqual([
-      'item_drinking_glass',
+    expect(familyHouseHeldHiddenStageIds(FRONT, null, 'porch').size).toBe(0);
+    expect(familyHouseHeldHiddenStageIds(FRONT, undefined, 'porch').size).toBe(0);
+    expect([...familyHouseHeldHiddenStageIds(FRONT, 'some_other_thing', 'porch')]).toEqual([
+      'some_other_thing',
     ]);
+    // The empty glass of Quest 7 is the porch's own glass: in the hand, it is not also still
+    // drawn where it was picked up. The living room's empty glass is another one.
+    const empty = familyHouseHeldHiddenStageIds(FRONT, 'item_drinking_glass', 'porch');
+    expect([...empty]).toEqual(
+      expect.arrayContaining(['item_drinking_glass', 'ta_fh_front_drinking_glass', 'porch_chair_empty_glass']),
+    );
+    for (const id of [...WATER_IDS, ...JUICE_IDS]) expect(empty.has(id), `empty glass hides ${id}`).toBe(false);
+    expect([
+      ...familyHouseHeldHiddenStageIds(FAMILY_HOUSE_ROOMS.living, 'item_drinking_glass', 'living'),
+    ]).toEqual(['item_drinking_glass']);
+    // Papi's glass from the living room (Quest 11), carried out to the porch, hides nothing
+    // there: not the porch's glass, and not the name the two share in the hand, which the
+    // porch's glass answers to.
+    expect(familyHouseHeldHiddenStageIds(FRONT, 'item_drinking_glass', 'living').size).toBe(0);
   });
 
   for (const held of [
@@ -801,8 +841,8 @@ describeHouseModes('(E) The house map lists the rooms in the order of the house'
       HOUSE_ORDER.map((roomId) =>
         TOWN_WORDING.housePlanRoomSemantic(resolveRoomLabel(m.pack, roomId, 'family_house'), {
           isCurrent: roomId === FRONT,
-          // This step is on the porch: every other room opens later, and says so.
-          isLocked: roomId !== FRONT,
+          // The whole house is open while a quest is on (issue #1890): no row says "opens later".
+          isLocked: false,
         }),
       ),
     );
@@ -814,17 +854,26 @@ describeHouseModes('(E) The house map lists the rooms in the order of the house'
       null,
       null,
     ]);
-    // A room the story does not lead to yet still answers: the learner is told, and stays put.
     const kitchen = buttons[2];
     if (kitchen === undefined) throw new Error('no kitchen row');
     fireEvent.click(kitchen);
-    await waitFor(() => {
-      expect(document.querySelector('.town-locked-notice')).toHaveTextContent(
-        TOWN_WORDING.roomOpensLaterHint(resolveRoomLabel(m.pack, FAMILY_HOUSE_ROOMS.kitchen, 'family_house')),
-      );
-    });
-    expect(document.querySelector('.town-locked-notice')).toHaveAttribute('role', 'status');
-    expect(m.env.townEngine.state.currentRoomId).toBe(FRONT);
+    if (innerHouse()) {
+      // This engine plays a house of its own and will not let the learner through: a pick it
+      // turns down still answers. The learner is told, and stays put.
+      await waitFor(() => {
+        expect(document.querySelector('.town-locked-notice')).toHaveTextContent(
+          TOWN_WORDING.roomOpensLaterHint(resolveRoomLabel(m.pack, FAMILY_HOUSE_ROOMS.kitchen, 'family_house')),
+        );
+      });
+      expect(document.querySelector('.town-locked-notice')).toHaveAttribute('role', 'status');
+      expect(m.env.townEngine.state.currentRoomId).toBe(FRONT);
+    } else {
+      // The runner plays the house (the live app): the learner walks to the kitchen.
+      await waitFor(() => {
+        expect(m.env.townEngine.state.currentRoomId).toBe(FAMILY_HOUSE_ROOMS.kitchen);
+      });
+      expect(document.querySelector('.town-locked-notice')).toBeNull();
+    }
     // And the pick did not stand in for the knock this step asks for.
     expect(m.step()).toBe('q1TapDoor');
   }, 60_000);

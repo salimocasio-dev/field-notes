@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { TownActionEvent, TownActionRequest } from '@coqui/contracts';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TOWN_WORDING } from '../src/index.ts';
 import { flush, GLASSES, mountHouse, WatchedStageFactory } from './watched-stage.tsx';
 
@@ -21,6 +21,9 @@ import { flush, GLASSES, mountHouse, WatchedStageFactory } from './watched-stage
  * Each test plays on the real stage, with no remount, and checks every moment the stage or the
  * room did something: the glass is in the hand or on the table, never neither.
  */
+
+// Each test plays the house up to its step first: seconds of work when the whole suite runs at once.
+vi.setConfig({ testTimeout: 60_000 });
 
 const WATER = GLASSES.water.id;
 const JUICE = GLASSES.juice.id;
@@ -247,23 +250,38 @@ describe('A pick-up cut short leaves the glass where the stage has it', () => {
     await giveMamaTheWater(factory, m);
   });
 
-  it('after the grab: the stage puts the glass back, the room shows it there, then in the hand', async () => {
+  it('after the grab: the walk waits for the pick-up to end, and the glass stays in the hand', async () => {
     const { factory, m, reach } = await reachForTheWater();
     await playUntil(factory, () => reach().includes('contact grab'));
     expect(reach()).toEqual(['accepted', 'contact grab']);
     expect(factory.last(WATER)).toMatchObject({ inHand: true, onTable: false });
+    const grabbedAt = (factory.sightings[WATER] ?? []).findIndex((s) => s.inHand);
 
-    await tapTheFloor(factory);
-    expect(reach()).toEqual(['accepted', 'contact grab', 'ended interrupted superseded']);
-    // The stage let go of it: it is on the table again, and the room keeps it drawn there.
-    expect(factory.stages[0]?.getHeldPropOwner(WATER)).toBeNull();
-    expect(factory.last(WATER)).toMatchObject({ inHand: false, onTable: true });
+    // A walk now would end the pick-up and the stage would put the glass back on the table. So
+    // the tap waits the few frames the pick-up has left, and the learner walks with it in hand.
+    factory.realWalks = true;
+    act(() => {
+      factory.tap({ kind: 'point', point: FLOOR_AT }, FLOOR_AT);
+    });
+    await flush();
+    expect(reach()).toEqual(['accepted', 'contact grab']);
+    expect(factory.stages[0]?.getHeldPropOwner(WATER)).toEqual(PLAYER);
+
+    await playUntil(factory, () => reach().includes('ended finished'));
+    expect(reach()).toEqual(['accepted', 'contact grab', 'ended finished']);
+    act(() => {
+      factory.frames(240);
+    });
+    await flush();
+    factory.realWalks = false;
     expect(m.held()).toBe('porch_water_glass_full');
 
+    // In the hand at every moment since the grab: never back on the table, never asked for again.
+    const carried = (factory.sightings[WATER] ?? []).slice(grabbedAt);
+    expect(carried.length).toBeGreaterThan(240);
+    expect(carried.filter((s) => !s.inHand || s.onTable)).toEqual([]);
     expect(factory.requests).toHaveLength(1);
-    await playUntil(factory, () => quietRestores(factory, WATER).length > 0);
-    await untilInHand(factory, WATER);
-    expect(quietRestores(factory, WATER)).toHaveLength(1);
+    expect(quietRestores(factory, WATER)).toEqual([]);
     expect(factory.goneFromBoth(WATER)).toEqual([]);
 
     await giveMamaTheWater(factory, m);

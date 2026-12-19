@@ -254,14 +254,26 @@ describeHouseModes('A line whose sound did not play stays long enough to read', 
 });
 
 describeHouseModes('A tap on something closed gets an answer', () => {
-  it('says so when a room of the house is chosen that the task does not lead to yet', async () => {
+  // Issue #1890: the whole house is open while a quest is on. In the live app the runner plays the
+  // house, and a room picked on the map or a door tapped in the scene is walked to; the story
+  // waits where it is. An engine that plays the house itself still refuses the way, and that
+  // refusal is answered, never met with silence.
+  it('a room of the house picked on the map is walked to, and a refusal from the engine is said', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const m = await mountHouse('q3PickWater1', 3, { abuelaAt: 'porch' });
     expect(lockedNotices()).toEqual([]);
     fireEvent.click(screen.getByRole('button', { name: /^House map, currently in / }));
-    // The map already marks it closed; picking it anyway gets the answer.
-    fireEvent.click(screen.getByRole('button', { name: /^La sala\b.*, opens later$/ }));
+    // The map marks no room of the house closed.
+    expect(screen.queryByRole('button', { name: /, opens later$/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Walk to La sala\b/ }));
     await flush();
+    if (!innerHouse()) {
+      expect(m.engine.state.currentRoomId).toBe(FAMILY_HOUSE_ROOMS.living);
+      // The quest is kept as it was, to be picked up again on the porch.
+      expect(m.step()).toBe('q3PickWater1');
+      expect(lockedNotices()).toEqual([]);
+      return;
+    }
     expect(m.engine.state.currentRoomId).toBe(FRONT);
     const notices = lockedNotices();
     expect(notices).toHaveLength(1);
@@ -276,11 +288,27 @@ describeHouseModes('A tap on something closed gets an answer', () => {
     expect(lockedNotices()).toEqual([]);
   }, 60_000);
 
-  it('says so when a closed door is chosen from the list, and when it is tapped in the scene', async () => {
+  it('a door the task does not ask for is walked through from the list and from the scene, and a refusal from the engine is said', async () => {
     const m = await mountHouse('q3PickWater1', 3, { abuelaAt: 'porch' });
     const sheet = openRoomTargets();
     fireEvent.click(within(sheet).getByRole('button', { name: /^Go to La sala/ }));
     await flush();
+    if (!innerHouse()) {
+      expect(m.engine.state.currentRoomId).toBe(FAMILY_HOUSE_ROOMS.living);
+      expect(m.step()).toBe('q3PickWater1');
+      expect(lockedNotices().join(' ')).not.toMatch(/opens later/);
+      // And back out through the door in the scene, to the porch the quest waits on.
+      const stage = m.env.host.townStageFactory.creations.at(-1)?.stage;
+      if (stage === undefined) throw new Error('the living room mounted no stage');
+      act(() => {
+        stage.emitTap({ kind: 'doorway', id: 'door_to_front' }, { x: 0.5, y: 0.5 });
+      });
+      await flush();
+      expect(m.engine.state.currentRoomId).toBe(FRONT);
+      expect(m.step()).toBe('q3PickWater1');
+      expect(lockedNotices().join(' ')).not.toMatch(/opens later/);
+      return;
+    }
     expect(m.engine.state.currentRoomId).toBe(FRONT);
     expect(lockedNotices().join(' ')).toMatch(/La sala.* opens later/);
 

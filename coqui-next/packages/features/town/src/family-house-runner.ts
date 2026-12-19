@@ -22,6 +22,7 @@ import {
   type QuestSnapshot,
 } from '@coqui/world';
 import { familyHouseSpatialRooms } from './family-house-spatial.ts';
+import { shortestFamilyHouseDoorPath } from './family-house-targets.ts';
 import {
   recordHouseOutcomes,
   speechTaken,
@@ -112,6 +113,12 @@ const EMPTY_TARGETS: FamilyHouseTargets = {
  * Runs the Family House on the unified Quest Factory: the validated JSON + Ink pack, compiled
  * once, played by `DeclarativeFamilyHouseAdapter`. It holds the house for engines that do not
  * play it themselves, keeps the learner's save flag, and writes what they learn to their progress.
+ *
+ * The story and the learner each have a room. The story's is the adapter's: it moves only by a
+ * door the story itself takes (a step that leads to another room). The learner's is the engine's:
+ * every other door of the house simply lets them through, at any step, so they are never shut out
+ * of their own house. While the learner is in another room the story waits where it is: no line
+ * plays, nothing times out, nothing they tap is answered, and the door back toward it is marked.
  */
 export class FamilyHouseQuestRunner {
   #built: Built | null = null;
@@ -125,6 +132,8 @@ export class FamilyHouseQuestRunner {
   #dirty = false;
   #sleepEvent: TownEvent | null = null;
   #speechAccepted = false;
+  /** The last door that did not open was the story's own, and the story had not taken it yet. */
+  #doorHeldByStory = false;
   readonly #listeners = new Set<() => void>();
 
   subscribe(listener: () => void): () => void {
@@ -427,19 +436,73 @@ export class FamilyHouseQuestRunner {
     };
   }
 
+  /**
+   * The story's room when the learner is somewhere else in the house while the story is on; null
+   * when they are in it (or there is no story to be away from).
+   */
+  private awayFrom(deps: FamilyHouseRunnerDeps, play: NonNullable<Built['play']>): FamilyHouseRoom | null {
+    if (!play.adapter.active) return null;
+    const room = play.adapter.snapshot.context.roomId;
+    return isFamilyHouseRoomId(room) && room !== deps.engine.state.currentRoomId ? room : null;
+  }
+
+  /**
+   * The story as the screen shows it. With the learner in another room it is kept and waits: the
+   * step, the quest and what is held stay, nothing is played or asked, and `doorTarget` is the
+   * door that leads back toward the story's room.
+   */
+  private shown(
+    deps: FamilyHouseRunnerDeps,
+    play: NonNullable<Built['play']>,
+  ): DeclarativeFamilyHouseView | null {
+    const view = play.adapter.view();
+    const storyRoom = this.awayFrom(deps, play);
+    if (view === null || storyRoom === null) return view;
+    const here = deps.engine.state.currentRoomId;
+    const back = here === null ? [] : shortestFamilyHouseDoorPath(deps.pack, here, storyRoom);
+    return {
+      ...view,
+      playback: null,
+      lineKey: null,
+      missingBeat: null,
+      choices: [],
+      canSpeak: false,
+      heldCanDrink: false,
+      doorTarget: back[0]?.doorId ?? null,
+      doorway: 'guided',
+      waitsForTimeout: false,
+      waitMilliseconds: null,
+      needsSleep: false,
+    };
+  }
+
   view(deps: FamilyHouseRunnerDeps): DeclarativeFamilyHouseView | null {
     const built = this.ensure(deps);
     if (built === null) return null;
-    return built.play === null ? this.finishedView(deps, built) : built.play.adapter.view();
+    return built.play === null ? this.finishedView(deps, built) : this.shown(deps, built.play);
+  }
+
+  /** Whether the learner is in another room of the house than the one the story is in. */
+  isAway(deps: FamilyHouseRunnerDeps): boolean {
+    const play = this.ensure(deps)?.play;
+    return play !== null && play !== undefined && this.awayFrom(deps, play) !== null;
   }
 
   /** The line that is playing now, with its words, for the caption. */
   playingLine(deps: FamilyHouseRunnerDeps): FamilyHouseLine | null {
     const play = this.ensure(deps)?.play;
-    if (play === null || play === undefined) return null;
+    if (play === null || play === undefined || this.awayFrom(deps, play) !== null) return null;
     const line = play.runtime.view(play.adapter.snapshot).playback?.line;
     if (line === undefined || line.audioClipId === null) return null;
     return { text: line.text, speakerId: line.speakerId, clipId: line.audioClipId };
+  }
+
+  /**
+   * Whether the last door that did not open was the story's own (it had not taken it yet: a line
+   * was still being said). False when the engine itself would not let the learner through.
+   */
+  get doorHeldByStory(): boolean {
+    return this.#doorHeldByStory;
   }
 
   /** Whether the last spoken answer was taken (not a miss, a redirect or an assisted close). */
@@ -478,7 +541,9 @@ export class FamilyHouseQuestRunner {
       view.playback !== null ||
       view.missingBeat !== null ||
       view.needsSleep ||
-      objective.targetRoomId !== view.room
+      objective.targetRoomId !== view.room ||
+      // In another room nothing the step asks for is at hand.
+      this.awayFrom(deps, play) !== null
     ) {
       return { ...EMPTY_TARGETS, stepRoomId, hasHelpLine };
     }
@@ -524,7 +589,7 @@ export class FamilyHouseQuestRunner {
   scriptState(deps: FamilyHouseRunnerDeps): Readonly<Record<string, unknown>> | null {
     const built = this.ensure(deps);
     if (built === null) return null;
-    const view = built.play === null ? this.finishedView(deps, built) : built.play.adapter.view();
+    const view = built.play === null ? this.finishedView(deps, built) : this.shown(deps, built.play);
     if (view === null) return null;
     return this.projection(built, view);
   }
@@ -565,14 +630,13 @@ export class FamilyHouseQuestRunner {
 
   // ----- changing ---------------------------------------------------------------------------
 
-  /** Reads the save again, keeps the learner where the story is, and writes down a migrated save. */
+  /**
+   * Reads the save again and writes down a migrated save or a changed turn. The learner is left in
+   * the room they are in: the story waits in its own, and the door back toward it is marked.
+   */
   reconcile(deps: FamilyHouseRunnerDeps): void {
     const built = this.ensure(deps);
-    if (built === null) return;
-    const view = built.play === null ? null : built.play.adapter.view();
-    const room = deps.engine.state.currentRoomId;
-    const misplaced = view !== null && built.play?.adapter.active === true && view.room !== room;
-    if (!this.#dirty && !misplaced) return;
+    if (built === null || !this.#dirty) return;
     this.settle(deps, built, null, null);
   }
 
@@ -606,19 +670,33 @@ export class FamilyHouseQuestRunner {
     this.settle(deps, built, before, view?.quest ?? null, view?.step ?? null);
   }
 
+  /** The step the story stands at, looked up past a reply that is still being said. */
+  private stepNow(
+    play: NonNullable<Built['play']>,
+  ): Extract<QuestObjective, { kind: 'step' }> | undefined {
+    const snapshot = play.adapter.snapshot;
+    for (const from of [snapshot, play.runtime.afterResponse(snapshot)]) {
+      const found = play.runtime.objectives(from).find((entry) => entry.kind === 'step');
+      if (found?.kind === 'step') return found;
+    }
+    return undefined;
+  }
+
   /**
-   * Whether a door may be taken now: the one the story asks for (also the next hop on the way
-   * there), one its step names, or one its authored wrong-door hints answer. Any other stays shut.
+   * Whether a door of the story's room is the story's own to answer now: the door it leads the
+   * learner through (the next hop toward the step's room), a door the step in this room asks for
+   * by name (knock on it, open it, close it, tap the house), or one its authored wrong-door hints
+   * answer. Every other door of the house is only a way through, and is never the story's.
    */
-  private doorOpen(
+  private storyDoor(
     built: Built,
     play: NonNullable<Built['play']>,
-    view: DeclarativeFamilyHouseView | null,
+    view: DeclarativeFamilyHouseView,
     doorId: string,
   ): boolean {
-    if (view === null || !play.adapter.active || view.doorTarget === doorId) return true;
-    const objective = play.runtime.objectives(play.adapter.snapshot).find((entry) => entry.kind === 'step');
-    if (objective === undefined) return true;
+    if (view.doorTarget === doorId) return true;
+    const objective = this.stepNow(play);
+    if (objective === undefined || objective.targetRoomId !== view.room) return false;
     const { trigger } = objective;
     const named =
       trigger.kind === 'useDoor'
@@ -644,14 +722,78 @@ export class FamilyHouseQuestRunner {
     );
   }
 
+  /**
+   * Whether the story takes the learner through this door now (its next hop toward another room,
+   * or the way into the room a step is entered by), as opposed to a door a step asks something of
+   * where it stands. A room picked on the house map may stand in for the first, never the second.
+   */
+  private leadsThrough(play: NonNullable<Built['play']>, view: DeclarativeFamilyHouseView, doorId: string): boolean {
+    if (view.doorTarget !== doorId) return false;
+    const objective = this.stepNow(play);
+    if (objective === undefined) return false;
+    return objective.targetRoomId !== view.room || objective.trigger.kind === 'enterRoom';
+  }
+
+  /** The room a door of the learner's room leads to, when that is a room of the house. */
+  private roomBehind(deps: FamilyHouseRunnerDeps, doorId: string): FamilyHouseRoom | null {
+    const here = deps.engine.state.currentRoomId;
+    const door = here === null ? undefined : deps.pack.rooms[here]?.doorways.find(({ id }) => id === doorId);
+    const target = door?.targetKind === 'room' ? door.targetRoomId : null;
+    return isFamilyHouseRoomId(target) ? target : null;
+  }
+
+  /** The learner walks through a door of the house. The story is not told: it waits where it is. */
+  private walkThrough(deps: FamilyHouseRunnerDeps, built: Built, doorId: string): boolean {
+    const { engine } = deps;
+    const roomId = this.roomBehind(deps, doorId);
+    if (roomId === null) return false;
+    engine.dispatch({ type: 'travelTo', buildingId: 'family_house', roomId });
+    if (engine.state.currentRoomId !== roomId) return false;
+    this.settle(deps, built, null, null);
+    return true;
+  }
+
+  /**
+   * A door the learner came to. In the story's room, a door that is the story's own now is given
+   * to the story (and a "no" from it, while a line is still being said, is a no: the door is not
+   * walked through behind its back). Any other door of the house is walked through.
+   */
+  private useDoor(
+    deps: FamilyHouseRunnerDeps,
+    built: Built,
+    play: NonNullable<Built['play']>,
+    cue: object,
+    doorId: string,
+    storyOwns: (view: DeclarativeFamilyHouseView) => boolean,
+  ): boolean {
+    const view = play.adapter.view();
+    this.#doorHeldByStory = false;
+    if (view === null || this.awayFrom(deps, play) !== null || !play.adapter.active || !storyOwns(view)) {
+      return this.walkThrough(deps, built, doorId);
+    }
+    const before = play.adapter.snapshot;
+    const handled = play.adapter.apply(cue, { kind: 'door', id: doorId });
+    if (!handled && play.adapter.snapshot === before) {
+      this.#doorHeldByStory = true;
+      return false;
+    }
+    this.settle(deps, built, before, view.quest, view.step);
+    return handled;
+  }
+
   apply(deps: FamilyHouseRunnerDeps, cue: object, input: FamilyHouseInput): boolean {
     const built = this.ensure(deps);
     const play = built?.play;
     if (built === null || play === null || play === undefined) return false;
+    if (input.kind === 'door') {
+      return this.useDoor(deps, built, play, cue, input.id, (view) =>
+        this.storyDoor(built, play, view, input.id),
+      );
+    }
+    // In another room nothing of the story is answered: it waits in its own.
+    if (this.awayFrom(deps, play) !== null) return false;
     const before = play.adapter.snapshot;
     const view = play.adapter.view();
-    // A door the story does not ask for is closed: decided here, before the house is touched.
-    if (input.kind === 'door' && !this.doorOpen(built, play, view, input.id)) return false;
     const handled = play.adapter.apply(cue, input);
     if (input.kind === 'speech') {
       const after = play.adapter.snapshot;
@@ -662,11 +804,37 @@ export class FamilyHouseQuestRunner {
     return handled;
   }
 
+  /**
+   * The learner picked a room on the house map: they walk there door by door. A door the story
+   * leads them through on the way is given to the story, so it comes along; a door a step asks
+   * something of (a knock, "open the door") is only walked through, so a pick never stands in for
+   * what the step asks. Answers whether they got there.
+   */
+  walkTo(deps: FamilyHouseRunnerDeps, roomId: string): boolean {
+    const { engine, pack } = deps;
+    this.#doorHeldByStory = false;
+    for (let hops = 0; hops < FAMILY_HOUSE_ROOM_VALUES.length; hops += 1) {
+      const here = engine.state.currentRoomId;
+      if (here === roomId) return true;
+      const built = this.ensure(deps);
+      const play = built?.play;
+      const hop = here === null ? undefined : shortestFamilyHouseDoorPath(pack, here, roomId)[0];
+      if (built === null || play === null || play === undefined || hop === undefined) return false;
+      const cue = play.adapter.view()?.cue ?? {};
+      const moved = this.useDoor(deps, built, play, cue, hop.doorId, (view) =>
+        this.leadsThrough(play, view, hop.doorId),
+      );
+      if (!moved || engine.state.currentRoomId !== hop.nextRoomId) return false;
+    }
+    return engine.state.currentRoomId === roomId;
+  }
+
   /** A line with no recording is moved past at once, so the house never waits on it. */
   advanceUnrecorded(deps: FamilyHouseRunnerDeps, cue: object, lineKey: string): boolean {
     const built = this.ensure(deps);
     const play = built?.play;
     if (built === null || play === null || play === undefined) return false;
+    if (this.awayFrom(deps, play) !== null) return false;
     const before = play.adapter.snapshot;
     const view = play.adapter.view();
     const handled = play.adapter.advanceUnrecorded(cue, lineKey);
@@ -682,6 +850,7 @@ export class FamilyHouseQuestRunner {
     const built = this.ensure(deps);
     const play = built?.play;
     if (built === null || play === null || play === undefined) return null;
+    if (this.awayFrom(deps, play) !== null) return null;
     this.#sleepEvent = null;
     const before = play.adapter.snapshot;
     const view = play.adapter.view();
@@ -696,8 +865,9 @@ export class FamilyHouseQuestRunner {
   }
 
   /**
-   * After the house moved: write what the learner learned, put the learner in the story's room,
-   * write the save, and tell the screen.
+   * After the house or the learner moved: write what the learner learned, take the learner along
+   * when the story's own door led to another room, write the save, and tell the screen. A learner
+   * who walked off on their own is never brought back: the story waits where it is.
    */
   private settle(
     deps: FamilyHouseRunnerDeps,
@@ -725,8 +895,15 @@ export class FamilyHouseQuestRunner {
       });
     }
     const view = play === null ? this.finishedView(deps, built) : play.adapter.view();
-    if (view !== null && play?.adapter.active === true && engine.state.currentRoomId !== view.room) {
-      engine.dispatch({ type: 'travelTo', buildingId: 'family_house', roomId: view.room });
+    const storyRoom = play?.adapter.snapshot.context.roomId;
+    if (
+      before !== null &&
+      storyRoom !== undefined &&
+      storyRoom !== before.context.roomId &&
+      isFamilyHouseRoomId(storyRoom) &&
+      engine.state.currentRoomId !== storyRoom
+    ) {
+      engine.dispatch({ type: 'travelTo', buildingId: 'family_house', roomId: storyRoom });
     }
     this.#dirty = false;
     if (view !== null) this.persist(deps, built, view, prev, ledger);
