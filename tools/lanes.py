@@ -1164,6 +1164,7 @@ def resolve_branch(lane_map: LaneMap, branch: str) -> BranchResolution:
             all_pkgs.update(touched_packages(lane_map, lid))
 
         extra_paths: list[str] = []
+        required_label: str | None = None
         if len(parts) == 1:
             lane = lane_map.lanes[parts[0]]
             if len(all_pkgs) > 1 and not lane.multi_package_ok:
@@ -1187,6 +1188,13 @@ def resolve_branch(lane_map: LaneMap, branch: str) -> BranchResolution:
                     ),
                 )
             extra_paths.extend(sanctioned.extra_paths)
+            # coqui-next spans fail closed on the verified PR label (check_lanes.py reads it from
+            # the trusted event). Flutter spans keep the claim-time label check only.
+            spanned: set[str] = set()
+            for lid in parts:
+                spanned |= lane_workspaces(lane_map, lid)
+            if spanned and "flutter" not in spanned:
+                required_label = sanctioned.requires_label
 
         allowed = _dedupe(p for lid in parts for p in lane_map.lanes[lid].paths)
         allowed = _dedupe((*allowed, *extra_paths))
@@ -1198,6 +1206,7 @@ def resolve_branch(lane_map: LaneMap, branch: str) -> BranchResolution:
             allowed_paths=allowed,
             generated_paths=generated,
             shared_paths=lane_map.shared_paths,
+            required_label=required_label,
         )
 
     if branch.startswith(story_prefix):
@@ -1404,7 +1413,7 @@ def check_changed_files(
             violations.append(
                 (
                     None,
-                    f"atomic dependency branch '{resolution.branch}' requires the verified PR label "
+                    f"multi-lane branch '{resolution.branch}' requires the verified PR label "
                     f"'{resolution.required_label}'; CI must pass PR labels to check_lanes.py",
                 )
             )

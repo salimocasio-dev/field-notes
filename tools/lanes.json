@@ -112,6 +112,21 @@
       ],
       "branch_style": "lane",
       "requires_label": "multi-package-ok"
+    },
+    "next_town_slice": {
+      "combinations": [
+        [
+          "next-feature-town",
+          "next-town-stage"
+        ],
+        [
+          "next-feature-town",
+          "next-town-stage",
+          "next-visual-qa"
+        ]
+      ],
+      "branch_style": "lane",
+      "requires_label": "multi-package-ok"
     }
   },
   "lanes": {
