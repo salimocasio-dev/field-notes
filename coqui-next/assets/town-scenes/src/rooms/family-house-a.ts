@@ -1,6 +1,6 @@
 import type { TownRoomLayout } from '@coqui/contracts';
 import { box3, box3FromCenter, canonicalFloorSpace, vec3 } from '../helpers.ts';
-import type { ScenePropPlacement, TownSceneDescriptor } from '../types.ts';
+import type { SceneObstacle, ScenePropPlacement, TownSceneDescriptor } from '../types.ts';
 import {
   buildFrontPorchArchitecture,
   buildKitchenArchitecture,
@@ -27,6 +27,22 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
   const bistroX = 2.28;
   const bistroZ = -1.3;
   const tableTopY = PORCH_Y + 0.68;
+  // The hinge is 4 cm forward of the facade. Reserve the full swing even
+  // while crossing the porch, with room for the avatar at the approach.
+  const swingEndZ = FACADE_Z + 1.05;
+  // Stay in the central opening on the flat deck (steps start at z = 0.18),
+  // at least 0.6 m from all three scripted positions for Mamá.
+  const doorApproach = vec3(-0.08, PORCH_Y, -0.09);
+  // Stand to one side of each target so the player doesn't cover its tap area.
+  const bistroApproach = (x: number) => vec3(x, PORCH_Y, -0.45);
+  const juice = vec3(bistroX - 0.27, tableTopY, bistroZ - 0.06);
+  const water = vec3(bistroX + 0.28, tableTopY, bistroZ - 0.15);
+  const glass = vec3(bistroX + 0.16, tableTopY, bistroZ + 0.21);
+  const chairApproach = bistroApproach(1.94);
+  const tableApproach = bistroApproach(1.6);
+  // Keep the small planter taps on the level sidewalk, clear of the ramp.
+  const streetPlanterZ = 1.18;
+  const plantApproach = vec3(-2.15, PORCH_Y, -0.84);
 
   const floorSpace = canonicalFloorSpace(
     layout?.sizeW ?? 216,
@@ -45,8 +61,8 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       labelKey: 'sign_family_living',
       position: vec3(0, PORCH_Y, FACADE_Z),
       rotationY: 0,
-      walkTo: vec3(0, PORCH_Y, -1.16),
-      arrival: vec3(0, PORCH_Y, -1.16),
+      walkTo: doorApproach,
+      arrival: doorApproach,
       hitBox: box3(-0.63, PORCH_Y, -2.14, 0.63, PORCH_Y + 2.28, -1.42),
       touchAreaId: 'ta_fh_front_door',
       itemId: 'item_door',
@@ -96,7 +112,7 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       position: vec3(bistroX, PORCH_Y, bistroZ),
       targetHeight: 0.68,
       size: [0.98, 0.68, 0.98],
-      walkTo: vec3(1.58, PORCH_Y, -0.5),
+      walkTo: tableApproach,
       faceTarget: vec3(bistroX, tableTopY, bistroZ),
       beaconPos: vec3(bistroX, tableTopY + 0.48, bistroZ),
     }),
@@ -105,37 +121,37 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       touchAreaId: 'ta_fh_front_juice',
       itemId: 'item_juice',
       modelId: 'prop_glass_juice',
-      position: vec3(bistroX - 0.2, tableTopY, bistroZ + 0.1),
+      position: juice,
       targetHeight: 0.24,
       surfaceGroup: 'front_bistro_table',
       size: [0.184, 0.24, 0.183],
-      walkTo: vec3(1.56, PORCH_Y, -0.5),
-      faceTarget: vec3(bistroX - 0.2, tableTopY, bistroZ),
-      beaconPos: vec3(bistroX - 0.2, tableTopY + 0.56, bistroZ + 0.1),
+      walkTo: bistroApproach(1.44),
+      faceTarget: juice,
+      beaconPos: vec3(juice.x, tableTopY + 0.56, juice.z),
     }),
     glbProp({
       id: 'front_water',
       touchAreaId: 'ta_fh_front_water',
       itemId: 'item_water',
       modelId: 'prop_water_bottle',
-      position: vec3(bistroX + 0.2, tableTopY, bistroZ - 0.08),
+      position: water,
       targetHeight: 0.28,
       surfaceGroup: 'front_bistro_table',
-      size: [0.125, 0.28, 0.122],
-      walkTo: vec3(1.78, PORCH_Y, -0.5),
-      faceTarget: vec3(bistroX + 0.2, tableTopY, bistroZ),
-      beaconPos: vec3(bistroX + 0.2, tableTopY + 0.56, bistroZ - 0.08),
+      size: [0.125, 0.28, 0.124],
+      walkTo: bistroApproach(1.9),
+      faceTarget: water,
+      beaconPos: vec3(water.x, tableTopY + 0.56, water.z),
     }),
     archProp({
       id: 'front_drinking_glass',
       touchAreaId: 'ta_fh_front_drinking_glass',
       itemId: 'item_drinking_glass',
-      position: vec3(bistroX + 0.18, tableTopY, bistroZ + 0.18),
+      position: glass,
       surfaceGroup: 'front_bistro_table',
-      hitBox: box3FromCenter(bistroX + 0.18, tableTopY, bistroZ + 0.18, 0.14, 0.2, 0.14),
-      walkTo: vec3(1.74, PORCH_Y, -0.5),
-      faceTarget: vec3(bistroX + 0.18, tableTopY, bistroZ),
-      beaconPos: vec3(bistroX + 0.18, tableTopY + 0.48, bistroZ + 0.18),
+      hitBox: box3FromCenter(glass.x, glass.y, glass.z, 0.16, 0.22, 0.16),
+      walkTo: bistroApproach(1.76),
+      faceTarget: glass,
+      beaconPos: vec3(glass.x, tableTopY + 0.56, glass.z),
     }),
     glbProp({
       id: 'front_chair_1',
@@ -145,8 +161,8 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       position: vec3(1.46, PORCH_Y, bistroZ),
       rotationY: Math.PI * 0.5,
       targetHeight: 0.82,
-      size: [0.49, 0.82, 0.48],
-      walkTo: vec3(1.91, PORCH_Y, -0.5),
+      size: [0.5, 0.82, 0.49],
+      walkTo: chairApproach,
       faceTarget: vec3(1.46, PORCH_Y + 0.45, bistroZ),
       beaconPos: vec3(1.46, PORCH_Y + 1.18, bistroZ),
     }),
@@ -158,8 +174,8 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       position: vec3(3.08, PORCH_Y, bistroZ),
       rotationY: -Math.PI * 0.5,
       targetHeight: 0.82,
-      size: [0.49, 0.82, 0.48],
-      walkTo: vec3(2.29, PORCH_Y, -0.5),
+      size: [0.5, 0.82, 0.49],
+      walkTo: bistroApproach(2.36),
       faceTarget: vec3(3.08, PORCH_Y + 0.45, bistroZ),
       beaconPos: vec3(3.08, PORCH_Y + 1.18, bistroZ),
     }),
@@ -168,37 +184,37 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       touchAreaId: 'ta_fh_front_plant_big',
       itemId: 'item_flower',
       modelId: 'prop_houseplant',
-      position: vec3(-3.05, PORCH_Y, -0.58),
-      targetHeight: 0.88,
-      size: [0.76, 0.88, 0.72],
-      walkTo: vec3(-2.4, PORCH_Y, -0.58),
-      faceTarget: vec3(-3.05, PORCH_Y + 0.45, -0.58),
-      beaconPos: vec3(-3.05, PORCH_Y + 1.24, -0.58),
+      position: vec3(-3.04, PORCH_Y, -0.84),
+      targetHeight: 1.28,
+      size: [1.11, 1.28, 1.05],
+      walkTo: plantApproach,
+      faceTarget: vec3(-3.04, PORCH_Y + 0.64, -0.84),
+      beaconPos: vec3(-3.04, PORCH_Y + 1.64, -0.84),
     }),
     glbProp({
       id: 'decor_street_planter_l',
       touchAreaId: 'ta_fh_front_plant_small_1',
       itemId: 'item_flower',
       modelId: 'ext_sidewalk_planter',
-      position: vec3(-3.36, 0, 0.72),
-      targetHeight: 0.72,
-      size: [0.8, 0.72, 0.8],
-      walkTo: vec3(-2.65, 0, 0.72),
-      faceTarget: vec3(-3.36, 0.36, 0.72),
-      beaconPos: vec3(-3.36, 1.08, 0.72),
+      position: vec3(-3.36, 0, streetPlanterZ),
+      targetHeight: 0.44,
+      size: [0.49, 0.44, 0.49],
+      walkTo: vec3(-2.65, 0, streetPlanterZ),
+      faceTarget: vec3(-3.36, 0.22, streetPlanterZ),
+      beaconPos: vec3(-3.36, 0.8, streetPlanterZ),
     }),
     glbProp({
       id: 'decor_street_planter_r',
       touchAreaId: 'ta_fh_front_plant_small_2',
       itemId: 'item_flower',
       modelId: 'ext_sidewalk_planter',
-      position: vec3(3.36, 0, 0.72),
+      position: vec3(3.36, 0, streetPlanterZ),
       rotationY: Math.PI * 0.5,
-      targetHeight: 0.72,
-      size: [0.8, 0.72, 0.8],
-      walkTo: vec3(2.65, 0, 0.72),
-      faceTarget: vec3(3.36, 0.36, 0.72),
-      beaconPos: vec3(3.36, 1.08, 0.72),
+      targetHeight: 0.44,
+      size: [0.49, 0.44, 0.49],
+      walkTo: vec3(2.65, 0, streetPlanterZ),
+      faceTarget: vec3(3.36, 0.22, streetPlanterZ),
+      beaconPos: vec3(3.36, 0.8, streetPlanterZ),
     }),
     glbProp({
       id: 'decor_front_coqui',
@@ -251,6 +267,11 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       interactive: true,
     },
   ];
+  function footprint(id: string, propId: string): SceneObstacle {
+    const { minX, maxX, minZ, maxZ } = byId(props, propId).bounds3d;
+    return { id, minX, maxX, minZ, maxZ };
+  }
+
   const frontChair1 = byId(props, 'front_chair_1');
   const frontChair2 = byId(props, 'front_chair_2');
   const frontBistro = byId(props, 'front_bistro_table');
@@ -265,7 +286,6 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
     propAnchor(roomId, 'porch_chair_empty_glass_on_chair', frontChair1, {
       itemId: 'item_drinking_glass',
       touchAreaId: null,
-      approach: vec3(1.98, PORCH_Y, -0.48),
       facing: vec3(1.46, PORCH_Y + 0.42, bistroZ),
       contact: vec3(1.46, PORCH_Y + 0.36, bistroZ),
     }),
@@ -292,19 +312,12 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
     propAnchor(roomId, 'porch_umbrella', frontChair1, {
       itemId: null,
       touchAreaId: null,
-      approach: vec3(1.98, PORCH_Y, -0.48),
       facing: vec3(1.46, PORCH_Y + 0.44, bistroZ),
       contact: vec3(1.46, PORCH_Y + 0.44, bistroZ),
     }),
-    propAnchor(roomId, 'plant_big_planter', byId(props, 'decor_porch_plant'), {
-      contact: vec3(-3.05, PORCH_Y + 0.45, -0.58),
-    }),
-    propAnchor(roomId, 'plant_small_pot_1', byId(props, 'decor_street_planter_l'), {
-      contact: vec3(-3.36, 0.42, 0.72),
-    }),
-    propAnchor(roomId, 'plant_small_pot_2', byId(props, 'decor_street_planter_r'), {
-      contact: vec3(3.36, 0.42, 0.72),
-    }),
+    propAnchor(roomId, 'plant_big_planter', byId(props, 'decor_porch_plant')),
+    propAnchor(roomId, 'plant_small_pot_1', byId(props, 'decor_street_planter_l')),
+    propAnchor(roomId, 'plant_small_pot_2', byId(props, 'decor_street_planter_r')),
     propAnchor(roomId, 'plant_window_box', frontWindow, {
       itemId: null,
       touchAreaId: null,
@@ -363,26 +376,32 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       ],
       extraSpots: {
         mama_spot: vec3(-0.42, 0, 1.68),
-        balcony_chair: vec3(1.46, PORCH_Y, -0.5),
+        balcony_chair: chairApproach,
         abuela_window_a1: vec3(-2.11, PORCH_Y, -1.12),
-        abuela_door_a2: vec3(0, PORCH_Y, -1.16),
-        abuela_planter_a3: vec3(-2.4, PORCH_Y, -0.58),
+        abuela_door_a2: doorApproach,
+        abuela_planter_a3: plantApproach,
         mama_steps_m0: vec3(0, 0, 1.68),
-        mama_door_m1: vec3(0, PORCH_Y, -1.16),
-        mama_table_m2: vec3(2.08, PORCH_Y, -0.5),
+        mama_door_m1: doorApproach,
+        mama_table_m2: tableApproach,
         mama_window_mw: vec3(-2.11, PORCH_Y, -1.12),
       },
       obstacles: [
-        { id: 'balustrade_left', minX: -3.55, maxX: -0.92, minZ: -0.1, maxZ: 0.26 },
-        { id: 'balustrade_right', minX: 0.92, maxX: 3.55, minZ: -0.1, maxZ: 0.26 },
-        { id: 'bistro_table', minX: bistroX - 0.49, maxX: bistroX + 0.49, minZ: bistroZ - 0.49, maxZ: bistroZ + 0.49 },
-        { id: 'bistro_chair_1', minX: 1.21, maxX: 1.71, minZ: bistroZ - 0.25, maxZ: bistroZ + 0.25 },
-        { id: 'bistro_chair_2', minX: 2.83, maxX: 3.33, minZ: bistroZ - 0.25, maxZ: bistroZ + 0.25 },
-        { id: 'porch_plant', minX: -3.38, maxX: -2.72, minZ: -0.9, maxZ: -0.26 },
-        { id: 'street_planter_l', minX: -3.72, maxX: -3.0, minZ: 0.4, maxZ: 1.04 },
-        { id: 'street_planter_r', minX: 3.0, maxX: 3.72, minZ: 0.4, maxZ: 1.04 },
-        { id: 'front_street_lamp', minX: -4.44, maxX: -3.92, minZ: 0.66, maxZ: 1.18 },
-        { id: 'front_mailbox', minX: 1.04, maxX: 1.44, minZ: 0.28, maxZ: 0.64 },
+        { id: 'front_door_swing', minX: -0.55, maxX: 0.55, minZ: FACADE_Z, maxZ: swingEndZ },
+        // Stop each rail at the 28 cm column bases so the footprints meet without overlap.
+        { id: 'balustrade_left', minX: -3.3, maxX: -1.06, minZ: -0.1, maxZ: 0.26 },
+        { id: 'balustrade_right', minX: 1.06, maxX: 3.3, minZ: -0.1, maxZ: 0.26 },
+        ...[-3.44, -0.92, 0.92, 3.44].map((x, index) => ({
+          id: `porch_column_${String(index + 1)}`,
+          minX: x - 0.14, maxX: x + 0.14, minZ: -0.1, maxZ: 0.18,
+        })),
+        footprint('bistro_table', 'front_bistro_table'),
+        footprint('bistro_chair_1', 'front_chair_1'),
+        footprint('bistro_chair_2', 'front_chair_2'),
+        footprint('porch_plant', 'decor_porch_plant'),
+        footprint('street_planter_l', 'decor_street_planter_l'),
+        footprint('street_planter_r', 'decor_street_planter_r'),
+        { id: 'front_street_lamp', minX: -4.34, maxX: -4.02, minZ: 0.76, maxZ: 1.08 },
+        { id: 'front_mailbox', minX: 1.1, maxX: 1.38, minZ: 0.29, maxZ: 0.63 },
         { id: 'npc_mama_front', minX: -1.42, maxX: -0.74, minZ: 1.34, maxZ: 2.02 },
         { id: 'front_dog', minX: 1.25, maxX: 1.9, minZ: 1.3, maxZ: 1.95 },
       ],
@@ -390,7 +409,8 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
       props,
       npcs,
       interactionAnchors,
-      cameraPos: vec3(0, 6.2, 8.2),
+      // Keep the tall planter's crown within floor-pick range on wider screens.
+      cameraPos: vec3(0, 7.45, 8.2),
       cameraTarget: vec3(0, 0.7, -0.4),
       estimatedArchitectureTriangles: 5150,
       estimatedArchitectureDrawCalls: 23,
