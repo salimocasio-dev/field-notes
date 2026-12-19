@@ -23,9 +23,14 @@ describe('the accessible review screen', () => {
     const { answer, clipPlayer, services } = rig({ count: 1 });
     clipPlayer.outcomes.push('pending');
     const close = vi.fn();
-    render(<NocheRoot><ReviewScreen services={services} onClose={close} imageUrl={imageUrl} /></NocheRoot>);
+    const { container } = render(<NocheRoot><ReviewScreen services={services} onClose={close} imageUrl={imageUrl} /></NocheRoot>);
     fireEvent.click(screen.getByTestId('review-start-disc'));
     const first = await screen.findByRole('button', { name: 'Picture 1' });
+    const instructions = [...container.querySelectorAll('.rv-instruction .rv-sizer')]
+      .map((element) => element.getAttribute('data-text'));
+    expect(instructions).toHaveLength(7);
+    expect(new Set(instructions).size).toBe(instructions.length);
+    expect(instructions).toContain('Listen. Say the word back.');
     const second = screen.getByRole('button', { name: 'Picture 2' });
     expect(first).toBeVisible();
     expect(second).toBeVisible();
@@ -67,6 +72,33 @@ describe('the accessible review screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to Palabras' }));
     expect(close).toHaveBeenCalledOnce();
     expect(answer).toHaveBeenCalledOnce();
+  });
+
+  it('hides the pulse and level bars on mute while playback still gates replay', async () => {
+    const { clipPlayer, services } = rig({ count: 1 });
+    const { container } = render(<NocheRoot><ReviewScreen services={services} onClose={vi.fn()} imageUrl={imageUrl} /></NocheRoot>);
+    fireEvent.click(screen.getByTestId('review-start-disc'));
+    const replay = await screen.findByRole('button', { name: 'Replay prompt' });
+    await waitFor(() => { expect(replay).toBeEnabled(); });
+    clipPlayer.outcomes.push('pending');
+    fireEvent.click(replay);
+    await waitFor(() => { expect(clipPlayer.calls.filter((call) => call.kind === 'play')).toHaveLength(2); });
+    expect(screen.getByRole('button', { name: 'Playing prompt' })).toBeDisabled();
+    expect(container.querySelector('.rv-pulse')).toBeInTheDocument();
+    expect(container.querySelector('.rv-level[data-playing]')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mute sound' }));
+    expect(screen.getByRole('button', { name: 'Replay prompt' })).toBeDisabled();
+    expect(container.querySelector('.rv-pulse')).not.toBeInTheDocument();
+    expect(container.querySelector('.rv-level[data-playing]')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unmute sound' }));
+    expect(screen.getByRole('button', { name: 'Playing prompt' })).toBeDisabled();
+    expect(container.querySelector('.rv-pulse')).toBeInTheDocument();
+    const playback = clipPlayer.calls.findLast((call) => call.kind === 'play');
+    if (!playback || playback.kind !== 'play') throw new Error('Expected a pending replay');
+    playback.finish();
+    await waitFor(() => { expect(replay).toBeEnabled(); });
   });
 
   it('releases a pending prompt on unmount and records early-exit time once', async () => {

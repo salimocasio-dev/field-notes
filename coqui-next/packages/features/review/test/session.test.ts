@@ -1,7 +1,7 @@
 import { makeAddedWord } from '@coqui/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ReviewSession } from '../src/session';
-import { correct, current, heard, open, rig, START } from './rig';
+import { ReviewSession, type ReviewSessionOptions } from '../src/session';
+import { correct, current, DAY, heard, model, open, rig, START, storeWith } from './rig';
 
 afterEach(() => vi.useRealTimers());
 
@@ -172,6 +172,144 @@ describe('review grading with the real progress store', () => {
   });
 });
 
+describe('scored picture readiness', () => {
+  it.each([
+    ['returns false', () => Promise.resolve(false), 0],
+    ['rejects', () => Promise.reject(new Error('Picture unavailable')), 0],
+    ['times out', () => new Promise<boolean>(() => undefined), 8_000],
+  ] as const)('plays and grades a hearing round when the picture loader %s', async (_name, loader, waitMs) => {
+    vi.useFakeTimers();
+    const loadPictures = vi.fn(loader);
+    const { answer, clipPlayer, session } = rig({ count: 3, override: { review: { only: ['libro'] }, loadPictures } });
+    const [planned] = session.getSnapshot().plan.entries;
+    expect(planned?.item.kind).toBe('cual');
+    const starting = session.start();
+    await vi.advanceTimersByTimeAsync(waitMs);
+    await starting;
+    const { item, target, phase } = current(session);
+    if (item.kind !== 'hear') throw new Error('Expected a hearing replacement');
+    expect(phase).toBe('answering');
+    expect(target).toBe(planned?.target);
+    expect(item.choices[item.answer]?.label).toBe('libro');
+    expect(item.clip.id).toMatch(/^(sentence|alternate)-0$/);
+    expect(loadPictures).toHaveBeenCalledOnce();
+    expect(clipPlayer.calls.filter((call) => call.kind === 'play')).toEqual([
+      expect.objectContaining({ clipId: item.clip.id }),
+    ]);
+    expect(answer).not.toHaveBeenCalled();
+    correct(session);
+    expect(answer.mock.calls).toEqual([['libro', 'ear', { ok: true, ms: 0, intro: false }]]);
+    expect(session.getSnapshot().dashes.get('libro')).toBe('right');
+    expect(session.getSnapshot().answers[0]?.item).toBe(item);
+    session.next();
+    expect(session.getSnapshot().summary).toMatchObject([{ item, clip: item.clip, text: item.text }]);
+    session.close();
+  });
+
+  it('bases a miss and its single return on the actual hearing prompt', async () => {
+    const loadPictures = vi.fn(() => Promise.resolve(false));
+    const { answer, session } = rig({ count: 3, override: { review: { only: ['libro'] }, loadPictures } });
+    await session.start();
+    const { item, target } = current(session);
+    if (item.kind !== 'hear') throw new Error('Expected a hearing replacement');
+    session.choose((item.answer + 1) % item.choices.length);
+    correct(session);
+    session.next();
+    const back = await open(session);
+    expect(back).toMatchObject({ target, again: true, item: { kind: 'hear' } });
+    expect(back.item).not.toMatchObject({ clip: item.clip });
+    correct(session);
+    session.next();
+    expect(session.getSnapshot().screen).toBe('end');
+    expect(session.getSnapshot().summary).toMatchObject([{ target, ok: false, item }]);
+    expect(session.getSnapshot().dashes.get('libro')).toBe('wrong');
+    expect(answer.mock.calls).toEqual([['libro', 'ear', { ok: false, ms: 0, intro: false }]]);
+    expect(loadPictures).toHaveBeenCalledOnce();
+    session.close();
+  });
+
+  it('uses fair pair audio even without a native hearing line, including on a picture return', async () => {
+    const { data } = model();
+    const loadPictures = vi.fn(() => Promise.resolve(false));
+    const { answer, session } = rig({ count: 1, override: { data: { ...data, sentences: [] }, loadPictures } });
+    await session.start();
+    const { item, target } = current(session);
+    if (item.kind !== 'hear') throw new Error('Expected pair audio');
+    expect(item.clip.id).toMatch(/^(alt-)?pair-0$/);
+    expect(item.choices[item.answer]?.label).toBe('libro');
+    session.choose((item.answer + 1) % item.choices.length);
+    correct(session);
+    session.next();
+    const back = await open(session);
+    expect(back).toMatchObject({ target, again: true, item: { kind: 'hear', word: 'libro' } });
+    expect(loadPictures).toHaveBeenCalledTimes(2);
+    correct(session);
+    session.next();
+    expect(session.getSnapshot().screen).toBe('end');
+    expect(answer.mock.calls).toEqual([['libro', 'ear', { ok: false, ms: 0, intro: false }]]);
+    session.close();
+  });
+
+  it('uses meaning when the picture cue leaves no fair hearing tiles', async () => {
+    const { data } = model();
+    const words = data.words.slice(0, 3).map((word) => word.word === 'libro' ? {
+      ...word, pairLines: [{ clip: 'pair-0', story: null, text: 'Veo un libro, una mesa y la luna.' }],
+    } : word);
+    const { services } = rig({ count: 0 });
+    const { progress, clock } = storeWith([
+      ['libro', { n: 2, etapa: 4, due: START - 1_000 }],
+      ['mesa', { etapa: 4, due: START + DAY }],
+      ['luna', { etapa: 4, due: START + DAY }],
+    ]);
+    const answer = vi.spyOn(progress, 'answer');
+    const session = new ReviewSession({
+      ...services, progress, clock, data: { words, sentences: [] }, loadPictures: () => Promise.resolve(false),
+    });
+    expect(session.getSnapshot().plan.entries[0]?.item.kind).toBe('cual');
+    await session.start();
+    expect(current(session).item).toMatchObject({ kind: 'meaning', word: 'libro' });
+    correct(session);
+    expect(session.getSnapshot().answers[0]?.item).toBe(current(session).item);
+    expect(answer.mock.calls).toEqual([['libro', 'ear', { ok: true, ms: 0, intro: false }]]);
+    session.close();
+  });
+
+  it('skips before playing or grading if neither non-picture game has fair distractors', async () => {
+    const { data } = model();
+    const { answer, clipPlayer, session } = rig({ count: 1, override: {
+      data: { ...data, words: data.words.slice(0, 1) }, loadPictures: () => Promise.resolve(false),
+    } });
+    expect(session.getSnapshot().plan.entries[0]?.item.kind).toBe('cual');
+    await session.start();
+    expect(session.getSnapshot().dashes.get('libro')).toBe('skipped');
+    expect(session.getSnapshot().screen).toBe('end');
+    expect(clipPlayer.calls.filter((call) => call.kind === 'play')).toEqual([]);
+    expect(answer).not.toHaveBeenCalled();
+    session.close();
+  });
+
+  it('cancels an outstanding picture load without preparing or playing a replacement', async () => {
+    vi.useFakeTimers();
+    let rejectLoad: (error: Error) => void = () => undefined;
+    const loading = new Promise<boolean>((_resolve, reject) => { rejectLoad = reject; });
+    const loadPictures = vi.fn<NonNullable<ReviewSessionOptions['loadPictures']>>(() => loading);
+    const { answer, clipPlayer, session } = rig({ count: 3, override: { review: { only: ['libro'] }, loadPictures } });
+    const running = session.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(current(session)).toMatchObject({ phase: 'opening', item: { kind: 'cual' } });
+    const calls = [...clipPlayer.calls];
+    session.close();
+    expect(loadPictures.mock.calls[0]?.[1].aborted).toBe(true);
+    rejectLoad(new Error('Picture unavailable'));
+    await running;
+    expect(clipPlayer.calls).toEqual(calls);
+    expect(session.getSnapshot()).toMatchObject({ screen: 'closed', round: null });
+    expect(session.getSnapshot().dashes.get('libro')).toBe('pending');
+    expect(answer).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 describe('audio and review interactions', () => {
   it('gates real prompt completion, replays once after six seconds, and never scores silence or a tile speaker', async () => {
     vi.useFakeTimers();
@@ -223,16 +361,6 @@ describe('audio and review interactions', () => {
     session.next();
     expect(session.getSnapshot().summary).toHaveLength(2);
     expect(answer).toHaveBeenCalledTimes(2);
-    session.close();
-  });
-
-  it('skips a missing dedicated picture before playing or grading', async () => {
-    const { answer, clipPlayer, session } = rig({ count: 1, override: { loadPictures: () => Promise.resolve(false) } });
-    await session.start();
-    expect(session.getSnapshot().dashes.get('libro')).toBe('skipped');
-    expect(session.getSnapshot().screen).toBe('end');
-    expect(clipPlayer.calls.filter((call) => call.kind === 'play')).toEqual([]);
-    expect(answer).not.toHaveBeenCalled();
     session.close();
   });
 

@@ -198,6 +198,26 @@ suite('the review screen in headless Chrome', () => {
 
   for (const viewport of viewports) {
     describe(`${String(viewport.width)} by ${String(viewport.height)}`, () => {
+      it('draws a divider below the last word only when the card has a more-words note', async () => {
+        if (!browser) throw new Error('no browser');
+        const context = await browser.newContext({ viewport });
+        try {
+          const page = await context.newPage();
+          for (const [state, note] of [['short-start-card', false], ['start-card', true]] as const) {
+            await page.goto(`http://127.0.0.1:${String(port)}/?state=${state}`);
+            const card = page.getByTestId('review-start-card');
+            const widths = await card.locator('li:last-child').evaluate((row) => ({
+              last: getComputedStyle(row).borderBlockEndWidth,
+              previous: row.previousElementSibling ? getComputedStyle(row.previousElementSibling).borderBlockEndWidth : null,
+            }));
+            expect(await card.locator('.rv-more').count()).toBe(note ? 1 : 0);
+            expect(widths).toEqual({ last: note ? '1px' : '0px', previous: '1px' });
+          }
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
       it('keeps the slot that holds Next in the same place when a round is answered', async () => {
         if (!browser) throw new Error('no browser');
         const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });

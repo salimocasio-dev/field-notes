@@ -8,6 +8,7 @@ const query = new URLSearchParams(window.location.search);
 const states: Readonly<Record<string, Partial<Scenario>>> = {
   start: {},
   'start-card': { count: 0, added: [['zapato', 'shoe'], ['parcha', 'passion fruit'], ['mango', 'mango'], ['china', 'orange'], ['guagua', 'bus']] },
+  'short-start-card': { count: 0, added: [['zapato', 'shoe'], ['parcha', 'passion fruit'], ['china', 'orange']] },
   scored: { count: 6 },
   meaning: { count: 0, added: [['zapato', 'shoe'], ['parcha', 'passion fruit'], ['mango', 'mango'], ['china', 'orange'], ['guagua', 'bus']] },
   build: { count: 6, bonus: 'build' },

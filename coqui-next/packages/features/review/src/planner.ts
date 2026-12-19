@@ -194,6 +194,21 @@ export class ReviewPlanner {
     return this.serving.dueRecords(this.options.clock.nowMs()).includes(target.recordKey);
   }
 
+  /** Keep the scheduled target when its picture choices cannot be loaded. */
+  pictureFallback(target: ReviewTarget): ChoiceItem | null {
+    const word = this.serving.courseWord(target.word);
+    if (!word || word.word !== target.word) return null;
+    const games = this.#gamesFor(word);
+    const n = reviewRecord(this.options.progress, target.recordKey)?.ear.n ?? 0;
+    const count = Math.floor(n / Math.max(1, games.kinds.length));
+    const hear = this.#pickLine(word, games.hear, count);
+    const hearing = hear ? this.#hear(word, hear) : null;
+    if (hearing) return hearing;
+    const pair = this.#pickLine(word,
+      this.serving.pairHearingFallbacks(word).filter((line) => this.#safeLine(word, line)), count);
+    return (pair ? this.#hear(word, pair) : null) ?? this.#meaning(word, games.meaning);
+  }
+
   #scored(word: ReviewWord, target: ReviewTarget): ChoiceItem | null {
     const games = this.#gamesFor(word);
     const ear = reviewRecord(this.options.progress, target.recordKey)?.ear;

@@ -110,7 +110,7 @@ function SessionView({ session, actions, language, imageUrl, cap, stageMax: max 
         )}>
           <div className="rv-col" data-round={round ? true : undefined}>
             {round ? <RoundGame key={round.key} round={round} session={session} language={language}
-              imageUrl={imageUrl} streak={snapshot.streak} /> : <p role="status" className={typeClass('bodyLarge')}>{wording.preparing}</p>}
+              imageUrl={imageUrl} streak={snapshot.streak} muted={snapshot.muted} /> : <p role="status" className={typeClass('bodyLarge')}>{wording.preparing}</p>}
           </div>
         </LessonFrame>
       )}
