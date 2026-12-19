@@ -1460,10 +1460,7 @@ export function stepStageActorsSimulation(params: {
   for (const actor of cast) {
     if (isActionControlled?.(actor.id)) continue;
     const walking = actor.rig.currentAnimation === 'walk';
-    const near =
-      !walking &&
-      speaker &&
-      speaker !== actor &&
+    const near = !walking && speaker && speaker !== actor &&
       Math.hypot(speaker.position.x - actor.position.x, speaker.position.z - actor.position.z) < 4.5;
     const target = walking ? actor : near ? speaker : player;
     const pos = target?.position ?? actor.position;
@@ -1482,13 +1479,9 @@ export function disposeStageVisualObjects(params: {
 }): void {
   const { scene, backdropRegistry, beacon, pulseRing, renderer } = params;
   backdropRegistry?.disposeAll();
-  if (scene && beacon) {
-    scene.remove(beacon.group);
-  }
+  if (scene && beacon) scene.remove(beacon.group);
   beacon?.dispose();
-  if (scene && pulseRing) {
-    scene.remove(pulseRing.mesh);
-  }
+  if (scene && pulseRing) scene.remove(pulseRing.mesh);
   pulseRing?.dispose();
   if (scene) {
     scene.fog = null;
