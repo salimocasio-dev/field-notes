@@ -77,9 +77,10 @@ export function numberAt(value: StoredObject, key: string): number {
 }
 
 export function numberOrZero(value: unknown): number {
-  return value ? jsNumber(value) : 0;
+  const number = jsNumber(value);
+  return Number.isFinite(number) ? number : 0;
 }
 
 export function increment(record: StoredObject, key: string): void {
-  record[key] = numberAt(record, key) + 1;
+  record[key] = numberOrZero(own(record, key)) + 1;
 }

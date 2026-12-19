@@ -199,7 +199,7 @@ export class PalabrasScheduler {
   ): void {
     e['fallos'] = 0;
     increment(e, 'seguidas');
-    if (numberAt(e, 'seguidas') >= 2 && numberAt(e, 'paso') < 4) {
+    if (numberAt(e, 'seguidas') >= 2 && numberOrZero(e['paso']) < 4) {
       increment(e, 'paso');
       e['seguidas'] = 0;
     }
@@ -224,7 +224,7 @@ export class PalabrasScheduler {
     }
     const aciertos = requireList(e['aciertos'], 'aciertos');
     aciertos.push(t);
-    e['due'] = t + numberAt(e, 'gap') * DAY_MS;
+    e['due'] = t + numberOrZero(e['gap']) * DAY_MS;
     if (numberAt(e, 'etapa') < 2) e['etapa'] = 2;
     if (numberAt(e, 'etapa') < 3 && aciertos.length > 0) e['etapa'] = 3;
     if (aciertos.length >= 3 && jsNumber(aciertos.at(-1)) - jsNumber(aciertos[0]) >= 14 * DAY_MS) {
@@ -235,7 +235,8 @@ export class PalabrasScheduler {
   private applyMiss(e: StoredObject, t: number, prevGap: number): void {
     e['seguidas'] = 0;
     increment(e, 'fallos');
-    if (numberAt(e, 'paso') > 1) e['paso'] = numberAt(e, 'paso') - 1;
+    const paso = numberOrZero(e['paso']);
+    if (paso > 1) e['paso'] = paso - 1;
     if (numberAt(e, 'etapa') > 3) e['etapa'] = 3;
     e['gap'] = Math.max(1, (prevGap > 0 ? prevGap : 1) / 3);
     e['due'] = t + RETRY_DELAY;
@@ -248,7 +249,7 @@ export class PalabrasScheduler {
       }
       e['marca'] = 1;
       e['fallos'] = 0;
-      e['etapa'] = Math.min(numberAt(e, 'etapa'), 2);
+      e['etapa'] = Math.min(numberOrZero(e['etapa']), 2);
       e['aciertos'] = [];
     }
   }
@@ -286,7 +287,7 @@ export class PalabrasScheduler {
 
   private placeEar(ear: StoredObject, gap: number, due: number): void {
     ear['etapa'] = 3;
-    ear['paso'] = Math.max(numberAt(ear, 'paso'), 2);
+    ear['paso'] = Math.max(numberOrZero(ear['paso']), 2);
     ear['gap'] = gap;
     ear['due'] = due;
     ear['presunta'] = 1;
