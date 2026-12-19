@@ -667,10 +667,12 @@ export function buildColonialPortalVisual(
     addBox(floorDoormatGroup, reg, 1.24, 0.018, 0.56, matTex, 0, 0.01, -0.26, false, true, shadowsEnabled);
   } else {
     const batch = new GeometryBatcher();
-    batch.add(mats.cedarRafters, 1.06, 2.18, 0.08, 0, 1.09, 0, {
-      castShadow: false,
-      receiveShadow: false,
-    });
+    // Recess the light beyond the hinged leaf, with dark returns at the sides.
+    const sunlight = reg.trackMaterial(new THREE.MeshBasicMaterial({ color: srgbTone(255, 217, 150) }));
+    addBox(visualGroup, reg, 1.1, 2.2, 0.02, sunlight, 0, 1.1, -0.14, false, false, shadowsEnabled);
+    for (const x of [-0.55, 0.55]) {
+      batch.add(mats.mahogany, 0.08, 2.2, 0.14, x, 1.1, -0.09);
+    }
     batch.add(mats.mahogany, 0.14, 2.26, 0.16, -0.58, 1.13, 0.03);
     batch.add(mats.mahogany, 0.14, 2.26, 0.16, 0.58, 1.13, 0.03);
     batch.add(mats.mahogany, 1.36, 0.16, 0.18, 0, 2.28, 0.03);

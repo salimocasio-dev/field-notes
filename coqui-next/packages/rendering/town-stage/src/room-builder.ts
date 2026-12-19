@@ -89,6 +89,7 @@ export interface BuiltScene {
   readonly animals: readonly AnimalPropController[];
   getFloorY(x: number, z: number): number;
   readonly update?: (dt: number, elapsed: number, reducedMotion: boolean) => void;
+  readonly shutterProxies?: readonly THREE.Mesh[];
   readonly setShuttersOpen?: (open: boolean) => void;
 }
 
@@ -421,7 +422,7 @@ function createDoorwayProxy(spec: StageSceneDoorway, registry: DisposableRegistr
   return createHitProxy(
     mat ? {
       minX: Math.min(box.minX, x - 0.76), maxX: Math.max(box.maxX, x + 0.76),
-      minY: Math.min(box.minY, y), maxY: box.maxY,
+      minY: Math.min(box.minY, y), maxY: Math.min(box.maxY, y + 0.06),
       minZ: Math.min(box.minZ, z - 0.72), maxZ: Math.max(box.maxZ, z + 0.72),
     } : box,
     { kind: 'doorway', id: spec.id },

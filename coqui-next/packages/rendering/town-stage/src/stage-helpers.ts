@@ -19,7 +19,8 @@ import {
   resolveCharacterBodyModelId,
   resolveCharacterHairModelId,
 } from './character-models.ts';
-import { resolveFamilyHouseLighting, resolveFamilyHouseRoomKey } from './family-house/index.ts';
+import { PORCH_CLEARANCE } from './family-house/front.ts';
+import { FRONT_WINDOW_X, resolveFamilyHouseLighting, resolveFamilyHouseRoomKey } from './family-house/index.ts';
 import type { GlbAssetLoader } from './glb-loader.ts';
 import {
   createBackdropTexture,
@@ -52,6 +53,7 @@ import {
 import {
   createStageBudgetStats,
   type DynamicItemEntry,
+  inWindowAlcove,
   projectStageTarget,
   reconcileDoorwaysState,
   reconcileItemsState,
@@ -218,6 +220,8 @@ export interface ActorState {
   poseKind: TownStageAnimation;
   snapshotPosition?: StageVec3;
   snappedWalkRequest?: TownPoint;
+  windowRevealed?: boolean;
+  waveUntil?: number;
   snapshotYaw?: number;
   snapshotPoseKind?: TownStageAnimation;
   walkQueue: StageVec3[];
@@ -391,13 +395,15 @@ export function reconcileActorsState(
   for (let idx = 0; idx < snapshot.actors.length; idx += 1) {
     const view = snapshot.actors[idx];
     if (!view) continue;
-    const worldXZ = layoutPointToWorld(descriptor.floorSpace, view.position, 0);
-    const worldPos: StageVec3 = {
-      x: worldXZ.x,
-      y: builtScene.getFloorY(worldXZ.x, worldXZ.z),
-      z: worldXZ.z,
-    };
-    const yaw = headingToWorldYaw(view.heading);
+    const raw = layoutPointToWorldUnclamped(descriptor.floorSpace, view.position);
+    // The host still sends the former greeting spot for these two visitors.
+    // Match that exact spot only, never the adjacent doorstep or a passer-by.
+    const greeting = (view.id === 'abuela' || view.id === 'papa') && Math.hypot(raw.x + 1.5, raw.z + 1) < 0.001;
+    const alcove = view.kind === 'npc' && builtScene.setShuttersOpen && (inWindowAlcove(raw) || greeting);
+    const worldXZ = layoutPointToWorld(descriptor.floorSpace, view.position);
+    const worldPos = alcove ? { x: FRONT_WINDOW_X, y: 0.16, z: -2.3 }
+      : { ...worldXZ, y: builtScene.getFloorY(worldXZ.x, worldXZ.z) };
+    const yaw = alcove ? 0 : headingToWorldYaw(view.heading);
 
     const modelSpec = resolveActorModelSpec(view, descriptor);
     const bodyGltf = modelSpec.bodyModelId ? glbLoader.get(modelSpec.bodyModelId) : null;
@@ -462,8 +468,11 @@ export function reconcileActorsState(
       };
       actors.set(view.id, actor);
     } else {
-      // Commands can move or turn an actor without changing the HUD snapshot.
-      // On return from the map, even an unchanged spawn is authoritative.
+      // An alcove placement supersedes an unfinished porch walk.
+      if (alcove && actor.activeWalkRequestId !== null) {
+        const request = cancelActorWalk(actor);
+        if (request !== null) onRejectWalk(request, 'unreachable');
+      }
       if (!controlled && actor.activeWalkRequestId === null) {
         const prev = actor.snapshotPosition;
         // A visibility resume also reactivates the room. A repeated tap can
@@ -472,19 +481,19 @@ export function reconcileActorsState(
           ? reentryNav.snapWalkGoal(worldPos, descriptor.walkBounds) : worldPos;
         const reset = reentryNav && restore &&
           Math.hypot(restore.x - actor.position.x, restore.z - actor.position.z) > 0.01;
-        if (reset || !prev || Math.hypot(worldPos.x - prev.x, worldPos.z - prev.z) > 0.01) {
+        if (alcove || reset || !prev || Math.hypot(worldPos.x - prev.x, worldPos.z - prev.z) > 0.01) {
           // After completion the host echoes the requested tap. Keep the
           // reached navmesh position when that tap was off the walkable floor.
           const request = actor.snappedWalkRequest;
           if (restore && (request?.x !== view.position.x || request.y !== view.position.y)) {
-            actor.position = { ...restore, y: builtScene.getFloorY(restore.x, restore.z) };
+            actor.position = alcove ? worldPos : { ...restore, y: builtScene.getFloorY(restore.x, restore.z) };
           }
           delete actor.snappedWalkRequest;
           actor.navNodeRef = null;
           actor.navOffMeshCrossing = null;
         }
         const prevYaw = actor.snapshotYaw;
-        if (reset || prevYaw === undefined || Math.abs(shortestAngleDiff(prevYaw, yaw)) > 0.01) {
+        if (alcove || reset || prevYaw === undefined || Math.abs(shortestAngleDiff(prevYaw, yaw)) > 0.01) {
           actor.yaw = yaw;
         }
       }
@@ -899,7 +908,9 @@ export function configureStageNavAndSpatialIndex(
     }
   }
 
-  const baked = resolvedNavMesh ?? descriptor.navMesh;
+  // The published front mesh predates the moving leaves and column plinths.
+  const porch = resolveFamilyHouseRoomKey(descriptor.id) === 'front';
+  const baked = porch ? null : resolvedNavMesh ?? descriptor.navMesh;
   let navController: RoomNavController;
   if (baked) {
     try {
@@ -917,7 +928,7 @@ export function configureStageNavAndSpatialIndex(
   } else {
     navController = RoomNavController.fromDescriptor(
       descriptor.walkBounds,
-      descriptor.obstacles,
+      porch ? [...descriptor.obstacles, ...PORCH_CLEARANCE] : descriptor.obstacles,
       portals,
       lockedDoorIds,
     );
@@ -1292,7 +1303,7 @@ export function executeActorWalkCommand(params: {
     { ...requested, y: builtScene.getFloorY(requested.x, requested.z) },
     descriptor.walkBounds,
   );
-  if (!goalXZ || insideSolid) {
+  if (!goalXZ || insideSolid || (actor.kind === 'npc' && builtScene.setShuttersOpen && inWindowAlcove(actor.position))) {
     onReject(requestId, 'unreachable');
     return { outcome: 'rejected' };
   }
@@ -1437,24 +1448,23 @@ export function stepStageActorsSimulation(params: {
       actor.rig,
       simDt,
       elapsedSec,
-      isWalking ? 'walk' : actor.poseKind,
+      isWalking ? 'walk' : !reduced && (actor.waveUntil ?? 0) > elapsedSec ? 'wave' : actor.poseKind,
       actor.phaseOffset,
       reduced,
     );
   }
 
-  const player = Array.from(actors.values()).find((a) => a.kind === 'player');
-  if (player) {
-    for (const actor of actors.values()) {
-      if (actor.kind === 'npc' && !isActionControlled?.(actor.id)) {
-        updateNpcHeadLook(
-          actor.rig,
-          new THREE.Vector3(player.position.x, player.position.y, player.position.z),
-          simDt,
-          reduced,
-        );
-      }
-    }
+  const cast = Array.from(actors.values());
+  const player = cast.find((actor) => actor.kind === 'player');
+  const speaker = cast.find((actor) => actor.rig.currentAnimation === 'talk');
+  for (const actor of cast) {
+    if (isActionControlled?.(actor.id)) continue;
+    const walking = actor.rig.currentAnimation === 'walk';
+    const near = !walking && speaker && speaker !== actor &&
+      Math.hypot(speaker.position.x - actor.position.x, speaker.position.z - actor.position.z) < 4.5;
+    const target = walking ? actor : near ? speaker : player;
+    const pos = target?.position ?? actor.position;
+    updateNpcHeadLook(actor.rig, new THREE.Vector3(pos.x, pos.y, pos.z), simDt, reduced);
   }
 
   return { completedWalks, rejectedWalks };
@@ -1469,13 +1479,9 @@ export function disposeStageVisualObjects(params: {
 }): void {
   const { scene, backdropRegistry, beacon, pulseRing, renderer } = params;
   backdropRegistry?.disposeAll();
-  if (scene && beacon) {
-    scene.remove(beacon.group);
-  }
+  if (scene && beacon) scene.remove(beacon.group);
   beacon?.dispose();
-  if (scene && pulseRing) {
-    scene.remove(pulseRing.mesh);
-  }
+  if (scene && pulseRing) scene.remove(pulseRing.mesh);
   pulseRing?.dispose();
   if (scene) {
     scene.fog = null;

@@ -1,4 +1,4 @@
-import { RoomNavController } from './nav-locomotion.ts';
+import { AVATAR_RADIUS, RoomNavController } from './nav-locomotion.ts';
 import type {
   StageLayoutAuditResult,
   StageSceneObstacle,
@@ -17,7 +17,7 @@ export interface PathResult {
 }
 
 export const GRID_STEP = 0.25;
-export const AVATAR_RADIUS = 0.26;
+export { AVATAR_RADIUS };
 
 export function pointBlocked(
   x: number,

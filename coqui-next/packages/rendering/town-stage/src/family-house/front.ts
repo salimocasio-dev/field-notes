@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { DisposableRegistry } from '../materials.ts';
 import type { CutawayWallSide } from '../occlusion.ts';
-import type { StageSceneDescriptor } from '../types.ts';
+import { prepareMeshForBvh } from '../bvh-raycast.ts';
+import { getUserData, HITBOX_LAYER, type StageSceneDescriptor, type StageSceneObstacle } from '../types.ts';
 import { createSignPlaqueMaterial, srgbTone, type FamilyHouseMaterials } from './materials.ts';
 import {
   addBox,
@@ -20,11 +21,31 @@ const PORCH_HALF_W = 3.6;
 const SHUTTER_OPEN_RAD = 1.88;
 export const FRONT_WINDOW_X = -2.11;
 
+const PORCH_COLUMNS = [-3.44, -0.92, 0.92, 3.44];
+
+// Physical extents only. The navmesh inflates these and the authored rails,
+// table, chairs and mailbox once by the same avatar radius. Reserve the open
+// leaves even while closed so a door toggle cannot invalidate an active path.
+export const PORCH_CLEARANCE: readonly StageSceneObstacle[] = [
+  ...PORCH_COLUMNS.map((x, index) => ({
+    id: `column_${String(index)}`, minX: x - 0.14, maxX: x + 0.14, minZ: -0.1, maxZ: 0.18,
+  })),
+  { id: 'door_leaf', minX: -0.55, maxX: -0.39, minZ: FACADE_Z, maxZ: -0.95 },
+  ...[-1, 1].map((sign) => {
+    const hinge = FRONT_WINDOW_X + sign * 0.68;
+    return {
+      id: `shutter_${String(sign)}`, minX: Math.min(hinge, hinge + sign * 0.22) - 0.03,
+      maxX: Math.max(hinge, hinge + sign * 0.22) + 0.03, minZ: FACADE_Z, maxZ: -1.21,
+    };
+  }),
+];
+
 export interface BespokeRoomBuildResult {
   readonly handledArchPropIds: ReadonlySet<string>;
   readonly cutawayWalls: readonly { readonly side: CutawayWallSide; readonly object: THREE.Object3D }[];
   readonly update?: (dt: number, elapsed: number, reducedMotion: boolean) => void;
-  readonly setShuttersOpen?: (open: boolean) => void;
+  readonly setShuttersOpen?: (open: boolean, pane?: THREE.Mesh) => void;
+  readonly shutterProxies?: readonly THREE.Mesh[];
 }
 
 const FRONT_HANDLED_ARCH_IDS = new Set<string>([
@@ -152,7 +173,7 @@ export function buildFamilyHouseFront(
   batcher.add(mats.sidewalkStone, 2.04, 0.07, 0.22, 0, 0.035, 0.44);
 
   // Porch columns with plinth base & tiered capital meeting porch beam at y=3.23..3.39
-  for (const colX of [-3.44, -0.92, 0.92, 3.44]) {
+  for (const colX of PORCH_COLUMNS) {
     batcher.add(mats.plinthStone, 0.28, 0.14, 0.28, colX, PORCH_Y + 0.07, 0.04);
     batcher.add(mats.mahogany, 0.24, 0.1, 0.24, colX, PORCH_Y + 0.19, 0.04);
     batcher.add(mats.whitePlaster, 0.18, 2.78, 0.18, colX, PORCH_Y + 1.63, 0.04);
@@ -396,6 +417,9 @@ export function buildFamilyHouseFront(
   wallBatch.add(mats.creamTrim, PORCH_HALF_W * 2 + 0.24, 0.08, 0.32, 0, wallHeight + 0.52, FACADE_Z + 0.06);
 
   // Recessed front window alcove behind FACADE_Z so Abuela stands in a warm sunlit interior pocket flush at PORCH_Y
+  const alcoveLight = reg.trackLight(new THREE.PointLight(srgbTone(255, 210, 137), 2.8, 4.8));
+  alcoveLight.position.set(winX, 2.32, -2.42);
+  northWall.add(alcoveLight);
   const alcoveCenterZ = FACADE_Z - 0.85;
   wallBatch.add(mats.terracottaTile, 2.2, 0.08, 1.7, winX, PORCH_Y - 0.04, alcoveCenterZ);
   wallBatch.add(mats.interiorPlaster, 0.14, 3.2, 1.72, winX - 1.12, PORCH_Y + 1.6, alcoveCenterZ);
@@ -445,6 +469,23 @@ export function buildFamilyHouseFront(
   const shutterH = winTopY - winBottomY - 0.04;
   const winCenterY = (winBottomY + winTopY) * 0.5;
 
+  let targetOpen = false;
+  let currentAngle = 0.03;
+  const shutterGeometry = reg.trackGeometry(new THREE.BoxGeometry(shutterW + 0.04, shutterH, 0.28));
+  const shutterMaterial = reg.trackMaterial(new THREE.MeshBasicMaterial({ visible: false }));
+  function addShutterProxy(pivot: THREE.Group, sign: number): THREE.Mesh {
+    const proxy = new THREE.Mesh(shutterGeometry, shutterMaterial);
+    proxy.position.x = sign * shutterW * 0.5;
+    proxy.layers.set(HITBOX_LAYER);
+    prepareMeshForBvh(proxy, { registry: reg });
+    Object.assign(getUserData(proxy), {
+      stageTarget: { kind: 'item', id: 'ta_fh_front_window' },
+      hitPriority: 1, isHitProxy: true, hitDisabled: true, shutterLeaf: true,
+    });
+    pivot.add(proxy);
+    return proxy;
+  }
+
   const leftShutterPivot = new THREE.Group();
   leftShutterPivot.name = 'front_left_shutter_pivot';
   leftShutterPivot.position.set(winLeftX + 0.01, winCenterY, FACADE_Z + 0.12);
@@ -460,7 +501,7 @@ export function buildFamilyHouseFront(
     shutterH - 0.1,
   );
   leftBatch.flush(leftShutterPivot, reg, shadowsEnabled);
-  leftShutterPivot.rotation.y = -SHUTTER_OPEN_RAD;
+  leftShutterPivot.rotation.y = -currentAngle;
   northWall.add(leftShutterPivot);
 
   const rightShutterPivot = new THREE.Group();
@@ -478,19 +519,25 @@ export function buildFamilyHouseFront(
     shutterH - 0.1,
   );
   rightBatch.flush(rightShutterPivot, reg, shadowsEnabled);
-  rightShutterPivot.rotation.y = SHUTTER_OPEN_RAD;
+  rightShutterPivot.rotation.y = currentAngle;
   northWall.add(rightShutterPivot);
 
   root.add(northWall);
 
-  let targetOpen = true;
-  let currentAngle = SHUTTER_OPEN_RAD;
+  const shutterProxies = [addShutterProxy(leftShutterPivot, 1), addShutterProxy(rightShutterPivot, -1)];
 
   return {
     handledArchPropIds: FRONT_HANDLED_ARCH_IDS,
     cutawayWalls: [{ side: 'north', object: northWall }],
-    setShuttersOpen(open: boolean): void {
+    shutterProxies,
+    setShuttersOpen(open: boolean, pane?: THREE.Mesh): void {
       targetOpen = open;
+      const hidden = pane && getUserData(pane)['windowHidden'] === true;
+      if (pane) {
+        getUserData(pane)['windowOpen'] = open;
+        getUserData(pane)['hitDisabled'] = open || hidden;
+      }
+      for (const proxy of shutterProxies) getUserData(proxy)['hitDisabled'] = !open || hidden;
     },
     update(dt: number, _elapsed: number, reducedMotion: boolean): void {
       const targetAngle = targetOpen ? SHUTTER_OPEN_RAD : 0.03;
