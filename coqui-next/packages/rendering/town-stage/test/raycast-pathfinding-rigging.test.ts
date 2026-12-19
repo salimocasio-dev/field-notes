@@ -22,6 +22,7 @@ import {
   updateCharacterAnimation,
   updateNpcHeadLook,
 } from '../src/index.ts';
+import { stepStageActorsSimulation, type ActorState } from '../src/stage-helpers.ts';
 import {
   createMockRendererHandle,
   DEFAULT_APPEARANCE,
@@ -188,6 +189,131 @@ describe('Raycast picking, A* pathfinding, rigging, and zero-React check', () =>
       { id: 'far', walkTo: { x: 0, y: 0, z: -1.5 } },
     ]);
     expect(audit.ok).toBe(true);
+  });
+
+  it('shifts weight above the hips without sliding either foot or accumulating head rotations', () => {
+    const reg = new DisposableRegistry();
+    const rig = buildRiggedCharacter(makeSkeletonBodyGltf(), null, 'hair_short_messy', null, reg);
+    const positions = () => ['LeftFoot', 'RightFoot'].map((name) =>
+      rig.root.getObjectByName(name)?.getWorldPosition(new THREE.Vector3()).toArray());
+    const feet = positions();
+    const spine = rig.spineBone;
+    if (!spine) throw new Error('Missing spine');
+    const rest = spine.quaternion.clone();
+    let maxAngle = 0;
+    for (let frame = 1; frame <= 240; frame++) {
+      updateCharacterAnimation(rig, 1 / 30, frame / 30, 'idle', 0.6, false);
+      updateNpcHeadLook(rig, new THREE.Vector3(1, 0, 1), 1 / 30, false);
+      expect(positions()).toEqual(feet);
+      maxAngle = Math.max(maxAngle, rest.angleTo(spine.quaternion));
+    }
+    expect(maxAngle).toBeGreaterThan(0.1);
+    expect(maxAngle).toBeLessThan(0.21);
+    expect(rig.headLookYaw).toBeCloseTo(0.55);
+    updateCharacterAnimation(rig, 1 / 30, 9, 'idle', 0, true);
+    updateNpcHeadLook(rig, new THREE.Vector3(1, 0, 1), 1 / 30, true);
+    expect(rig.headLookYaw).toBe(0);
+    reg.disposeAll();
+  });
+
+  it('keeps speaker head-look continuous across idle, talk, and wave without snapping', () => {
+    const reg = new DisposableRegistry();
+    const playerRig = buildRiggedCharacter(makeSkeletonBodyGltf(), null, 'hair_short_messy', null, reg);
+    const speakerRig = buildRiggedCharacter(makeSkeletonBodyGltf(), null, 'hair_short_messy', null, reg);
+    const listenerRig = buildRiggedCharacter(makeSkeletonBodyGltf(), null, 'hair_short_messy', null, reg);
+    const builtScene = buildSceneFromDescriptor(makeTestSceneDescriptor('family_house_front'), () => null, reg);
+
+    const makeActor = (id: string, kind: 'player' | 'npc', rig: typeof playerRig, x: number, z: number): ActorState => {
+      rig.root.position.set(x, 0, z);
+      return {
+        id,
+        kind,
+        rig,
+        registry: reg,
+        hitProxy: new THREE.Mesh(),
+        rigSignature: 'test',
+        position: { x, y: 0, z },
+        yaw: 0,
+        targetYaw: null,
+        walkQueue: [],
+        navWaypoints: [],
+        navNodeRef: null,
+        navOffMeshCrossing: null,
+        activeWalkRequestId: null,
+        footstepTimer: 0,
+        poseKind: 'idle',
+        phaseOffset: 0,
+      };
+    };
+
+    const player = makeActor('player', 'player', playerRig, 1.2, 1.0);
+    const speaker = makeActor('mama', 'npc', speakerRig, 0, 0);
+    const listener = makeActor('abuela', 'npc', listenerRig, -1.2, 0.2);
+    const actors = new Map<string, ActorState>([
+      ['player', player],
+      ['mama', speaker],
+      ['abuela', listener],
+    ]);
+
+    const head = speakerRig.headBone;
+    if (!head) throw new Error('Missing head bone');
+
+    let t = 0;
+    const step = (pose: 'idle' | 'talk' | 'wave' | 'walk', frames: number): number => {
+      speaker.poseKind = pose;
+      let maxJump = 0;
+      let prev = head.quaternion.clone();
+      for (let i = 0; i < frames; i++) {
+        t += 1 / 30;
+        stepStageActorsSimulation({
+          actors,
+          builtScene,
+          navController: null,
+          simDt: 1 / 30,
+          elapsedSec: t,
+          reduced: false,
+          onFootstep: () => undefined,
+        });
+        if (i > 0 || pose !== 'idle') {
+          maxJump = Math.max(maxJump, prev.angleTo(head.quaternion));
+        }
+        prev = head.quaternion.clone();
+      }
+      return maxJump;
+    };
+
+    step('idle', 45);
+    expect(speakerRig.headLookYaw).toBeGreaterThan(0.45);
+    const talkJump = step('talk', 30);
+    expect(talkJump).toBeLessThan(0.12);
+    expect(speakerRig.headLookYaw).toBeGreaterThan(0.45);
+    expect(listenerRig.headLookYaw).toBeGreaterThan(0.45);
+    const waveJump = step('wave', 15);
+    expect(waveJump).toBeLessThan(0.12);
+    const idleBackJump = step('idle', 15);
+    expect(idleBackJump).toBeLessThan(0.12);
+
+    // Walking eases head-look smoothly back toward straight ahead without snapping.
+    const walkStartJump = step('walk', 30);
+    expect(walkStartJump).toBeLessThan(0.15);
+    expect(Math.abs(speakerRig.headLookYaw)).toBeLessThan(0.05);
+    const walkStopJump = step('idle', 30);
+    expect(walkStopJump).toBeLessThan(0.15);
+    expect(speakerRig.headLookYaw).toBeGreaterThan(0.4);
+
+    // A skinned rig with no animation clips never drifts its spine during talk or wave.
+    const staticGltf = makeSkeletonBodyGltf();
+    (staticGltf as { animations: THREE.AnimationClip[] }).animations = [];
+    const staticRig = buildRiggedCharacter(staticGltf, null, 'hair_short_messy', null, reg);
+    const staticSpine = staticRig.spineBone;
+    if (!staticSpine) throw new Error('Missing static spine');
+    const staticRest = staticSpine.quaternion.clone();
+    for (let i = 0; i < 60; i++) {
+      updateCharacterAnimation(staticRig, 1 / 30, i / 30, i < 30 ? 'talk' : 'wave', 0, false);
+      updateNpcHeadLook(staticRig, new THREE.Vector3(1.2, 0, 1.0), 1 / 30, false);
+    }
+    expect(staticRest.angleTo(staticSpine.quaternion)).toBeLessThan(0.2);
+    reg.disposeAll();
   });
 
   it('animates fallback and rigged characters across idle, walk, talk, wave, head-look, and hand props', () => {

@@ -17,14 +17,17 @@ import {
 } from '@coqui/contracts';
 import * as THREE from 'three';
 import type { GlbAssetLoader } from './glb-loader.ts';
+import { AVATAR_RADIUS, type RoomNavController } from './nav-locomotion.ts';
 import { DisposableRegistry } from './materials.ts';
-import { attachHandProp, clearHandProp, resetCharacterToIdle } from './rigging.ts';
+import { attachHandProp, clearHandProp, resetCharacterToIdle, poseCarriedVessel } from './rigging.ts';
 import type { BuiltPropEntry, BuiltScene } from './room-builder.ts';
 import { buildProceduralPropVisual } from './sculpts.ts';
 import type { ActorState } from './stage-helpers.ts';
 import {
   type DynamicItemEntry,
   isRefillableProp,
+  isPorchVessel,
+  inWindowAlcove,
   resolveDynamicDimensions,
   resolveStagePropEntry,
   syncPropHitTargets,
@@ -66,6 +69,7 @@ export interface TownActionRunnerContext {
   getSnapshot(): TownStageSnapshot;
   getDescriptor(): StageSceneDescriptor | null;
   getBuiltScene(): BuiltScene | null;
+  getNavController(): RoomNavController | null;
   getActors(): Map<string, ActorState>;
   getDynamicItems(): Map<string, DynamicItemEntry>;
   getGlbLoader(): GlbAssetLoader;
@@ -408,6 +412,9 @@ export class TownActionRunner {
     const partnerState =
       request.partner?.kind === 'actor' ? this.ctx.getActors().get(request.partner.id) ?? null : null;
 
+    if (actorState && (kind === 'pickup' || kind === 'handOff')) {
+      this.clearPorchContact(actorState, partnerState);
+    }
     const { boundClip, clipMissing } = this.resolveClip(request, actorState);
     const propAssetMissing = this.checkPropAssetsMissing(request);
     const gearRegistry = new DisposableRegistry();
@@ -515,6 +522,38 @@ export class TownActionRunner {
       this.ctx.renderNow();
       this.ctx.scheduleLoopIfNeeded();
     }
+  }
+
+  private clearPorchContact(actor: ActorState, partner: ActorState | null): void {
+    const scene = this.ctx.getBuiltScene();
+    const nav = this.ctx.getNavController();
+    if (!scene?.setShuttersOpen || !nav) return;
+    const mover = partner?.kind === 'player' ? partner : actor;
+    if (this.seatedActors.has(mover.id) || (mover.kind === 'npc' && inWindowAlcove(mover.position))) return;
+    const start = nav.findNearestWalkable(mover.position, 0.45)?.position;
+    if (!start) return;
+    const others = [...this.ctx.getActors().values()].filter((other) => other !== mover);
+    const gap = 2 * AVATAR_RADIUS + 0.1;
+    const clear = (point: StageVec3) => others.every(({ position }) =>
+      Math.hypot(position.x - point.x, position.z - point.z) >= gap);
+    let next = start;
+    if (!clear(start)) {
+      // Prefer the smallest local step with a clear path. Never push the
+      // recipient through a railing or snap the giver across a column.
+      search: for (const distance of [0.16, 0.32, 0.48, 0.64]) {
+        for (let i = 0; i < 16; i++) {
+          const yaw = mover.yaw + Math.PI + i * Math.PI / 8;
+          const point = { x: start.x + distance * Math.sin(yaw), y: start.y, z: start.z + distance * Math.cos(yaw) };
+          if (clear(point) && nav.hasClearSurfaceLine(start, point)) {
+            next = point;
+            break search;
+          }
+        }
+      }
+    }
+    if (Math.hypot(next.x - mover.position.x, next.z - mover.position.z) < 0.001) return;
+    mover.position = { ...next, y: scene.getFloorY(next.x, next.z) };
+    mover.rig.root.position.copy(mover.position);
   }
 
   private resolveClip(
@@ -649,8 +688,15 @@ export class TownActionRunner {
     return beats;
   }
 
+  private freeVesselHand(owner: TownActionActorRef, incoming: string): void {
+    for (const [id, record] of this.heldProps) {
+      if (id !== incoming && isPorchVessel(id) && sameActorRef(record.owner, owner)) this.releasePropToWorld(id);
+    }
+  }
+
   private ensurePropHeldBy(propId: string, owner: TownActionActorRef, actionId: string): void {
     const key = this.propKey(propId);
+    if (isPorchVessel(key)) this.freeVesselHand(owner, key);
     const existing = this.heldProps.get(key);
     if (existing && sameActorRef(existing.owner, owner)) return;
     if (existing) {
@@ -697,7 +743,7 @@ export class TownActionRunner {
     };
     this.heldProps.set(key, record);
     this.attachVisualToOwner(owner, record, resolved?.prop ?? null);
-    if (record.refillable) this.ctx.syncItems();
+    if (record.refillable || isPorchVessel(key)) this.ctx.syncItems();
   }
 
   private attachVisualToOwner(
@@ -714,7 +760,9 @@ export class TownActionRunner {
     record.visualRegistry = null;
 
     const dims = measureRigDimensions(actor.rig);
-    const targetMaxDim = 0.22 * clampValue(dims.height / 1.25, 0.82, 1.25);
+    const targetMaxDim = builtProp && isPorchVessel(builtProp.spec.id)
+      ? builtProp.spec.bounds3d.maxY - builtProp.spec.bounds3d.minY
+      : 0.22 * clampValue(dims.height / 1.25, 0.82, 1.25);
     const modelId = builtProp?.spec.modelId ?? null;
     const gltf = modelId ? this.ctx.getGlbLoader().get(modelId) : this.ctx.getGlbLoader().get(record.propId);
 
@@ -772,6 +820,19 @@ export class TownActionRunner {
     holder.add(visual);
     actor.rig.handSocket.add(holder);
     actor.rig.heldPropGroup = holder;
+  }
+
+  syncCarriedVessels(): void {
+    for (const [id, record] of this.heldProps) {
+      if (!isPorchVessel(id) || record.owner.kind !== 'actor') continue;
+      const actor = this.ctx.getActors().get(record.owner.id);
+      if (!actor) continue;
+      // Asset loading or a wardrobe change can replace the entire rig.
+      if (!actor.rig.heldPropGroup) {
+        this.attachVisualToOwner(record.owner, record, this.ctx.getBuiltScene()?.propsById.get(id) ?? null);
+      }
+      poseCarriedVessel(actor.rig, !this.isActorInActiveAction(actor.id));
+    }
   }
 
   private detachVisualFromOwner(owner: TownActionActorRef, record: HeldPropRecord): void {
@@ -833,6 +894,7 @@ export class TownActionRunner {
       }
       if (record) {
         this.detachVisualFromOwner(record.owner, record);
+        if (isPorchVessel(propId)) this.freeVesselHand(act.request.partner, propId);
         record.owner = act.request.partner;
         record.handedOff = true;
         const builtScene = this.ctx.getBuiltScene();
@@ -846,7 +908,13 @@ export class TownActionRunner {
       return;
     }
     if (contact.effect === 'release' && propId) {
-      const dest = act.targetInfo.hasSurface ? act.targetInfo.contactPos : undefined;
+      const table = act.request.target;
+      const onBistro = table && (table.kind === 'spot' || table.kind === 'item') &&
+        (table.id === 'porch_side_table' || this.propKey(table.id) === 'front_bistro_table');
+      // Each vessel has its own place. A generic table center would stack
+      // the three drinks, then jump on the next host snapshot.
+      const dest = onBistro && isPorchVessel(propId) ? this.ctx.getBuiltScene()?.propsById.get(propId)?.spec.position
+        : act.targetInfo.hasSurface ? act.targetInfo.contactPos : undefined;
       this.releasePropToWorld(propId, dest);
     }
   }
@@ -933,7 +1001,7 @@ export class TownActionRunner {
     if (!actor) return;
     const builtScene = this.ctx.getBuiltScene();
     const targetPos = explicitFloorPos ?? actor.snapshotPosition ?? actor.position;
-    const floorY = builtScene ? builtScene.getFloorY(targetPos.x, targetPos.z) : targetPos.y;
+    const floorY = explicitFloorPos && builtScene ? builtScene.getFloorY(targetPos.x, targetPos.z) : targetPos.y;
     actor.position = { x: targetPos.x, y: floorY, z: targetPos.z };
     actor.yaw = actor.snapshotYaw ?? actor.yaw;
     actor.poseKind = actor.snapshotPoseKind ?? 'idle';
@@ -992,7 +1060,10 @@ export class TownActionRunner {
     if (restoreActorPose) {
       for (const participant of collectParticipants(act.request)) {
         if (participant.kind !== 'actor') continue;
-        const explicitFloorPos = act.kind === 'stand' ? act.targetInfo.approachPos : null;
+        const actor = this.ctx.getActors().get(participant.id);
+        const porchContact = (act.kind === 'pickup' || act.kind === 'handOff') &&
+          this.ctx.getBuiltScene()?.setShuttersOpen && actor?.kind === 'player' && !this.seatedActors.has(actor.id);
+        const explicitFloorPos = act.kind === 'stand' ? act.targetInfo.approachPos : porchContact ? actor.position : null;
         this.restoreActorStandingPose(participant.id, explicitFloorPos);
       }
     }
@@ -1031,7 +1102,7 @@ export class TownActionRunner {
         continue;
       }
       this.releasePropToWorld(propId);
-      refreshItems ||= rec.refillable;
+      refreshItems ||= rec.refillable || isPorchVessel(propId);
     }
     if (refreshItems && reason !== 'sceneChanged' && reason !== 'contextLost') this.ctx.syncItems();
     if (outcome !== 'disposed') {
@@ -1147,6 +1218,11 @@ export class TownActionRunner {
     if (!this.activeActions.size && !this.heldProps.size && !this.seatedActors.size) return;
     const actorIds = new Set(next.actors.map((a) => a.id));
     const itemsById = new Map(next.items.map((i) => [this.propKey(i.id), i]));
+    const unavailable = (id: string) => {
+      const key = this.propKey(id);
+      if (isPorchVessel(key) && itemsById.has(key) && this.heldProps.has(key)) return false;
+      return isItemGoneOrHidden(itemsById, key);
+    };
 
     for (const actorId of [...this.seatedActors.keys()]) {
       if (!actorIds.has(actorId)) {
@@ -1163,13 +1239,13 @@ export class TownActionRunner {
         continue;
       }
 
-      const vesselGone = act.request.vessel !== null && isItemGoneOrHidden(itemsById, this.propKey(act.request.vessel.id));
+      const vesselGone = act.request.vessel !== null && unavailable(act.request.vessel.id);
       const targetGone =
         act.request.target?.kind === 'item' && !itemsById.has(this.propKey(act.request.target.id));
       let unfiredPropGone = false;
       for (let i = act.nextContactIndex; i < act.request.contacts.length; i += 1) {
         const prop = act.request.contacts[i]?.prop;
-        if (prop && isItemGoneOrHidden(itemsById, this.propKey(prop.id))) {
+        if (prop && unavailable(prop.id)) {
           unfiredPropGone = true;
           break;
         }
@@ -1183,10 +1259,20 @@ export class TownActionRunner {
     for (const [propId, rec] of [...this.heldProps.entries()]) {
       if (isItemGoneOrHidden(itemsById, propId)) {
         // Hidden suppresses the table copy while the player carries a consumable.
+        if (isPorchVessel(propId) && itemsById.has(propId) &&
+            rec.owner.kind === 'actor' && actorIds.has(rec.owner.id)) continue;
         if (rec.refillable && itemsById.has(propId) && rec.owner.kind === 'actor' &&
             next.actors.some((actor) => actor.id === rec.owner.id && actor.kind === 'player')) continue;
         this.detachVisualFromOwner(rec.owner, rec);
         this.heldProps.delete(propId);
+      } else if (isPorchVessel(propId) && rec.owner.kind === 'actor' && actorIds.has(rec.owner.id) &&
+          prev.items.some((item) => {
+            const current = itemsById.get(propId);
+            return current?.id === item.id && item.state === current.state &&
+              item.position?.x === current.position?.x && item.position?.y === current.position?.y;
+          })) {
+        // A movement-only snapshot is not a request to put the vessel back.
+        continue;
       } else if (
         (rec.owner.kind === 'actor' && !actorIds.has(rec.owner.id)) ||
         !Array.from(this.activeActions.values()).some((act) => act.usedPropIds.has(propId))

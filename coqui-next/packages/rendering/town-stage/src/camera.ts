@@ -105,93 +105,6 @@ function guidedYawOffset(yaw: number, player: StageVec3, target: StageVec3): num
   return angle < 0 ? turn : -turn;
 }
 
-/**
- * Fit in camera space so the same margins work after an orbit or corner turn.
- * At depth D, the visible half-height is D * tan(fov / 2). Shift the optical
- * axis in portrait to put the action above the caption dock, then solve
- * for the minimum distance that fits both subjects at their respective depths.
- */
-function frameSubjects(
-  camera: THREE.PerspectiveCamera,
-  look: THREE.Vector3,
-  offset: THREE.Vector3,
-  player: StageVec3,
-  target: StageVec3 | null,
-  portrait: number,
-  fixedFacade: boolean,
-  porch: boolean,
-): { pos: THREE.Vector3; look: THREE.Vector3 } {
-  const back = offset.clone().normalize();
-  const right = new THREE.Vector3().crossVectors(Y_AXIS, back).normalize();
-  const up = new THREE.Vector3().crossVectors(back, right);
-  const halfTanV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) / camera.zoom;
-  const halfTanH = halfTanV * Math.max(0.2, camera.aspect);
-  // The phone host crops the top of its taller canvas. Aim higher on the
-  // street so the roof survives that crop; reserve the lower third for captions.
-  const lift = (porch ? -0.15 : 0.24) * portrait;
-  if (fixedFacade && lift !== 0) {
-    // Tilt the view about the authored eye for caption clearance. Translating
-    // the eye down with the aim flattens the rays through tall porch props.
-    back.addScaledVector(up, lift * halfTanV).normalize();
-    up.crossVectors(back, right);
-  }
-  const top = 0.82;
-  const bottom = THREE.MathUtils.lerp(0.82, porch ? 0.41 : 0.28, portrait);
-  let distance = offset.dot(back);
-  const relative = new THREE.Vector3();
-  function include(point: StageVec3, y: number): void {
-    relative.set(point.x, y, point.z).sub(look);
-    const depth = relative.dot(back);
-    const vertical = relative.dot(up) / halfTanV;
-    distance = Math.max(
-      distance,
-      depth + (Math.abs(relative.dot(right)) + 0.45) / (0.78 * halfTanH),
-      (vertical + top * depth) / (top - lift),
-      (-vertical + bottom * depth) / (bottom + lift),
-    );
-  }
-
-  include(player, player.y);
-  include(player, player.y + 1.8);
-  if (target) {
-    // A guidance beacon can be above a doorway. Keep its threshold visible too.
-    include(target, Math.min(target.y, 0));
-    include(target, Math.max(target.y, 1.8));
-  }
-  look.addScaledVector(up, -lift * distance * halfTanV);
-  return { pos: back.multiplyScalar(distance).add(look), look };
-}
-
-// The phone host already crops the top of an oversized canvas. Center the
-// cutaway in the remaining space, fitting the nearer wall edges at their
-// own depth. Following a guide laterally here would crop the opposite wall.
-function frameInterior(
-  camera: THREE.PerspectiveCamera,
-  shell: StageSceneShell,
-  offset: THREE.Vector3,
-  overview: boolean,
-): { pos: THREE.Vector3; look: THREE.Vector3 } {
-  const back = offset.normalize();
-  const right = new THREE.Vector3().crossVectors(Y_AXIS, back).normalize();
-  const up = new THREE.Vector3().crossVectors(back, right);
-  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / camera.zoom;
-  const tanH = tanV * camera.aspect;
-  const look = new THREE.Vector3(0, shell.wallHeight / 2, 0);
-  // Allow for the cornice and plinth beyond the nominal interior shell.
-  const trim = 0.36;
-  const corner = new THREE.Vector3();
-  let distance = 0;
-  for (const x of [-shell.halfW, shell.halfW]) {
-    for (const z of [-shell.halfD, shell.halfD]) {
-      corner.set(x, look.y, z);
-      distance = Math.max(distance, corner.dot(back) + (Math.abs(corner.dot(right)) + trim) / tanH);
-    }
-  }
-  if (overview) distance *= 1.1;
-  look.addScaledVector(up, distance * tanV * 0.08);
-  return { pos: back.multiplyScalar(distance).add(look), look };
-}
-
 export class TownCameraController {
   private corner: TownRoomCorner = 'se';
   private zoomStep: TownStageZoomStep = 2;
@@ -343,72 +256,71 @@ export class TownCameraController {
     camera: THREE.PerspectiveCamera,
     inputs: CameraUpdateInputs,
   ): { pos: THREE.Vector3; look: THREE.Vector3 } {
-    const { playerPos: player, focusTargetPos: target, walkBounds, sceneCamera } = inputs;
+    const { playerPos: player, focusTargetPos: target, walkBounds: bounds } = inputs;
     const aspect = Math.max(0.2, camera.aspect || 1.6);
-    const portrait = THREE.MathUtils.smoothstep(1 - aspect, 0, 0.25);
-    const portraitBoost = THREE.MathUtils.clamp(0.92 / aspect, 1, 1.88);
+    const portrait = aspect < 1;
+    const boost = THREE.MathUtils.clamp(0.88 / aspect, 1, 1.65);
     const pitch = this.orbitPitchOffset;
     const close = inputs.mode === 'focus' && target !== null;
     const overview = !close && (inputs.mode === 'overview' || this.zoomStep === 1);
-    const cx = (walkBounds.minX + walkBounds.maxX) * 0.5;
-    const cz = (walkBounds.minZ + walkBounds.maxZ) * 0.5;
-    const look = new THREE.Vector3(cx, 0.85 + portrait * 0.05, cz - 0.55);
-
+    const cx = (bounds.minX + bounds.maxX) / 2;
+    const cz = (bounds.minZ + bounds.maxZ) / 2;
+    const focus = new THREE.Vector3(cx, 0, cz);
+    const follow = portrait ? 0.34 : 0.52;
     if (!overview) {
-      const followWeight = 0.52 - portrait * 0.18;
-      const weight = 0.42 + portrait * 0.06;
-      const x = target
-        ? THREE.MathUtils.lerp(player.x, target.x, weight)
-        : THREE.MathUtils.lerp(cx, player.x, followWeight);
-      const z = target
-        ? THREE.MathUtils.lerp(player.z, target.z, weight)
-        : THREE.MathUtils.lerp(cz, player.z, followWeight);
-      const southBias = target
-        ? THREE.MathUtils.lerp(-0.15, 0.28, THREE.MathUtils.smoothstep(target.z - cz, 1.7, 2.7))
-        : -0.3;
-      look.set(
-        THREE.MathUtils.clamp(
-          x, THREE.MathUtils.lerp(cx, walkBounds.minX, 0.72), THREE.MathUtils.lerp(cx, walkBounds.maxX, 0.72),
-        ),
-        close ? player.y + 0.95 : 0.96 - portrait * 0.04,
-        THREE.MathUtils.clamp(
-          z + southBias, THREE.MathUtils.lerp(cz, walkBounds.minZ, 0.75), THREE.MathUtils.lerp(cz, walkBounds.maxZ, 0.82),
-        ),
-      );
+      const weight = portrait ? 0.48 : 0.42;
+      const x = target ? THREE.MathUtils.lerp(player.x, target.x, weight) : THREE.MathUtils.lerp(cx, player.x, follow);
+      const z = target ? THREE.MathUtils.lerp(player.z, target.z, weight) : THREE.MathUtils.lerp(cz, player.z, follow);
+      const bias = target ? THREE.MathUtils.lerp(-0.15, 0.28, THREE.MathUtils.smoothstep(target.z, 1.7, 2.7))
+        : portrait ? -0.55 : -0.3;
+      focus.x = THREE.MathUtils.clamp(x, THREE.MathUtils.lerp(cx, bounds.minX, 0.72), THREE.MathUtils.lerp(cx, bounds.maxX, 0.72));
+      focus.z = THREE.MathUtils.clamp(z + bias, THREE.MathUtils.lerp(cz, bounds.minZ, 0.75), THREE.MathUtils.lerp(cz, bounds.maxZ, 0.82));
     }
 
-    const offset = new THREE.Vector3();
-    if (close) {
-      offset.set(0.4, 1.7 + pitch * 2, 4.15).multiplyScalar(Math.min(1.32, portraitBoost));
-    } else if (!this.supportsCornerTurn) {
-      // Preserve the authored facade angle in rooms without corner turns.
-      const { position, target: aim } = sceneCamera;
-      offset.set(position.x - aim.x, position.y - aim.y + pitch * 3, position.z - aim.z);
-      offset.multiplyScalar((overview ? 1.12 : 1) * portraitBoost);
-      look.y = aim.y;
-      if (!target && !overview) {
-        look.x = (look.x + aim.x) * 0.5;
-        look.z = (look.z + aim.z) * 0.5;
-      }
-    } else if (overview) {
-      offset.set(0, 7.6 + pitch * 4 - look.y, 9.75).multiplyScalar(portraitBoost);
-    } else {
-      offset.set(0, 5.55 + pitch * 3 - look.y, 7.85).multiplyScalar(portraitBoost);
+    // A single bounded distance adjustment keeps guidance calm. Orbit and
+    // corner turns never feed back into distance or change the pitch.
+    let zoom = 1;
+    if (target && !overview) {
+      const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / camera.zoom;
+      const spanX = Math.max(Math.abs(player.x - focus.x), Math.abs(target.x - focus.x)) + 0.75;
+      const spanZ = Math.max(Math.abs(player.z - focus.z), Math.abs(target.z - focus.z)) + 0.85;
+      const distance = Math.max(spanX / Math.max(0.12, 0.78 * tanV * aspect), spanZ / Math.max(0.12, 0.58 * tanV));
+      zoom = THREE.MathUtils.clamp(distance / (9.35 * boost), 1, portrait ? 1.48 : 1.42);
     }
-    // Adjust the automatic corner before applying the user's orbit so a
-    // drag always rotates the view. Fixed facades keep their authored angle.
+    const offset = new THREE.Vector3();
+    const look = focus.clone();
+    if (inputs.frontPorch && !this.supportsCornerTurn && !close) {
+      // Keep the facade upright and the central bay open between the columns.
+      const { position, target: aim } = inputs.sceneCamera;
+      offset.set(0, position.y - aim.y + pitch * 3, position.z - aim.z)
+        .multiplyScalar(boost * (overview || portrait ? 1.12 : 1));
+      if (!target) focus.x *= 0.5;
+      focus.z = (focus.z + aim.z) / 2;
+      look.set(focus.x, portrait ? 1.3 : aim.y, focus.z);
+      focus.y = look.y;
+    } else if (overview) {
+      offset.set(0, 7.6 + pitch * 4, 9.2).multiplyScalar(boost);
+      look.set(cx, portrait ? 0.9 : 0.85, cz - 0.55);
+    } else if (close) {
+      // Allow for a full-height appliance in a diagonal kitchen view.
+      const diagonal = this.supportsCornerTurn && portrait;
+      offset.set(0.4, 2.65 + pitch * 2, 3.8).multiplyScalar(diagonal ? boost * 1.2 : Math.min(1.32, boost));
+      look.set(focus.x, player.y + (diagonal ? 0.52 : portrait ? 0.64 : 0.95), diagonal ? focus.z : focus.z - 0.35);
+    } else {
+      offset.set(0, 5.55 + pitch * 3, 7.55).multiplyScalar(boost);
+      look.set(focus.x, portrait ? 0.92 : 0.96, focus.z - 0.3);
+    }
     const guide = target && !overview && this.supportsCornerTurn && !this.cornerPinnedByUser
       ? guidedYawOffset(this.currentYaw + Math.atan2(offset.x, offset.z), player, target)
       : 0;
-    offset.applyAxisAngle(Y_AXIS, this.currentYaw + guide + this.orbitYawOffset);
-    if (inputs.interior && !close && !this.supportsCornerTurn && aspect <= 0.75) {
-      // A steeper angle gives the walkable floor more vertical space.
-      offset.y *= 1.6;
-      return frameInterior(camera, inputs.interior, offset, overview);
+    if (inputs.interior && !overview && !close && camera.fov > 47) {
+      // La sala uses a wider lens for its overview. Give follow mode the
+      // same subject scale as the other rooms without changing that lens.
+      offset.multiplyScalar(Math.tan(THREE.MathUtils.degToRad(23.5)) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
     }
-    const fixedFacade = !this.supportsCornerTurn && !close;
-    return frameSubjects(camera, look, offset, player, target, portrait, fixedFacade,
-      fixedFacade && inputs.frontPorch === true);
+    offset.sub(look.clone().sub(focus)).multiplyScalar(zoom)
+      .applyAxisAngle(Y_AXIS, this.currentYaw + guide + this.orbitYawOffset);
+    return { pos: offset.add(look), look };
   }
 
   snap(camera: THREE.PerspectiveCamera, inputs: CameraUpdateInputs): void {

@@ -18,6 +18,7 @@ export type HouseActionKind =
 export const TOWN_HOUSE_ACTION_NAMES = [
   'pickup',
   'pickUp',
+  'place',
   'handOff',
   'handoff',
   'give',
@@ -50,6 +51,7 @@ export const TOWN_STAGE_ACTION_SUPPORT: TownActionSupport = Object.freeze({
 const ACTION_KIND_BY_NAME: Readonly<Record<string, HouseActionKind>> = {
   pickup: 'pickup',
   pickUp: 'pickup',
+  place: 'pickup',
   handOff: 'handOff',
   handoff: 'handOff',
   give: 'handOff',

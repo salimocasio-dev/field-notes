@@ -169,6 +169,7 @@ export function pickTargetAtScreenPos(
   }
   const hitByKey = new Map<string, CandidateHit>();
   let guide: CandidateHit | undefined;
+  let shutter: CandidateHit | undefined;
   let bistroHit: CandidateHit | undefined;
   let bistroDistance = Infinity;
   let centeredDoor: CandidateHit | undefined;
@@ -233,6 +234,7 @@ export function pickTargetAtScreenPos(
     };
     if (shouldReplace) hitByKey.set(key, candidate);
     if (getUserData(hit.object)['isGuide'] === true) guide = candidate;
+    if (getUserData(hit.object)['shutterLeaf'] === true) shutter = candidate;
     if (getUserData(hit.object)['bistroTarget'] === true) {
       // The table and adjacent vessels share a tap margin. Split it by projected center
       // instead of awarding every overlap to the front glass.
@@ -273,6 +275,9 @@ export function pickTargetAtScreenPos(
     // Match depthTest:false even with nearer actors and overlapping glasses.
     if (guide) {
       winner = guide;
+    } else if (shutter && winner?.target.kind === 'item' && shutter.distance <= winner.distance + 0.1) {
+      // Prefer the real leaf to the large facade vocabulary box behind it.
+      winner = shutter;
     } else if (bistroHit && bistroHit.distance <= minDist + 0.85 && winner?.target.kind === 'item') {
       winner = bistroHit;
     } else if (centeredDoor && winner?.isProxy && winner.target.kind === 'doorway' &&

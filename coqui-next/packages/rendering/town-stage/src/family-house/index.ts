@@ -432,6 +432,9 @@ export function buildFamilyHouseScene(
     animals,
     getFloorY,
     ...(archResult.update ? { update: archResult.update } : {}),
-    ...(archResult.setShuttersOpen ? { setShuttersOpen: archResult.setShuttersOpen } : {}),
+    ...(archResult.shutterProxies ? { shutterProxies: archResult.shutterProxies } : {}),
+    ...(archResult.setShuttersOpen ? {
+      setShuttersOpen: (open: boolean) => archResult.setShuttersOpen?.(open, propsById.get('front_window')?.hitProxy),
+    } : {}),
   };
 }

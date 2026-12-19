@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { srgbTone } from './family-house/artwork-materials.ts';
 import { buildFallbackCategorySculpt } from './fallback-sculpts.ts';
 import type { DisposableRegistry } from './materials.ts';
 import { resolveMaterialColor } from './palette.ts';
@@ -467,7 +468,7 @@ function buildShorelineSculpt(ctx: PropSculptContext): THREE.Group | null {
 }
 
 function buildNamedDetailSculpt(ctx: PropSculptContext): THREE.Group | null {
-  const { key, tokens, boxW, boxH, boxD, cx, minY, cz, group, registry, overrides } = ctx;
+  const { spec, key, tokens, boxW, boxH, boxD, cx, minY, cz, group, registry, overrides } = ctx;
   const cedarColor = resolveMaterialColor('cedar_rafters', overrides);
   const trimColor = resolveMaterialColor('cream_trim', overrides);
   const whiteColor = resolveMaterialColor('white_plaster', overrides);
@@ -606,29 +607,38 @@ function buildNamedDetailSculpt(ctx: PropSculptContext): THREE.Group | null {
     );
   }
 
-  // Drinking glass (translucent glass cylinder)
-  if (
-    key.includes('drinking_glass') ||
-    ctx.idKey.includes('drinking_glass') ||
-    ((tokens.has('glass') || tokens.has('vaso')) &&
-      boxH < 0.6 &&
-      !key.includes('shower') &&
-      !key.includes('partition') &&
-      !key.includes('screen') &&
-      !key.includes('door'))
-  ) {
-    const r = Math.min(boxW, boxD) * 0.36;
-    const glassGeo = registry.trackGeometry(makeCyl(r, r * 0.8, boxH, cx, minY + boxH * 0.5, cz, 12));
-    const glassMat = registry.trackMaterial(
-      new THREE.MeshStandardMaterial({
-        color: resolveMaterialColor('shower_glass', overrides),
-        transparent: true,
-        opacity: 0.46,
-        roughness: 0.12,
-        metalness: 0.08,
-      }),
-    );
-    group.add(new THREE.Mesh(glassGeo, glassMat));
+  // A tapered open tumbler. Draw the liquid first, then the thin glass
+  // and the bright lip. Transparent layers must not occlude each other.
+  if (key.includes('drinking_glass') || ctx.idKey.includes('drinking_glass') ||
+      ((tokens.has('glass') || tokens.has('vaso')) && boxH < 0.6 &&
+        !/shower|partition|screen|door/.test(key)) ||
+      spec.id === 'front_water' || spec.id === 'front_juice') {
+    const r = Math.min(boxW, boxD) * 0.43;
+    const ring = (radius: number, height: number, thickness: number) =>
+      new THREE.TorusGeometry(radius, thickness, 6, 24).rotateX(Math.PI / 2).translate(cx, minY + height, cz);
+    function layer(name: string, geo: THREE.BufferGeometry, color: THREE.Color, opacity: number): void {
+      const mat = registry.trackMaterial(new THREE.MeshStandardMaterial({
+        color, transparent: true, opacity, roughness: 0.12, depthWrite: false,
+        side: THREE.DoubleSide, forceSinglePass: true,
+      }));
+      const mesh = new THREE.Mesh(registry.trackGeometry(geo), mat);
+      mesh.name = name;
+      mesh.renderOrder = group.children.length + 1;
+      group.add(mesh);
+    }
+    if (spec.id === 'front_water' || spec.id === 'front_juice' || ctx.idKey.endsWith('front_drinking_glass')) {
+      const juice = spec.id === 'front_juice';
+      layer('liquid', makeCyl(r * 0.88, r * 0.74, boxH * 0.6, cx, minY + boxH * 0.39, cz, 24),
+        juice ? srgbTone(255, 129, 38) : srgbTone(89, 201, 247), juice ? 0.92 : 0.52);
+      layer('meniscus', ring(r * 0.86, boxH * 0.69, 0.004), juice ? srgbTone(255, 206, 112) : srgbTone(202, 255, 255), 0.9);
+    }
+    layer('tumbler', new THREE.CylinderGeometry(r, r * 0.8, boxH, 24, 1, true)
+      .translate(cx, minY + boxH / 2, cz), srgbTone(178, 231, 255), 0.26);
+    layer('glass-rim', mergeUniformParts([
+      ring(r, boxH, 0.006), ring(r * 0.8, 0.009, 0.008),
+      new THREE.CylinderGeometry(0.003, 0.005, boxH * 0.62, 6)
+        .rotateZ(0.05).translate(cx - r * 0.68, minY + boxH * 0.6, cz + r * 0.63),
+    ]), srgbTone(239, 255, 255), 0.87);
     return group;
   }
 

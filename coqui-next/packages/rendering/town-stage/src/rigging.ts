@@ -137,6 +137,13 @@ export interface RiggedCharacter {
   readonly hipsBone: THREE.Bone | null;
   readonly headBone: THREE.Bone | null;
   readonly spineBone: THREE.Bone | null;
+  readonly relaxedShift?: {
+    readonly lateral: THREE.Vector3;
+    readonly yaw: THREE.Vector3;
+    readonly spinePose: THREE.Quaternion;
+    readonly headPose: THREE.Quaternion;
+    applied: boolean;
+  };
   readonly leftArmBone: THREE.Bone | null;
   readonly leftForeArmBone: THREE.Bone | null;
   readonly leftHandBone: THREE.Bone | null;
@@ -689,6 +696,8 @@ export function buildRiggedCharacter(
 
   const rootWorldQuat = new THREE.Quaternion();
   root.getWorldQuaternion(rootWorldQuat);
+  const lateral = computeParentSpaceAxis(rootWorldQuat, spineBone, 0, 0, 1);
+  const yaw = computeParentSpaceAxis(rootWorldQuat, spineBone, 0, 1, 0);
   const baseHeadQuat = headBone ? headBone.quaternion.clone() : null;
   const headYawAxisInParent = computeParentSpaceAxis(rootWorldQuat, headBone, 0, 1, 0);
   const headPitchAxisInParent = computeParentSpaceAxis(rootWorldQuat, headBone, 1, 0, 0);
@@ -864,6 +873,9 @@ export function buildRiggedCharacter(
     hipsBone,
     headBone,
     spineBone,
+    ...(lateral && yaw ? { relaxedShift: {
+      lateral, yaw, spinePose: new THREE.Quaternion(), headPose: new THREE.Quaternion(), applied: false,
+    } } : {}),
     leftArmBone,
     leftForeArmBone,
     leftHandBone,
@@ -1065,6 +1077,7 @@ export function resetCharacterToIdle(char: RiggedCharacter): void {
   if (char.seatPivot) char.seatPivot.position.y = 0;
   char.walkWeight = 0;
   char.wasWalking = false;
+  if (char.relaxedShift) char.relaxedShift.applied = false;
   char.headLookYaw = 0;
   char.waveBlend = 0;
   char.talkBlend = 0;
@@ -1181,6 +1194,31 @@ export function attachHandProp(
   char.heldPropGroup = holder;
 }
 
+// Keep the wrist in front of the chest during a carry. The socket inherits
+// wrist roll, so counter-rotate the vessel while the arm moves underneath it.
+export function poseCarriedVessel(char: RiggedCharacter, carrying: boolean): void {
+  const holder = char.heldPropGroup;
+  if (!holder) return;
+  if (carrying) {
+    if (char.fallbackLimbs) {
+      char.fallbackLimbs.rightArmPivot.rotation.x = -1.45;
+    } else {
+      solveArmToTarget(
+        char.root, char.headBone, char.rightArmBone, char.rightForeArmBone, char.rightHandBone,
+        char.restRightArmQuat, char.restRightForeArmQuat, 'right',
+        ({ shoulderPos, forward, outward, up, scale, outTarget, outPole }) => {
+          outTarget.copy(shoulderPos).addScaledVector(forward, 0.25 * scale)
+            .addScaledVector(outward, 0.04 * scale).addScaledVector(up, -0.065 * scale);
+          outPole.copy(outward).addScaledVector(up, -1);
+          return 1;
+        }, false,
+      );
+    }
+  }
+  char.handSocket.getWorldQuaternion(holder.quaternion).invert();
+  holder.quaternion.multiply(char.root.quaternion);
+}
+
 function shortestAngle(from: number, to: number): number {
   let diff = (to - from + Math.PI) % (Math.PI * 2);
   if (diff < 0) diff += Math.PI * 2;
@@ -1237,6 +1275,9 @@ export function updateNpcHeadLook(
     pitchAngle = Math.sin(char.talkBlend * Math.PI * 2) * 0.06;
   }
 
+  if (char.relaxedShift && char.spineBone && Math.abs(char.headLookYaw) > 1e-4) {
+    char.spineBone.quaternion.premultiply(_yawQuat.setFromAxisAngle(char.relaxedShift.yaw, char.headLookYaw * 0.22));
+  }
   _yawQuat.setFromAxisAngle(char.headYawAxisInParent, char.headLookYaw);
   if (pitchAngle !== 0 && char.headPitchAxisInParent) {
     _pitchQuat.setFromAxisAngle(char.headPitchAxisInParent, pitchAngle);
@@ -1326,7 +1367,24 @@ export function updateCharacterAnimation(
     walkAction.enabled = true;
     walkAction.setEffectiveWeight(char.walkWeight);
   }
+  // Restore the previous mixer pose before applying procedural rotations.
+  // Three skips unchanged tracks, so accumulating on a static bone would drift.
+  const shift = char.relaxedShift;
+  if (shift?.applied) {
+    char.spineBone?.quaternion.copy(shift.spinePose);
+    char.headBone?.quaternion.copy(shift.headPose);
+    shift.applied = false;
+  }
   char.mixer?.update(dt);
+  if (shift && char.spineBone) {
+    shift.spinePose.copy(char.spineBone.quaternion);
+    if (char.headBone) shift.headPose.copy(char.headBone.quaternion);
+    shift.applied = true;
+    if (animation === 'idle') {
+      const angle = Math.sin(elapsedSec * 1.15 + idlePhaseOffset) * 0.036 * (1 - char.walkWeight);
+      char.spineBone.quaternion.premultiply(_yawQuat.setFromAxisAngle(shift.lateral, angle));
+    }
+  }
 
   char.waveBlend = animation === 'wave'
     ? Math.min(1, char.waveBlend + dt / 0.2)

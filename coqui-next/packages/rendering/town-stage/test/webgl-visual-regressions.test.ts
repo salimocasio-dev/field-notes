@@ -98,7 +98,8 @@ describe('Real headless Chromium WebGL2 visual regressions (#1703)', () => {
         server = await createServer({
           root: pkgDir,
           cacheDir,
-          server: { host: '127.0.0.1', port: 0, strictPort: false },
+          // A dependency optimization reload can discard the harness between room captures.
+          server: { host: '127.0.0.1', port: 0, strictPort: false, hmr: false },
           logLevel: 'silent',
         });
         await server.listen();

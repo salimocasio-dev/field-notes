@@ -520,7 +520,7 @@ describe('3D visual fidelity regressions (#1679)', () => {
     });
     const glassGroup = buildProceduralPropVisual(glassSpec, false, reg);
     const glassMeshes = collectVisualMeshes(glassGroup);
-    expect(glassMeshes).toHaveLength(1);
+    expect(glassMeshes.map((mesh) => mesh.name)).toEqual(['tumbler', 'glass-rim']);
     const glassMesh = assertDefined(glassMeshes[0], 'drinking glass mesh');
     const glassMat = glassMesh.material as THREE.MeshStandardMaterial;
     expect(glassMat.transparent).toBe(true);
@@ -1277,7 +1277,7 @@ describe('3D visual fidelity regressions (#1679)', () => {
     const darkMahogany = resolveMaterialColor('mahogany');
     const interiorPlaster = resolveMaterialColor('interior_plaster');
 
-    // Drinking glasses -> single transparent glass cylinder (not 2-mesh shower partition)
+    // Drinking glasses have a distinct rim and the porch glass has visible water.
     for (const glassSpec of [
       makePropPlacement({
         id: 'front_drinking_glass',
@@ -1294,7 +1294,8 @@ describe('3D visual fidelity regressions (#1679)', () => {
     ]) {
       const g = buildProceduralPropVisual(glassSpec, false, reg);
       const meshes = collectVisualMeshes(g);
-      expect(meshes, glassSpec.id).toHaveLength(1);
+      expect(meshes.map((mesh) => mesh.name)).toEqual(glassSpec.id === 'front_drinking_glass'
+        ? ['liquid', 'meniscus', 'tumbler', 'glass-rim'] : ['tumbler', 'glass-rim']);
       const mat = assertDefined(meshes[0], `${glassSpec.id} mesh`).material as THREE.MeshStandardMaterial;
       expect(mat.transparent).toBe(true);
     }

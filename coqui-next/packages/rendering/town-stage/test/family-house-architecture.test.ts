@@ -246,6 +246,17 @@ describe('Family House full colonial architecture & PBR pipeline', () => {
     const rightPivot = built.group.getObjectByName('front_right_shutter_pivot');
     expect(leftPivot).toBeDefined();
     expect(rightPivot).toBeDefined();
+    expect(leftPivot?.rotation.y).toBeCloseTo(-0.03);
+    expect(rightPivot?.rotation.y).toBeCloseTo(0.03);
+    const lights: THREE.PointLight[] = [];
+    const portals: THREE.Mesh[] = [];
+    built.group.traverse((node) => {
+      if (node instanceof THREE.PointLight && node.color.getHex() === 0xffd289) lights.push(node);
+      if (isMesh(node) && node.material instanceof THREE.MeshBasicMaterial &&
+          node.material.color.getHex() === 0xffd996) portals.push(node);
+    });
+    expect(lights[0]?.position.toArray()).toEqual([-2.11, 2.32, -2.42]);
+    expect(portals[0]?.position.z).toBeCloseTo(-0.14);
 
     built.setShuttersOpen?.(true);
     built.update?.(0.016, 0.016, true);
