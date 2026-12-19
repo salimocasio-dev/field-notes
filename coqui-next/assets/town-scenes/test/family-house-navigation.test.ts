@@ -52,6 +52,43 @@ describe('Family House navigation', () => {
     }
   });
 
+  it('blocks the full column bases, rails and street fixtures while keeping the steps open', () => {
+    const front = requireRoom('family_house_front');
+    // Probe the raw footprints, including the lamp and outer posts beyond walkBounds.
+    const bounds = { minX: -5, maxX: 5, minZ: -2, maxZ: 3 };
+    const blocked = (x: number, z: number) => pointBlocked(x, z, bounds, front.obstacles, 0);
+    for (const x of [-3.44, -0.92, 0.92, 3.44]) {
+      for (const edge of [x - 0.139, x + 0.139]) {
+        expect(blocked(edge, -0.099)).toBe(true);
+        expect(blocked(edge, 0.179)).toBe(true);
+      }
+    }
+    for (const side of [-1, 1]) {
+      for (const x of [0.96, 1.06, 2.22, 3.3, 3.48]) {
+        expect(blocked(side * x, 0.04)).toBe(true);
+      }
+    }
+    expect(blocked(1.1, 0.29)).toBe(true);
+    expect(blocked(1.38, 0.63)).toBe(true);
+    expect(blocked(-4.18, 0.92)).toBe(true);
+    expectReachable(front, 'steps', vec3(0, 0.16, 0.04));
+  });
+
+  it('leaves room beside the open door to give Mamá juice at the bistro table', () => {
+    const front = requireRoom('family_house_front');
+    // q4GiveMamaJuice checks a spot 65 cm to the left of Mamá's table position.
+    const approach = vec3(0.85 - 0.65, 0.16, -0.8);
+    expectReachable(front, 'q4GiveMamaJuice', approach);
+    const door = front.doorways.find(({ id }) => id === 'door_to_living');
+    if (!door) throw new Error('Missing front door');
+    for (const start of [door.arrival, approach]) {
+      for (const prop of front.props) {
+        if (!prop.walkTo) continue;
+        expect(findPath(start, prop.walkTo, front.walkBounds, front.obstacles).reachable, prop.id).toBe(true);
+      }
+    }
+  });
+
   it('opens both sides of the front cobbles while preserving planter clearance', () => {
     const front = requireRoom('family_house_front');
     expect(AVATAR_RADIUS).toBe(0.26);
