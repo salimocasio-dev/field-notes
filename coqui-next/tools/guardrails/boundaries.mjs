@@ -1,6 +1,7 @@
 import path from "node:path";
 import ts from "typescript";
 import { htmlStyles } from "./markup.mjs";
+import { threeModule, townBorderManifest, townBorders } from "./town-borders.mjs";
 import { checkAliases, outsideWorkspace, resolveAliases, unsafePath } from "./tsconfig.mjs";
 import { folded, lineAt, memberName, record, scriptTrees, unwrap, walk } from "./workspace.mjs";
 
@@ -138,6 +139,7 @@ function checkManifest(file, from, manifest, workspace, report) {
         continue;
       }
       if (alias) validSpecifier(alias, from, file, workspace, report);
+      townBorderManifest(from, group, name, alias, report);
       if (value.startsWith("npm:") && !alias)
         report("dependency", "Dependency aliases must use a package name.");
       if (/^workspace:[./\\]/.test(value) || (/^workspace:/.test(value) && !alias
@@ -161,6 +163,7 @@ function checkManifest(file, from, manifest, workspace, report) {
         report("alias", "Package import targets must be inspectable and stay within the package.");
       } else {
         validSpecifier(target, from, file, workspace, report);
+        townBorderManifest(from, "imports", target, undefined, report);
       }
     }
   }
@@ -225,6 +228,7 @@ export function boundaries(workspace, emit) {
   }
   for (const [file, tree] of scriptTrees(workspace.files, emit, { moduleSources: true })) {
     const from = workspace.owner(file);
+    const borders = townBorders(file, from, tree, emit);
     function inspect(node, value, glob = false) {
       const report = (rule, message) => emit(file, lineAt(tree, node.getStart(tree)), "boundaries." + rule, message);
       // For module paths stay consistent with ESLint's static literal convention.
@@ -236,6 +240,7 @@ export function boundaries(workspace, emit) {
       const spec = glob ? value.text.replace(/^!/, "") : withoutResourceSuffix(value.text);
       // TypeScript and Node can match the literal alias while Vite strips a resource suffix.
       const spellings = spec === value.text ? [spec] : [spec, value.text];
+      if (!glob) borders.specifier(node, spec);
       const resolutions = !glob && !spec.startsWith(".")
         ? spellings.map((name) => resolveAliases(name, file, from, aliases, workspace)) : [];
       if (resolutions.some(({ escapes }) => escapes))
@@ -251,6 +256,7 @@ export function boundaries(workspace, emit) {
         for (const target of targets) {
           if (typeof target !== "string") continue;
           const clean = withoutResourceSuffix(target);
+          if (threeModule(clean)) borders.specifier(node, clean);
           checkTestingSpecifier(clean, from, file, workspace, report, true);
           if (clean.startsWith(".") && pointsToTesting(posix.join(manifestDir, clean))
               && testingRoot !== from) {
@@ -274,6 +280,7 @@ export function boundaries(workspace, emit) {
       inspect(tree, ts.factory.createStringLiteral(reference.fileName));
 
     walk(tree, (node) => {
+      borders.visit(node);
       const line = () => lineAt(tree, node.getStart(tree));
       const html = ts.isIdentifier(node) ? node.text : folded(node);
       if (rawHtml.has(html))
@@ -320,5 +327,6 @@ export function boundaries(workspace, emit) {
         }
       }
     });
+    borders.done();
   }
 }

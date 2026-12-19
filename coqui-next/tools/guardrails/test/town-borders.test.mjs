@@ -1,0 +1,168 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { spatialRatchet } from "../town-borders.mjs";
+import { fails, inputs, lanes, passes, root } from "./fixtures.mjs";
+
+const featureFile = root.words + "/src/screen.tsx";
+const coreFile = root.core + "/src/places.ts";
+const stageFile = root.stage + "/src/scene.ts";
+const town = "packages/features/town";
+const withTown = { ...lanes, lanes: { ...lanes.lanes,
+  town: { kind: "ts_package", paths: [`coqui-next/${town}/**`] } } };
+const manifest = (fields) => JSON.stringify({ name: "@coqui/feature-words", ...fields });
+
+test("features and core cannot import three in shipped code", () => {
+  for (const file of [featureFile, coreFile]) {
+    for (const code of [
+      'import * as THREE from "three";',
+      'import type { Vector3 } from "three";',
+      'import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";',
+      'export { Mesh } from "three";',
+      'await import("three");',
+      'import type {} from "@types/three";',
+      'import "three?raw";',
+      '/// <reference types="three" />',
+    ]) fails("boundaries", inputs([file, code]), file, "three");
+  }
+  fails("boundaries", inputs([root.words + "/index.ts", 'import "three";']), root.words + "/index.ts", "three");
+});
+
+test("three stays allowed in feature tests, dev tools and the rendering layer", () => {
+  const code = 'import * as THREE from "three";';
+  passes("boundaries", inputs([root.words + "/test/stage.test.tsx", code], [root.words + "/test/watched-stage.tsx", code],
+    [root.words + "/src/screen.test.tsx", code], [root.words + "/dev/preview.ts", code], [stageFile, code],
+    [root.app + "/src/main.ts", code]));
+});
+
+test("feature and core manifests keep three in devDependencies", () => {
+  const pkg = root.words + "/package.json";
+  const entry = [root.words + "/src/index.ts", "export {};"];
+  const files = (fields) => inputs(entry, [pkg, manifest({ exports: "./src/index.ts", ...fields })]);
+  passes("boundaries", files({ devDependencies: { three: "1.0.0", "@types/three": "1.0.0" } }));
+  fails("boundaries", files({ dependencies: { three: "1.0.0" } }), pkg, "three");
+  fails("boundaries", files({ peerDependencies: { "@types/three": "1.0.0" } }), pkg, "three");
+  fails("boundaries", files({ dependencies: { renderer: "npm:three@1.0.0" } }), pkg, "three");
+  fails("boundaries", files({ imports: { "#three": "three" } }), pkg, "three");
+});
+
+const helperCases = [
+  'import { vec3 } from "@coqui/town-stage";',
+  'import type { WorldBox3 } from "@coqui/town-stage";',
+  'import { worldPointToLayout } from "@coqui/town-scenes";',
+  'import { layoutPointToWorld as toWorld } from "@coqui/town-scenes";',
+  'import { type Vec3, getTownScene } from "@coqui/town-scenes";',
+  'import { box3, box3FromCenter } from "@coqui/town-stage";',
+  'import type { StageVec3, StageWorldBox3, StageFloorSpaceMapping } from "@coqui/town-stage";',
+  'export { worldPointToLayout } from "@coqui/town-scenes";',
+  'export * from "@coqui/town-stage";',
+  'export * as stage from "@coqui/town-stage";',
+  'import * as scenes from "@coqui/town-scenes"; scenes.worldPointToLayout(a, b);',
+  'import type * as stage from "@coqui/town-stage"; let at: stage.Vec3;',
+  'let at: import("@coqui/town-stage").StageVec3;',
+  'const { vec3 } = await import("@coqui/town-stage");',
+  'const stage = await import("@coqui/town-stage"); stage.box3(a, b);',
+  '(await import("@coqui/town-scenes")).layoutPointToWorld(a, b);',
+];
+
+test("features and core cannot import metric spatial helpers", () => {
+  for (const file of [featureFile, coreFile])
+    for (const code of helperCases) fails("boundaries", inputs([file, code]), file, "spatial");
+});
+
+test("symbolic stage imports and spatial helpers in tests stay allowed", () => {
+  passes("boundaries", inputs(
+    [featureFile, 'import { getTownScene, type TownSceneDescriptor } from "@coqui/town-scenes";' +
+      'import type { TownStage } from "@coqui/town-stage"; import * as scenes from "@coqui/town-scenes";' +
+      'scenes.getTownScene("porch");'],
+    [root.words + "/test/places.test.ts", helperCases.join("\n")],
+    [root.words + "/src/places.spec.ts", helperCases.join("\n")],
+  ));
+});
+
+test("features and core cannot hardcode 3D world coordinates", () => {
+  for (const file of [featureFile, coreFile]) {
+    for (const code of [
+      "const stand = { x: 1, y: 0, z: -2 };",
+      "const stands = { mama: { x: 0.48, y: 0.16, z: -0.68 } };",
+      "const at = { z: +3, y: (0), x: -1.5, id: \"door\" };",
+      'const at = { "x": 1, "y": 2, "z": 3 };',
+      "const at = vec3(1, 0, -2);",
+      "const at = stage.vec3(x, 0, z);",
+      "const at = new Vector3(0, 1, 0);",
+      "const at = new THREE.Vector3();",
+    ]) fails("boundaries", inputs([file, code]), file, "coordinates");
+  }
+});
+
+test("symbolic places, 2D layout points and variable vectors stay allowed", () => {
+  passes("boundaries", inputs([featureFile,
+    'const spot = { spotId: "porch.mama" }; const tap = { x: 0.4, y: 0.2 }; const floor = { x: 1, z: 2 };' +
+    "const copy = { x, y, z }; const moved = { x: at.x + 1, y: at.y, z: at.z }; const size = [1, 2, 3];"],
+  [root.words + "/test/stage.test.ts", "const at = { x: 1, y: 0, z: -2 }; new Vector3(1, 2, 3);"]));
+});
+
+test("the rendering layer owns three, metric helpers and world coordinates", () => {
+  passes("boundaries", inputs([stageFile, [
+    'import * as THREE from "three";',
+    'import { vec3, box3, type WorldBox3 } from "@coqui/town-scenes";',
+    "const door = { x: 1, y: 0, z: -2 };",
+    "const box: WorldBox3 = box3(vec3(0, 0, 0), vec3(1, 2, 3));",
+    "const up = new THREE.Vector3(0, 1, 0);",
+  ].join("\n")]));
+});
+
+test("the ratchet lists only legacy Town feature source files", () => {
+  const entries = Object.entries(spatialRatchet);
+  assert.ok(entries.length > 0 && entries.length <= 7);
+  for (const [file, allowance] of entries) {
+    assert.match(file, /^packages\/features\/town\/src\/[\w-]+\.tsx?$/);
+    assert.ok(Object.keys(allowance).every((key) => ["three", "helpers", "coordinates"].includes(key)));
+    assert.ok(Object.values(allowance).some((value) => Array.isArray(value) ? value.length : value > 0));
+  }
+});
+
+const spatialFile = town + "/src/family-house-spatial.ts";
+const legacySpatial = [
+  'import { layoutPointToWorld, type Vec3 } from "@coqui/town-scenes";',
+  "const STANDS: Record<string, Vec3> = {",
+  "  mama: { x: 0.48, y: 0.16, z: -0.68 },",
+  "  abuela: { x: -2.11, y: 0.16, z: -2.3 },",
+  "  papa: { x: -2.11, y: 0.16, z: -2.3 },",
+  "};",
+  "const WINDOW: Vec3 = { x: -2.11, y: 0.16, z: -1.12 };",
+];
+const legacyPreview = 'import * as THREE from "three";';
+const previewFile = town + "/src/avatar-preview-parts.ts";
+
+test("the ratchet holds the exact legacy Town files at their current counts", () => {
+  passes("boundaries", inputs([spatialFile, legacySpatial.join("\n")], [previewFile, legacyPreview],
+    [town + "/src/stage-view.tsx", 'import { getTownScene, worldPointToLayout } from "@coqui/town-scenes";']),
+  withTown);
+});
+
+test("the ratchet shrinks: fewer legacy uses or deleted files pass", () => {
+  passes("boundaries", inputs([spatialFile, legacySpatial.slice(0, 3).join("\n") + "};"]), withTown);
+  passes("boundaries", inputs([town + "/src/index.ts", "export {};"]), withTown);
+});
+
+test("the ratchet fails on any growth in a legacy file", () => {
+  const extra = legacySpatial.concat(["const SIDE: Vec3 = { x: 1, y: 0, z: 1 };"]).join("\n");
+  fails("boundaries", inputs([spatialFile, extra]), spatialFile, "coordinates", 8, withTown);
+  fails("boundaries", inputs([spatialFile, legacySpatial.join("\n") + "\nconst at = vec3(1, 0, 1);"]),
+    spatialFile, "coordinates", 8, withTown);
+  const helper = ['import { box3 } from "@coqui/town-stage";', ...legacySpatial].join("\n");
+  fails("boundaries", inputs([spatialFile, helper]), spatialFile, "spatial", 1, withTown);
+  fails("boundaries", inputs([previewFile, legacyPreview + '\nimport "three/addons/controls/OrbitControls.js";']),
+    previewFile, "three", 2, withTown);
+  const stageView = town + "/src/stage-view.tsx";
+  fails("boundaries", inputs([stageView, 'import { worldPointToLayout, layoutPointToWorld } from "@coqui/town-scenes";']),
+    stageView, "spatial", 1, withTown);
+});
+
+test("the ratchet never covers another Town file", () => {
+  const other = town + "/src/porch-hud.tsx";
+  fails("boundaries", inputs([other, "const at = { x: 1, y: 0, z: -2 };"]), other, "coordinates", 1, withTown);
+  fails("boundaries", inputs([other, legacyPreview]), other, "three", 1, withTown);
+  fails("boundaries", inputs([other, 'import { worldPointToLayout } from "@coqui/town-scenes";']),
+    other, "spatial", 1, withTown);
+});
