@@ -1,9 +1,8 @@
 import * as THREE from 'three';
 import {
   HITBOX_LAYER, type StageScreenProjection, type ThreeTownStage,
-  type ThreeTownStageRendererFactory,
+  type ThreeTownStageRendererFactory, type TownSceneDescriptor, type Vec3, type WorldBox3,
 } from '@coqui/town-stage';
-import type { TownSceneDescriptor, Vec3, WorldBox3 } from '@coqui/town-scenes';
 import type { TownStageTarget } from '@coqui/contracts';
 import { HIT_LIMIT, MUG_TARGET, PLAYER } from './cases.ts';
 import { center, key, targetAnchors, type NamedTarget, type NpcMarker } from './fixture.ts';

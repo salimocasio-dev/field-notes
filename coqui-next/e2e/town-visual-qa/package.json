@@ -8,6 +8,7 @@
     "build": "node test/vite-host.ts",
     "test": "node test/run.ts",
     "test:visual": "node test/run.ts --visual",
+    "test:house": "node test/run.ts --house-only",
     "test:quest": "node test/run.ts --quest-only",
     "check:critic": "node test/critic.mjs"
   }

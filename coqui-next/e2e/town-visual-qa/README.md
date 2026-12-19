@@ -18,6 +18,20 @@ The runner checks `coqui-next/assets/models` by default. Point `COQUI_QA_MODELS`
 
 The lockfile remains in the workspace lane. pnpm 10 may materialize an empty importer for this dependency-free test package during frozen install. Keep that generated lockfile change out of this lane.
 
+## Family House with the production HUD
+
+`test` and `test:visual` include the Family House pass. Run it alone from the repository root with
+
+```sh
+pnpm --dir coqui-next --filter @coqui/town-visual-qa test:house
+```
+
+The browser mounts `TownRoomScreen`, its caption and word controls, and the shared `NocheTabBar`. Each checkpoint restores a Spanish Family House save into `TownWorldEngine`. The stage uses its production reduced-motion path. Playwright clicks the glass, checks the new table objective and hand attachment, and taps *puerta* to open its English meaning.
+
+At 393×852, 360×800, 390×844 and 1280×800, the runner checks the active guide against the rendered canvas, measured insets, HUD rectangles, DOM hit testing and the stage picker. It also inspects the visible door and shutter hinges, window sightline, and actor and prop bounds against columns and walls. Console, page and WebGL errors fail the run.
+
+Open `playwright-report/town-contact-sheet.png` in this package for the six labelled phone captures. Set `COQUI_TOWN_CONTACT_SHEET_PATH` to choose a different output file. The browser canvas preserves the original resolution. Individual phone and desktop PNGs and the measurements in `report.json` stay in `test-results/<run-id>/`. The runner writes the sheet even when a spatial assertion reports a defect. CI runs the package tests but its workflow does not upload files. Use the same model inventory when reproducing a finding.
+
 ## What the browser checks
 
 - The production spatial validator runs for every room. A separate footprint check compares the NPC anchor positions with floor obstacles.
