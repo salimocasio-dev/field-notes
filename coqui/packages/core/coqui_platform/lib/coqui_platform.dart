@@ -37,6 +37,12 @@
 ///
 /// In a phone build `createAppInfo().callsAllowed` is always false, as `createCallSession` has no calls there.
 ///
+/// Dynamic clips (lines made at run time, not in the course catalog): `createQuestMediaCache()` is a
+/// 50 MiB least-recently-used store of them (app-private files and an index on a phone, IndexedDB on the
+/// web, 8 MiB in RAM when IndexedDB cannot open). `createClipPlayer(dynamicClips:)` (null by default)
+/// plays a clip the catalog does not know from a `DynamicClipSource`; the catalog always wins, and the
+/// web player keeps at most `defaultMaxDynamicBuffers` decoded dynamic clips in RAM.
+///
 /// Storage spaces: `CoquiStorage.progress` is the progress store's (its own key, `coqui.palabras.v1`, is
 /// the key in storage); `space('juego')` holds `ult` and `mem` (the old `coqui.juego.ult`,
 /// `coqui.juego.mem`); `space('leer')` holds `tam` (the old `coqui.leer.tam`).
@@ -68,9 +74,23 @@ export 'package:coqui_platform/src/io/io_platform.dart'
         createHaptics,
         createImportFilePicker,
         createPhoneVoice,
+        createQuestMediaCache,
         createSpeechListener,
         createWebPageFetcher,
         openStorage;
+export 'package:coqui_platform/src/media/memory_quest_media_cache.dart'
+    show MemoryQuestMediaCache;
+export 'package:coqui_platform/src/media/quest_media_cache.dart'
+    show
+        DynamicClipBytes,
+        DynamicClipData,
+        DynamicClipSource,
+        QuestMediaCache,
+        StoredClip,
+        defaultMaxDynamicBuffers,
+        dynamicClipExtensions,
+        questMediaCacheMaxBytes,
+        questMediaMemoryMaxBytes;
 export 'package:coqui_platform/src/speech/plugin_errors.dart'
     show
         ClassifiedSpeechResult,

@@ -24,11 +24,13 @@ import 'package:coqui_platform/src/io/channel_external_url_opener.dart';
 import 'package:coqui_platform/src/io/channel_synthesizer.dart';
 import 'package:coqui_platform/src/io/io_backup_file_saver.dart';
 import 'package:coqui_platform/src/io/io_book_file_store.dart';
+import 'package:coqui_platform/src/io/io_quest_media_cache.dart';
 import 'package:coqui_platform/src/io/io_import_file_picker.dart';
 import 'package:coqui_platform/src/io/io_web_page_fetcher.dart';
 import 'package:coqui_platform/src/io/just_audio_sink.dart';
 import 'package:coqui_platform/src/io/phone_clip_player.dart';
 import 'package:coqui_platform/src/io/phone_speech.dart';
+import 'package:coqui_platform/src/media/quest_media_cache.dart';
 import 'package:coqui_platform/src/speech/phone_voice.dart';
 import 'package:coqui_platform/src/storage/spaces.dart';
 import 'package:flutter/services.dart';
@@ -38,14 +40,27 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// The [ClipPlayer] of a phone build: clips through just_audio, the made sounds rendered once by the
 /// Web Audio formulas and played through it too. A clip's file is `base.resolve(clipInfo(id).url)`.
+///
+/// [dynamicClips] (null by default) is where a clip the catalog does not know is looked up, e.g. the
+/// [createQuestMediaCache] store.
 ClipPlayer createClipPlayer({
   required ClipLookup clipInfo,
   required Uri base,
+  DynamicClipSource? dynamicClips,
 }) => PhoneClipPlayer(
   effects: SoundCore(() => PcmGraph(JustAudioSink())),
   clipInfo: clipInfo,
   base: base,
+  dynamicClips: dynamicClips,
 );
+
+QuestMediaCache? _questMedia;
+
+/// The process's one [QuestMediaCache] of a phone build: files and an index in `coqui_quest_media`
+/// inside path_provider's application support folder (looked up at the first use), 50 MiB, least
+/// recently used clips evicted first.
+QuestMediaCache createQuestMediaCache() =>
+    _questMedia ??= IoQuestMediaCache.resolving(defaultQuestMediaDirectory);
 
 PhoneSpeech? _speech;
 

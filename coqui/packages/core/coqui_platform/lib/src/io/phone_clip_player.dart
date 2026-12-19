@@ -6,6 +6,7 @@ import 'package:coqui_contracts/coqui_contracts.dart';
 import 'package:coqui_platform/src/audio/graph_clip_player.dart';
 import 'package:coqui_platform/src/audio/sound_core.dart';
 import 'package:coqui_platform/src/io/just_audio_sink.dart';
+import 'package:coqui_platform/src/media/quest_media_cache.dart';
 import 'package:just_audio/just_audio.dart';
 
 /// Minimal playback surface of [AudioPlayer] used by [PhoneClipPlayer], allowing
@@ -128,7 +129,17 @@ class _PhonePlayerPool {
 /// no other attempt of any player can have (created exclusively), and deletes only that file. A
 /// clip's cached file is named by its id and its url; once any player of this process has published
 /// it, a later fetch of another player drops its own copy and uses that file, so a file another
-/// player may be reading is never replaced. (A file left by an earlier run is replaced.)
+/// player may be reading is never replaced. (A file left by an earlier run is replaced.) The cached
+/// file keeps the extension of the url's last path segment when it is one of [dynamicClipExtensions],
+/// else `mp3`.
+///
+/// A clip the catalog does not know is looked up in [dynamicClips] when there is one, at every
+/// [play] and [preload] and never remembered here (the store may evict its file at any time): the
+/// store's own file plays directly as a whole clip; a store with no file (memory) has its bytes
+/// written, as `<id>_<hash>.<source>.<version>.dyn.<ext>`, to this player's folder first (an expired
+/// lookup can only publish its own version's file). A catalog lookup that throws means the clip is
+/// not ready. The lookup is bounded by
+/// [loadTimeout]. The catalog always wins.
 class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   PhoneClipPlayer({
     required this.effects,
@@ -140,6 +151,7 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     this.setupTimeout = const Duration(seconds: 10),
     this.completionSlack = const Duration(seconds: 3),
     this.unknownLengthCap = const Duration(seconds: 60),
+    this.dynamicClips,
   }) : _http = http ?? HttpClient(),
        _pool = _PhonePlayerPool(
          makePlayer ?? (() => _JustAudioClipPlayer(AudioPlayer())),
@@ -162,6 +174,9 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
 
   /// The safety deadline of a clip whose length is not known.
   final Duration unknownLengthCap;
+
+  /// Where a clip the catalog does not know is found; null: such a clip is not ready.
+  final DynamicClipSource? dynamicClips;
 
   final HttpClient _http;
   final _PhonePlayerPool _pool;
@@ -233,7 +248,7 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
       await tmp.writeAsBytes(bytes, mode: FileMode.writeOnly, flush: true);
       // the checks and the rename run with no await between them: no other attempt can publish in between
       if (_attempts[id] != attempt) return null;
-      final target = '${_dir.path}/$name.mp3';
+      final target = '${_dir.path}/$name.${_extensionOf(url)}';
       final File file;
       if (_published.contains(target) && File(target).existsSync()) {
         file = File(target); // another player published it: ours is dropped, theirs is never replaced
@@ -257,6 +272,111 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     }
   }
 
+  /// The extension of [url]'s last path segment when it is one of [dynamicClipExtensions] (lower
+  /// case), else `mp3`.
+  static String _extensionOf(Uri url) {
+    final segs = url.pathSegments;
+    final last = segs.isEmpty ? '' : segs.last;
+    final dot = last.lastIndexOf('.');
+    if (dot < 0) return 'mp3';
+    final ext = last.substring(dot + 1).toLowerCase();
+    return dynamicClipExtensions.contains(ext) ? ext : 'mp3';
+  }
+
+  String _safeName(String id) => id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+
+  /// The file that plays dynamic clip [id], or null when the store has none (or it cannot be had in
+  /// [loadTimeout]).
+  Future<String?> _dynamicFile(String id) =>
+      _resolveDynamic(id).timeout(loadTimeout, onTimeout: () => null);
+
+  /// Deletes this player's copies of [source]'s clip [id]: all of them, or only those of a version
+  /// lower than [below]. A failure is ignored.
+  void _cleanCopies(DynamicClipSource source, String id, {int? below}) {
+    try {
+      final prefix =
+          '${_safeName(id)}_${_fnv(id)}.${identityHashCode(source)}.';
+      final rest = RegExp(r'^(\d+)\.dyn\.[a-z0-9]+$');
+      for (final e in _dir.listSync()) {
+        if (e is! File) continue;
+        final name = e.uri.pathSegments.last;
+        if (!name.startsWith(prefix)) continue;
+        final m = rest.firstMatch(name.substring(prefix.length));
+        if (m == null) continue;
+        if (below != null && int.parse(m.group(1)!) >= below) continue;
+        try {
+          e.deleteSync();
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  Future<String?> _resolveDynamic(String id) async {
+    final source = dynamicClips;
+    if (source == null) return null;
+    File? part;
+    try {
+      final stored = await source.find(id);
+      if (stored == null) {
+        _cleanCopies(source, id);
+        return null;
+      }
+      final path = stored.path;
+      if (path != null && File(path).existsSync()) return path;
+      final data = await source.readClip(id);
+      if (data == null || data.bytes.isEmpty) return null;
+      final ext = dynamicClipExtensions.contains(data.clip.extension)
+          ? data.clip.extension
+          : 'mp3';
+      // the name carries the source and the version: an expired lookup can only publish its own
+      // version's bytes under its own version's name
+      final name =
+          '${_safeName(id)}_${_fnv(id)}.${identityHashCode(source)}.${data.clip.version}.dyn.$ext';
+      final target = '${_dir.path}/$name';
+      final tmp = File(
+        '$target.$pid-${DateTime.now().microsecondsSinceEpoch}-${_nextTempId++}.part',
+      )..createSync(exclusive: true);
+      part = tmp;
+      await tmp.writeAsBytes(data.bytes, mode: FileMode.writeOnly, flush: true);
+      // no await between the check and the rename
+      if (File(target).existsSync()) {
+        // same source and version: same bytes; ours is dropped (the finally deletes it)
+        _cleanCopies(source, id, below: data.clip.version);
+        return target;
+      }
+      tmp.renameSync(target);
+      part = null;
+      _cleanCopies(source, id, below: data.clip.version);
+      return target;
+    } catch (_) {
+      return null;
+    } finally {
+      final left = part;
+      if (left != null) {
+        try {
+          await left.delete();
+        } catch (_) {}
+      }
+    }
+  }
+
+  /// [clipInfo] guarded: [bad] is true when the lookup threw (the clip is then not ready, and the
+  /// dynamic source is not asked).
+  ({bool bad, ClipInfo? info}) _catalog(String id) {
+    try {
+      return (bad: false, info: clipInfo(id));
+    } catch (_) {
+      return (bad: true, info: null);
+    }
+  }
+
+  Future<bool> _isReady(String id) async {
+    final cat = _catalog(id);
+    if (cat.bad) return false;
+    if (cat.info == null) return await _dynamicFile(id) != null;
+    return await _load(id) != null;
+  }
+
   /// A stable 32-bit FNV-1a hash of [s] (the clip's url in its cached file name).
   static String _fnv(String s) {
     var h = 0x811c9dc5;
@@ -272,10 +392,10 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   @override
   Future<List<String>> preload(Iterable<String> clipIds) async {
     final ids = {...clipIds}.toList();
-    final files = await Future.wait([for (final id in ids) _load(id)]);
+    final ready = await Future.wait([for (final id in ids) _isReady(id)]);
     return [
       for (var i = 0; i < ids.length; i++)
-        if (files[i] == null) ids[i],
+        if (!ready[i]) ids[i],
     ];
   }
 
@@ -285,11 +405,26 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
       throw ArgumentError.value(rate, 'rate', 'must be finite and positive');
     }
     final epoch = _stopEpoch;
-    final info = clipInfo(clipId);
-    if (info == null) return false;
-    final file = await _load(clipId);
-    if (file == null) return false;
-    if (epoch != _stopEpoch) return false;
+    final cat = _catalog(clipId);
+    if (cat.bad) return false;
+    final info = cat.info;
+    final String path;
+    final int startMs;
+    final int endMs;
+    if (info == null) {
+      final dyn = await _dynamicFile(clipId);
+      if (dyn == null || epoch != _stopEpoch) return false;
+      path = dyn;
+      startMs = 0;
+      endMs = 0;
+    } else {
+      final file = await _load(clipId);
+      if (file == null) return false;
+      if (epoch != _stopEpoch) return false;
+      path = file.path;
+      startMs = info.startMs;
+      endMs = info.endMs;
+    }
     final PhoneAudioPlayer p;
     try {
       p = _pool.take();
@@ -298,7 +433,7 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
     }
     final playing = _Playing(p);
     _live.add(playing);
-    final setup = _start(playing, file.path, info, limit, rate);
+    final setup = _start(playing, path, startMs, endMs, limit, rate);
     try {
       return await playing.done.future;
     } finally {
@@ -324,24 +459,25 @@ class PhoneClipPlayer implements ClipPlayer, VariableSpeedClipPlayer {
   Future<void> _start(
     _Playing playing,
     String path,
-    ClipInfo info,
+    int startMs,
+    int endMs,
     Duration? limit,
     double rate,
   ) async {
     final p = playing.player;
     try {
       Duration? length;
-      if (info.startMs == 0 && info.endMs == 0) {
+      if (startMs == 0 && endMs == 0) {
         length = await p
             .setClip(path, Duration.zero, null)
             .timeout(setupTimeout);
       } else {
-        final len = math.max(50, info.endMs - info.startMs);
+        final len = math.max(50, endMs - startMs);
         await p
             .setClip(
               path,
-              Duration(milliseconds: info.startMs),
-              Duration(milliseconds: info.startMs + len),
+              Duration(milliseconds: startMs),
+              Duration(milliseconds: startMs + len),
             )
             .timeout(setupTimeout);
         length = Duration(milliseconds: len);
