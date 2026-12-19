@@ -31,7 +31,7 @@ import {
   tapRoomTarget,
   WrappedAppTownEngine,
 } from './fixtures.ts';
-import { seedHouseSave } from './house-bot.ts';
+import { nextHouseInput, seedHouseSave, YES_TO_ALL } from './house-bot.ts';
 import { FamilyHouseQuestRunner } from '../src/family-house-runner.ts';
 import { porchMode, type PorchMode } from './porch-scene-modes.ts';
 import {
@@ -498,39 +498,12 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     const abuelaBtn = await within(roomTargets).findByRole('button', { name: /Talk to Abuela/i });
 
     // Step 4 (q1MeetAbuela -> q1TapWindowAgain -> q2HowAreYou -> q2OpenDoor -> q2CloseDoor -> q3PickWater1 -> q3GiveAbuela1 -> q3PickWater2)
-    // The learner has a microphone, so Abuela's greeting is a speaking turn: it is answered aloud.
-    const sayTurn = async (stepName: string): Promise<void> => {
-      const slot = pack.houseTurns === null ? null : slotForStep(pack.houseTurns, stepName);
-      const word = pack.items[slot?.options[0]?.coreItemId ?? '']?.lemma;
-      if (word === undefined) throw new Error(`${stepName} has no word to say`);
-      env.host.speechListener.outcomes.push({
-        alternatives: [word],
-        error: null,
-        msToSound: 120,
-        confidence: 0.98,
-      });
-      await waitFor(() => {
-        expect(screen.getByTestId('town-mic-wrap')).toBeInTheDocument();
-      });
-      fireEvent.click(
-        within(screen.getByTestId('town-mic-wrap')).getByRole('button', { name: /Microphone/i }),
-      );
-    };
     fireEvent.click(abuelaBtn);
-    await waitFor(() => {
-      expect(screen.getByTestId('town-mic-wrap')).toBeInTheDocument();
-    });
-    expect(readHouseScript(wrapped)['step']).toBe('q1MeetAbuela');
-    await sayTurn('q1MeetAbuela');
     await waitFor(() => {
       expect(readHouseScript(wrapped)['step']).toBe('q1TapWindowAgain');
     });
 
     stage?.emitTap({ kind: 'item', id: 'ta_fh_front_window' }, { x: 2, y: 1 });
-    await waitFor(() => {
-      expect(readHouseScript(wrapped)['step']).toBe('q2HowAreYou');
-    });
-    await sayTurn('q2HowAreYou');
     await waitFor(() => {
       expect(readHouseScript(wrapped)['step']).toBe('q2OpenDoor');
     });
@@ -823,8 +796,20 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     expect(mami.house.lastSpeechAccepted).toBe(true);
 
     //    - 1st and 2nd wrong speech on q1MeetAbuela both report accepted = false!
-    const lap2 = await seedHouseSave({ pack, step: 'q1MeetAbuela', speech: true });
+    // A later visit (the first one is done), so the story offers its speaking turns.
+    const lap2 = await seedHouseSave({
+      pack,
+      step: 'q1TapWindow',
+      speech: true,
+      fields: { firstHouseVisitDone: true },
+    });
     const wrapped = runnerFor(lap2, seedOpenForSpeaking);
+    const window = wrapped.house.view(wrapped.deps);
+    if (window === null) throw new Error('no house');
+    const windowInput = nextHouseInput(wrapped.house, wrapped.deps, window, YES_TO_ALL);
+    if (windowInput.kind === 'sleep' || windowInput.kind === 'wait') throw new Error('no window input');
+    wrapped.house.apply(wrapped.deps, window.cue, windowInput);
+    drain(wrapped);
     const meet = wrapped.house.view(wrapped.deps);
     if (meet === null) throw new Error('no house');
     wrapped.house.apply(wrapped.deps, meet.cue, { kind: 'npc', id: 'abuela' });

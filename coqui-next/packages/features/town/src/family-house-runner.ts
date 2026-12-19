@@ -65,6 +65,8 @@ export interface FamilyHouseTargets {
   readonly npcIds: ReadonlySet<string>;
   readonly doorIds: ReadonlySet<string>;
   readonly stepRoomId: string | null;
+  /** The current step's JSON carries a help line: the house waits long for the learner first. */
+  readonly hasHelpLine: boolean;
 }
 
 export interface FamilyHouseLine {
@@ -86,11 +88,14 @@ interface Built {
   readonly play: { readonly adapter: DeclarativeFamilyHouseAdapter; readonly runtime: CompiledQuest } | null;
 }
 
+const FIRST_QUEST_ID = 'quest_house_00';
+
 const EMPTY_TARGETS: FamilyHouseTargets = {
   propIds: new Set(),
   npcIds: new Set(),
   doorIds: new Set(),
   stepRoomId: null,
+  hasHelpLine: false,
 };
 
 /**
@@ -100,7 +105,7 @@ const EMPTY_TARGETS: FamilyHouseTargets = {
  */
 export class FamilyHouseQuestRunner {
   #built: Built | null = null;
-  #speechAvailable = true;
+  #deviceSpeech = true;
   #dirty = false;
   #sleepEvent: TownEvent | null = null;
   #speechAccepted = false;
@@ -153,7 +158,7 @@ export class FamilyHouseQuestRunner {
     const options = {
       cues,
       recognizer: { pack: deps.pack, houseTurns: quests.houseTurns },
-      speechAvailable: this.#speechAvailable,
+      speechAvailable: this.#deviceSpeech && offset === 0,
       quietMode: engine.state.quietMode,
       getTownDay: () => engine.state.townDay,
       sleep: () => {
@@ -269,6 +274,7 @@ export class FamilyHouseQuestRunner {
       if (play !== null) {
         const before = play.adapter.snapshot;
         play.adapter.setQuietMode(engine.state.quietMode);
+        this.gateSpeech(built);
         // Quiet mode closes an open speaking turn: that is a change to write down.
         if (play.adapter.snapshot !== before) this.#dirty = true;
       }
@@ -281,6 +287,7 @@ export class FamilyHouseQuestRunner {
         : null;
     const next = this.restored(deps, quests, gender, saved.worldFlags[FAMILY_HOUSE_FLAG], own);
     this.#built = { engine, pack, quests, gender, ...next };
+    this.gateSpeech(this.#built);
     return this.#built;
   }
 
@@ -351,6 +358,13 @@ export class FamilyHouseQuestRunner {
       .objectives(play.adapter.snapshot)
       .find((entry) => entry.kind === 'step');
     const stepRoomId = objective?.targetRoomId ?? view.room;
+    const hasHelpLine =
+      objective !== undefined &&
+      built.quests.quests.some(
+        (quest) =>
+          quest.questId === objective.questId &&
+          quest.steps.some((step) => step.stepId === objective.stepId && step.helpLine !== undefined),
+      );
     if (
       objective === undefined ||
       view.playback !== null ||
@@ -358,7 +372,7 @@ export class FamilyHouseQuestRunner {
       view.needsSleep ||
       objective.targetRoomId !== view.room
     ) {
-      return { ...EMPTY_TARGETS, stepRoomId };
+      return { ...EMPTY_TARGETS, stepRoomId, hasHelpLine };
     }
     const { trigger } = objective;
     const ids: string[] = [];
@@ -392,7 +406,7 @@ export class FamilyHouseQuestRunner {
       else if (world.doors.includes(id)) doorIds.add(id);
       else propIds.add(id);
     }
-    return { propIds, npcIds, doorIds, stepRoomId };
+    return { propIds, npcIds, doorIds, stepRoomId, hasHelpLine };
   }
 
   /**
@@ -454,15 +468,33 @@ export class FamilyHouseQuestRunner {
     this.settle(deps, built, null, null);
   }
 
+  /**
+   * The mic the house is offered: the device's, unless Quiet mode is on, and (as before) only
+   * Q0 is spoken on the first visit; later turns are answered by touch until the visit is done.
+   * Worked out before every input, so it is steady within one input.
+   */
+  private gateSpeech(built: Built): void {
+    const play = built.play;
+    if (play === null) return;
+    const snapshot = play.adapter.snapshot;
+    const firstQuestDone =
+      built.offset >= 1 || play.runtime.completedQuestIds(snapshot).includes(FIRST_QUEST_ID);
+    const visited = snapshot.context.fields['firstHouseVisitDone'] === true;
+    const wanted = this.#deviceSpeech && !built.engine.state.quietMode && (!firstQuestDone || visited);
+    const before = play.adapter.snapshot;
+    play.adapter.setSpeechAvailable(wanted);
+    if (play.adapter.snapshot !== before) this.#dirty = true;
+  }
+
   setSpeechAvailable(deps: FamilyHouseRunnerDeps, available: boolean): void {
-    if (available === this.#speechAvailable) return;
-    this.#speechAvailable = available;
+    if (available === this.#deviceSpeech) return;
     const built = this.ensure(deps);
+    this.#deviceSpeech = available;
     const play = built?.play;
     if (built === null || play === null || play === undefined) return;
     const before = play.adapter.snapshot;
     const view = play.adapter.view();
-    play.adapter.setSpeechAvailable(available);
+    this.gateSpeech(built);
     this.settle(deps, built, before, view?.quest ?? null);
   }
 

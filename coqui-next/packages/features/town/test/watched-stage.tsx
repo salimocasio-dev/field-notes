@@ -76,12 +76,10 @@ export async function mountHouse(
   _questNumber: number,
   fields: Readonly<Record<string, unknown>> = {},
   townStageFactory?: TownStageFactory<HTMLElement>,
-  options: { readonly canListen?: boolean } = {},
 ) {
   const pack = await loadActiveSpanishTownPack();
   const save = await seedHouseSave({ pack, step, fields: toFields(fields) });
   const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
-  if (options.canListen !== undefined) env.host.speechListener.isAvailable = options.canListen;
   const engine = new WrappedAppTownEngine(env.townEngine, save);
   const view = renderWithCoqui(
     {

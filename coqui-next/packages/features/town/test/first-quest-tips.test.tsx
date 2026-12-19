@@ -16,7 +16,6 @@ import {
   renderWithCoqui,
   WrappedAppTownEngine,
 } from './fixtures.ts';
-import { seedHouseSave } from './house-bot.ts';
 
 /**
  * "Tap the mic to speak" points at the mic, so it shows only while the mic is on screen, enabled
@@ -96,9 +95,26 @@ describe('Which first-quest tip shows', () => {
   });
 });
 
-async function mountHouse(step: FamilyHouseStep, _questNumber: number, canListen: boolean) {
+function houseSave(step: FamilyHouseStep, questNumber: number) {
+  return makeKidTownSave({
+    currentBuildingId: 'family_house',
+    currentRoomId: FAMILY_HOUSE_GRAPH[step].room,
+    worldFlags: {
+      characterCreated: true,
+      lifeStage: 'a1_kid',
+      movedOut: false,
+      a1Stage: 'a1_1',
+      'quest.family_house': {
+        questNumber,
+        scriptState: { scriptVersion: 4, step, headlessPhase: 'task', headlessBeats: [] },
+      },
+    },
+  });
+}
+
+async function mountHouse(step: FamilyHouseStep, questNumber: number, canListen: boolean) {
   const pack = await loadActiveSpanishTownPack();
-  const save = await seedHouseSave({ pack, step, speech: step === 'q2HowAreYou' });
+  const save = houseSave(step, questNumber);
   // As the app does: the house is built without knowing whether speech works; the room asks.
   const env = createTownTestEnv({
     pack,

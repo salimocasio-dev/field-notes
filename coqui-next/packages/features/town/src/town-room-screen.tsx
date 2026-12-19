@@ -633,6 +633,7 @@ export function TownRoomScreen({
   const fhCanSpeak = familyHouse?.canSpeak === true;
   const fhNeedsSleep = familyHouse?.needsSleep === true;
   const fhTimedWait = house.waitMilliseconds;
+  const houseTargets = house.targets;
   useEffect(() => {
     if (
       !running ||
@@ -648,9 +649,12 @@ export function TownRoomScreen({
       return undefined;
     }
     // A timed wait the story sets (the unified quests say so) is short; waiting for help is long.
-    const stepSpec = FAMILY_HOUSE_GRAPH[fhStep];
-    const isHelpWait =
-      fhTimedWait !== null ? false : stepSpec.help !== undefined || fhCanSpeak;
+    // The runner path reads the step's own JSON; the graph is only for an engine that plays the house.
+    const hasHelpLine =
+      houseTargets !== null
+        ? houseTargets.hasHelpLine
+        : FAMILY_HOUSE_GRAPH[fhStep].help !== undefined;
+    const isHelpWait = fhTimedWait !== null ? false : hasHelpLine || fhCanSpeak;
     const delayMs = isHelpWait ? 12_000 : reducedMotion ? 150 : 1200;
     const timer = setTimeout(() => {
       dispatchFamilyHouseInput(playbackCue, { kind: 'timeout' });
@@ -668,6 +672,7 @@ export function TownRoomScreen({
     fhCanSpeak,
     fhNeedsSleep,
     fhTimedWait,
+    houseTargets,
     isListeningSpeech,
     reducedMotion,
     running,
@@ -958,7 +963,9 @@ export function TownRoomScreen({
     const open = familyHouseOpenRoomIds(
       pack,
       activeRoomId,
-      house.targets?.stepRoomId ?? FAMILY_HOUSE_GRAPH[familyHouse.step].room,
+      house.targets === null
+        ? FAMILY_HOUSE_GRAPH[familyHouse.step].room
+        : (house.targets.stepRoomId ?? activeRoomId),
       familyHouse.doorTarget,
     );
     const building = snapshot.currentBuildingId;

@@ -1,4 +1,11 @@
-import { isMet, slotForStep, townItemProgressKey, type TownSave } from '@coqui/contracts';
+import {
+  isMet,
+  parseTownSave,
+  slotForStep,
+  townItemProgressKey,
+  townSaveToJson,
+  type TownSave,
+} from '@coqui/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   FamilyHouseQuestRunner,
@@ -238,9 +245,20 @@ describe('What the learner did is written to their progress', () => {
       progress.answer(key, 'mouth', { ok: true });
     };
     const spoken = async (quiet: boolean) => {
-      const base = await seedHouseSave({ pack, step: 'q1MeetAbuela', speech: true });
+      // A later visit (the first is done): the story offers its speaking turns again.
+      const base = await seedHouseSave({
+        pack,
+        step: 'q1TapWindow',
+        speech: true,
+        fields: { firstHouseVisitDone: true },
+      });
       const r = await rig(base, { speech: true, seedProgress: open });
       if (quiet) r.env.townEngine.dispatch({ type: 'setQuietMode', enabled: true });
+      const window = r.runner.view(r.deps);
+      if (window === null) throw new Error('no house');
+      const windowInput = nextHouseInput(r.runner, r.deps, window, YES_TO_ALL);
+      if (windowInput.kind === 'sleep' || windowInput.kind === 'wait') throw new Error('no window input');
+      r.runner.apply(r.deps, window.cue, windowInput);
       const view = r.runner.view(r.deps);
       if (view === null) throw new Error('no house');
       expect(view.step).toBe('q1MeetAbuela');
@@ -294,6 +312,45 @@ describe('Going to bed', () => {
     if (again !== null) r.runner.sleep(r.deps, again.cue);
     expect(r.env.townEngine.state.townDay).toBe(day + 1);
     expect(r.runner.view(r.deps)?.step).toBe('q15Done');
+  });
+});
+
+describe('A learner who finished Quest 15', () => {
+  it('sees the same done house after a reload, in the same session and from the saved JSON', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const saved = await seedHouseSave({ pack, step: 'q15SleepBed' });
+    const r = await rig(saved);
+    let view = r.runner.view(r.deps);
+    for (let i = 0; i < 60 && view !== null && view.step !== 'q15Done'; i += 1) {
+      const input = nextHouseInput(r.runner, r.deps, view, YES_TO_ALL);
+      if (input.kind === 'sleep') r.runner.sleep(r.deps, view.cue);
+      else if (input.kind === 'wait') r.runner.apply(r.deps, view.cue, { kind: 'timeout' });
+      else r.runner.apply(r.deps, view.cue, input);
+      view = r.runner.view(r.deps);
+    }
+    expect(view?.step).toBe('q15Done');
+    expect(view?.completedQuests).toHaveLength(16);
+    await r.flush();
+    const shape = (v: ReturnType<typeof r.runner.view>) => ({
+      step: v?.step,
+      room: v?.room,
+      done: [...(v?.completedQuests ?? [])].sort(),
+      playback: v?.playback,
+      choices: v?.choices,
+      canSpeak: v?.canSpeak,
+      needsSleep: v?.needsSleep,
+    });
+    const done = shape(view);
+
+    // Same session: a new runner over the same engine reads the same saved house.
+    const again = new FamilyHouseQuestRunner();
+    const sameView = again.view(r.deps);
+    expect(shape(sameView)).toEqual(done);
+
+    // A fresh engine built from the saved JSON.
+    const json = townSaveToJson(r.env.townEngine.exportSave());
+    const reloaded = await rig(parseTownSave(json));
+    expect(shape(reloaded.runner.view(reloaded.deps))).toEqual(done);
   });
 });
 

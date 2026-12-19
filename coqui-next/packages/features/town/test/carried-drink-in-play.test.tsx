@@ -94,8 +94,6 @@ describe('A drink the story gives with no action is put in the hand', () => {
       6,
       { abuelaHeldItemId: 'item_water', porchTableWater: 'hidden' },
       factory,
-      // A device that cannot listen: Abuela's speaking turn is passed and her line gives the water.
-      { canListen: false },
     );
     expect(m.held()).toBeNull();
     expect(factory.last(WATER)).toMatchObject({ inHand: false, onTable: true });

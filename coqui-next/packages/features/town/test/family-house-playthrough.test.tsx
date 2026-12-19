@@ -1,7 +1,6 @@
 import type * as TownScenes from '@coqui/town-scenes';
 import {
   parseTownSave,
-  slotForStep,
   townSaveToJson,
   type Rng,
   type TownEngine,
@@ -220,7 +219,6 @@ class Session {
   doorGlows = 0;
   boundItemTaps = 0;
   micTurns = 0;
-  spokenTurns = 0;
 
   constructor(
     readonly pack: LoadedTownPack,
@@ -578,7 +576,7 @@ async function playLine(s: Session, h: HouseNow): Promise<void> {
 }
 
 /** A speaking turn is open: the learner answers it aloud, or by the quiet-mode switch, or waits it out. */
-async function answerSpeech(s: Session, h: HouseNow, objective: StepObjective): Promise<void> {
+async function answerSpeech(s: Session, h: HouseNow): Promise<void> {
   const micWrap = screen.queryByTestId('town-mic-wrap');
   if (s.plan.q0 === 'timeout') {
     expect(micWrap, 'no mic is offered on a device that cannot listen').toBeNull();
@@ -591,16 +589,10 @@ async function answerSpeech(s: Session, h: HouseNow, objective: StepObjective): 
     return;
   }
   if (s.plan.q0 === 'mic' && micWrap !== null) {
-    let word = 'mami';
-    if (h.step !== 'q0SayMami') {
-      const slot = slotForStep(s.quests.houseTurns, h.step);
-      const lemma = s.pack.items[slot?.options[0]?.coreItemId ?? '']?.lemma;
-      if (lemma === undefined) throw new Error(`${objective.stepId} has no word to say`);
-      word = lemma;
-      s.spokenTurns += 1;
-    } else {
-      s.micTurns += 1;
-    }
+    // Only Quest 0 is spoken on the first visit; every later turn is passed by the story itself.
+    expect(h.step, 'a speaking turn on the first visit other than Quest 0').toBe('q0SayMami');
+    const word = 'mami';
+    s.micTurns += 1;
     s.lastInput = `mic ${word}`;
     s.inputs += 1;
     s.env.host.speechListener.outcomes.push({ alternatives: [word], error: null, msToSound: 120, confidence: 0.98 });
@@ -630,7 +622,7 @@ async function act1(s: Session, h: HouseNow): Promise<void> {
   const { trigger } = objective;
   switch (trigger.kind) {
     case 'speech':
-      await answerSpeech(s, h, objective);
+      await answerSpeech(s, h);
       return;
     case 'wait':
       s.lastInput = 'wait';
@@ -750,6 +742,21 @@ async function playRun(s: Session, failures: string[]): Promise<void> {
  * the table. Reported on the story, not played here.
  */
 const UNREACHABLE_STEPS: readonly string[] = ['q13NeedHungry_alreadyEaten'];
+
+/**
+ * Speaking turns that open only after the first visit to the house is done (as before the cut-over,
+ * only Quest 0 is spoken on the first visit). On the first visit the learner is assisted past them,
+ * so a first-visit playthrough never stands on them.
+ */
+const LATER_VISIT_TURNS: readonly string[] = [
+  'q1MeetAbuela_speech',
+  'q5WaterSmall_speech',
+  'q7Goodbye_speech',
+  'q8GreetPapi_speech',
+  'q10GivePapaGuineo_speech',
+  'q12MeetSofia_speech',
+  'q12Goodbye_speech',
+];
 
 /** Speakers heard from inside the house while the learner is still on the porch (by design). */
 const INSIDE_SPEAKERS: readonly string[] = ['abuela', 'papa'];
@@ -881,7 +888,10 @@ describe('Family House Q0 to Q15 playthrough (fresh learner, real UI, unified qu
     const pack = await loadActiveSpanishTownPack();
     const quests = await loadTestFamilyHouseQuests(pack);
     const all = quests.quests.flatMap((quest) => quest.steps.map((step) => step.stepId));
-    const missing = all.filter((id) => !visitedAcrossRuns.has(id) && !UNREACHABLE_STEPS.includes(id));
+    const missing = all.filter((id) => !visitedAcrossRuns.has(id) &&
+        !UNREACHABLE_STEPS.includes(id) &&
+        !LATER_VISIT_TURNS.includes(id),
+    );
     expect(missing).toEqual([]);
   });
 
