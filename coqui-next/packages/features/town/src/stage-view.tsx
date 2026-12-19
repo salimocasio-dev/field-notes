@@ -18,6 +18,7 @@ import { CourseText, NocheIcon, typeClass, useReducedMotion } from '@coqui/ui';
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { boundPropAtPoint } from './bound-prop-tap.ts';
 import { guideActorNpcId, windowTapTarget } from './family-house-targets.ts';
+import { stageKeepsGlassInHand } from './house-actions.ts';
 import { resolveItemLabel, resolveRoomLabel } from './labels.ts';
 import { PLAYER_ACTOR_ID } from './stage-snapshot.ts';
 import {
@@ -68,12 +69,31 @@ export interface StageViewHandle {
  * - `emptied`: nobody on the stage holds anything any more. A stage was just made (`sceneId` is the
  *   scene it has drawn), the one there got its drawing surface back, or it gave up and the room is
  *   shown as a list (`sceneId` null: what is drawn did not change). `canHold` says whether what is
- *   there now can put a thing in a hand at all (a stage that plays actions).
+ *   there now can put a thing in a hand at all (a stage that plays actions), and `carriesGlass`
+ *   whether it then keeps the porch's empty glass there by itself (`stageKeepsGlassInHand`).
  * - `drawn`: the stage finished drawing another scene (the learner went to another room).
  */
 export type StageHandsChange =
-  | { readonly kind: 'emptied'; readonly canHold: boolean; readonly sceneId: string | null }
+  | {
+      readonly kind: 'emptied';
+      readonly canHold: boolean;
+      readonly carriesGlass: boolean;
+      readonly sceneId: string | null;
+    }
   | { readonly kind: 'drawn'; readonly sceneId: string };
+
+/** What the room is told of hands that were just emptied on the stage that is up. */
+function emptiedHands(
+  support: TownActionSupport | null,
+  sceneId: string | null,
+): StageHandsChange {
+  return {
+    kind: 'emptied',
+    canHold: support !== null,
+    carriesGlass: stageKeepsGlassInHand(support),
+    sceneId,
+  };
+}
 
 export interface StageViewProps {
   readonly snapshot: TownStageSnapshot;
@@ -421,7 +441,7 @@ function MountedStage({
     onAttached: (sceneId) => {
       // Walks asked of a stage that is gone are never answered: nobody is walking on this one.
       walksRef.current.clear();
-      onStageHands?.({ kind: 'emptied', canHold: stage.actionSupport() !== null, sceneId });
+      onStageHands?.(emptiedHands(stage.actionSupport(), sceneId));
     },
     onEvent: (event: TownStageEvent) => {
       const ctx: TapContext = {
@@ -536,11 +556,7 @@ function MountedStage({
       if (event.type === 'contextRestored') {
         onContextLostChange(false);
         // The stage put everything it held down when the surface went.
-        onStageHands?.({
-          kind: 'emptied',
-          canHold: stage.actionSupport() !== null,
-          sceneId: null,
-        });
+        onStageHands?.(emptiedHands(stage.actionSupport(), null));
         return;
       }
       if (event.type === 'error') {
@@ -792,7 +808,7 @@ export function StageView({
           onContextLostChange={setContextLost}
           onFatalError={() => {
             setFatalError(true);
-            onStageHands?.({ kind: 'emptied', canHold: false, sceneId: null });
+            onStageHands?.(emptiedHands(null, null));
           }}
           handleOutRef={stageHandle}
           walksRef={walksRef}

@@ -235,9 +235,9 @@ describe('Each porch place is on free floor, clear of what stands on the porch',
     near('mama_door_m1', 0.48, -0.68);
     near('mama_window_mw', -0.48, -0.68);
     near('abuela_window_a1', -2.11, -2.3);
-    // Measured: see the hand-over tests below.
-    near('mama_table_m2', 2.95, -0.46);
-    near('abuela_door_a2', -1.8, -0.5);
+    // Measured on the porch as it is now built: see the test above and the hand-over tests below.
+    near('mama_table_m2', 2.97, -0.52);
+    near('abuela_door_a2', -1.72, -0.38);
   });
 
   it('a place with a hand-over point has it beside the person, in the same bay, on free floor', () => {
@@ -249,11 +249,15 @@ describe('Each porch place is on free floor, clear of what stands on the porch',
       expect(pointBlocked(from.x, from.z, scene.walkBounds, scene.obstacles), `${key} from`).toBe(false);
       expect(bayOf(from), `${key}: learner and person in one bay`).toBe(bayOf(person));
       const gap = Math.hypot(from.x - person.x, from.z - person.z);
-      // An arm's reach apart, and never inside one another.
-      expect(gap).toBeGreaterThanOrEqual(2 * AVATAR_RADIUS);
+      // An arm's reach apart, never inside one another, and no nearer than a stage that makes
+      // room between two people at a hand-over leaves them be (two bodies and 0.1 m): nearer, it
+      // would move the learner off this point.
+      expect(gap).toBeGreaterThanOrEqual(2 * AVATAR_RADIUS + 0.1);
       expect(gap).toBeLessThanOrEqual(0.75);
-      // Side by side as the street sees them: neither stands in front of the other.
-      expect(Math.abs(from.x - person.x)).toBeGreaterThan(Math.abs(from.z - person.z) * 2);
+      // Beside one another as the street sees them, more than a body's width apart and more
+      // beside than behind: neither stands in front of the other.
+      expect(Math.abs(from.x - person.x)).toBeGreaterThan(0.4);
+      expect(Math.abs(from.x - person.x)).toBeGreaterThan(Math.abs(from.z - person.z));
       // The learner comes from the table side and stops on the near side of the person.
       expect(Math.abs(from.x - 1.78)).toBeLessThan(Math.abs(person.x - 1.78));
     }

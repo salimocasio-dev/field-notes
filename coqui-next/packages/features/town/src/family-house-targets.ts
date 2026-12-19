@@ -129,34 +129,44 @@ interface PorchStand {
  * for the person and not the window (`windowTapTarget`).
  *
  * `abuela_door_a2` is where Abuela stands once she has come out (Quest 2 to Quest 7): on the
- * porch between the door and the window, in the window's bay. She is handed the water and the
- * juice there, and spoken to in Quest 6 and Quest 7, by a learner who stops beside her on the
+ * porch between the door and the window, in the window's bay, by the railing. She is handed the
+ * water and the juice there, and spoken to in Quest 6 and Quest 7, by a learner who stops on her
  * door side, left of the column, so the glass changes hands in the open. Stopping a step short of
  * her on the way from the table, as the learner did before, put the learner behind the left inner
  * column and the glass behind it too. She is far enough from the door that a finger on the door
- * is never a finger on her, and a step clear of where the learner stands at the window and at
- * the big plant.
+ * is never a finger on her.
+ *
+ * The learner is also sent to the window (x -2.11, z -1.12) and to the big plant (x -2.15,
+ * z -0.84) while she stands there, and she is 0.6 m clear of both: by the railing is the one
+ * part of the bay that is. The learner cannot then stand straight beside her: 0.6 m to her right
+ * on her own line is behind the column from the street. So they stop to her right and a step
+ * further back, more beside her than behind, clear of the column and with the glass passing in
+ * the open. They are more than two bodies' reach apart (0.62 m), which is where a stage that
+ * makes room between two people at a hand-over leaves them be: nearer, it would push the learner
+ * back, towards the column.
  *
  * Mamá leads, so she is next to what the step is about. Her door place is right of the door and
  * her window place left of it, both in the middle bay, out of the door's swing (x -0.66 to 0.66,
  * z -2.0 to -1.0). Her table place is at the table itself, at the far end of the table's bay,
  * past the places the learner picks the glasses up from: the learner hands her a drink from
  * beside her without a column in front of it. From her old place in the middle bay the glass
- * crossed the right inner column. At the table she is in front of the far chair, so at the steps
- * that ask for a chair she is at her door place (`mamaFrontPorchSpot`).
+ * crossed the right inner column. There is little room at that end: she is 0.6 m past where the
+ * learner stands for the far chair (x 2.36), a body's width off the outer column and the edge of
+ * the floor, and between the table and the railing. At the table she is in front of the far
+ * chair, so at the steps that ask for a chair she is at her door place (`mamaFrontPorchSpot`).
  *
  * `test/porch-staging.test.ts` checks all of this on the real scene and with the real stage
  * camera: each place is on free floor, clear of the columns, the railing and the door's swing and
- * of every place the learner is sent to; nobody is behind a column from wherever the learner
- * stands, on a phone and on a desktop; and at every hand-over the two people and the glass
- * between them are in view.
+ * 0.6 m from every place the learner is sent to; nobody is behind a column from wherever the
+ * learner stands, on a phone and on a desktop; and at every hand-over the two people and the
+ * glass between them are in view.
  */
 const FRONT_PORCH_STAND_POINTS: Readonly<Record<string, PorchStand>> = {
   mama_door_m1: { x: 0.48, z: -0.68 },
   mama_window_mw: { x: -0.48, z: -0.68 },
-  mama_table_m2: { x: 2.95, z: -0.46, from: { x: 2.25, z: -0.46 } },
+  mama_table_m2: { x: 2.97, z: -0.52, from: { x: 2.31, z: -0.5 } },
   abuela_window_a1: { x: -2.11, z: -2.3, from: { x: -2.11, z: -1.12 } },
-  abuela_door_a2: { x: -1.8, z: -0.5, from: { x: -1.24, z: -0.6 } },
+  abuela_door_a2: { x: -1.72, z: -0.38, from: { x: -1.22, z: -0.78 } },
 };
 
 /** Spot keys with an authored standing place on the front porch. */
@@ -411,38 +421,88 @@ const HELD_PROP_SOURCE_PROP: Readonly<Record<string, string>> = {
   porch_juice_glass_full: 'porch_table_juice',
 };
 
+/** Where an empty glass the learner holds was picked up: the porch's, or the living room's. */
+export type EmptyGlassSource = 'porch' | 'living';
+
+/**
+ * Which empty glass the learner holds, from the saved house state. The house has two and calls
+ * both `item_drinking_glass` in the hand: Abuela's on the porch (Quest 7) and Papi's in the living
+ * room (Quest 11). With the whole house open, Papi's can be carried out to the porch, where
+ * Abuela's still stands on the table. So which one is held is read from the save, never from the
+ * room the learner is in: the story writes `held` for the glass that was picked up
+ * (`porchChairEmptyGlass` or `livingEmptyGlass`) in the same step that gives it. A save that says
+ * nothing of the porch's glass (an older one) has that one held, unless Papi's is.
+ */
+export function heldEmptyGlassSource(script: Readonly<Record<string, unknown>>): EmptyGlassSource {
+  if (script['livingEmptyGlass'] === 'held') return 'living';
+  const porchGlass = script['porchChairEmptyGlass'];
+  return porchGlass === 'held' || typeof porchGlass !== 'string' ? 'porch' : 'living';
+}
+
 /** The porch prop a held thing was picked up from, in this room; undefined when it has none here. */
-function heldSourceProp(roomId: string | null, heldPropId: string): string | undefined {
-  // The living room has an empty glass of its own (Quest 11), which is not the porch's.
+function heldSourceProp(
+  roomId: string | null,
+  heldPropId: string,
+  emptyGlassFrom: EmptyGlassSource,
+): string | undefined {
   if (heldPropId === EMPTY_GLASS_HELD_PROP_ID) {
-    return roomId === FAMILY_HOUSE_ROOMS.front ? 'porch_chair_empty_glass' : undefined;
+    // Papi's glass from the living room (Quest 11) is not the porch's, wherever it is carried.
+    return roomId === FAMILY_HOUSE_ROOMS.front && emptyGlassFrom === 'porch'
+      ? 'porch_chair_empty_glass'
+      : undefined;
   }
   return HELD_PROP_SOURCE_PROP[heldPropId];
 }
 
 /**
- * Whether the stage keeps this held thing in the learner's hand by itself, between actions and
- * while they walk. It does for a full glass from the porch table. It does not for anything else:
- * the empty glass is in the hand only while an action holds it there, and is put down the moment
- * that action is over.
+ * How the stage has a held thing in the learner's hand once an action has put it there.
+ *
+ * - `kept`: it stays, between actions and while they walk, whatever becomes of the action that put
+ *   it there. Every stage does this for a full glass from the porch table.
+ * - `keptOnceOver`: it stays once that action has run to its end. Cut short before then, the stage
+ *   puts the thing back where it was. This is the empty glass on a stage that carries the porch's
+ *   glasses (`stageCarriesGlass`, see `stageKeepsGlassInHand`).
+ * - `held`: it is there only while an action holds it, and is put down the moment that action is
+ *   over. This is the empty glass on any other stage, and anything else.
  */
-export function familyHouseHeldStaysInHand(heldPropId: string | null | undefined): boolean {
-  return heldPropId != null && HELD_PROP_SOURCE_PROP[heldPropId] !== undefined;
+export type HandKeeping = 'kept' | 'keptOnceOver' | 'held';
+
+/** How the stage has this held thing in the hand (see `HandKeeping`). */
+export function familyHouseHeldKeeping(
+  heldPropId: string | null | undefined,
+  stageCarriesGlass = false,
+): HandKeeping {
+  if (heldPropId == null) return 'held';
+  if (heldPropId === EMPTY_GLASS_HELD_PROP_ID) return stageCarriesGlass ? 'keptOnceOver' : 'held';
+  return HELD_PROP_SOURCE_PROP[heldPropId] !== undefined ? 'kept' : 'held';
+}
+
+/**
+ * Whether the stage keeps this held thing in the learner's hand by itself, between actions and
+ * while they walk: anything it does not have there only while an action holds it.
+ */
+export function familyHouseHeldStaysInHand(
+  heldPropId: string | null | undefined,
+  stageCarriesGlass = false,
+): boolean {
+  return familyHouseHeldKeeping(heldPropId, stageCarriesGlass) !== 'held';
 }
 
 /**
  * The stage ids of the thing on the porch that what is held was picked up from: the glass on the
  * table for a held drink, the empty glass for the empty glass. Empty for nothing held and for
  * anything else. This is what the stage can put in the learner's hand, so it may only leave its
- * place once it is in the hand.
+ * place once it is in the hand. `emptyGlassFrom` says which of the house's two empty glasses is
+ * the one held (`heldEmptyGlassSource`); it matters for nothing else.
  */
 export function familyHouseHeldSourceStageIds(
   roomId: string | null,
   heldPropId: string | null | undefined,
+  emptyGlassFrom: EmptyGlassSource,
 ): ReadonlySet<string> {
   const ids = new Set<string>();
   if (heldPropId == null || heldPropId === '') return ids;
-  const sourceProp = heldSourceProp(roomId, heldPropId);
+  const sourceProp = heldSourceProp(roomId, heldPropId, emptyGlassFrom);
   if (sourceProp !== undefined) {
     for (const stageId of familyHouseStageIdsForProp(roomId, sourceProp)) ids.add(stageId);
     // The scene's chair glass carries the held id as its own item id: hiding "what is held" hides
@@ -457,15 +517,26 @@ export function familyHouseHeldSourceStageIds(
  * The stage ids to hide while the learner holds something: the held id itself, and every stage id
  * of the thing it was picked up from, so the glass in the hand is not also still on the table.
  * Holding the water hides the water on the table and never the juice, and the other way round.
+ *
+ * On the porch the empty glass's held id is also the item id of the porch's own glass, so hiding
+ * "what is held" hides that glass. While the glass held is Papi's from the living room, nothing on
+ * the porch stands for it: nothing is hidden there, and the porch's glass stays where it is.
  */
 export function familyHouseHeldHiddenStageIds(
   roomId: string | null,
   heldPropId: string | null | undefined,
+  emptyGlassFrom: EmptyGlassSource,
 ): ReadonlySet<string> {
   const ids = new Set<string>();
   if (heldPropId == null || heldPropId === '') return ids;
-  ids.add(heldPropId);
-  for (const stageId of familyHouseHeldSourceStageIds(roomId, heldPropId)) ids.add(stageId);
+  const namesAnotherGlassHere =
+    heldPropId === EMPTY_GLASS_HELD_PROP_ID &&
+    roomId === FAMILY_HOUSE_ROOMS.front &&
+    emptyGlassFrom !== 'porch';
+  if (!namesAnotherGlassHere) ids.add(heldPropId);
+  for (const stageId of familyHouseHeldSourceStageIds(roomId, heldPropId, emptyGlassFrom)) {
+    ids.add(stageId);
+  }
   return ids;
 }
 

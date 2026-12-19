@@ -1,11 +1,13 @@
 import type { TownActionActorRef, TownActionEvent } from '@coqui/contracts';
 import type { FamilyHouseStep } from '@coqui/world';
+import type { HandKeeping } from './family-house-targets.ts';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import {
   houseActionForStage,
   itemsTakenInPlayerHand,
   planCarriedDrinkRestore,
   planFamilyHouseActions,
+  stageKeepsGlassInHand,
   type FamilyHouseActionName,
   type HouseActionDirective,
   type HouseActionTransitionContext,
@@ -39,11 +41,18 @@ export interface HouseActionController {
   /**
    * Asks the stage to show, in the learner's hand, the drink they already carry. `tableItemId` is
    * the glass on the table it was picked up from, which must still be drawn there. Answers through
-   * `onTakenInHand` once the stage holds it; a stage that will not leaves it on the table. `hold`
-   * is for a thing the stage does not keep in the hand by itself: the action that puts it there
-   * then lasts, and `onHandTransferCutShort` says when it is over and the hand is empty again.
+   * `onTakenInHand` once the stage holds it; a stage that will not leaves it on the table.
+   * `keeping` is how the stage has the thing in the hand after that (`HandKeeping`). `kept`, the
+   * default: for good from the moment it takes it. `keptOnceOver`: for good once the action is
+   * over; `onHandTransferCutShort` says if it was cut short, and the hand is empty again. `held`:
+   * only while the action lasts, so it is made to last, and `onHandTransferCutShort` says when it
+   * is over.
    */
-  readonly restoreCarriedDrink: (roomId: string, tableItemId: string, hold?: boolean) => void;
+  readonly restoreCarriedDrink: (
+    roomId: string,
+    tableItemId: string,
+    keeping?: HandKeeping,
+  ) => void;
   /**
    * Whether an action waiting or playing is still to put one of these things in the learner's
    * hand (a pick-up before its grab, a hand-over to them). Read when asked: it is true from the
@@ -123,9 +132,12 @@ export function useHouseActionController({
   const blockingActionIdRef = useRef<string | null>(null);
   /**
    * Restores the stage has not answered yet, by action id: the glass each is to put in the hand.
-   * One that holds (see `restoreCarriedDrink`) stays here until its action is over.
+   * One whose glass is in the hand for good only once its action is over, or only while it lasts
+   * (`untilOver`, see `restoreCarriedDrink`), stays here until that action is over.
    */
-  const restoresRef = useRef(new Map<string, { readonly itemId: string; readonly hold: boolean }>());
+  const restoresRef = useRef(
+    new Map<string, { readonly itemId: string; readonly untilOver: boolean }>(),
+  );
 
   const [queueTick, setQueueTick] = useState(0);
   const [handTransfersSettled, setHandTransfersSettled] = useState(0);
@@ -243,7 +255,9 @@ export function useHouseActionController({
       const support = stageHandleRef.current?.actionSupport() ?? null;
       if (support === null) return;
 
-      const plan = planFamilyHouseActions(context, nextActionId);
+      const plan = planFamilyHouseActions(context, nextActionId, {
+        keepsGlassInHand: stageKeepsGlassInHand(support),
+      });
       if (plan.releaseSustainedKeys.length === 0 && plan.start.length === 0) return;
 
       pendingQueueRef.current.push({
@@ -270,21 +284,23 @@ export function useHouseActionController({
   );
 
   const restoreCarriedDrink = useCallback(
-    (roomId: string, tableItemId: string, hold = false): void => {
+    (roomId: string, tableItemId: string, keeping: HandKeeping = 'kept'): void => {
       if ((stageHandleRef.current?.actionSupport() ?? null) === null) return;
       actionSeqRef.current += 1;
       const actionId = `fh-carry-${String(actionSeqRef.current)}`;
-      const directive = planCarriedDrinkRestore(roomId, tableItemId, actionId, hold);
+      const directive = planCarriedDrinkRestore(roomId, tableItemId, actionId, keeping === 'held');
       if (directive === null) return;
       pendingQueueRef.current.push({ releaseSustainedKeys: [], directives: [directive] });
-      // Until the stage has it in the hand, the glass stays drawn on the table. A hold keeps the
-      // thing with its action to the end: when that is over, the hand is empty again.
+      // Until the stage has it in the hand, the glass stays drawn on the table. A thing the stage
+      // does not keep from the moment it takes it stays with its action to the end: only then is
+      // it known whether the hand still has it.
+      const untilOver = keeping !== 'kept';
       activeItemsByActionRef.current.set(actionId, {
         requiredItemIds: directive.requiredItemIds,
         transientItemIds: directive.transientItemIds,
-        handItemIds: hold ? [tableItemId] : NO_ITEM_IDS,
+        handItemIds: untilOver ? [tableItemId] : NO_ITEM_IDS,
       });
-      restoresRef.current.set(actionId, { itemId: tableItemId, hold });
+      restoresRef.current.set(actionId, { itemId: tableItemId, untilOver });
       syncItemSets();
       setQueueTick((tick) => tick + 1);
     },
@@ -299,9 +315,10 @@ export function useHouseActionController({
         // keeps the glass in the hand, so no reach is played for a drink already picked up.
         const restore = restoresRef.current.get(event.actionId);
         if (restore === undefined) return;
-        // A hold is different: the thing is in the hand only while its action lasts, so the
-        // action is kept (and the thing kept drawn for it) until the stage says it is over.
-        if (!restore.hold) {
+        // Any other thing is different: it is in the hand only while its action lasts, or for
+        // good only once that action has run to its end. So the action is kept (and the thing
+        // kept drawn for it) until the stage says it is over, and how.
+        if (!restore.untilOver) {
           forgetAction(event.actionId, false);
           syncItemSets();
         }

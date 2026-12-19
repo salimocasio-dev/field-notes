@@ -440,28 +440,37 @@ describeHouseModes('(B) A held drink hides its own glass on the table, never the
   const JUICE_IDS = ['ta_fh_front_juice', 'porch_table_juice', 'front_juice'];
 
   it('maps what the house calls the held drink to every stage id of its table glass', () => {
-    const water = familyHouseHeldHiddenStageIds(FRONT, 'porch_water_glass_full');
+    const water = familyHouseHeldHiddenStageIds(FRONT, 'porch_water_glass_full', 'porch');
     expect([...water]).toEqual(expect.arrayContaining(['porch_water_glass_full', ...WATER_IDS]));
     for (const id of JUICE_IDS) expect(water.has(id), `water hides ${id}`).toBe(false);
 
-    const juice = familyHouseHeldHiddenStageIds(FRONT, 'porch_juice_glass_full');
+    const juice = familyHouseHeldHiddenStageIds(FRONT, 'porch_juice_glass_full', 'porch');
     expect([...juice]).toEqual(expect.arrayContaining(['porch_juice_glass_full', ...JUICE_IDS]));
     for (const id of WATER_IDS) expect(juice.has(id), `juice hides ${id}`).toBe(false);
+    // Which empty glass the save says is held matters for nothing but the empty glass.
+    expect(familyHouseHeldHiddenStageIds(FRONT, 'porch_water_glass_full', 'living')).toEqual(water);
+    expect(familyHouseHeldHiddenStageIds(FRONT, 'porch_juice_glass_full', 'living')).toEqual(juice);
 
     // Nothing held hides nothing; anything else held hides only itself.
-    expect(familyHouseHeldHiddenStageIds(FRONT, null).size).toBe(0);
-    expect(familyHouseHeldHiddenStageIds(FRONT, undefined).size).toBe(0);
-    expect([...familyHouseHeldHiddenStageIds(FRONT, 'some_other_thing')]).toEqual(['some_other_thing']);
+    expect(familyHouseHeldHiddenStageIds(FRONT, null, 'porch').size).toBe(0);
+    expect(familyHouseHeldHiddenStageIds(FRONT, undefined, 'porch').size).toBe(0);
+    expect([...familyHouseHeldHiddenStageIds(FRONT, 'some_other_thing', 'porch')]).toEqual([
+      'some_other_thing',
+    ]);
     // The empty glass of Quest 7 is the porch's own glass: in the hand, it is not also still
     // drawn where it was picked up. The living room's empty glass is another one.
-    const empty = familyHouseHeldHiddenStageIds(FRONT, 'item_drinking_glass');
+    const empty = familyHouseHeldHiddenStageIds(FRONT, 'item_drinking_glass', 'porch');
     expect([...empty]).toEqual(
       expect.arrayContaining(['item_drinking_glass', 'ta_fh_front_drinking_glass', 'porch_chair_empty_glass']),
     );
     for (const id of [...WATER_IDS, ...JUICE_IDS]) expect(empty.has(id), `empty glass hides ${id}`).toBe(false);
-    expect([...familyHouseHeldHiddenStageIds(FAMILY_HOUSE_ROOMS.living, 'item_drinking_glass')]).toEqual([
-      'item_drinking_glass',
-    ]);
+    expect([
+      ...familyHouseHeldHiddenStageIds(FAMILY_HOUSE_ROOMS.living, 'item_drinking_glass', 'living'),
+    ]).toEqual(['item_drinking_glass']);
+    // Papi's glass from the living room (Quest 11), carried out to the porch, hides nothing
+    // there: not the porch's glass, and not the name the two share in the hand, which the
+    // porch's glass answers to.
+    expect(familyHouseHeldHiddenStageIds(FRONT, 'item_drinking_glass', 'living').size).toBe(0);
   });
 
   for (const held of [

@@ -73,6 +73,7 @@ import {
   familyHouseOpenRoomIds,
   familyHouseStageIdsForProp,
   guideActorNpcId,
+  heldEmptyGlassSource,
   porchShuttersOpen,
 } from './family-house-targets.ts';
 import { silentLineHoldMs } from './line-pacing.ts';
@@ -292,7 +293,12 @@ export function TownRoomScreen({
   }, [activeRoomId, houseLine, houseStep, lineMemory]);
 
   // The drink the learner carries: in the hand on the stage, or still on the table (never neither).
-  const carried = useCarriedDrink(activeRoomId, familyHouse?.heldPropId ?? null);
+  // Which of the house's two empty glasses it is, when it is one, is in the save.
+  const carried = useCarriedDrink(
+    activeRoomId,
+    familyHouse?.heldPropId ?? null,
+    heldEmptyGlassSource(readHouseScriptState(worldFlags)),
+  );
 
   const {
     recordAcceptedTransition,
