@@ -9,6 +9,7 @@ const TYPES: Readonly<Record<string, string>> = {
   '.json': 'application/json; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
   '.mp3': 'audio/mpeg',
+  '.png': 'image/png',
   '.tsv': 'text/tab-separated-values; charset=utf-8',
   '.ttf': 'font/ttf',
 };

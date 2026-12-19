@@ -4,6 +4,7 @@ import { isAppRoute, type AppModule } from '../types.ts';
 export const videoModule: AppModule = {
   id: 'video',
   chrome: 'full',
+  layout: { bleed: true },
   owns(route) {
     switch (route.type) {
       case 'videosRoute':

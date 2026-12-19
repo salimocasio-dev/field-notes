@@ -7,6 +7,7 @@ import { CoquiProvider, type CoquiServices } from '@coqui/wiring';
 import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
+import { Picture } from '../src/components.tsx';
 import { examPaper, freshExam, withExamPaper } from '../src/exam-session.ts';
 import { createCheckModule, type CheckModuleOptions, type CheckRoute } from '../src/index.ts';
 import { fields, paperFor, string } from '../src/models.ts';
@@ -85,6 +86,40 @@ async function tick(hosted: ReturnType<typeof host>, ms: number) {
 function heard(text: string): SpeechResult {
   return { alternatives: [text], confidence: 0.9, error: null, msToSound: 10 };
 }
+
+test('a picture failure keeps its description and size, and every new resolved URL can load', () => {
+  let src: string | null = '/first.webp';
+  const resolve = vi.fn(() => src);
+  const picture = () => <Picture path=" prompt.webp " resolve={resolve} description="A street" size={160} />;
+  const view = render(picture());
+  const rendered = () => screen.getByRole('img', { name: 'A street' });
+  const image = (url: string) => {
+    expect(rendered()).toBeInstanceOf(HTMLImageElement);
+    expect(rendered().getAttribute('src')).toBe(url);
+  };
+  const fallback = () => {
+    expect(rendered().classList.contains('check-picture--missing')).toBe(true);
+    expect(rendered().style.getPropertyValue('--check-picture')).toBe('160px');
+    expect(rendered().textContent).toBe(examCopy.pictureNotLoaded);
+  };
+
+  expect(resolve).toHaveBeenCalledWith('prompt.webp');
+  image('/first.webp');
+  fireEvent.error(rendered());
+  fallback();
+  view.rerender(picture());
+  fallback();
+  src = '/second.webp';
+  view.rerender(picture());
+  image('/second.webp');
+  fireEvent.error(rendered());
+  src = '/first.webp';
+  view.rerender(picture());
+  image('/first.webp');
+  src = null;
+  view.rerender(picture());
+  fallback();
+});
 
 test('owns placement and A1 addresses with full chrome, and shows unavailable for a missing or other-language form', async () => {
   // The shell currently passes AppRoute. The same Screen also accepts the local exam route.
@@ -176,20 +211,51 @@ test('keeps independent writing drafts and stores chosen material and accents', 
   if (first === undefined) throw new Error('Missing writing item.');
   fireEvent.change(screen.getByRole('textbox', { name: first.prompt }), { target: { value: 'Hola' } });
   const editor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: first.prompt });
+  expect(editor.rows).toBe(8);
   editor.setSelectionRange(4, 4);
   press(copy.typeCharacter('ñ'));
   expect(editor.value).toBe('Holañ');
   press(copy.goToTask(2));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: copy.taskOf(2, 2) }));
   fireEvent.click(screen.getByRole('button', { name: /^Option 2/u }));
   const second = paperFor(levelForm, 'writing').tasks[1];
   const item = second?.items[0];
   if (item === undefined) throw new Error('Missing writing item.');
   fireEvent.change(screen.getByRole('textbox', { name: item.prompt }), { target: { value: 'Elijo este tema.' } });
   fireEvent.click(screen.getByRole('tab', { name: copy.taskLabel(1) }));
+  expect(document.activeElement).toBe(screen.getByRole('tab', { name: copy.taskLabel(1) }));
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: first.prompt }).value).toBe('Holañ');
   const saved = hosted.progress.skillCheckInProgress('writing');
   expect(saved?.answers[item.id]).toBe('Elijo este tema.');
   expect(fields(saved?.answers['_check_writing_choices'])[second?.id ?? '']).toBe(second?.passages[1]?.id);
+});
+
+test('Writing task tabs keep focus, selection and one tab stop through every keyboard remount', async () => {
+  await mount(host(), levelRoute);
+  card('Writing');
+
+  const taskTab = (task: number) => screen.getByRole('tab', { name: copy.taskLabel(task) });
+  const assertTab = (task: number) => {
+    const selected = taskTab(task);
+    expect(document.activeElement).toBe(selected);
+    expect(screen.getAllByRole('tab', { selected: true })).toEqual([selected]);
+    expect(screen.getAllByRole('tab').filter((tab) => tab.tabIndex === 0)).toEqual([selected]);
+    expect(taskTab(task === 1 ? 2 : 1).tabIndex).toBe(-1);
+    expect(screen.getByRole('heading', { name: copy.taskOf(task, 2) })).toBeTruthy();
+  };
+  taskTab(1).focus();
+  assertTab(1);
+  for (const [key, task] of [
+    ['ArrowLeft', 2], ['ArrowLeft', 1], ['End', 2], ['Home', 1],
+    ['ArrowRight', 2], ['ArrowRight', 1], ['End', 2], ['Home', 1],
+  ] as const) {
+    const previous = screen.getByRole('tab', { selected: true });
+    expect(fireEvent.keyDown(previous, { key })).toBe(false);
+    expect(previous.isConnected).toBe(false);
+    assertTab(task);
+  }
+  press(copy.goToTask(2));
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: copy.taskOf(2, 2) }));
 });
 
 test.each(['absent', 'preload', 'play'] as const)('loops a tone for a %s sample failure and cancels it on Start', async (reason) => {
@@ -636,7 +702,8 @@ test('results with some skills missing say so and offer only the way back to the
   finish(hosted, ['reading', 'writing']);
   await mount(hosted, levelRoute);
   card('Reading');
-  expect(screen.getByText(copy.partialSkillsNotice(2))).toBeTruthy();
+  expect(screen.getAllByText(/2 of 4 skills finished\./u)).toEqual([screen.getByText(copy.partialSkillsNotice(2))]);
+  expect(screen.getAllByText(/Each skill has its own level on the European scale/u)).toEqual([screen.getByText(copy.fourSkillsSubtitle)]);
   expect(screen.getAllByText(copy.notFinishedYet)).toHaveLength(2);
   expect(screen.queryByRole('button', { name: copy.takeASkillAgain })).toBeNull();
   press(copy.backToSkills);
@@ -666,6 +733,7 @@ test('the A1 writing task 2 lists all four points to include, between the text a
   const points = paperFor(examForm, 'writing').tasks[1]?.passages[0]?.points ?? [];
   expect(points).toHaveLength(4);
   for (const point of points) expect(screen.getByText(point)).toBeTruthy();
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox').rows).toBeGreaterThanOrEqual(5);
 });
 
 test('the top-bar clock counts down the speaking preparation, and is the only timer on that screen', async () => {

@@ -116,18 +116,18 @@ export function ResultScreen({ store, outcomes, presumed, storageError, onBack, 
       stageChanged = stage !== placementStage(before);
     }
   }
-  const intro = copy.resultIntro({
-    doneCount, isRetake, retakenCount: retaken.length, improvedCount: improved, lowest, highest,
+  const intro = allDone ? copy.resultIntro({
+    isRetake, retakenCount: retaken.length, improvedCount: improved, lowest, highest,
     readingRank: results.has('reading') ? levelRank(results.get('reading')?.level ?? 'belowA1') : undefined,
     speakingRank: results.has('speaking') ? levelRank(results.get('speaking')?.level ?? 'belowA1') : undefined,
-  });
+  }) : null;
 
   return (
     <CheckPage>
       <CheckHeader title={copy.yourLevel} back={onBack} backLabel={copy.backToLevelCheck} />
       <div className="check-scroll check-results">
         {storageError ? <p role="alert" className={tx('bodyLarge')}>{copy.storageError}</p> : null}
-        <p className={tx('bodyLarge')}>{intro}</p>
+        {intro === null ? null : <p className={tx('bodyLarge')}>{intro}</p>}
         {allDone && stage !== null && lowest !== undefined && highest !== undefined ? (
           <Card highlight>
             <div className="check-placement">

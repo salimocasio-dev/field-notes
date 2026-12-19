@@ -16,7 +16,7 @@ import {
 import {
   decodeLegacyTownSave,
   resolveSceneIdForSave,
-} from '@coqui/town-scenes';
+} from '@coqui/town-stage';
 import {
   DEFAULT_KID_APPEARANCE,
   isAdultBodyId,

@@ -12,7 +12,7 @@ import {
   layoutPointToWorld,
   pointBlocked,
   worldPointToLayout,
-} from '@coqui/town-scenes';
+} from '@coqui/town-stage';
 import { FAMILY_HOUSE_GRAPH, FAMILY_HOUSE_ROOMS, type FamilyHouseStep } from '@coqui/world';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';

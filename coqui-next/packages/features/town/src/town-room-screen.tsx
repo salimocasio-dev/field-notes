@@ -512,6 +512,8 @@ export function TownRoomScreen({
         hiddenItemIds,
         activeActionItemIds,
         activeSpeakerId,
+        // The porch window: closed until the story opens it on Abuela, and closed on her again.
+        shuttersOpen: porchShuttersOpen(activeRoomId, familyHouse, worldFlags),
       }),
     [
       pack,
@@ -524,13 +526,8 @@ export function TownRoomScreen({
       hiddenItemIds,
       activeActionItemIds,
       activeSpeakerId,
+      activeRoomId,
     ],
-  );
-
-  // The porch window: closed until the story opens it on Abuela, and closed on her again.
-  const shuttersOpen = useMemo(
-    () => porchShuttersOpen(activeRoomId, familyHouse, worldFlags),
-    [activeRoomId, familyHouse, worldFlags],
   );
 
   const isPlayerWalking = useCallback(
@@ -1313,7 +1310,6 @@ export function TownRoomScreen({
         onStageHands={carried.onStageHands}
         onPlayerWalkEnd={carried.onPlayerWalkEnd}
         transientItemIds={transientVesselIds}
-        shuttersOpen={shuttersOpen}
       />
 
       <RoomHud

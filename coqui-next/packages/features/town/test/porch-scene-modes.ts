@@ -1,9 +1,9 @@
-import type { TownSceneDescriptor } from '@coqui/town-scenes';
+import type { TownSceneDescriptor } from '@coqui/town-stage';
 import { FAMILY_HOUSE_FRONT_PORCH_BINDINGS } from '../src/porch-bindings.ts';
 
 /**
- * How the front porch is authored in `@coqui/town-scenes`, as explicit fixtures built from the
- * authored scene (town-scenes itself is never edited; tests mock `getTownScene` through
+ * How the front porch is authored in `@coqui/town-stage`, as explicit fixtures built from the
+ * authored scene (the scenes themselves are never edited; tests mock `getTownScene` through
  * `applyPorchMode`):
  * - `floor`: the four bound props are NOT interactive and have no `touchAreaId` (the stage can
  *   only report a floor point for a tap on them);

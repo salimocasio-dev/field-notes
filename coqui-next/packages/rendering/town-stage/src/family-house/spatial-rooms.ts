@@ -1,13 +1,18 @@
 import type { ExtendedQuestStep, ExtendedQuestTrigger, SpatialRoom, TownPack } from '@coqui/contracts';
-import type { LoadedFamilyHouseQuests } from '@coqui/content';
-import {
-  buildActiveTownScenes,
-  FAMILY_HOUSE_ROOM_IDS,
-  getSceneInteractionAnchor,
-  layoutPointToWorld,
-  type TownSceneDescriptor,
-  type Vec3,
-} from '@coqui/town-scenes';
+import { layoutPointToWorld } from '../scenes/helpers.ts';
+import { buildActiveTownScenes } from '../scenes/registry.ts';
+import { FAMILY_HOUSE_ROOM_IDS, getSceneInteractionAnchor } from '../scenes/rooms/family-house.ts';
+import type { TownSceneDescriptor, Vec3 } from '../scenes/types.ts';
+
+/** The quests' world and steps, as much of a loaded quest pack as the rooms are built from. */
+export interface FamilyHouseQuestWorld {
+  readonly world: {
+    readonly rooms: readonly string[];
+    readonly doors: readonly string[];
+    readonly npcs: readonly string[];
+  };
+  readonly quests: readonly { readonly steps: readonly ExtendedQuestStep[] }[];
+}
 
 /**
  * The Family House rooms as the Quest Factory compiler wants them: doors, spawn points and the
@@ -15,7 +20,6 @@ import {
  * same ones the stage draws. The compiled quest only needs where things are, so there is no
  * navmesh proof here (the content gate proves paths; the stage walks the learner there).
  */
-
 function triggerTargets(trigger: ExtendedQuestTrigger): readonly string[] {
   switch (trigger.kind) {
     case 'tap':
@@ -45,34 +49,35 @@ export function houseStepTargets(step: ExtendedQuestStep): readonly string[] {
   return [...new Set(ids)];
 }
 
-// Where the Town feature stands these scripted people on the front porch. Abuela and Papi come
-// to the window alcove, inside the house (see `family-house-targets.ts`).
-const FRONT_PORCH_STANDS: Readonly<Record<string, Vec3>> = {
-  mama: { x: 0.48, y: 0.16, z: -0.68 },
-  abuela: { x: -2.11, y: 0.16, z: -2.3 },
-  papa: { x: -2.11, y: 0.16, z: -2.3 },
+// Where people with no place of their own in a room's scene stand on the front porch: a stand
+// spot of the porch. Abuela and Papi come to the window alcove, inside the house.
+const FRONT_PORCH_STAND_SPOTS: Readonly<Record<string, string>> = {
+  mama: 'mama_door_m1',
+  abuela: 'abuela_window_a1',
+  papa: 'abuela_window_a1',
 };
 
-// Someone in the window alcove is behind the house wall: they are reached from the porch in front
-// of the window, never from a step short of where they stand (that is inside the wall).
-const FRONT_WINDOW_APPROACH: Vec3 = { x: -2.11, y: 0.16, z: -1.12 };
-const FRONT_WINDOW_PEOPLE: ReadonlySet<string> = new Set(['abuela', 'papa']);
-
-/** Where a person stands in a room: the scene's own entry, the pack's spot, or the porch stand. */
+/** Where a person stands in a room: the scene's own entry, the pack's spot, or a porch stand. */
 function npcPosition(pack: TownPack, scene: TownSceneDescriptor, npcId: string): Vec3 {
   const authored = scene.npcs.find((entry) => entry.npcId === npcId);
   const key = npcId === 'mama' ? 'mama_spot' : npcId;
   const spot = pack.rooms[scene.id]?.spots[key];
   if (spot !== undefined) return layoutPointToWorld(scene.floorSpace, spot, authored?.position.y ?? 0);
   if (authored !== undefined) return authored.position;
-  const stand = scene.id === 'family_house_front' ? FRONT_PORCH_STANDS[npcId] : undefined;
-  return stand ?? { ...scene.spawn, x: scene.spawn.x + 0.9 };
+  const standId = FRONT_PORCH_STAND_SPOTS[npcId];
+  const stand = standId === undefined ? undefined : scene.standSpots?.[standId];
+  return stand?.position ?? { ...scene.spawn, x: scene.spawn.x + 0.9 };
 }
 
+// Someone at a stand spot with a reach spot of its own (in the window alcove, behind the house
+// wall) is reached from there, never from a step short of where they stand (inside the wall).
 function npcApproach(position: Vec3, scene: TownSceneDescriptor, npcId: string): Vec3 {
-  if (scene.id === 'family_house_front' && FRONT_WINDOW_PEOPLE.has(npcId)) {
-    return FRONT_WINDOW_APPROACH;
-  }
+  const stand = Object.values(scene.standSpots ?? {}).find(
+    (entry) => entry.reachSpotId !== undefined &&
+      Math.hypot(entry.position.x - position.x, entry.position.z - position.z) <= 0.05,
+  );
+  const reach = stand?.reachSpotId === undefined ? undefined : scene.standSpots?.[stand.reachSpotId];
+  if (reach !== undefined) return reach.position;
   const authored = scene.npcs.find((entry) => entry.npcId === npcId)?.walkTo;
   if (authored !== undefined && Math.hypot(authored.x - position.x, authored.z - position.z) <= 1) {
     return authored;
@@ -140,7 +145,7 @@ function connectDoors(
   return parts;
 }
 
-function buildHouseSpatialRooms(pack: TownPack, quests: LoadedFamilyHouseQuests): readonly SpatialRoom[] {
+function buildHouseSpatialRooms(pack: TownPack, quests: FamilyHouseQuestWorld): readonly SpatialRoom[] {
   const all = buildActiveTownScenes(Object.values(pack.rooms));
   const scenes = new Map<string, TownSceneDescriptor>();
   for (const id of FAMILY_HOUSE_ROOM_IDS) {
@@ -208,12 +213,12 @@ function buildHouseSpatialRooms(pack: TownPack, quests: LoadedFamilyHouseQuests)
   });
 }
 
-const cache = new WeakMap<TownPack, WeakMap<LoadedFamilyHouseQuests, readonly SpatialRoom[]>>();
+const cache = new WeakMap<TownPack, WeakMap<FamilyHouseQuestWorld, readonly SpatialRoom[]>>();
 
 /** The six Family House rooms for a Town pack and its quest pack, built once per pair. */
 export function familyHouseSpatialRooms(
   pack: TownPack,
-  quests: LoadedFamilyHouseQuests,
+  quests: FamilyHouseQuestWorld,
 ): readonly SpatialRoom[] {
   let byQuests = cache.get(pack);
   if (byQuests === undefined) {

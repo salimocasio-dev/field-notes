@@ -122,7 +122,48 @@ export {
   type BuiltScene,
   createFallbackSceneDescriptor,
 } from './room-builder.ts';
+export {
+  type FamilyHouseQuestWorld,
+  familyHouseSpatialRooms,
+  houseStepTargets,
+} from './family-house/spatial-rooms.ts';
+export {
+  frameCameraInSafeArea,
+  NO_SAFE_INSETS,
+  resolveSafeInsets,
+  sameSafeInsets,
+} from './safe-frame.ts';
+export {
+  ARRIVED_DISTANCE,
+  BOUND_PROP_TAP_BODY_REACH,
+  BOUND_PROP_TAP_MARGIN,
+  type BoundPropRef,
+  boundPropAtLayoutPoint,
+  resolveTargetApproach,
+  type TargetApproach,
+} from './scene-approach.ts';
+export {
+  layoutFloorDistance,
+  layoutHeadingToward,
+  layoutOnWalkFloor,
+  type SceneAnchorPart,
+  sceneAnchorPoint,
+  sceneNpcPoint,
+  scenePropPoint,
+  sceneSpawnPoint,
+  sceneStandSpot,
+  sceneStandSpotAt,
+  sceneStandSpotIds,
+  type SceneStandSpotView,
+} from './scene-layout.ts';
 export { SfxEngine } from './sfx-engine.ts';
+export {
+  apertureDoorwayViews,
+  resolveSnapshotSymbols,
+  resolveWalkDestination,
+  sceneSpotLayoutPoint,
+  shutterApertureOpen,
+} from './snapshot-symbols.ts';
 export {
   DEFAULT_DOOR_PROXIMITY_RADIUS,
   DEFAULT_FLOOR_HEIGHT,

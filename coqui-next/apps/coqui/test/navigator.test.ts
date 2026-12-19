@@ -150,6 +150,35 @@ describe('ShellNavigator', () => {
     expect(nav.current).toEqual(words);
   });
 
+  it('canonicalizes unknown or malformed hashes to #/town while keeping #/town?pack=...', () => {
+    const unknown = open('#/unknown-route');
+    expect(unknown.router.get()).toEqual(HOME_ROUTE);
+    expect(unknown.win.location.hash).toBe('#/town');
+
+    const malformed = open('#/%E0%A4%A');
+    expect(malformed.router.get()).toEqual(HOME_ROUTE);
+    expect(malformed.win.location.hash).toBe('#/town');
+
+    const withPack = open('#/town?pack=fr');
+    expect(withPack.router.get()).toEqual(HOME_ROUTE);
+    expect(withPack.win.location.hash).toBe('#/town?pack=fr');
+  });
+
+  it('pops duplicate #/agregar history entries immediately without waiting for the back guard', async () => {
+    const { nav, win, router } = open('#/town');
+    await go(nav, me);
+    await go(nav, { type: 'addWordRoute' });
+    // Duplicate #/agregar entry in browser history.
+    win.history.pushState(null, '', '#/agregar');
+    nav.back();
+    // Advance less than BACK_GUARD_MS (800ms): popstate settles immediately.
+    await vi.advanceTimersByTimeAsync(10);
+    expect(nav.current).toEqual(words);
+    expect(router.get()).toEqual(words);
+    expect(win.location.hash).toBe('#/tab/words');
+    expect(win.backs).toBe(1);
+  });
+
   it('a phone build: no history, the same places', () => {
     let shown = '';
     const nav: ShellNavigator = new ShellNavigator({

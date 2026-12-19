@@ -274,13 +274,10 @@ export const copy = {
   })[stage],
   knownWordsNote: 'Some words start as known by ear based on your listening result. They’ll come back for a listening check.',
   resultIntro: (input: {
-    readonly doneCount: number; readonly isRetake: boolean; readonly retakenCount: number; readonly improvedCount: number;
+    readonly isRetake: boolean; readonly retakenCount: number; readonly improvedCount: number;
     readonly lowest: CheckLevel | undefined; readonly highest: CheckLevel | undefined;
     readonly readingRank: number | undefined; readonly speakingRank: number | undefined;
   }): string => {
-    if (input.doneCount < 4) {
-      return `${String(input.doneCount)} of 4 skills finished. Each skill has its own level on the European scale (CEFR).`;
-    }
     if (input.isRetake) {
       const label = `${numberWord(input.retakenCount)} ${skillWord(input.retakenCount)}`;
       if (input.improvedCount === 0) return `You took ${label} again. Nothing went down.`;

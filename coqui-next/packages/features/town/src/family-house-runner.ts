@@ -21,7 +21,7 @@ import {
   type QuestObjective,
   type QuestSnapshot,
 } from '@coqui/world';
-import { familyHouseSpatialRooms } from './family-house-spatial.ts';
+import { familyHouseSpatialRooms } from '@coqui/town-stage';
 import { shortestFamilyHouseDoorPath } from './family-house-targets.ts';
 import {
   recordHouseOutcomes,

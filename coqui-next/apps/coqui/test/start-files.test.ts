@@ -47,8 +47,10 @@ describe('reading a file', () => {
 });
 
 describe('shell names', () => {
-  it('reads every course language of the repository', async () => {
+  it('reads every course language of the repository, keeping Spanish in order', async () => {
     const names = parseShellNames(await readRepo(SHELL_NAMES_PATH));
+    expect(names.languages.map((language) => language.code)).toEqual(['es', 'fr', 'ar']);
+    expect(names.languages[0]).toBe(SPANISH);
     for (const code of ['es', 'fr', 'ar']) {
       const language = names.language(code);
       expect(language.code).toBe(code);
@@ -56,6 +58,11 @@ describe('shell names', () => {
     }
     expect(names.language('ar').direction).toBe('rtl');
     expect(names.language('de')).toEqual(SPANISH);
+  });
+
+  it('keeps Spanish first even when the file omits an es entry', () => {
+    const names = parseShellNames('{"fr":{"town":"Ville"}}');
+    expect(names.languages).toEqual([SPANISH]);
   });
 
   it('goes by the map tab without the file', () => {

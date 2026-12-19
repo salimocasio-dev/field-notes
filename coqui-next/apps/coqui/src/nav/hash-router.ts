@@ -35,21 +35,40 @@ export function createHashRouter(
   const listeners = new Set<() => void>();
   const heard = new Set<(address: string) => void>();
   let route: ShellRoute = HOME_ROUTE;
+  let lastPopHash: string | null = null;
 
   const sync = (): void => {
-    const next = navigator.arrive(routeOf(win.location.hash) ?? HOME_ROUTE);
+    const parsed = routeOf(win.location.hash);
+    if (parsed === null && win.location.hash !== '') {
+      win.history.replaceState(null, '', '#/town');
+    }
+    const next = navigator.arrive(parsed ?? HOME_ROUTE);
     if (!sameRoute(next, route)) {
       route = next;
       for (const listener of [...listeners]) listener();
     }
     for (const listener of [...heard]) listener(win.location.hash);
   };
+  const onPopstate = (): void => {
+    sync();
+    lastPopHash = win.location.hash;
+  };
+  const onHashchange = (): void => {
+    if (lastPopHash === win.location.hash) {
+      lastPopHash = null;
+      return;
+    }
+    lastPopHash = null;
+    sync();
+  };
   const navigator = new ShellNavigator({
     push(address) {
+      lastPopHash = null;
       if (win.location.hash !== `#${address}`) win.history.pushState(null, '', `#${address}`);
       sync();
     },
     replace(address) {
+      lastPopHash = null;
       win.history.replaceState(null, '', `#${address}`);
       sync();
     },
@@ -58,8 +77,8 @@ export function createHashRouter(
     },
   });
   navigator.answers = answers;
-  win.addEventListener('popstate', sync);
-  win.addEventListener('hashchange', sync);
+  win.addEventListener('popstate', onPopstate);
+  win.addEventListener('hashchange', onHashchange);
   sync();
 
   return {
@@ -79,8 +98,8 @@ export function createHashRouter(
       };
     },
     dispose() {
-      win.removeEventListener('popstate', sync);
-      win.removeEventListener('hashchange', sync);
+      win.removeEventListener('popstate', onPopstate);
+      win.removeEventListener('hashchange', onHashchange);
       navigator.dispose();
       listeners.clear();
       heard.clear();

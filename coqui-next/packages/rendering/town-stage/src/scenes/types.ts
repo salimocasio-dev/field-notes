@@ -150,6 +150,19 @@ export interface SceneSpot {
   readonly layoutPoint: TownPoint;
 }
 
+/**
+ * A named place a person stands on, published by the scene so the Town feature can stage people
+ * and walks by symbol. `reachSpotId` names the stand spot the learner stands on to reach whoever
+ * is here, when that is a place of its own (beside them in the same porch bay, or in front of the
+ * window they are behind).
+ */
+export interface SceneStandSpot {
+  readonly id: string;
+  readonly position: Vec3;
+  readonly layoutPoint: TownPoint;
+  readonly reachSpotId?: string;
+}
+
 export interface SceneObstacle {
   readonly id: string;
   readonly minX: number;
@@ -272,6 +285,10 @@ export interface TownSceneDescriptor {
   readonly walkBounds: WalkBounds;
   readonly elevationZones: readonly ElevationZone[];
   readonly spots: Readonly<Record<string, SceneSpot>>;
+  /** Stand spots by id; absent means the scene publishes none beyond `spots`. */
+  readonly standSpots?: Readonly<Record<string, SceneStandSpot>>;
+  /** Shuttered windows that open and close as apertures, by aperture id. */
+  readonly shutterApertureIds?: readonly string[];
   readonly obstacles: readonly SceneObstacle[];
   readonly doorways: readonly SceneDoorway[];
   readonly props: readonly ScenePropPlacement[];

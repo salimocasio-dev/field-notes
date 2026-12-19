@@ -113,6 +113,16 @@ describe('the welcome', () => {
     expect(welcomeFinished(other)).toBe(false);
   });
 
+  it('does not carry the setting across a reset', () => {
+    const { es, other } = stores();
+    const once = createWelcomeOnce();
+    once(es);
+    es.setSetting(WELCOME_SETTING_KEY, 1);
+    once.reset();
+    once(other);
+    expect(welcomeFinished(other)).toBe(false);
+  });
+
   it('is asked of the first language of a run when it was never finished', async () => {
     const { run } = await started();
     expect(welcomeFinished(run.services.progressStore)).toBe(false);

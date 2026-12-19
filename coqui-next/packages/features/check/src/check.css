@@ -210,14 +210,14 @@
 .check-placement { display: flex; flex-direction: column; gap: 6px; }
 .check-placement__why { margin-block-start: 8px; }
 .check-results__table { gap: 18px; }
-.check-scale-head { display: grid; grid-template-columns: repeat(6, 1fr); text-align: center; gap: 2px; }
+.check-scale-head, .check-scale { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
+.check-scale-head { align-items: center; text-align: center; padding-block-end: 8px; border-block-end: 1px solid var(--noche-line); }
 .check-result-row { display: flex; flex-direction: column; gap: 8px; }
 .check-result-row + .check-result-row { padding-block-start: 16px; border-block-start: 1px solid var(--noche-line); }
-.check-scale-head { padding-block-end: 8px; border-block-end: 1px solid var(--noche-line); }
 .check-result-row__head { display: flex; align-items: center; gap: 12px; }
 .check-result-row__name { display: flex; flex-direction: column; flex: 1; }
 .check-up-from { padding: 4px 10px; border-radius: 12px; background: var(--noche-chip); color: var(--noche-text); }
-.check-scale { position: relative; display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; block-size: 8px; }
+.check-scale { position: relative; block-size: 8px; }
 .check-scale > span { border-radius: 4px; background: var(--noche-chip); }
 .check-scale > span[data-band="passed"] { background: var(--noche-listening); }
 .check-scale > span[data-band="current"] { background: var(--noche-listening); }
@@ -231,8 +231,9 @@
   background: var(--noche-text);
   border: 2px solid var(--noche-ground);
 }
-.check-result-actions { display: flex; flex-direction: row; gap: 10px; }
-.check-result-actions > * { flex: 1 1 0; min-inline-size: 0; }
+.check-result-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.check-result-actions > button { flex: 1 1 144px; block-size: 56px; border-radius: 28px; }
+.check-result-actions .noche-label { white-space: normal; overflow-wrap: anywhere; overflow: visible; }
 
 /* Cards, pills and letters of the runners */
 .check-choices { display: flex; flex-direction: column; gap: 12px; }
@@ -443,16 +444,6 @@
   resize: vertical;
   box-sizing: border-box;
 }
-.check-accents { display: flex; flex-wrap: wrap; gap: 6px; }
-.check-accent {
-  min-inline-size: var(--noche-size-touch);
-  min-block-size: var(--noche-size-touch);
-  color: var(--noche-text);
-  background: var(--noche-chip);
-  border: 0;
-  border-radius: 12px;
-  cursor: pointer;
-}
 .check-stack { display: flex; flex-direction: column; gap: 8px; }
 
 /* Sheets */
@@ -519,6 +510,9 @@
 .check-dock__footer .check-pill--icon { inline-size: var(--noche-size-touch); padding-inline: 0; }
 
 /* Writing dock */
+.check-dock--writing .check-dock__scroll { gap: 4px; padding-block: 6px 2px; }
+.check-dock--writing .check-dock__scroll:empty { display: none; }
+.check-dock--writing .check-dock__bar { padding-block: 4px 8px; }
 .check-dock__actions { display: flex; gap: 10px; }
 .check-dock__actions .check-pill { flex: 1; }
 .check-pill--outline { background: var(--noche-ground); border: 1px solid var(--noche-line); }
@@ -531,8 +525,25 @@
 .check-range__bar > span { display: block; block-size: 100%; background: var(--noche-other); border-radius: 4px; }
 .check-range > span { position: absolute; inset-block-end: 0; transform: translateX(-50%); }
 .check-range > span:dir(rtl) { transform: translateX(50%); }
-.check-accents { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--noche-size-touch), 1fr)); gap: 8px; }
-.check-accent { min-inline-size: 0; background: var(--noche-ground); border: 1px solid var(--noche-line); border-radius: 12px; }
+.check-accents {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  overflow-x: auto;
+  padding-block: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--noche-label) var(--noche-panel);
+}
+.check-accent {
+  flex: 0 0 var(--noche-size-touch);
+  min-block-size: var(--noche-size-touch);
+  color: var(--noche-text);
+  background: var(--noche-ground);
+  border: 1px solid var(--noche-line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.check-accent:focus-visible { outline-offset: -3px; }
 textarea.check-field { flex: none; min-block-size: 150px; }
 
 /* The exam entrance */
@@ -563,7 +574,6 @@ textarea.check-field { flex: none; min-block-size: 150px; }
 .check-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 12px; margin-block-start: 8px; }
 .check-form-grid > .check-editor:not([data-short="true"]) { grid-column: 1 / -1; }
 .check-field-meta { display: flex; justify-content: space-between; }
-.check-form-grid textarea.check-field { min-block-size: 64px; }
 
 .check-question { display: flex; flex-direction: column; gap: 8px; }
 .check-question:focus { outline: none; }

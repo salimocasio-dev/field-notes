@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-import type * as TownScenes from '@coqui/town-scenes';
+import type * as TownStage from '@coqui/town-stage';
 import { MOBILE_TOWN_STAGE_QUALITY, TOWN_STAGE_CONTRACT_VERSION, type TownPoint, type TownStageSnapshot } from '@coqui/contracts';
-import { getTownScene, worldPointToLayout, type ScenePropPlacement } from '@coqui/town-scenes';
 import {
   createTownStageFactory,
+  getTownScene,
+  type ScenePropPlacement,
   type ThreeTownStageController,
   type ThreeTownStageRendererFactory,
+  worldPointToLayout,
 } from '@coqui/town-stage';
 import { act, waitFor } from '@testing-library/react';
 import * as THREE from 'three';
@@ -22,8 +24,8 @@ import {
 import { seedHouseSave } from './house-bot.ts';
 import { porchMode, type PorchMode } from './porch-scene-modes.ts';
 
-vi.mock('@coqui/town-scenes', async (importOriginal) => {
-  const original = await importOriginal<typeof TownScenes>();
+vi.mock('@coqui/town-stage', async (importOriginal) => {
+  const original = await importOriginal<typeof TownStage>();
   const modes = await import('./porch-scene-modes.ts');
   return {
     ...original,
@@ -375,7 +377,7 @@ describe('porch props: projected screen taps, floor-tap fixture (props not inter
   });
 });
 
-describe('porch props: projected screen taps, interactive scene (the town-scenes flip)', () => {
+describe('porch props: projected screen taps, interactive scene (the scene flip)', () => {
   for (const viewport of VIEWPORTS) {
     const label = `${String(viewport.width)}x${String(viewport.height)}`;
     const mode: PorchMode = 'interactive';

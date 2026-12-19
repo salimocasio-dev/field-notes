@@ -5,6 +5,7 @@ import { isAppRoute, type AppModule } from '../types.ts';
 /** Repaso: no tab. */
 export const reviewModule: AppModule = {
   id: 'review',
+  layout: { bleed: true },
   owns(route) {
     switch (route.type) {
       case 'reviewRoute':

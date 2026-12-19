@@ -6,24 +6,25 @@ import {
   type TownStageTarget,
 } from '@coqui/contracts';
 import type { FakeTownStage } from '@coqui/testing';
-import { getTownScene } from '@coqui/town-scenes';
 import {
   createTownStageFactory,
+  getTownScene,
   type ThreeTownStageController,
   type ThreeTownStageRendererFactory,
+  layoutPointToWorldUnclamped as unclampedWorld,
+  sceneStandSpotAt,
+  worldPointToLayout,
 } from '@coqui/town-stage';
 import { FAMILY_HOUSE_ROOMS, type FamilyHouseStep } from '@coqui/world';
 import { act, waitFor } from '@testing-library/react';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  familyHouseStandApproach,
   familyHouseStandPoint,
   windowTapTarget,
 } from '../src/family-house-targets.ts';
 import { TownEntryScreen } from '../src/index.ts';
 import { PLAYER_ACTOR_ID } from '../src/stage-snapshot.ts';
-import { unclampedWorld } from '../src/target-approach.ts';
 import {
   createTownTestEnv,
   loadActiveSpanishTownPack,
@@ -31,6 +32,18 @@ import {
   WrappedAppTownEngine,
 } from './fixtures.ts';
 import { seedHouseSave } from './house-bot.ts';
+
+
+/** Where the learner stands (scene metres) to reach whoever is at `at`, from the stage's stand spots. */
+function familyHouseStandApproach(
+  roomId: string,
+  at: { readonly x: number; readonly z: number },
+): { readonly x: number; readonly z: number } | null {
+  const scene = getTownScene(roomId);
+  if (scene === null) return null;
+  const spot = sceneStandSpotAt(scene, worldPointToLayout(scene.floorSpace, at));
+  return spot?.reach == null ? null : unclampedWorld(scene.floorSpace, spot.reach);
+}
 
 /**
  * Quest 1 and Quest 8 each bring someone to the window (Abuela, then Papi) and ask the learner to

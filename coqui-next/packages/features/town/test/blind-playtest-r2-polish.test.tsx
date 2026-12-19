@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { getTownScene } from '@coqui/town-scenes';
+import { getTownScene } from '@coqui/town-stage';
 import { FAMILY_HOUSE_GRAPH, FAMILY_HOUSE_ROOMS, type FamilyHouseStep } from '@coqui/world';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -66,18 +66,16 @@ function mediaBlocks(query: string): string {
 }
 
 describe('(F) A wide window shows the whole house front', () => {
-  it('lifts the scene behind the centred dock, and not once the dock is in the corner', () => {
-    // On a phone the line and the mic lie over the foot of the picture, so the scene is drawn
-    // taller than the screen and its floor comes up from behind them.
-    expect(cssRule('.town-stage-canvas')).toMatch(
-      /block-size: calc\(100% \+ var\(--town-stage-lift, 140px\)\)/,
-    );
-    // Wide: the dock is in the corner, and the scene fits the screen, roof and all.
+  it('draws the scene edge to edge and frames the room inside the measured HUD, not by a lift', () => {
+    // The canvas fills the room screen; the stage is told how much of it the top bar and the
+    // dock cover (its safe insets) and frames the room in what is left, so no CSS lift is needed.
+    const canvas = cssRule('.town-stage-canvas');
+    expect(canvas).toMatch(/inset: 0;/);
+    expect(canvas).toMatch(/block-size: 100%;/);
+    expect(CSS).not.toMatch(/--town-stage-lift/);
+    // Wide: the dock is in the corner, out of the way of the house front.
     const wide = mediaBlocks('(min-width: 900px)');
-    expect(wide).toMatch(/\.town-stage-canvas \{\s*--town-stage-lift: 0px;\s*\}/);
     expect(wide).toMatch(/\.town-dock,\s*\.town-tip-banner \{\s*align-self: flex-start;/);
-    // Nothing else sets the lift: narrower than that, it is the full 140px.
-    expect(CSS.match(/--town-stage-lift:/g)).toHaveLength(1);
   });
 });
 
