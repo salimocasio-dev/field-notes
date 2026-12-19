@@ -17,6 +17,7 @@ import {
   loadTestFamilyHouseQuests,
   makeKidTownSave,
 } from './fixtures.ts';
+import type { FamilyHouseInput } from '@coqui/world';
 import { nextHouseInput, seedHouseSave, YES_TO_ALL } from './house-bot.ts';
 
 const FLAG = 'quest.family_house';
@@ -226,14 +227,17 @@ describe('What the learner did is written to their progress', () => {
     expect(r.flag()).toMatchObject({ taughtLedger: { [windowKey]: { quest: 7 } } });
   });
 
-  it('a word the learner says is written as spoken, and nothing is written when quiet mode is on', async () => {
+  /** Every mouth answer across the learner's words. */
+  const mouthAnswers = (progress: { readonly words: Iterable<{ readonly mouth: { readonly n: number } }> }): number =>
+    [...progress.words].reduce((sum, word) => sum + word.mouth.n, 0);
+
+  it('a word the learner says is not written as spoken: the house credits no speech, loud or quiet', async () => {
     const pack = await loadActiveSpanishTownPack();
     const quests = await loadTestFamilyHouseQuests(pack);
     const slot = slotForStep(quests.houseTurns, 'q1MeetAbuela');
     if (slot === null) throw new Error('q1MeetAbuela has no speaking turn');
-    const option = slot.options[0];
-    const item = pack.items[option?.coreItemId ?? ''];
-    if (option === undefined || item === undefined) throw new Error('the turn has no word');
+    const item = pack.items[slot.options[0]?.coreItemId ?? ''];
+    if (item === undefined) throw new Error('the turn has no word');
     const key = townItemProgressKey(item);
     const open = (progress: {
       markMet(key: string): void;
@@ -262,7 +266,6 @@ describe('What the learner did is written to their progress', () => {
       const view = r.runner.view(r.deps);
       if (view === null) throw new Error('no house');
       expect(view.step).toBe('q1MeetAbuela');
-      // Abuela is tapped, her lines play, and the turn is open for the learner.
       r.runner.apply(r.deps, view.cue, { kind: 'npc', id: 'abuela' });
       for (let i = 0; i < 6; i += 1) {
         const now = r.runner.view(r.deps);
@@ -271,19 +274,222 @@ describe('What the learner did is written to their progress', () => {
       }
       const turn = r.runner.view(r.deps);
       if (turn === null) throw new Error('no house');
-      // Days later, when the word is due again: an answer before then is not counted.
+      // Days later, when the word is due again.
       r.env.host.clock.set(r.env.host.clock.nowMs() + 10 * 24 * 60 * 60 * 1000);
-      const before = r.env.progressStore.word(key)?.mouth.n ?? 0;
+      const before = mouthAnswers(r.env.progressStore);
       r.runner.apply(r.deps, turn.cue, {
         kind: 'speech',
         result: { alternatives: [item.lemma], error: null, msToSound: 100, confidence: 0.98 },
       });
-      return { r, delta: (r.env.progressStore.word(key)?.mouth.n ?? 0) - before };
+      return mouthAnswers(r.env.progressStore) - before;
     };
-    const loud = await spoken(false);
-    expect(loud.delta).toBe(1);
-    const quiet = await spoken(true);
-    expect(quiet.delta).toBe(0);
+    expect(await spoken(false)).toBe(0);
+    expect(await spoken(true)).toBe(0);
+  });
+
+  it('saying "quiero jugo" at q6JuiceOffer gives no mouth credit', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const saved = await seedHouseSave({
+      pack,
+      step: 'q6JuiceOffer',
+      speech: true,
+      fields: { firstHouseVisitDone: true },
+    });
+    const r = await rig(saved, {
+      speech: true,
+      seedProgress: (progress) => {
+        for (const item of Object.values(pack.items)) {
+          const key = townItemProgressKey(item);
+          progress.markMet(key);
+          progress.answer(key, 'ear', { ok: true });
+          progress.answer(key, 'ear', { ok: true });
+          progress.answer(key, 'mouth', { ok: true });
+        }
+      },
+    });
+    const view = r.runner.view(r.deps);
+    expect(view?.step).toBe('q6JuiceOffer');
+    if (view === null) throw new Error('no house');
+    expect(view.canSpeak).toBe(true);
+    r.env.host.clock.set(r.env.host.clock.nowMs() + 10 * 24 * 60 * 60 * 1000);
+    const before = mouthAnswers(r.env.progressStore);
+    r.runner.apply(r.deps, view.cue, {
+      kind: 'speech',
+      result: { alternatives: ['quiero jugo'], error: null, msToSound: 100, confidence: 0.98 },
+    });
+    r.runner.reconcile(r.deps);
+    expect(mouthAnswers(r.env.progressStore)).toBe(before);
+  }, 30_000);
+});
+
+describe('A save that is not what this runner wrote', () => {
+  const flagOf = (save: TownSave): Record<string, unknown> => save.worldFlags[FLAG] as Record<string, unknown>;
+
+  it('a newer save loaded over a running house is the learner\'s: it resumes at Q9 and never writes Q0', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const fresh = makeKidTownSave({
+      currentBuildingId: 'family_house',
+      currentRoomId: 'family_house_front',
+      worldFlags: { characterCreated: true, lifeStage: 'a1_kid', movedOut: false, a1Stage: 'a1_1' },
+    });
+    const r = await rig(fresh);
+    expect(r.runner.view(r.deps)?.step).toBe('q0SayMami');
+    const q9 = await seedHouseSave({ pack, step: 'q9HungryChoice' });
+    r.env.townEngine.loadSave(q9);
+    r.runner.reconcile(r.deps);
+    await r.flush();
+    expect(r.runner.view(r.deps)?.step).toBe('q9HungryChoice');
+    expect(r.env.townEngine.state.currentRoomId).toBe(q9.currentRoomId);
+    expect(flagOf(r.env.townEngine.exportSave())['questNumber']).toBe(9);
+    expect(JSON.stringify(flagOf(r.env.townEngine.exportSave()))).toBe(JSON.stringify(flagOf(q9)));
+  });
+
+  it('a questFactoryFrom that does not match the saved quests is read from what the save says', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const saved = await seedHouseSave({ pack, step: 'q1TapWindow' });
+    for (const from of [7, 15, -1, 1.5, 16]) {
+      const bad: TownSave = {
+        ...saved,
+        worldFlags: { ...saved.worldFlags, [FLAG]: { ...flagOf(saved), questFactoryFrom: from } },
+      };
+      const r = await rig(bad);
+      const view = r.runner.view(r.deps);
+      // The quest in progress starts again at its first step; the one done stays done.
+      expect(view?.step, `from ${String(from)}`).toBe('q1TapDoor');
+      expect(view?.completedQuests, `from ${String(from)}`).toEqual(['quest_house_00']);
+      r.runner.reconcile(r.deps);
+      await r.flush();
+      expect(r.flag()['questFactoryFrom'], `from ${String(from)}`).toBe(1);
+    }
+  });
+
+  it('a pending Q15 sleep with no night written down still lets the learner sleep', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const saved = await seedHouseSave({ pack, step: 'q15SleepBed' });
+    const first = await rig(saved);
+    let view = first.runner.view(first.deps);
+    for (let i = 0; i < 40 && view !== null && !view.needsSleep; i += 1) {
+      const input = nextHouseInput(first.runner, first.deps, view, YES_TO_ALL);
+      if (input.kind === 'wait') first.runner.apply(first.deps, view.cue, { kind: 'timeout' });
+      else if (input.kind !== 'sleep') first.runner.apply(first.deps, view.cue, input);
+      view = first.runner.view(first.deps);
+    }
+    if (view === null || !view.needsSleep) throw new Error('the learner never got to bed');
+    await first.flush();
+    const flag = first.flag();
+    const wrapper = JSON.parse(String(flag['questFactory'])) as Record<string, unknown>;
+    expect(wrapper['sleepFromTownDay']).not.toBeNull();
+    const broken: TownSave = {
+      ...first.env.townEngine.exportSave(),
+      worldFlags: {
+        ...first.env.townEngine.exportSave().worldFlags,
+        [FLAG]: { ...flag, questFactory: JSON.stringify({ ...wrapper, sleepFromTownDay: null }) },
+      },
+    };
+    const r = await rig(broken);
+    const asleep = r.runner.view(r.deps);
+    expect(asleep?.needsSleep).toBe(true);
+    const day = r.env.townEngine.state.townDay;
+    r.runner.reconcile(r.deps);
+    await r.flush();
+    expect((JSON.parse(String(r.flag()['questFactory'])) as Record<string, unknown>)['sleepFromTownDay']).toBe(day);
+    const event = r.runner.sleep(r.deps, asleep?.cue ?? {});
+    expect(event?.type).toBe('townDayAdvancedEvent');
+    expect(r.env.townEngine.state.townDay).toBe(day + 1);
+    expect(r.runner.view(r.deps)?.step).toBe('q15Done');
+  });
+});
+
+describe('A door the story does not ask for', () => {
+  it('stays shut and the house is not touched', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const saved = await seedHouseSave({ pack, step: 'q3PickWater1' });
+    const r = await rig(saved);
+    const view = r.runner.view(r.deps);
+    if (view === null) throw new Error('no house');
+    const room = r.env.townEngine.state.currentRoomId;
+    const before = JSON.stringify(r.flag());
+    expect(r.runner.apply(r.deps, view.cue, { kind: 'door', id: 'door_to_living' })).toBe(false);
+    r.runner.reconcile(r.deps);
+    await r.flush();
+    expect(r.env.townEngine.state.currentRoomId).toBe(room);
+    expect(r.runner.view(r.deps)?.step).toBe('q3PickWater1');
+    expect(JSON.stringify(r.flag())).toBe(before);
+  });
+
+  it('is still answered when the step has an authored wrong-door hint for it', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const saved = await seedHouseSave({ pack, step: 'q7CheckVentana' });
+    const r = await rig(saved);
+    const view = r.runner.view(r.deps);
+    if (view === null) throw new Error('no house');
+    expect(r.runner.apply(r.deps, view.cue, { kind: 'door', id: 'door_to_living' })).toBe(true);
+    expect(r.runner.view(r.deps)?.playback?.clipId).toBe('a1_house_v3_q07_no_puerta_mira_ventana');
+  });
+});
+
+describe('Words taught by the house count in the day, as when the engine plays the house', () => {
+  it('Quest 1 to q2CloseDoor leaves the same progress and streak on an engine with no house of its own', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const start = makeKidTownSave({
+      currentBuildingId: 'family_house',
+      currentRoomId: 'family_house_front',
+      worldFlags: { characterCreated: true, lifeStage: 'a1_kid', movedOut: false, a1Stage: 'a1_1' },
+    });
+    // The runner, on an engine with no house: the learner's inputs are recorded as they go in.
+    const quests = await loadTestFamilyHouseQuests(pack);
+    const env = createTownTestEnv({ pack, initialSave: start, withFamilyHouse: false });
+    const runner = new FamilyHouseQuestRunner();
+    const deps: FamilyHouseRunnerDeps = {
+      engine: env.townEngine,
+      pack,
+      progress: env.progressStore,
+      store: env.townSpaceStore,
+      clock: env.host.clock,
+      rng: { next: () => 1 / 2 ** 31 },
+      quests,
+    };
+    const recorded: FamilyHouseInput[] = [];
+    for (let i = 0; i < 400; i += 1) {
+      const view = runner.view(deps);
+      if (view === null) throw new Error('the house is not on');
+      if (view.step === 'q3PickWater1' && view.playback === null) break;
+      const input = nextHouseInput(runner, deps, view, YES_TO_ALL);
+      if (input.kind === 'sleep') throw new Error('no sleep before Quest 3');
+      const sent: FamilyHouseInput = input.kind === 'wait' ? { kind: 'timeout' } : input;
+      if (sent.kind !== 'played') recorded.push(sent);
+      runner.apply(deps, view.cue, sent);
+    }
+    const metWords = (progress: typeof env.progressStore): string[] =>
+      Object.values(pack.items)
+        .map((item) => townItemProgressKey(item))
+        .filter((key) => isMet(progress, key))
+        .sort();
+    const runnerMet = metWords(env.progressStore);
+    expect(runnerMet.length).toBeGreaterThanOrEqual(5);
+
+    // The engine's own house, given the same inputs.
+    const native = createTownTestEnv({ pack, initialSave: start, withFamilyHouse: true });
+    let next = 0;
+    for (let i = 0; i < 800; i += 1) {
+      const view = native.townEngine.familyHouse;
+      if (view === null) throw new Error('the engine has no house');
+      if (view.playback !== null) {
+        native.townEngine.dispatchFamilyHouse(view.cue, {
+          kind: 'played',
+          lineKey: view.playback.lineKey,
+          clipId: view.playback.clipId,
+        });
+        continue;
+      }
+      const input = recorded[next];
+      if (input === undefined) break;
+      next += 1;
+      native.townEngine.dispatchFamilyHouse(view.cue, input);
+    }
+    expect(metWords(native.progressStore)).toEqual(runnerMet);
+    expect(env.progressStore.streak).toBe(native.progressStore.streak);
+    expect(env.townEngine.state.areaNeeds).toEqual(native.townEngine.state.areaNeeds);
   });
 });
 

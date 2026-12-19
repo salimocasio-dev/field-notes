@@ -896,14 +896,9 @@ export function TownRoomScreen({
           kind: 'door',
           id: doorwayId,
         });
-        // The unified house takes a door the task does not ask for as a pause and answers true; a
-        // door that did not lead anywhere and is not the asked-for one is a closed door.
-        const stayedPut =
-          handled &&
-          familyHouse.step !== 'q15Done' &&
-          familyHouse.doorTarget !== doorwayId &&
-          resolveActiveRoomId(pack, engine.state) === activeRoomId;
-        if (handled && !stayedPut) {
+        // The runner decides before the house is touched: a door the story does not ask for (and
+        // no wrong-door hint answers) is not forwarded and stays shut, below.
+        if (handled) {
           resetPlayerIfRoomChanged(activeRoomId);
           return;
         }

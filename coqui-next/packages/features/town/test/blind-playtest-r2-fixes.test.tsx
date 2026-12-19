@@ -45,6 +45,7 @@ import {
   renderWithCoqui,
   WrappedAppTownEngine,
 } from './fixtures.ts';
+import { describeHouseModes, innerHouse } from './house-modes.ts';
 import { seedHouseSave, toFields } from './house-bot.ts';
 
 /**
@@ -91,7 +92,7 @@ async function mountHouse(
 ) {
   const pack = await loadActiveSpanishTownPack();
   const save = await seedHouseSave({ pack, step, fields: toFields(fields) });
-  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: innerHouse() });
   const engine = new WrappedAppTownEngine(env.townEngine, save);
   const view = renderWithCoqui(
     { ...env.services, townEngine: engine },
@@ -211,7 +212,7 @@ async function porchSnapshot(
 ): Promise<TownStageSnapshot> {
   const pack = await loadActiveSpanishTownPack();
   const save = await seedHouseSave({ pack, step, fields: toFields(fields) });
-  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: innerHouse() });
   return buildTownStageSnapshot({
     pack,
     state: env.townEngine.state,
@@ -411,7 +412,7 @@ describe('(A) Nobody on the porch stands behind a column', () => {
 
 // --- (B) The glass in the hand is the glass that leaves the table ------------------------------
 
-describe('(B) A held drink hides its own glass on the table, never the other one', () => {
+describeHouseModes('(B) A held drink hides its own glass on the table, never the other one', () => {
   const WATER_IDS = ['ta_fh_front_water', 'porch_table_water', 'front_water'];
   const JUICE_IDS = ['ta_fh_front_juice', 'porch_table_juice', 'front_juice'];
 
@@ -629,7 +630,7 @@ describe('(C) Creator swatches', () => {
 
 // --- (D) Back from the town map, the task is still on screen -----------------------------------
 
-describe('(D) The quest line and tip survive a trip to the town map', () => {
+describeHouseModes('(D) The quest line and tip survive a trip to the town map', () => {
   it('coming back to the porch mid-quest shows the step’s line again, and its tip', async () => {
     const m = await mountHouse('q3PickWater1', 3, { abuelaAt: 'porch' });
     const line = resolveBeatCaption(m.pack, 'q03_1_u2', 'male');
@@ -701,7 +702,7 @@ describe('(D) The quest line and tip survive a trip to the town map', () => {
 
 // --- (E) The ring tip, and the house map ------------------------------------------------------
 
-describe('(E) The ring tip goes once the tasks are opened', () => {
+describeHouseModes('(E) The ring tip goes once the tasks are opened', () => {
   it('only the step with the ring tip has a ring tip key', () => {
     expect(ringTipKey('q3PickWater1')).toBe('q3PickWater1');
     expect(tipTextForStep('q3PickWater1', 'Mami')).toBe(TOWN_WORDING.ringTip);
@@ -753,7 +754,7 @@ describe('(E) The ring tip goes once the tasks are opened', () => {
   });
 });
 
-describe('(E) The house map lists the rooms in the order of the house', () => {
+describeHouseModes('(E) The house map lists the rooms in the order of the house', () => {
   const HOUSE_ORDER = [
     FAMILY_HOUSE_ROOMS.front,
     FAMILY_HOUSE_ROOMS.living,

@@ -26,6 +26,7 @@ import {
   renderWithCoqui,
   WrappedAppTownEngine,
 } from './fixtures.ts';
+import { describeHouseModes, innerHouse } from './house-modes.ts';
 import { seedHouseSave, toFields } from './house-bot.ts';
 
 /**
@@ -67,7 +68,7 @@ async function mountHouse(
 ) {
   const pack = await loadActiveSpanishTownPack();
   const save = await seedHouseSave({ pack, step, fields: toFields(fields) });
-  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: innerHouse() });
   setup?.(env);
   const engine = new WrappedAppTownEngine(env.townEngine, save);
   const view = renderWithCoqui(
@@ -109,7 +110,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('A line whose sound did not play stays long enough to read', () => {
+describeHouseModes('A line whose sound did not play stays long enough to read', () => {
   it('gives every line a floor, more for a longer line, and a ceiling', () => {
     expect(readableLineMs(null)).toBe(SILENT_LINE_MIN_MS);
     expect(readableLineMs('')).toBe(SILENT_LINE_MIN_MS);
@@ -252,7 +253,7 @@ describe('A line whose sound did not play stays long enough to read', () => {
   });
 });
 
-describe('A tap on something closed gets an answer', () => {
+describeHouseModes('A tap on something closed gets an answer', () => {
   it('says so when a room of the house is chosen that the task does not lead to yet', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const m = await mountHouse('q3PickWater1', 3, { abuelaAt: 'porch' });
@@ -381,7 +382,7 @@ describe('A tap on something closed gets an answer', () => {
   });
 });
 
-describe('The list of what is in the room', () => {
+describeHouseModes('The list of what is in the room', () => {
   it('names every row differently, and names a thing known by a describing word', async () => {
     const m = await mountHouse('q5WaterBig', 5, { abuelaAt: 'porch' });
     const sheet = openRoomTargets();
@@ -489,7 +490,7 @@ describe('The list of what is in the room', () => {
   });
 });
 
-describe('Words, tips and the goal ring', () => {
+describeHouseModes('Words, tips and the goal ring', () => {
   it('shows the bare word in the meaning popover and puts the tip away while it is open', async () => {
     const m = await mountHouse('q0SayMami', 0);
     act(() => {

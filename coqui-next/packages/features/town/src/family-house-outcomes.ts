@@ -2,10 +2,12 @@ import {
   isMet,
   markMet,
   needsSessionRecheck,
+  recordLearningOutcome,
+  supportsLearningOutcomes,
   supportsTownProgress,
   townItemProgressKey,
-  type HouseTurnSlot,
   type ProgressStore,
+  type TownEngine,
   type TownPack,
 } from '@coqui/contracts';
 import type { CompiledQuest, QuestSnapshot } from '@coqui/world';
@@ -33,12 +35,6 @@ export function newlyAssisted(before: QuestSnapshot, after: QuestSnapshot): bool
   return after.context.quests.some(
     (progress, index) => progress.assisted === true && before.context.quests[index]?.assisted !== true,
   );
-}
-
-export interface SpokenTurn {
-  readonly slot: HouseTurnSlot | null;
-  /** The compiled quest the adapter plays, stepped read-only to tell which answer was accepted. */
-  readonly runtime: CompiledQuest;
 }
 
 /**
@@ -79,40 +75,38 @@ export function speechTaken(
   return { optionId: after.context.dialogue?.optionId ?? null };
 }
 
-/** The item a recognized answer earns, or null when no answer was accepted. */
-export function spokenItemId(before: QuestSnapshot, after: QuestSnapshot, turn: SpokenTurn): string | null {
-  const { slot, runtime } = turn;
-  if (slot === null) return null;
-  const taken = speechTaken(before, after, runtime);
-  if (taken === null) return null;
-  if (slot.shape === 'plain') return slot.options[0]?.coreItemId ?? null;
-  return slot.options.find((option) => option.id === taken.optionId)?.coreItemId ?? null;
-}
-
 export interface HouseOutcomeInput {
   readonly pack: TownPack;
   readonly progress: ProgressStore;
-  readonly quietMode: boolean;
   readonly nowMs: number;
   /** The quest number the learner was in when the input came. */
   readonly quest: number;
   readonly before: QuestSnapshot;
   readonly after: QuestSnapshot;
-  /** Set only when the input was a spoken answer. */
-  readonly speech: SpokenTurn | null;
   readonly ledger: TaughtLedger;
+  /** The engine, which takes words met and checks itself when it offers the calls (see below). */
+  readonly engine: TownEngine;
+  /** The step the learner was on, to make each check's outcome id its own. */
+  readonly step: string;
+}
+
+/** An engine that records a met word itself (marks it met, syncs the stage, counts the streak day). */
+function metRecorder(engine: TownEngine): ((wordId: string) => void) | null {
+  const candidate: unknown = Reflect.get(engine, 'recordWordMet');
+  return typeof candidate === 'function' ? (wordId) => void Reflect.apply(candidate, engine, [wordId]) : null;
 }
 
 /**
  * What the learner just did, written to their progress the way the house always did it: a check
- * (did they remember a word), a word met (taught), a word spoken. Returns the teaching ledger to
+ * (did they remember a word), a word met (taught), Returns the teaching ledger to
  * keep.
  */
 export function recordHouseOutcomes(input: HouseOutcomeInput): TaughtLedger {
   const { pack, progress, quest, before, after, nowMs: now } = input;
   const ledger: TaughtLedger = { ...input.ledger };
 
-  for (const check of after.context.checks.slice(before.context.checks.length)) {
+  const newChecks = after.context.checks.slice(before.context.checks.length);
+  for (const [index, check] of newChecks.entries()) {
     const item = pack.items[check.itemId];
     if (item === undefined) continue;
     const key = townItemProgressKey(item);
@@ -131,7 +125,19 @@ export function recordHouseOutcomes(input: HouseOutcomeInput): TaughtLedger {
       !notDueYet &&
       (needsSessionRecheck(progress, key) || progress.due('ear', now).includes(key))
     ) {
-      progress.answer(key, 'ear', { ok: check.passed });
+      // Through the engine when it offers it, so the day's learning and streak count it as they do
+      // when the engine plays the house; the learner's progress is written directly otherwise.
+      if (supportsLearningOutcomes(input.engine)) {
+        recordLearningOutcome(input.engine, {
+          outcomeId: `family_house:${String(quest)}:${input.step}:${String(index)}:${String(now)}`,
+          occurredAtMs: now,
+          wordId: check.itemId,
+          skill: 'ear',
+          ok: check.passed,
+        });
+      } else {
+        progress.answer(key, 'ear', { ok: check.passed });
+      }
       if (!check.passed) ledger[key] = { quest, atMs: now };
     }
   }
@@ -143,25 +149,17 @@ export function recordHouseOutcomes(input: HouseOutcomeInput): TaughtLedger {
     if (item === undefined) continue;
     const key = townItemProgressKey(item);
     if (isMet(progress, key)) continue;
+    const record = metRecorder(input.engine);
     if (!supportsTownProgress(progress)) {
       if ((progress.word(key)?.ear.n ?? 0) > 0) continue;
       progress.answer(key, 'ear', { ok: true, intro: true });
+    } else if (record !== null) {
+      record(itemId);
     } else {
       markMet(progress, key);
     }
     ledger[key] = { quest, atMs: now };
   }
 
-  if (input.speech !== null && !input.quietMode) {
-    const itemId = spokenItemId(before, after, input.speech);
-    const item = itemId === null ? undefined : pack.items[itemId];
-    if (item !== undefined) {
-      const key = townItemProgressKey(item);
-      if (progress.openForSpeaking(key)) {
-        if (supportsTownProgress(progress) && !isMet(progress, key)) markMet(progress, key);
-        progress.answer(key, 'mouth', { ok: true });
-      }
-    }
-  }
   return ledger;
 }

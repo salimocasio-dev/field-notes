@@ -1,5 +1,4 @@
 import {
-  slotForStep,
   type Clock,
   type KeyValueStore,
   type ProgressStore,
@@ -88,6 +87,10 @@ interface Built {
   readonly play: { readonly adapter: DeclarativeFamilyHouseAdapter; readonly runtime: CompiledQuest } | null;
 }
 
+function flagJson(value: unknown): string {
+  return JSON.stringify(value ?? null);
+}
+
 const FIRST_QUEST_ID = 'quest_house_00';
 
 const EMPTY_TARGETS: FamilyHouseTargets = {
@@ -106,6 +109,8 @@ const EMPTY_TARGETS: FamilyHouseTargets = {
 export class FamilyHouseQuestRunner {
   #built: Built | null = null;
   #deviceSpeech = true;
+  /** The `quest.family_house` flags (as JSON) this runner last loaded or wrote; anything else came from outside. */
+  readonly #known = new Set<string>();
   #dirty = false;
   #sleepEvent: TownEvent | null = null;
   #speechAccepted = false;
@@ -151,6 +156,7 @@ export class FamilyHouseQuestRunner {
     gender: Gender,
     offset: number,
     extra: Partial<CompileQuestInput>,
+    speech: boolean,
   ): NonNullable<Built['play']> {
     const { engine } = deps;
     const input = this.input(deps, quests, gender, offset, extra);
@@ -158,7 +164,7 @@ export class FamilyHouseQuestRunner {
     const options = {
       cues,
       recognizer: { pack: deps.pack, houseTurns: quests.houseTurns },
-      speechAvailable: this.#deviceSpeech && offset === 0,
+      speechAvailable: speech,
       quietMode: engine.state.quietMode,
       getTownDay: () => engine.state.townDay,
       sleep: () => {
@@ -173,7 +179,7 @@ export class FamilyHouseQuestRunner {
 
   private fresh(deps: FamilyHouseRunnerDeps, quests: LoadedFamilyHouseQuests, gender: Gender): NonNullable<Built['play']> {
     const seed = Math.floor(deps.rng.next() * 2 ** 31);
-    return this.assemble(deps, quests, gender, 0, { seed });
+    return this.assemble(deps, quests, gender, 0, { seed }, this.speechFor(deps.engine, false, false));
   }
 
   /** Quests done in an older save are not played again; what was in progress starts at its first step. */
@@ -192,7 +198,14 @@ export class FamilyHouseQuestRunner {
     let allowedIssues = 0;
     const attempt = (extra: Partial<CompileQuestInput>): NonNullable<Built['play']> | null => {
       try {
-        const play = this.assemble(deps, quests, gender, plan.completedCount, { ...base, ...extra });
+        const play = this.assemble(
+          deps,
+          quests,
+          gender,
+          plan.completedCount,
+          { ...base, ...extra },
+          this.speechFor(deps.engine, plan.completedCount >= 1, plan.fields['firstHouseVisitDone'] === true),
+        );
         const initial = play.runtime.initial();
         const issues = play.runtime.affordanceIssues(initial).length;
         const plainRun = Object.keys(extra).length === 0;
@@ -216,34 +229,95 @@ export class FamilyHouseQuestRunner {
     return { offset: plan.completedCount, play };
   }
 
+  /** The mic the house is offered (see `gateSpeech`), from where the story stands. */
+  private speechFor(engine: TownEngine, firstQuestDone: boolean, visited: boolean): boolean {
+    return this.#deviceSpeech && !engine.state.quietMode && (!firstQuestDone || visited);
+  }
+
+  /** A pending sleep with no night written down is given the town day it is waiting on. */
+  private repairedSleep(serialized: string, townDay: number): { text: string; repaired: boolean } {
+    try {
+      const wrapper: unknown = JSON.parse(serialized);
+      if (!isRecord(wrapper) || typeof wrapper['snapshot'] !== 'string') return { text: serialized, repaired: false };
+      const inner: unknown = JSON.parse(wrapper['snapshot']);
+      const context = isRecord(inner) ? inner['context'] : null;
+      const sleep = isRecord(context) ? context['sleep'] : null;
+      if (sleep === null || sleep === undefined || wrapper['sleepFromTownDay'] != null) {
+        return { text: serialized, repaired: false };
+      }
+      // The quest's own `fromDay` counts calendar days, not town days, so it cannot be the night.
+      return { text: JSON.stringify({ ...wrapper, sleepFromTownDay: townDay }), repaired: true };
+    } catch {
+      return { text: serialized, repaired: false };
+    }
+  }
+
+  /** A v2 save, taken only when what it says about itself agrees; null means read it as an older save. */
+  private restoredV2(
+    deps: FamilyHouseRunnerDeps,
+    quests: LoadedFamilyHouseQuests,
+    gender: Gender,
+    flag: Readonly<Record<string, unknown>>,
+  ): Pick<Built, 'offset' | 'play'> | null {
+    const from = flag['questFactoryFrom'];
+    const serialized = flag['questFactory'];
+    const script = flag['scriptState'];
+    if (
+      typeof serialized !== 'string' ||
+      typeof from !== 'number' ||
+      !Number.isInteger(from) ||
+      from < 0 ||
+      from >= quests.quests.length ||
+      !isRecord(script) ||
+      typeof script['step'] !== 'string'
+    ) {
+      return null;
+    }
+    const savedDone = new Set(stringArray(script['completedQuests']));
+    if (!quests.quests.slice(0, from).every(({ questId }) => savedDone.has(questId))) return null;
+    const { text, repaired } = this.repairedSleep(serialized, deps.engine.state.townDay);
+    try {
+      const play = this.assemble(
+        deps,
+        quests,
+        gender,
+        from,
+        {},
+        this.speechFor(deps.engine, from >= 1 || savedDone.has(FIRST_QUEST_ID), script['firstHouseVisitDone'] === true),
+      );
+      play.adapter.restore(text);
+      const view = play.adapter.view();
+      if (view === null || view.step !== script['step']) return null;
+      const done = new Set(view.completedQuests);
+      if (done.size !== savedDone.size || [...done].some((id) => !savedDone.has(id))) return null;
+      if (repaired) this.#dirty = true;
+      return { offset: from, play };
+    } catch {
+      return null;
+    }
+  }
+
   private restored(
     deps: FamilyHouseRunnerDeps,
     quests: LoadedFamilyHouseQuests,
     gender: Gender,
     flag: unknown,
-    own: { readonly offset: number; readonly serialized: string } | null,
+    own: { readonly offset: number; readonly serialized: string; readonly speech: boolean } | null,
   ): Pick<Built, 'offset' | 'play'> {
     if (own !== null) {
-      const play = this.assemble(deps, quests, gender, own.offset, {});
+      const play = this.assemble(deps, quests, gender, own.offset, {}, own.speech);
       play.adapter.restore(own.serialized);
       return { offset: own.offset, play };
     }
-    if (isRecord(flag) && flag['v'] === 2 && typeof flag['questFactory'] === 'string') {
-      const from = flag['questFactoryFrom'];
-      const offset =
-        typeof from === 'number' && Number.isInteger(from) && from >= 0 && from < quests.quests.length ? from : 0;
-      try {
-        const play = this.assemble(deps, quests, gender, offset, {});
-        play.adapter.restore(flag['questFactory']);
-        return { offset, play };
-      } catch {
-        // A save the unified runner cannot read is read as an older one, below.
-      }
+    if (isRecord(flag) && flag['v'] === 2) {
+      const play = this.restoredV2(deps, quests, gender, flag);
+      if (play !== null) return play;
     }
     if (!isRecord(flag) || Object.keys(flag).length === 0) {
       return { offset: 0, play: this.fresh(deps, quests, gender) };
     }
-    this.#dirty = !(isRecord(flag) && flag['v'] === 2);
+    // A save the unified runner cannot read as it stands is read as an older one, and the repair is written.
+    this.#dirty = true;
     return this.migrated(deps, quests, gender, migrateHouseFlag(flag, quests));
   }
 
@@ -263,9 +337,12 @@ export class FamilyHouseQuestRunner {
     }
     const gender: Gender = engine.state.appearance.sex === 'female' ? 'girl' : 'boy';
     const built = this.#built;
+    const flagNow = flagJson(saved.worldFlags[FAMILY_HOUSE_FLAG]);
+    // A save that was loaded over this one (not written by this runner) is the learner's now.
+    const ours = built !== null && built.engine === engine && this.#known.has(flagNow);
     if (
       built !== null &&
-      built.engine === engine &&
+      ours &&
       built.pack === pack &&
       built.quests === quests &&
       built.gender === gender
@@ -280,11 +357,21 @@ export class FamilyHouseQuestRunner {
       }
       return built;
     }
-    const sameLearner = built !== null && built.engine === engine && built.pack === pack;
+    const sameLearner = built !== null && ours && built.pack === pack;
     const own =
       sameLearner && built.play !== null
-        ? { offset: built.offset, serialized: built.play.adapter.serialize() }
+        ? {
+            offset: built.offset,
+            serialized: built.play.adapter.serialize(),
+            speech: this.speechFor(
+              engine,
+              built.offset >= 1 || built.play.runtime.completedQuestIds(built.play.adapter.snapshot).includes(FIRST_QUEST_ID),
+              built.play.adapter.snapshot.context.fields['firstHouseVisitDone'] === true,
+            ),
+          }
         : null;
+    this.#known.clear();
+    this.#known.add(flagNow);
     const next = this.restored(deps, quests, gender, saved.worldFlags[FAMILY_HOUSE_FLAG], own);
     this.#built = { engine, pack, quests, gender, ...next };
     this.gateSpeech(this.#built);
@@ -480,7 +567,7 @@ export class FamilyHouseQuestRunner {
     const firstQuestDone =
       built.offset >= 1 || play.runtime.completedQuestIds(snapshot).includes(FIRST_QUEST_ID);
     const visited = snapshot.context.fields['firstHouseVisitDone'] === true;
-    const wanted = this.#deviceSpeech && !built.engine.state.quietMode && (!firstQuestDone || visited);
+    const wanted = this.speechFor(built.engine, firstQuestDone, visited);
     const before = play.adapter.snapshot;
     play.adapter.setSpeechAvailable(wanted);
     if (play.adapter.snapshot !== before) this.#dirty = true;
@@ -495,7 +582,45 @@ export class FamilyHouseQuestRunner {
     const before = play.adapter.snapshot;
     const view = play.adapter.view();
     this.gateSpeech(built);
-    this.settle(deps, built, before, view?.quest ?? null);
+    this.settle(deps, built, before, view?.quest ?? null, view?.step ?? null);
+  }
+
+  /**
+   * Whether a door may be taken now: the one the story asks for (also the next hop on the way
+   * there), one its step names, or one its authored wrong-door hints answer. Any other stays shut.
+   */
+  private doorOpen(
+    built: Built,
+    play: NonNullable<Built['play']>,
+    view: DeclarativeFamilyHouseView | null,
+    doorId: string,
+  ): boolean {
+    if (view === null || !play.adapter.active || view.doorTarget === doorId) return true;
+    const objective = play.runtime.objectives(play.adapter.snapshot).find((entry) => entry.kind === 'step');
+    if (objective === undefined) return true;
+    const { trigger } = objective;
+    const named =
+      trigger.kind === 'useDoor'
+        ? [trigger.doorId]
+        : trigger.kind === 'tap'
+          ? [trigger.entityId]
+          : trigger.kind === 'tapAny'
+            ? trigger.entityIds
+            : trigger.kind === 'choice'
+              ? trigger.options.flatMap(({ entityIds }) => entityIds)
+              : [];
+    if (named.includes(doorId)) return true;
+    const step = built.quests.quests
+      .find(({ questId }) => questId === objective.questId)
+      ?.steps.find(({ stepId }) => stepId === objective.stepId);
+    return (
+      step?.wrongHints.some(
+        ({ trigger: hint }) =>
+          (hint.kind === 'useDoor' && hint.doorId === doorId) ||
+          (hint.kind === 'tapAny' && hint.entityIds.includes(doorId)) ||
+          (hint.kind === 'tap' && hint.entityId === doorId),
+      ) === true
+    );
   }
 
   apply(deps: FamilyHouseRunnerDeps, cue: object, input: FamilyHouseInput): boolean {
@@ -504,13 +629,15 @@ export class FamilyHouseQuestRunner {
     if (built === null || play === null || play === undefined) return false;
     const before = play.adapter.snapshot;
     const view = play.adapter.view();
+    // A door the story does not ask for is closed: decided here, before the house is touched.
+    if (input.kind === 'door' && !this.doorOpen(built, play, view, input.id)) return false;
     const handled = play.adapter.apply(cue, input);
     if (input.kind === 'speech') {
       const after = play.adapter.snapshot;
       this.#speechAccepted = handled && speechTaken(before, after, play.runtime) !== null;
     }
     if (!handled && play.adapter.snapshot === before) return false;
-    this.settle(deps, built, before, view?.quest ?? null, input.kind === 'speech' ? view : null);
+    this.settle(deps, built, before, view?.quest ?? null, view?.step ?? null);
     return handled;
   }
 
@@ -522,7 +649,7 @@ export class FamilyHouseQuestRunner {
     const before = play.adapter.snapshot;
     const view = play.adapter.view();
     const handled = play.adapter.advanceUnrecorded(cue, lineKey);
-    if (handled) this.settle(deps, built, before, view?.quest ?? null);
+    if (handled) this.settle(deps, built, before, view?.quest ?? null, view?.step ?? null);
     return handled;
   }
 
@@ -540,7 +667,7 @@ export class FamilyHouseQuestRunner {
     const handled = play.adapter.sleep(cue);
     const event = this.sleepEventNow();
     if (handled || play.adapter.snapshot !== before) {
-      this.settle(deps, built, before, view?.quest ?? null);
+      this.settle(deps, built, before, view?.quest ?? null, view?.step ?? null);
     } else if (event !== null) {
       this.notify();
     }
@@ -556,7 +683,7 @@ export class FamilyHouseQuestRunner {
     built: Built,
     before: QuestSnapshot | null,
     quest: number | null,
-    spokenView: DeclarativeFamilyHouseView | null = null,
+    step: string | null = null,
   ): void {
     const { engine, pack, progress, clock } = deps;
     const play = built.play;
@@ -564,17 +691,15 @@ export class FamilyHouseQuestRunner {
     const prev = isRecord(raw) ? raw : {};
     let ledger: TaughtLedger = isRecord(prev['taughtLedger']) ? { ...prev['taughtLedger'] } : {};
     if (play !== null && before !== null && play.adapter.snapshot !== before) {
-      const slot =
-        spokenView === null ? null : slotForStep(built.quests.houseTurns, spokenView.step);
       ledger = recordHouseOutcomes({
         pack,
         progress,
-        quietMode: engine.state.quietMode,
+        engine,
+        step: step ?? '',
         nowMs: clock.nowMs(),
         quest: quest ?? 0,
         before,
         after: play.adapter.snapshot,
-        speech: spokenView === null ? null : { slot, runtime: play.runtime },
         ledger,
       });
     }
@@ -609,12 +734,26 @@ export class FamilyHouseQuestRunner {
       provenNeeds: [...(built.play?.adapter.snapshot.context.provenNeeds ?? stringArray(prev['provenNeeds']))].sort(),
       scriptState: this.projection(built, view),
     };
-    void persistWorldFlags({
+    const remember = (json: string): void => {
+      this.#known.add(json);
+      // Only the latest few are kept: a write in flight can still show the one before it.
+      for (const old of this.#known) {
+        if (this.#known.size <= 4) break;
+        this.#known.delete(old);
+      }
+    };
+    remember(flagJson(flag));
+    const written = persistWorldFlags({
       store,
       engine,
       clock,
       worldFlags: { [FAMILY_HOUSE_FLAG]: flag },
-    }).catch(() => {});
+    });
+    const current = (): void => {
+      remember(flagJson(engine.exportSave().worldFlags[FAMILY_HOUSE_FLAG]));
+    };
+    current();
+    void written.then(current, () => {});
   }
 }
 

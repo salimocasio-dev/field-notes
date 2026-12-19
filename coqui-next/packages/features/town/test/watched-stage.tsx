@@ -26,6 +26,7 @@ import {
   renderWithCoqui,
   WrappedAppTownEngine,
 } from './fixtures.ts';
+import { innerHouse } from './house-modes.ts';
 import { seedHouseSave, toFields } from './house-bot.ts';
 
 /**
@@ -79,7 +80,7 @@ export async function mountHouse(
 ) {
   const pack = await loadActiveSpanishTownPack();
   const save = await seedHouseSave({ pack, step, fields: toFields(fields) });
-  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: innerHouse() });
   const engine = new WrappedAppTownEngine(env.townEngine, save);
   const view = renderWithCoqui(
     {
