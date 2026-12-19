@@ -5,8 +5,12 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 
-import { loadFamilyHouseQuests, TownPackLoader, type ReadText } from '@coqui/content';
-import { prepareActiveTownPack } from '@coqui/town-overlays';
+import {
+  loadFamilyHouseQuests,
+  prepareActiveTownPack,
+  TownPackLoader,
+  type ReadText,
+} from '@coqui/content';
 import type { TestProject } from 'vitest/node';
 
 declare module 'vitest' {
