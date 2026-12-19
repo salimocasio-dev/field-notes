@@ -423,7 +423,6 @@ async function assemble(
     clock: host.clock,
     rng: host.rng,
     townStore: gate.wrap(townSpace),
-    familyHouse: true,
   });
   made.push(() => engine.dispose());
   const storageSpace = createStorageSpaces(storage, gate, packCode, engine);
