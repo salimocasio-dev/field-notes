@@ -48,6 +48,16 @@ export interface TownStageActorView {
    * anchor or the fallback figure.
    */
   readonly appearance: CharacterAppearance | null;
+  /**
+   * A stand spot the stage publishes for this room. When set, the stage places the
+   * actor there by symbol and `position` is only the fallback; never empty.
+   */
+  readonly spotId?: string;
+  /**
+   * An authored anchor the stage publishes (an npc's scene figure, for example). When
+   * set, the stage places and draws the actor from it; never empty.
+   */
+  readonly anchorId?: string;
 }
 
 /** How one item should look now. */
@@ -58,6 +68,13 @@ export interface TownStageItemView {
   readonly position: TownPoint | null;
   /** `highlighted` is the asked-for thing, which glows. */
   readonly state: 'normal' | 'highlighted' | 'hidden';
+  /**
+   * A spot the stage publishes for this room. When set, the stage places the item there
+   * by symbol and `position` is only the fallback; never empty.
+   */
+  readonly spotId?: string;
+  /** An authored anchor the stage publishes for this item; never empty. */
+  readonly anchorId?: string;
 }
 
 /** How one doorway should look now. */
@@ -68,6 +85,37 @@ export interface TownStageDoorwayView {
   readonly open: boolean;
   /** Whether the doorway is marked as the place to go. */
   readonly highlighted: boolean;
+}
+
+/**
+ * How one opening should look now: a door or a shuttered window. Replaces
+ * `TownStageDoorwayView` over time; both may be sent while callers move over.
+ */
+export interface TownStageApertureView {
+  /** Unique among the snapshot's apertures; never empty. */
+  readonly id: string;
+  /** Whether the opening is drawn open. */
+  readonly open: boolean;
+  /** Whether the opening is shut and cannot be opened now; absent means not locked. */
+  readonly locked?: boolean;
+  /** Whether the opening is marked as the place to go or the thing to touch. */
+  readonly highlighted: boolean;
+}
+
+/**
+ * Margins of the drawing area, in CSS pixels, that the HUD covers. The camera frames the
+ * room inside what is left, so the room is never hidden behind the HUD. Each value is
+ * finite and at least 0.
+ */
+export interface TownStageSafeInsets {
+  /** CSS pixels covered at the top. */
+  readonly top: number;
+  /** CSS pixels covered at the right. */
+  readonly right: number;
+  /** CSS pixels covered at the bottom. */
+  readonly bottom: number;
+  /** CSS pixels covered at the left. */
+  readonly left: number;
 }
 
 /** What the camera does. */
@@ -94,10 +142,14 @@ export interface TownStageSnapshot {
   readonly items: readonly TownStageItemView[];
   /** The doorways. */
   readonly doorways: readonly TownStageDoorwayView[];
+  /** The openings (doors and shuttered windows); absent means none beyond `doorways`. */
+  readonly apertures?: readonly TownStageApertureView[];
   /** What the camera does. */
   readonly camera: TownStageCamera;
   /** Honour the learner's reduced-motion preference. */
   readonly reducedMotion: boolean;
+  /** The HUD's covered margins now; absent means the HUD covers nothing. */
+  readonly safeInsets?: TownStageSafeInsets;
 }
 
 /** One action for the stage to carry out; each gets exactly one reply event. */
@@ -106,7 +158,10 @@ export type TownStageCommand =
       readonly type: 'walkTo';
       readonly requestId: string;
       readonly actorId: string;
+      /** Where to walk; the fallback when `spotId` is set. */
       readonly to: TownPoint;
+      /** A stand spot the stage publishes; when set, the stage walks there by symbol. */
+      readonly spotId?: string;
     }
   | {
       readonly type: 'turnTo';
@@ -176,6 +231,8 @@ export interface TownStageViewport {
   readonly height: number;
   /** The screen's device pixel ratio. */
   readonly devicePixelRatio: number;
+  /** The HUD's covered margins; absent means the HUD covers nothing. */
+  readonly safeInsets?: TownStageSafeInsets;
 }
 
 /** The rendering budget. */
@@ -252,6 +309,34 @@ function finitePoint(point: TownPoint): boolean {
   return Number.isFinite(point.x) && Number.isFinite(point.y);
 }
 
+const SAFE_INSET_SIDES = ['top', 'right', 'bottom', 'left'] as const;
+
+/**
+ * Every problem with a set of safe insets; empty when each side is a finite number of at
+ * least 0.
+ */
+export function validateTownStageSafeInsets(insets: TownStageSafeInsets): readonly string[] {
+  const problems: string[] = [];
+  for (const side of SAFE_INSET_SIDES) {
+    const value = insets[side];
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      problems.push(`safeInsets ${side} is not a finite number of at least 0`);
+    }
+  }
+  return problems;
+}
+
+function symbol(
+  what: string,
+  field: 'spotId' | 'anchorId',
+  value: string | undefined,
+  problems: string[],
+): void {
+  if (value !== undefined && (typeof value !== 'string' || value === '')) {
+    problems.push(`${what} has an empty ${field}`);
+  }
+}
+
 function uniqueIds(
   what: string,
   views: readonly { readonly id: string }[],
@@ -275,7 +360,10 @@ function uniqueIds(
  * - a player actor without an appearance;
  * - an actor position or heading, or an item position, that is not finite;
  * - a camera that follows a missing actor, or focuses a missing actor, item or doorway
- *   or a point that is not finite.
+ *   or a point that is not finite;
+ * - an actor or item whose `spotId` or `anchorId` is given but empty;
+ * - an aperture with an empty id, or two apertures with one id;
+ * - `safeInsets` with a side that is not a finite number of at least 0.
  */
 export function validateTownStageSnapshot(snapshot: TownStageSnapshot): readonly string[] {
   const problems: string[] = [];
@@ -298,11 +386,24 @@ export function validateTownStageSnapshot(snapshot: TownStageSnapshot): readonly
     if (!Number.isFinite(actor.heading)) {
       problems.push(`actor "${actor.id}" heading is not finite`);
     }
+    symbol(`actor "${actor.id}"`, 'spotId', actor.spotId, problems);
+    symbol(`actor "${actor.id}"`, 'anchorId', actor.anchorId, problems);
   }
   for (const item of snapshot.items) {
     if (item.position !== null && !finitePoint(item.position)) {
       problems.push(`item "${item.id}" position is not finite`);
     }
+    symbol(`item "${item.id}"`, 'spotId', item.spotId, problems);
+    symbol(`item "${item.id}"`, 'anchorId', item.anchorId, problems);
+  }
+  if (snapshot.apertures !== undefined) {
+    uniqueIds('aperture', snapshot.apertures, problems);
+    if (snapshot.apertures.some((aperture) => aperture.id === '')) {
+      problems.push('aperture with an empty id');
+    }
+  }
+  if (snapshot.safeInsets !== undefined) {
+    problems.push(...validateTownStageSafeInsets(snapshot.safeInsets));
   }
   const { camera } = snapshot;
   if (camera.mode === 'follow' && !actors.has(camera.actorId)) {

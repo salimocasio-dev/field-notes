@@ -7,8 +7,13 @@ import {
   TOWN_STAGE_REJECT_REASONS,
   makeCharacterAppearance,
   type TownStageActorView,
+  type TownStageApertureView,
+  type TownStageCommand,
   townStagePixelRatio,
+  type TownStageSafeInsets,
   type TownStageSnapshot,
+  type TownStageViewport,
+  validateTownStageSafeInsets,
   validateTownStageSnapshot,
 } from '../src/index';
 
@@ -189,5 +194,136 @@ describe('validateTownStageSnapshot', () => {
     ],
   ])('reports %s', (_, changes, problem) => {
     expect(validateTownStageSnapshot({ ...valid, ...changes })).toEqual([problem]);
+  });
+});
+
+describe('symbolic placement, apertures and safe insets', () => {
+  const shutter: TownStageApertureView = { id: 'shutter', open: false, highlighted: true };
+  const frontDoor: TownStageApertureView = {
+    id: 'front_door',
+    open: true,
+    locked: false,
+    highlighted: false,
+  };
+  const insets: TownStageSafeInsets = { top: 56, right: 0, bottom: 120, left: 0 };
+
+  test('snapshots without the new fields stay valid', () => {
+    expect(valid.apertures).toBeUndefined();
+    expect(valid.safeInsets).toBeUndefined();
+    expect(validateTownStageSnapshot(valid)).toEqual([]);
+  });
+
+  test('a viewport may carry the HUD insets', () => {
+    const viewport: TownStageViewport = {
+      width: 390,
+      height: 844,
+      devicePixelRatio: 3,
+      safeInsets: insets,
+    };
+    expect(validateTownStageSafeInsets(viewport.safeInsets ?? insets)).toEqual([]);
+    // Pixel ratio ignores the insets.
+    expect(townStagePixelRatio(viewport, MOBILE_TOWN_STAGE_QUALITY)).toBe(1.5);
+  });
+
+  test('walkTo may name a spot and keeps its point', () => {
+    const bySpot: Extract<TownStageCommand, { type: 'walkTo' }> = {
+      type: 'walkTo',
+      requestId: 'r1',
+      actorId: 'me',
+      to: { x: 0, y: 0 },
+      spotId: 'porch_step',
+    };
+    const byPoint: Extract<TownStageCommand, { type: 'walkTo' }> = {
+      type: 'walkTo',
+      requestId: 'r2',
+      actorId: 'me',
+      to: { x: 1, y: 1 },
+    };
+    expect(bySpot.spotId).toBe('porch_step');
+    expect(byPoint.spotId).toBeUndefined();
+    const commands: readonly TownStageCommand[] = [bySpot, byPoint];
+    expect(commands.map((command) => command.type)).toEqual(['walkTo', 'walkTo']);
+  });
+
+  test.each<[string, Partial<TownStageSnapshot>]>([
+    ['actors on spots and anchors', {
+      actors: [
+        { ...player, spotId: 'porch_step' },
+        { ...npc, anchorId: 'mama_anchor', spotId: 'porch_chair' },
+      ],
+    }],
+    ['items on spots and anchors', {
+      items: [
+        { id: 'cup', position: null, state: 'highlighted', spotId: 'table_left' },
+        { id: 'plate', position: { x: 3, y: 4 }, state: 'normal', anchorId: 'plate_anchor' },
+      ],
+    }],
+    ['no apertures', { apertures: [] }],
+    ['a door and a shutter', { apertures: [frontDoor, shutter] }],
+    ['a locked aperture', { apertures: [{ ...shutter, locked: true }] }],
+    ['an aperture sharing a doorway id', { apertures: [{ ...frontDoor, id: 'door' }] }],
+    ['HUD insets', { safeInsets: insets }],
+    ['zero insets', { safeInsets: { top: 0, right: 0, bottom: 0, left: 0 } }],
+    ['fractional insets', { safeInsets: { top: 0.5, right: 12.25, bottom: 34, left: 1 } }],
+  ])('accepts %s', (_, changes) => {
+    expect(validateTownStageSnapshot({ ...valid, ...changes })).toEqual([]);
+  });
+
+  test.each<[string, Partial<TownStageSnapshot>, string]>([
+    ['an actor on an empty spot', { actors: [{ ...player, spotId: '' }, npc] },
+      'actor "me" has an empty spotId'],
+    ['an actor on an empty anchor', { actors: [player, { ...npc, anchorId: '' }] },
+      'actor "mama" has an empty anchorId'],
+    ['an item on an empty spot',
+      { items: [{ id: 'cup', position: null, state: 'normal', spotId: '' }] },
+      'item "cup" has an empty spotId'],
+    ['an item on an empty anchor',
+      { items: [{ id: 'cup', position: null, state: 'normal', anchorId: '' }] },
+      'item "cup" has an empty anchorId'],
+    ['two apertures of one id', { apertures: [shutter, { ...shutter, open: true }] },
+      'duplicate aperture id "shutter"'],
+    ['an aperture with no id', { apertures: [{ ...shutter, id: '' }] },
+      'aperture with an empty id'],
+    ['a negative inset', { safeInsets: { ...insets, top: -1 } },
+      'safeInsets top is not a finite number of at least 0'],
+    ['an infinite inset', { safeInsets: { ...insets, right: Number.POSITIVE_INFINITY } },
+      'safeInsets right is not a finite number of at least 0'],
+    ['a NaN inset', { safeInsets: { ...insets, bottom: Number.NaN } },
+      'safeInsets bottom is not a finite number of at least 0'],
+    ['a minus-infinity inset', { safeInsets: { ...insets, left: Number.NEGATIVE_INFINITY } },
+      'safeInsets left is not a finite number of at least 0'],
+    ['a non-number inset', { safeInsets: { ...insets, left: '4' as unknown as number } },
+      'safeInsets left is not a finite number of at least 0'],
+  ])('reports %s', (_, changes, problem) => {
+    expect(validateTownStageSnapshot({ ...valid, ...changes })).toEqual([problem]);
+  });
+
+  test('reports every problem at once', () => {
+    expect(
+      validateTownStageSnapshot({
+        ...valid,
+        actors: [{ ...player, spotId: '', anchorId: '' }, npc],
+        apertures: [shutter, shutter, { ...shutter, id: '' }],
+        safeInsets: { top: -1, right: Number.NaN, bottom: 0, left: 0 },
+      }),
+    ).toEqual([
+      'actor "me" has an empty spotId',
+      'actor "me" has an empty anchorId',
+      'duplicate aperture id "shutter"',
+      'aperture with an empty id',
+      'safeInsets top is not a finite number of at least 0',
+      'safeInsets right is not a finite number of at least 0',
+    ]);
+  });
+
+  test('validateTownStageSafeInsets checks each side', () => {
+    expect(validateTownStageSafeInsets(insets)).toEqual([]);
+    expect(
+      validateTownStageSafeInsets({ top: -0.1, right: -2, bottom: Number.NaN, left: 3 }),
+    ).toEqual([
+      'safeInsets top is not a finite number of at least 0',
+      'safeInsets right is not a finite number of at least 0',
+      'safeInsets bottom is not a finite number of at least 0',
+    ]);
   });
 });
