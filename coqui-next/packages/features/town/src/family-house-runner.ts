@@ -85,6 +85,8 @@ interface Built {
   readonly offset: number;
   /** Null once every quest was done before this run began: there is nothing to play. */
   readonly play: { readonly adapter: DeclarativeFamilyHouseAdapter; readonly runtime: CompiledQuest } | null;
+  /** The story's saved fields when it is finished (no adapter), which the finished house still reads. */
+  readonly fields?: Readonly<Record<string, unknown>>;
 }
 
 function flagJson(value: unknown): string {
@@ -109,8 +111,12 @@ const EMPTY_TARGETS: FamilyHouseTargets = {
 export class FamilyHouseQuestRunner {
   #built: Built | null = null;
   #deviceSpeech = true;
-  /** The `quest.family_house` flags (as JSON) this runner last loaded or wrote; anything else came from outside. */
-  readonly #known = new Set<string>();
+  /**
+   * The JSON of the engine's `quest.family_house` flag right after this runner loaded or wrote it.
+   * The house is reused only while the engine still holds exactly this; any other flag was put
+   * there by someone else, and the house is rebuilt from it.
+   */
+  #expected: string | null = null;
   #dirty = false;
   #sleepEvent: TownEvent | null = null;
   #speechAccepted = false;
@@ -188,8 +194,10 @@ export class FamilyHouseQuestRunner {
     quests: LoadedFamilyHouseQuests,
     gender: Gender,
     plan: HouseMigration,
-  ): Pick<Built, 'offset' | 'play'> {
-    if (plan.finished) return { offset: quests.quests.length, play: null };
+  ): Pick<Built, 'offset' | 'play' | 'fields'> {
+    if (plan.finished) {
+      return { offset: quests.quests.length, play: null, fields: { ...plan.fields, ...plan.draws } };
+    }
     const base = {
       seed: Math.floor(deps.rng.next() * 2 ** 31),
       ...(plan.startRoomId === null ? {} : { startRoomId: plan.startRoomId }),
@@ -229,6 +237,11 @@ export class FamilyHouseQuestRunner {
     return { offset: plan.completedCount, play };
   }
 
+  /** For tests: the adapter now playing, to tell whether the house was rebuilt. */
+  playingAdapter(deps: FamilyHouseRunnerDeps): object | null {
+    return this.ensure(deps)?.play?.adapter ?? null;
+  }
+
   /** The mic the house is offered (see `gateSpeech`), from where the story stands. */
   private speechFor(engine: TownEngine, firstQuestDone: boolean, visited: boolean): boolean {
     return this.#deviceSpeech && !engine.state.quietMode && (!firstQuestDone || visited);
@@ -262,7 +275,7 @@ export class FamilyHouseQuestRunner {
     quests: LoadedFamilyHouseQuests,
     gender: Gender,
     flag: Readonly<Record<string, unknown>>,
-  ): Pick<Built, 'offset' | 'play'> | null {
+  ): Pick<Built, 'offset' | 'play' | 'fields'> | null {
     const from = flag['questFactoryFrom'];
     const serialized = flag['questFactory'];
     const script = flag['scriptState'];
@@ -307,7 +320,7 @@ export class FamilyHouseQuestRunner {
     gender: Gender,
     flag: unknown,
     own: { readonly offset: number; readonly serialized: string; readonly speech: boolean } | null,
-  ): Pick<Built, 'offset' | 'play'> {
+  ): Pick<Built, 'offset' | 'play' | 'fields'> {
     if (own !== null) {
       const play = this.assemble(deps, quests, gender, own.offset, {}, own.speech);
       play.adapter.restore(own.serialized);
@@ -343,7 +356,7 @@ export class FamilyHouseQuestRunner {
     const built = this.#built;
     const flagNow = flagJson(saved.worldFlags[FAMILY_HOUSE_FLAG]);
     // A save that was loaded over this one (not written by this runner) is the learner's now.
-    const ours = built !== null && built.engine === engine && this.#known.has(flagNow);
+    const ours = built !== null && built.engine === engine && this.#expected === flagNow;
     if (
       built !== null &&
       ours &&
@@ -374,8 +387,7 @@ export class FamilyHouseQuestRunner {
             ),
           }
         : null;
-    this.#known.clear();
-    this.#known.add(flagNow);
+    this.#expected = flagNow;
     const next = this.restored(deps, quests, gender, saved.worldFlags[FAMILY_HOUSE_FLAG], own);
     this.#built = { engine, pack, quests, gender, ...next };
     this.gateSpeech(this.#built);
@@ -527,7 +539,7 @@ export class FamilyHouseQuestRunner {
   }
 
   private projection(built: Built, view: DeclarativeFamilyHouseView): Record<string, unknown> {
-    const fields = built.play?.adapter.snapshot.context.fields ?? {};
+    const fields = built.play?.adapter.snapshot.context.fields ?? built.fields ?? {};
     return {
       ...fields,
       scriptVersion: 5,
@@ -738,24 +750,16 @@ export class FamilyHouseQuestRunner {
       provenNeeds: [...(built.play?.adapter.snapshot.context.provenNeeds ?? stringArray(prev['provenNeeds']))].sort(),
       scriptState: this.projection(built, view),
     };
-    const remember = (json: string): void => {
-      this.#known.add(json);
-      // Only the latest few are kept: a write in flight can still show the one before it.
-      for (const old of this.#known) {
-        if (this.#known.size <= 4) break;
-        this.#known.delete(old);
-      }
-    };
-    remember(flagJson(flag));
     const written = persistWorldFlags({
       store,
       engine,
       clock,
       worldFlags: { [FAMILY_HOUSE_FLAG]: flag },
     });
-    // What the engine holds after the write is never read back: a save loaded in the meantime
-    // would be taken for ours. Only what this runner encoded counts as its own.
     void written.catch(() => {});
+    // Both ways of writing put the flag into the engine before the first await, so what the
+    // engine holds now is what this runner wrote (in the engine's own encoding).
+    this.#expected = flagJson(engine.exportSave().worldFlags[FAMILY_HOUSE_FLAG]);
   }
 }
 

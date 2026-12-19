@@ -18,6 +18,7 @@ import {
   makeKidTownSave,
 } from './fixtures.ts';
 import type { FamilyHouseInput } from '@coqui/world';
+import { buildTownStageSnapshot } from '../src/stage-snapshot.ts';
 import { nextHouseInput, seedHouseSave, YES_TO_ALL } from './house-bot.ts';
 
 const FLAG = 'quest.family_house';
@@ -399,18 +400,21 @@ describe('A save that is not what this runner wrote', () => {
       worldFlags: { characterCreated: true, lifeStage: 'a1_kid', movedOut: false, a1Stage: 'a1_1' },
     });
     const r = await rig(fresh);
-    const cues = new Set<object>();
-    for (let i = 0; i < 12; i += 1) {
+    const adapter = r.runner.playingAdapter(r.deps);
+    const adapters = new Set<object | null>();
+    for (let i = 0; i < 14; i += 1) {
       const view = r.runner.view(r.deps);
       if (view === null) throw new Error('no house');
-      cues.add(view.cue);
+      adapters.add(r.runner.playingAdapter(r.deps));
       const input = nextHouseInput(r.runner, r.deps, view, YES_TO_ALL);
       if (input.kind === 'sleep') break;
       r.runner.apply(r.deps, view.cue, input.kind === 'wait' ? { kind: 'timeout' } : input);
       await r.flush();
       r.runner.reconcile(r.deps);
     }
-    // A rebuild would restart the story at the first step; the story has moved well on instead.
+    // The one adapter played throughout (a rebuild would make a new one), and the story moved on.
+    expect(adapters.size).toBe(1);
+    expect(adapters.has(adapter)).toBe(true);
     expect(r.runner.view(r.deps)?.step).not.toBe('q0SayMami');
     expect(r.runner.view(r.deps)?.completedQuests.length).toBeGreaterThan(0);
   }, 60_000);
@@ -485,6 +489,148 @@ describe('A save that is not what this runner wrote', () => {
       expect(r.runner.view(r.deps)?.step).toBe('q15Done');
     }, 60_000);
   }
+
+  for (const pending of [true, false]) {
+    it(`the same checkpoint loaded again after the learner moved on is shown as loaded (${pending ? 'write pending' : 'write settled'})`, async () => {
+      const pack = await loadActiveSpanishTownPack();
+      const checkpoint = await seedHouseSave({ pack, step: 'q9EnterKitchen' });
+      const r = await rig(checkpoint);
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      if (!pending) release();
+      const writes: string[] = [];
+      const deps: FamilyHouseRunnerDeps = {
+        ...r.deps,
+        store: {
+          read: (key: string) => r.env.townSpaceStore.read(key),
+          write: async (key: string, value: string) => {
+            writes.push(value);
+            await gate;
+            await r.env.townSpaceStore.write(key, value);
+          },
+        },
+      };
+      r.runner.reconcile(deps);
+      const living = r.env.townEngine.state.currentRoomId;
+      const view = r.runner.view(deps);
+      expect(view?.step).toBe('q9EnterKitchen');
+      if (view === null) throw new Error('no house');
+      // The learner takes the kitchen door and the story moves on.
+      const door = nextHouseInput(r.runner, deps, view, YES_TO_ALL);
+      expect(door.kind).toBe('door');
+      if (door.kind !== 'door') throw new Error('no door');
+      r.runner.apply(deps, view.cue, door);
+      expect(r.runner.view(deps)?.step).not.toBe('q9EnterKitchen');
+      expect(r.env.townEngine.state.currentRoomId).toBe('family_house_kitchen');
+      await r.flush();
+      const written = writes.length;
+      // The very same checkpoint is loaded again.
+      r.env.townEngine.loadSave(checkpoint);
+      await r.flush();
+      r.runner.reconcile(deps);
+      release();
+      await r.flush();
+      r.runner.reconcile(deps);
+      expect(r.runner.view(deps)?.step).toBe('q9EnterKitchen');
+      expect(r.env.townEngine.state.currentRoomId).toBe(living);
+      expect(r.env.townEngine.state.currentRoomId).toBe('family_house_living');
+      expect(writes.slice(written).filter((text) => text.includes('q9CheckAbuela'))).toEqual([]);
+    }, 60_000);
+  }
+
+  it('the same pending sleep loaded again after another day is read against the day it is loaded on', async () => {
+    const { broken, day } = await bedSave(() => 1);
+    expect(day).toBe(1);
+    const r = await rig(broken);
+    expect(r.runner.view(r.deps)?.needsSleep).toBe(true);
+    // The same save, only later in the town (day 8), is loaded and reconciled.
+    r.env.townEngine.loadSave({ ...broken, townDay: 8 });
+    r.runner.reconcile(r.deps);
+    await r.flush();
+    // The original day-1 save is loaded again on the same runner.
+    r.env.townEngine.loadSave(broken);
+    r.runner.reconcile(r.deps);
+    await r.flush();
+    expect(r.env.townEngine.state.townDay).toBe(1);
+    const asleep = r.runner.view(r.deps);
+    expect(asleep?.needsSleep).toBe(true);
+    r.runner.sleep(r.deps, asleep?.cue ?? {});
+    for (let i = 0; i < 3; i += 1) r.runner.sleep(r.deps, r.runner.view(r.deps)?.cue ?? {});
+    expect(r.env.townEngine.state.townDay).toBe(2);
+    expect(r.runner.view(r.deps)?.step).toBe('q15Done');
+  }, 60_000);
+
+  it('a replacement, then the first save again, then the replacement again: each time exactly what was loaded', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const first = await seedHouseSave({ pack, step: 'q3PickWater1' });
+    const second = await seedHouseSave({ pack, step: 'q9HungryChoice' });
+    const r = await rig(first);
+    for (const [save, step] of [
+      [first, 'q3PickWater1'],
+      [second, 'q9HungryChoice'],
+      [first, 'q3PickWater1'],
+      [second, 'q9HungryChoice'],
+      [first, 'q3PickWater1'],
+    ] as const) {
+      r.env.townEngine.loadSave(save);
+      r.runner.reconcile(r.deps);
+      await r.flush();
+      expect(r.runner.view(r.deps)?.step).toBe(step);
+      expect(r.env.townEngine.state.currentRoomId).toBe(save.currentRoomId);
+      expect(r.flag()['questNumber']).toBe((save.worldFlags[FLAG] as Record<string, unknown>)['questNumber']);
+    }
+  }, 60_000);
+});
+
+describe('A finished house from an older save', () => {
+  it('keeps the porch door, papa and abuela as the save had them, after reconcile and after a reload', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const old = makeKidTownSave({
+      currentBuildingId: 'family_house',
+      currentRoomId: 'family_house_front',
+      worldFlags: {
+        characterCreated: true,
+        lifeStage: 'a1_kid',
+        movedOut: false,
+        a1Stage: 'a1_1',
+        [FLAG]: {
+          questNumber: 16,
+          scriptState: {
+            scriptVersion: 4,
+            step: 'q15Done',
+            porchDoor: 'open',
+            papaAt: 'inside',
+            abuelaAt: 'kitchen',
+          },
+        },
+      },
+    });
+    const kept = (r: Awaited<ReturnType<typeof rig>>): void => {
+      const script = r.flag()['scriptState'] as Record<string, unknown>;
+      expect(script).toMatchObject({ step: 'q15Done', porchDoor: 'open', papaAt: 'inside', abuelaAt: 'kitchen' });
+      const stage = buildTownStageSnapshot({
+        pack,
+        state: r.env.townEngine.state,
+        worldFlags: r.env.townEngine.exportSave().worldFlags,
+        playerAt: null,
+        reducedMotion: true,
+        familyHouse: r.runner.view(r.deps),
+        houseTargets: null,
+      });
+      expect(stage.doorways.find((door) => door.id === 'door_to_living')?.open).toBe(true);
+    };
+    const r = await rig(old);
+    expect(r.runner.view(r.deps)?.step).toBe('q15Done');
+    r.runner.reconcile(r.deps);
+    await r.flush();
+    kept(r);
+    const again = await rig(parseTownSave(townSaveToJson(r.env.townEngine.exportSave())));
+    again.runner.reconcile(again.deps);
+    await again.flush();
+    kept(again);
+  }, 60_000);
 });
 
 describe('A door the story does not ask for', () => {
