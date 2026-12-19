@@ -1,11 +1,9 @@
 /* @coqui/feature-profile styles: strictly Noche CSS tokens and reduced-motion guards. */
 
-/* Flutter `YoScreen`: the room for the tab bar is reserved outside the scroll view, which ends
-   above the bar (aboveTabBar + safe area) and has its own 16 px end padding. */
+/* Scroll behind `.tab-bar` with bottom padding inside `.profile-page` (aboveTabBar + 16 px + safe area). */
 .noche-screen.profile-screen {
   box-sizing: border-box;
   block-size: 100%;
-  padding-block-end: calc(var(--noche-size-above-tab-bar) + env(safe-area-inset-bottom, 0px));
   overflow: clip;
 }
 
@@ -13,7 +11,7 @@
   block-size: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scroll-padding-block-end: 16px;
+  scroll-padding-block-end: calc(var(--noche-size-above-tab-bar) + 16px + env(safe-area-inset-bottom, 0px));
 }
 
 .profile-page {
@@ -21,7 +19,7 @@
   inline-size: 100%;
   max-inline-size: 640px;
   margin-inline: auto;
-  padding-block-end: 16px;
+  padding-block-end: calc(var(--noche-size-above-tab-bar) + 16px + env(safe-area-inset-bottom, 0px));
   color: var(--noche-text);
 }
 
@@ -337,6 +335,7 @@
   box-sizing: border-box;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
   padding: 4px;
   border: 1px solid var(--noche-line);
   border-radius: calc(var(--noche-size-pill-radius) + 4px);
@@ -369,8 +368,15 @@
 }
 
 .profile-segmented__option:focus-visible {
+  position: relative;
+  z-index: 1;
   outline: 2px solid var(--noche-text);
-  outline-offset: 2px;
+  outline-offset: -2px;
+}
+
+.profile-segmented__option[aria-checked="true"]:focus-visible {
+  outline: 2px solid var(--noche-ground);
+  outline-offset: -4px;
 }
 
 /* Flutter `NocheSwitchRow`: the whole row is the control, the track is its picture. */
@@ -678,9 +684,10 @@
 
 .profile-pack-header {
   display: flex;
-  align-items: baseline;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: var(--noche-size-grid);
+  gap: 4px var(--noche-size-grid);
 }
 
 .profile-pack-actions {
@@ -691,8 +698,13 @@
 }
 
 .profile-badge {
-  display: inline-flex;
-  align-items: center;
+  box-sizing: border-box;
+  display: inline-block;
+  flex: none;
+  max-inline-size: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 4px 10px;
   border: 1px solid var(--noche-line);
   border-radius: var(--noche-size-pill-radius);

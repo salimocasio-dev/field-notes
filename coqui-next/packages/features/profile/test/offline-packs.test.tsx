@@ -5,6 +5,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_STARTER_PACK,
+  offlinePacksEmptyBody,
+  offlinePacksEmptyTitle,
   OfflinePacksSheet,
   type OfflinePackInfo,
   type OfflinePackManager,
@@ -194,5 +196,20 @@ describe("OfflinePacksSheet", () => {
     expect(screen.getByTestId("offline-pack-ar-town")).toHaveTextContent(
       "Pack check found a problem.",
     );
+  });
+
+  it("renders empty state and hides total when manager supplies an empty packs array", () => {
+    const { services } = createTestServices();
+    const manager: OfflinePackManager = { packs: [] };
+
+    render(
+      <OfflinePacksSheet open services={services} manager={manager} onClose={() => undefined} />,
+    );
+
+    const empty = screen.getByTestId("offline-packs-empty");
+    expect(empty).toHaveTextContent(offlinePacksEmptyTitle);
+    expect(empty).toHaveTextContent(offlinePacksEmptyBody);
+    expect(screen.queryByTestId("offline-packs-total")).not.toBeInTheDocument();
+    expect(screen.queryByTestId(`offline-pack-${DEFAULT_STARTER_PACK.id}`)).not.toBeInTheDocument();
   });
 });

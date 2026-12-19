@@ -133,6 +133,56 @@ describe("Minutes segmented control", () => {
     expect(within(group).getByRole("radio", { name: "60 min" })).toHaveAttribute("aria-checked", "true");
     expect(within(group).getByRole("radio", { name: "15 min" })).toHaveAttribute("aria-checked", "false");
   });
+
+  it("supports WAI-ARIA roving tabIndex and wrap-around arrow/Home/End navigation", () => {
+    const { services, progressStore } = createTestServices({ nowMs: NOW });
+
+    // When none is selected, first slot gets tabIndex=0
+    const { unmount } = render(<YoScreen services={services} />);
+    const unselectedGroup = screen.getByRole("radiogroup", { name: "Minutes a day" });
+    const initialRadios = within(unselectedGroup).getAllByRole("radio");
+    expect(initialRadios.map((r) => r.getAttribute("tabindex"))).toEqual(["0", "-1", "-1", "-1"]);
+    unmount();
+
+    // When 30 min is selected, second slot gets tabIndex=0 and arrow keys move focus + selection
+    progressStore.setSetting("min", 30);
+    render(<YoScreen services={services} />);
+    const group = screen.getByRole("radiogroup", { name: "Minutes a day" });
+    const radios = (): HTMLElement[] => within(group).getAllByRole("radio");
+    expect(radios().map((r) => r.getAttribute("tabindex"))).toEqual(["-1", "0", "-1", "-1"]);
+
+    radios()[1]?.focus();
+    fireEvent.keyDown(radios()[1] as HTMLElement, { key: "ArrowRight" });
+    expect(progressStore.setting("min")).toBe(60);
+    expect(document.activeElement).toBe(radios()[2]);
+    expect(radios().map((r) => r.getAttribute("tabindex"))).toEqual(["-1", "-1", "0", "-1"]);
+
+    fireEvent.keyDown(radios()[2] as HTMLElement, { key: "ArrowDown" });
+    expect(progressStore.setting("min")).toBe(120);
+    expect(document.activeElement).toBe(radios()[3]);
+
+    // Wraps around from last to first
+    fireEvent.keyDown(radios()[3] as HTMLElement, { key: "ArrowRight" });
+    expect(progressStore.setting("min")).toBe(15);
+    expect(document.activeElement).toBe(radios()[0]);
+
+    // Wraps around from first to last with ArrowLeft and ArrowUp
+    fireEvent.keyDown(radios()[0] as HTMLElement, { key: "ArrowLeft" });
+    expect(progressStore.setting("min")).toBe(120);
+    expect(document.activeElement).toBe(radios()[3]);
+
+    fireEvent.keyDown(radios()[3] as HTMLElement, { key: "ArrowUp" });
+    expect(progressStore.setting("min")).toBe(60);
+    expect(document.activeElement).toBe(radios()[2]);
+
+    fireEvent.keyDown(radios()[2] as HTMLElement, { key: "Home" });
+    expect(progressStore.setting("min")).toBe(15);
+    expect(document.activeElement).toBe(radios()[0]);
+
+    fireEvent.keyDown(radios()[0] as HTMLElement, { key: "End" });
+    expect(progressStore.setting("min")).toBe(120);
+    expect(document.activeElement).toBe(radios()[3]);
+  });
 });
 
 describe("Me scroll viewport", () => {

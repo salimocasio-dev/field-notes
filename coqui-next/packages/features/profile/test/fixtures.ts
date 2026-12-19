@@ -9,6 +9,8 @@ import {
   type AppRoute,
   type BookFileStore,
   type CallBrief,
+  type CheckCatalog,
+  type CheckTest,
   type ClipInfo,
   type CourseCatalog,
   type Entitlements,
@@ -243,12 +245,17 @@ export class FakeCourseCatalog implements CourseCatalog, LanguageCatalog {
   readonly language: Language;
   readonly places: readonly Place[];
   readonly pairs: readonly ReviewPair[] = [];
-  readonly levelItems: readonly LevelItem[] = [];
+  readonly levelItems: readonly LevelItem[];
   readonly goodbyeWords: readonly string[] = [];
 
-  constructor(language: Language = SPANISH, places: readonly Place[] = []) {
+  constructor(
+    language: Language = SPANISH,
+    places: readonly Place[] = [],
+    levelItems: readonly LevelItem[] = [],
+  ) {
     this.language = language;
     this.places = places;
+    this.levelItems = levelItems;
   }
 
   load(): Promise<void> {
@@ -278,6 +285,45 @@ export class FakeCourseCatalog implements CourseCatalog, LanguageCatalog {
   linesWith(): Promise<readonly never[]> {
     return Promise.resolve([]);
   }
+}
+
+export class FakeCheckCourseCatalog extends FakeCourseCatalog implements CheckCatalog {
+  readonly levelCheck: CheckTest | null;
+  readonly checkSoundTestClipId: string | null = null;
+
+  constructor(
+    language: Language = SPANISH,
+    places: readonly Place[] = [],
+    levelCheck: CheckTest | null = null,
+    levelItems: readonly LevelItem[] = [],
+  ) {
+    super(language, places, levelItems);
+    this.levelCheck = levelCheck;
+  }
+
+  stageExam(): CheckTest | null {
+    return null;
+  }
+}
+
+export function makeReadyCheckCatalog(
+  language: Language = SPANISH,
+  places: readonly Place[] = [],
+): FakeCheckCourseCatalog {
+  const levelCheck: CheckTest = {
+    id: `level-check-${language.code}`,
+    languageCode: language.code,
+    kind: "levelCheck",
+    papers: [],
+  };
+  return new FakeCheckCourseCatalog(language, places, levelCheck);
+}
+
+export function makeUnreadyCheckCatalog(
+  language: Language = SPANISH,
+  places: readonly Place[] = [],
+): FakeCheckCourseCatalog {
+  return new FakeCheckCourseCatalog(language, places, null);
 }
 
 export class FakeNavigator implements AppNavigator {
@@ -475,6 +521,7 @@ export class FakeProgressStoreCollection implements ProgressStoreCollection {
 export function createTestServices(overrides: {
   readonly language?: Language;
   readonly courseCatalog?: CourseCatalog;
+  readonly levelCheckReady?: boolean;
   readonly progressStore?: FakeProgressStore;
   readonly navigator?: FakeNavigator;
   readonly entitlements?: Entitlements;
@@ -497,7 +544,11 @@ export function createTestServices(overrides: {
 
   const language = overrides.language ?? SPANISH;
   const progressStore = overrides.progressStore ?? new FakeProgressStore(language);
-  const courseCatalog = overrides.courseCatalog ?? new FakeCourseCatalog(language);
+  const courseCatalog =
+    overrides.courseCatalog ??
+    (overrides.levelCheckReady === true
+      ? makeReadyCheckCatalog(language)
+      : new FakeCourseCatalog(language));
   const navigator = overrides.navigator ?? new FakeNavigator();
   const haptics = overrides.haptics ?? new FakeHaptics();
   const townEngine = overrides.townEngine ?? new FakeTownEngine();

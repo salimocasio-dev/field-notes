@@ -7,16 +7,19 @@ import { WelcomeSheet } from "./WelcomeSheet.tsx";
 
 export interface WelcomeGateProps extends ProfileServicesProps {
   readonly initialStep?: number;
+  readonly levelCheckAvailable?: boolean;
   readonly children: ReactNode;
 }
 
 function WelcomeGateContent({
   services,
   initialStep = 0,
+  levelCheckAvailable,
   children,
 }: {
   readonly services: CoquiServices;
   readonly initialStep?: number;
+  readonly levelCheckAvailable?: boolean;
   readonly children: ReactNode;
 }) {
   const isUnseen = (): boolean => !jsTruthy(services.progressStore.setting("bienvenida"));
@@ -46,6 +49,7 @@ function WelcomeGateContent({
         step={step}
         onStepChange={setStep}
         dismissible={false}
+        {...(levelCheckAvailable !== undefined ? { levelCheckAvailable } : {})}
         onNew={() => {
           services.progressStore.setSetting("bienvenida", 1);
         }}
@@ -55,10 +59,18 @@ function WelcomeGateContent({
   );
 }
 
-function WelcomeGateFromWiring({ initialStep, children }: Omit<WelcomeGateProps, "services" | "extras">) {
+function WelcomeGateFromWiring({
+  initialStep,
+  levelCheckAvailable,
+  children,
+}: Omit<WelcomeGateProps, "services" | "extras">) {
   const services = useWiringServices();
   return (
-    <WelcomeGateContent services={services} {...(initialStep !== undefined ? { initialStep } : {})}>
+    <WelcomeGateContent
+      services={services}
+      {...(initialStep !== undefined ? { initialStep } : {})}
+      {...(levelCheckAvailable !== undefined ? { levelCheckAvailable } : {})}
+    >
       {children}
     </WelcomeGateContent>
   );
@@ -68,19 +80,30 @@ function WelcomeGateFromWiring({ initialStep, children }: Omit<WelcomeGateProps,
  * Wraps the app shell and presents the non-dismissible first-time welcome
  * sheet whenever `progressStore.setting('bienvenida')` is falsy.
  */
-export function WelcomeGate({ services, initialStep, children }: WelcomeGateProps) {
+export function WelcomeGate({
+  services,
+  extras,
+  initialStep,
+  levelCheckAvailable,
+  children,
+}: WelcomeGateProps) {
+  const resolvedLevelCheck = levelCheckAvailable ?? extras?.levelCheckAvailable;
   if (services !== undefined) {
     return (
       <WelcomeGateContent
         services={services}
         {...(initialStep !== undefined ? { initialStep } : {})}
+        {...(resolvedLevelCheck !== undefined ? { levelCheckAvailable: resolvedLevelCheck } : {})}
       >
         {children}
       </WelcomeGateContent>
     );
   }
   return (
-    <WelcomeGateFromWiring {...(initialStep !== undefined ? { initialStep } : {})}>
+    <WelcomeGateFromWiring
+      {...(initialStep !== undefined ? { initialStep } : {})}
+      {...(resolvedLevelCheck !== undefined ? { levelCheckAvailable: resolvedLevelCheck } : {})}
+    >
       {children}
     </WelcomeGateFromWiring>
   );

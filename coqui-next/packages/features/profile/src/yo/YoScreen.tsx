@@ -20,7 +20,7 @@ import { OfflinePacksSheet } from "../packs/OfflinePacksSheet.tsx";
 import { toCourseLanguage, useWiringServices } from "../services.tsx";
 import type { ProfileExtras, ProfileServicesProps } from "../types.ts";
 import { WelcomeSheet } from "../welcome/WelcomeSheet.tsx";
-import { jsTruthy } from "./checks-inspect.ts";
+import { hasReadyLevelCheck, jsTruthy } from "./checks-inspect.ts";
 import {
   aboutRow,
   installHint,
@@ -50,7 +50,6 @@ import {
   yoSpeakInStoriesHelp,
   yoSpeechNote,
   yoSpeechUnavailable,
-  yoStart,
 } from "../wording.ts";
 import { buildMeViewData } from "./me-data.ts";
 import { MinutesSegmented } from "./MinutesSegmented.tsx";
@@ -236,6 +235,11 @@ function YoScreenView({
   const speakEnabled = canSpeak && services.progressStore.setting("habla") !== 0;
   const hasBackup = extras?.progressBackup !== undefined;
   const currentPlace = data.currentPlace;
+  const levelCheckReady = hasReadyLevelCheck(
+    services.courseCatalog,
+    services.language,
+    extras?.levelCheckAvailable,
+  );
 
   return (
     <NocheScreen className="profile-screen">
@@ -427,22 +431,28 @@ function YoScreenView({
               </p>
             )}
 
-            <div className="profile-level-check">
-              <div className="profile-level-check__text">
-                <span className={`${typeClass("rowTitle")} profile-level-check__title`}>{yoLevelCheck}</span>
-                <span className={`${typeClass("bodySmall")} profile-muted`}>{data.levelCheckHelp}</span>
+            {levelCheckReady && (
+              <div className="profile-level-check" data-testid="yo-level-check">
+                <div className="profile-level-check__text">
+                  <span className={`${typeClass("rowTitle")} profile-level-check__title`}>
+                    {yoLevelCheck}
+                  </span>
+                  <span className={`${typeClass("bodySmall")} profile-muted`}>
+                    {data.levelCheckHelp}
+                  </span>
+                </div>
+                <div className="profile-level-check__action">
+                  <NocheOutlineButton
+                    label={data.levelCheckActionLabel}
+                    expand={false}
+                    onPress={() => {
+                      services.haptics.tick();
+                      services.appNavigator.go({ type: "levelCheckRoute" });
+                    }}
+                  />
+                </div>
               </div>
-              <div className="profile-level-check__action">
-                <NocheOutlineButton
-                  label={yoStart}
-                  expand={false}
-                  onPress={() => {
-                    services.haptics.tick();
-                    services.appNavigator.go({ type: "levelCheckRoute" });
-                  }}
-                />
-              </div>
-            </div>
+            )}
           </section>
 
           {hasBackup && (
@@ -522,6 +532,9 @@ function YoScreenView({
           step={howStep}
           onStepChange={setHowStep}
           dismissible={jsTruthy(services.progressStore.setting("bienvenida"))}
+          {...(extras?.levelCheckAvailable !== undefined
+            ? { levelCheckAvailable: extras.levelCheckAvailable }
+            : {})}
           onClose={() => {
             setHowOpen(false);
           }}

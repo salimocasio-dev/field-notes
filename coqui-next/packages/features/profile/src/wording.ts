@@ -16,6 +16,8 @@ export const yoLevelCheckHelp =
 export const yoLevelCheckNotDone = "Finds your level from A1 to C1.";
 export const yoLevelCheckInProgress = "In progress.";
 export const yoStart = "Start";
+export const yoLevelCheckContinue = "Continue";
+export const yoLevelCheckView = "View";
 
 export function minutePillLabel(minutes: number): string {
   return `${String(minutes)} min`;
@@ -42,8 +44,19 @@ export const welcomeTimeHelp =
 export const welcomeStartTitle = "Where do you start?";
 export const welcomeStartHelp =
   "Start from day one at home in town, or take the level check: four tests (reading, listening, writing and speaking), one at a time, to find your level from A1 to C1.";
-export const welcomeNew = "I'm new to Spanish";
-export const welcomeSome = "I understand some Spanish";
+
+export function welcomeNewFor(languageName: string): string {
+  const clean = languageName.trim();
+  return `I'm new to ${clean !== "" ? clean : "this language"}`;
+}
+
+export function welcomeSomeFor(languageName: string): string {
+  const clean = languageName.trim();
+  return `I understand some ${clean !== "" ? clean : "this language"}`;
+}
+
+export const welcomeNew = welcomeNewFor("Spanish");
+export const welcomeSome = welcomeSomeFor("Spanish");
 
 // ---- About / Licenses / Dictionary Export ----
 
@@ -101,9 +114,16 @@ export function aboutExportDictionaryPartialFailed(missingFileNames: readonly st
 }
 
 export function aboutExportDictionarySuccess(places: readonly string[]): string {
-  const clean = places.filter((place) => place.trim() !== "");
-  if (clean.length === 0) return "Exported es-en.tsv and NOTICE.md.";
-  return `Exported es-en.tsv and NOTICE.md (${clean.join(", ")}).`;
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const place of places) {
+    const trimmed = place.trim();
+    if (trimmed === "" || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    unique.push(trimmed);
+  }
+  if (unique.length === 0) return "Exported es-en.tsv and NOTICE.md.";
+  return `Exported es-en.tsv and NOTICE.md (${unique.join(", ")}).`;
 }
 
 export function licensesSummaryLine(count: number, spdxVersion: string): string {
@@ -396,6 +416,9 @@ export const offlinePacksCancelRemoveButton = "Keep";
 export const offlinePacksVerifiedLabel = "Verified";
 export const offlinePacksVerifyFailed = "Pack check found a problem.";
 export const offlinePacksActionFailed = "Coquí could not update this pack. Try again.";
+export const offlinePacksEmptyTitle = "No offline packs available";
+export const offlinePacksEmptyBody =
+  "This build loads stories and scenes directly. Downloadable offline packs will appear here when available.";
 
 export function offlinePackStatusLabel(status: OfflinePackStatus): string {
   switch (status) {

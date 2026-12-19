@@ -97,6 +97,7 @@ export interface ProfileExtras {
   readonly dictionaryExport?: DictionaryExportSource;
   readonly dictionaryFileSaver?: DictionaryFileSaver;
   readonly licenseNotices?: readonly LicenseNoticeEntry[];
+  readonly levelCheckAvailable?: boolean;
 }
 
 export interface ProfileServicesProps {
