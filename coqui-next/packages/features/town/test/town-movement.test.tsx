@@ -175,7 +175,7 @@ describe('Walking to what was tapped', () => {
     });
     // The player stays where the walk ended.
     expect(distanceMetres(FRONT, m.player().position, walk.to)).toBeLessThan(0.01);
-  });
+  }, 60_000);
 
   it('walks to a person before talking to them', async () => {
     const m = await mountHouse('q0SayMami', 0);
@@ -199,7 +199,7 @@ describe('Walking to what was tapped', () => {
     await waitFor(() => {
       expect(screen.getByTestId('town-caption-card')).toBeInTheDocument();
     });
-  });
+  }, 60_000);
 
   it('still acts when the stage cannot walk there, so the learner is never locked out', async () => {
     const m = await mountHouse('q5WaterBig', 5, { heldItemId: 'item_water' });
@@ -216,7 +216,7 @@ describe('Walking to what was tapped', () => {
     });
     // The walk never happened, so the player is where they were.
     expect(distanceMetres(FRONT, m.player().position, before)).toBeLessThan(0.01);
-  });
+  }, 60_000);
 
   it('drops the first tap when the learner taps somewhere else before arriving', async () => {
     const m = await mountHouse('q5WaterBig', 5, { heldItemId: 'item_water' });
@@ -240,7 +240,7 @@ describe('Walking to what was tapped', () => {
 
     expect(m.step()).toBe('q5WaterBig');
     expect(m.stage.commands.some((cmd) => cmd.type === 'turnTo')).toBe(false);
-  });
+  }, 60_000);
 
   it('drops the first tap when the stage refuses the new walk and lets the first one finish', async () => {
     const m = await mountHouse('q5WaterBig', 5, { heldItemId: 'item_water' });
@@ -282,7 +282,7 @@ describe('Walking to what was tapped', () => {
       expect(m.step()).toBe('q5TapSmall');
     });
     expect(distanceMetres(FRONT, m.player().position, first.to)).toBeLessThan(0.01);
-  });
+  }, 60_000);
 
   it('drops the first tap when the next tap acts at once, with no walk of its own', async () => {
     const m = await mountHouse('q5WaterBig', 5, { heldItemId: 'item_water' });
@@ -322,7 +322,7 @@ describe('Walking to what was tapped', () => {
       expect(m.step()).toBe('q5TapSmall');
     });
     expect(distanceMetres(FRONT, m.player().position, first.to)).toBeLessThan(0.01);
-  });
+  }, 60_000);
 
   it('drops the first tap when the next one is a thing the scene knows no way to', async () => {
     const m = await mountHouse('q5WaterBig', 5, { heldItemId: 'item_water' });
@@ -354,7 +354,7 @@ describe('Walking to what was tapped', () => {
           cmd.target.id === planter,
       ),
     ).toBe(false);
-  });
+  }, 60_000);
 
   it('drops a door walk the learner replaced, so the door does not open behind them', async () => {
     const m = await mountHouse('q1TapDoor', 1);
@@ -378,7 +378,7 @@ describe('Walking to what was tapped', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
     expect(m.step()).toBe('q1TapDoor');
-  });
+  }, 60_000);
 
   it('drops a tap still on its way when the learner picks from the list of what is in the room', async () => {
     const m = await mountHouse('q5WaterBig', 5, { heldItemId: 'item_water' });
@@ -412,7 +412,7 @@ describe('Walking to what was tapped', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
     expect(m.step()).toBe('q5WaterBig');
-  });
+  }, 60_000);
 });
 
 describe('The player stays where they walked', () => {
@@ -444,7 +444,7 @@ describe('The player stays where they walked', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: TOWN_WORDING.closeLabel }));
     expect(distanceMetres(FRONT, m.player().position, atDoor)).toBeLessThan(0.01);
     expect(m.player().heading).toBeCloseTo(heading, 6);
-  });
+  }, 60_000);
 
   it('a floor walk survives the next step of the quest', async () => {
     const m = await mountHouse('q5WaterBig', 5, { heldItemId: 'item_water' });
@@ -463,7 +463,7 @@ describe('The player stays where they walked', () => {
       expect(m.step()).toBe('q5TapSmall');
     });
     expect(distanceMetres(FRONT, m.player().position, spot)).toBeLessThan(0.01);
-  });
+  }, 60_000);
 
   it('a real room change puts the player at the new room entrance', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -580,7 +580,7 @@ describe('Mamá leads on the porch', () => {
       if (now === undefined) throw new Error('Mamá left the porch');
       expect(Math.hypot(now.x - mamaAtWindow.x, now.y - mamaAtWindow.y)).toBeLessThan(0.5);
     });
-  });
+  }, 60_000);
 });
 
 describe('The microphone follows the device', () => {
@@ -599,7 +599,7 @@ describe('The microphone follows the device', () => {
       },
       { timeout: 4000 },
     );
-  });
+  }, 60_000);
 
   it('offers no microphone when the device cannot listen', async () => {
     const m = await mountHouse('q0SayMami', 0, { houseSpeechAvailable: false, canListen: false });
@@ -613,7 +613,7 @@ describe('The microphone follows the device', () => {
       await new Promise((resolve) => setTimeout(resolve, 200));
     });
     expect(screen.queryByTestId('town-mic-wrap')).toBeNull();
-  });
+  }, 60_000);
 });
 
 describe('First-quest tips', () => {

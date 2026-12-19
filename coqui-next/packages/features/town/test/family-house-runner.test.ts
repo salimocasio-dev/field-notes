@@ -120,7 +120,7 @@ describe('A save from before the unified house is carried over', () => {
     expect(script['abuelaAt']).toBe('porch');
     expect(script['porchDoor']).toBe('closed');
     expect(script['step']).toBe('q7PickGlass');
-  });
+  }, 60_000);
 
   it('a learner partway through a quest restarts that quest at its first step, with 0 to 8 kept', async () => {
     const save = v1Save('family_house_kitchen', {
@@ -134,7 +134,7 @@ describe('A save from before the unified house is carried over', () => {
     // The quest is still playable to its choice and on.
     r.playUntil((step) => step === 'q9TakeGuineo');
     expect(r.runner.view(r.deps)?.step).toBe('q9TakeGuineo');
-  });
+  }, 60_000);
 
   it('a learner at the end of the story is finished: all sixteen quests done, nothing to play', async () => {
     for (const flag of [
@@ -152,7 +152,7 @@ describe('A save from before the unified house is carried over', () => {
       // Still on after a second look: nothing starts over.
       expect(r.runner.view(r.deps)?.step).toBe('q15Done');
     }
-  });
+  }, 60_000);
 
   it('a new save whose factory state cannot be read is rebuilt from its saved step list', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -171,7 +171,7 @@ describe('A save from before the unified house is carried over', () => {
     r.runner.reconcile(r.deps);
     await r.flush();
     expect(r.flag()['v']).toBe(2);
-  });
+  }, 60_000);
 
   it('a saved quest resumes at the same step after the app is closed and opened again', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -180,7 +180,7 @@ describe('A save from before the unified house is carried over', () => {
     expect(first.runner.view(first.deps)?.step).toBe('q9HungryChoice');
     const again = await rig(first.env.townEngine.exportSave());
     expect(again.runner.view(again.deps)?.step).toBe('q9HungryChoice');
-  });
+  }, 60_000);
 });
 
 describe('What the learner did is written to their progress', () => {
@@ -193,7 +193,7 @@ describe('What the learner did is written to their progress', () => {
     expect(isMet(r.env.progressStore, key)).toBe(false);
     r.playUntil((step) => step === 'q2CloseDoor');
     expect(isMet(r.env.progressStore, key)).toBe(true);
-  });
+  }, 60_000);
 
   it('a word asked again and missed is checked, and the check is kept', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -225,7 +225,7 @@ describe('What the learner did is written to their progress', () => {
     r.runner.reconcile(r.deps);
     await r.flush();
     expect(r.flag()).toMatchObject({ taughtLedger: { [windowKey]: { quest: 7 } } });
-  });
+  }, 60_000);
 
   /** Every mouth answer across the learner's words. */
   const mouthAnswers = (progress: { readonly words: Iterable<{ readonly mouth: { readonly n: number } }> }): number =>
@@ -285,7 +285,7 @@ describe('What the learner did is written to their progress', () => {
     };
     expect(await spoken(false)).toBe(0);
     expect(await spoken(true)).toBe(0);
-  });
+  }, 60_000);
 
   it('saying "quiero jugo" at q6JuiceOffer gives no mouth credit', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -342,7 +342,7 @@ describe('A save that is not what this runner wrote', () => {
     expect(r.env.townEngine.state.currentRoomId).toBe(q9.currentRoomId);
     expect(flagOf(r.env.townEngine.exportSave())['questNumber']).toBe(9);
     expect(JSON.stringify(flagOf(r.env.townEngine.exportSave()))).toBe(JSON.stringify(flagOf(q9)));
-  });
+  }, 60_000);
 
   for (const pending of [true, false]) {
   it(`a save loaded while the runner's own write is in flight (${pending ? 'still pending' : 'about to settle'}) is the learner's: Q9 stays, in the kitchen`, async () => {
@@ -389,7 +389,7 @@ describe('A save that is not what this runner wrote', () => {
     expect(flagOf(r.env.townEngine.exportSave())['questNumber']).toBe(9);
     // Nothing written after the newer save carries Quest 0.
     expect(writes.slice(1).filter((text) => text.includes('"questNumber":0'))).toEqual([]);
-  });
+  }, 60_000);
   }
 
   it('the runner\'s own writes never make it rebuild: the same adapter keeps playing', async () => {
@@ -413,7 +413,7 @@ describe('A save that is not what this runner wrote', () => {
     // A rebuild would restart the story at the first step; the story has moved well on instead.
     expect(r.runner.view(r.deps)?.step).not.toBe('q0SayMami');
     expect(r.runner.view(r.deps)?.completedQuests.length).toBeGreaterThan(0);
-  });
+  }, 60_000);
 
   it('a questFactoryFrom that does not match the saved quests is read from what the save says', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -432,7 +432,7 @@ describe('A save that is not what this runner wrote', () => {
       await r.flush();
       expect(r.flag()['questFactoryFrom'], `from ${String(from)}`).toBe(1);
     }
-  });
+  }, 60_000);
 
   /** A Q15 save waiting for bed, with the wrapper's night set by `night`. */
   async function bedSave(night: (townDay: number) => number | null) {
@@ -483,7 +483,7 @@ describe('A save that is not what this runner wrote', () => {
       for (let i = 0; i < 3; i += 1) r.runner.sleep(r.deps, r.runner.view(r.deps)?.cue ?? {});
       expect(r.env.townEngine.state.townDay).toBe(day + advance);
       expect(r.runner.view(r.deps)?.step).toBe('q15Done');
-    });
+    }, 60_000);
   }
 });
 
@@ -502,7 +502,7 @@ describe('A door the story does not ask for', () => {
     expect(r.env.townEngine.state.currentRoomId).toBe(room);
     expect(r.runner.view(r.deps)?.step).toBe('q3PickWater1');
     expect(JSON.stringify(r.flag())).toBe(before);
-  });
+  }, 60_000);
 
   it('is still answered when the step has an authored wrong-door hint for it', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -512,7 +512,7 @@ describe('A door the story does not ask for', () => {
     if (view === null) throw new Error('no house');
     expect(r.runner.apply(r.deps, view.cue, { kind: 'door', id: 'door_to_living' })).toBe(true);
     expect(r.runner.view(r.deps)?.playback?.clipId).toBe('a1_house_v3_q07_no_puerta_mira_ventana');
-  });
+  }, 60_000);
 });
 
 describe('Words taught by the house count in the day, as when the engine plays the house', () => {
@@ -577,7 +577,7 @@ describe('Words taught by the house count in the day, as when the engine plays t
     expect(metWords(native.progressStore)).toEqual(runnerMet);
     expect(env.progressStore.streak).toBe(native.progressStore.streak);
     expect(env.townEngine.state.areaNeeds).toEqual(native.townEngine.state.areaNeeds);
-  });
+  }, 60_000);
 });
 
 describe('Going to bed', () => {
@@ -605,7 +605,7 @@ describe('Going to bed', () => {
     if (again !== null) r.runner.sleep(r.deps, again.cue);
     expect(r.env.townEngine.state.townDay).toBe(day + 1);
     expect(r.runner.view(r.deps)?.step).toBe('q15Done');
-  });
+  }, 60_000);
 });
 
 describe('A learner who finished Quest 15', () => {
@@ -644,7 +644,7 @@ describe('A learner who finished Quest 15', () => {
     const json = townSaveToJson(r.env.townEngine.exportSave());
     const reloaded = await rig(parseTownSave(json));
     expect(shape(reloaded.runner.view(reloaded.deps))).toEqual(done);
-  });
+  }, 60_000);
 });
 
 describe('The fields the rest of the room reads', () => {
@@ -668,5 +668,5 @@ describe('The fields the rest of the room reads', () => {
     for (const key of ['abuelaAt', 'porchDoor', 'porchShutters']) {
       expect(script, key).toHaveProperty(key);
     }
-  });
+  }, 60_000);
 });

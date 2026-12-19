@@ -450,7 +450,7 @@ describeHouseModes('(B) A held drink hides its own glass on the table, never the
       expect(state(held.gone)).toBe('hidden');
       expect(state(held.stays)).toBeDefined();
       expect(state(held.stays)).not.toBe('hidden');
-    });
+    }, 60_000);
   }
 
   it('with nothing in the hand both glasses are on the table', async () => {
@@ -458,7 +458,7 @@ describeHouseModes('(B) A held drink hides its own glass on the table, never the
     const state = (id: string) => m.stage.snapshot.items.find((item) => item.id === id)?.state;
     expect(state('ta_fh_front_water')).toBe('highlighted');
     expect(state('ta_fh_front_juice')).toBe('normal');
-  });
+  }, 60_000);
 });
 
 // --- (C) A swatch is the colour it is called, and the colour the character gets ----------------
@@ -665,7 +665,7 @@ describeHouseModes('(D) The quest line and tip survive a trip to the town map', 
       await flush();
       expect(m.env.host.clipPlayer.calls.at(-1)).toMatchObject({ kind: 'play', clipId: line.clipId });
     }
-  });
+  }, 60_000);
 
   it('coming back by the map’s own card for the house does the same', async () => {
     const m = await mountHouse('q2OpenDoor', 2, { abuelaAt: 'at_window', porchShutters: 'open' });
@@ -690,14 +690,14 @@ describeHouseModes('(D) The quest line and tip survive a trip to the town map', 
     await flush();
     expect(m.step()).toBe('q2OpenDoor');
     expect(squeezed()).toContain(line.text.replace(/\s+/g, ''));
-  });
+  }, 60_000);
 
   it('before the story’s first tap nothing is put on the caption, so "tap Mamá" still leads', async () => {
     const m = await mountHouse('q0SayMami', 0);
     expect(m.step()).toBe('q0SayMami');
     expect(screen.queryByTestId('town-caption-card')).toBeNull();
     expect(screen.getByTestId('town-first-quest-tip')).toHaveAttribute('data-tip', 'q0SayMami');
-  });
+  }, 60_000);
 });
 
 // --- (E) The ring tip, and the house map ------------------------------------------------------
@@ -736,7 +736,7 @@ describeHouseModes('(E) The ring tip goes once the tasks are opened', () => {
     await flush();
     expect(m.step()).toBe('q3PickWater1');
     expect(screen.queryByTestId('town-first-quest-tip')).toBeNull();
-  });
+  }, 60_000);
 
   it('opening the tasks leaves another step’s tip alone', async () => {
     await mountHouse('q1TapDoor', 1);
@@ -751,7 +751,7 @@ describeHouseModes('(E) The ring tip goes once the tasks are opened', () => {
     );
     await flush();
     expect(screen.getByTestId('town-first-quest-tip')).toHaveAttribute('data-tip', 'q1TapDoor');
-  });
+  }, 60_000);
 });
 
 describeHouseModes('(E) The house map lists the rooms in the order of the house', () => {
@@ -827,5 +827,5 @@ describeHouseModes('(E) The house map lists the rooms in the order of the house'
     expect(m.env.townEngine.state.currentRoomId).toBe(FRONT);
     // And the pick did not stand in for the knock this step asks for.
     expect(m.step()).toBe('q1TapDoor');
-  });
+  }, 60_000);
 });

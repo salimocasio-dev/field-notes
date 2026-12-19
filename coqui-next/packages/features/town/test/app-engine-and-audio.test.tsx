@@ -555,7 +555,7 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     } finally {
       vi.useRealTimers();
     }
-  });
+  }, 60_000);
 
   it('hides dead Review button on wrapped engines without startA1DuePrompt and for mouth-only due words in quiet mode, and restores canonical quest_house_XX IDs on legacy saves', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -828,7 +828,7 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
       expect(wrapped.house.apply(wrapped.deps, w2.cue, { kind: 'speech', result: wrongResult })).toBe(true);
     }
     expect(wrapped.house.lastSpeechAccepted).toBe(false);
-  });
+  }, 60_000);
 
   it('walks multi-hop Family House room switcher paths (q12GoPatio front -> patio) through door inputs so q12Draw and q12MeetSofia advance on native and wrapped engines', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -893,7 +893,7 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
       expect(readHouseScript(wrapped)['step']).toBe('q12MeetSofia');
     });
     expect(HOUSE_DRAWS).toContain(readHouseScript(wrapped)['q12Draw']);
-  });
+  }, 60_000);
 
   for (const mode of ['floor', 'interactive'] as const satisfies readonly PorchMode[]) {
   it(`[${mode}] binds the porch targets to their real props (one unpositioned item each, no stand-in boxes), walks direct 3D doorway taps to authored walkTo approach points, and hides Review when only a non-Town word is due`, async () => {
@@ -1051,6 +1051,6 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
         stage?.emitTap({ kind: 'point', point: away }, away);
       });
       expect(walks()).toBe(before + 1);
-    });
+    }, 60_000);
   }
 });

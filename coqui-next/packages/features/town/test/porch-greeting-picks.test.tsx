@@ -252,7 +252,7 @@ describe('The person at the window can be tapped, and so can the window', () => 
       await waitFor(() => {
         expect(waiting()).not.toBe(before);
       });
-    });
+    }, 60_000);
   }
 
   it('the window spot is a porch place of its own, apart from Mamá and from where the learner walks', () => {

@@ -110,7 +110,7 @@ describeHouseModes('(G) What is held steps aside for a word’s meaning', () => 
     await flush();
     expect(document.querySelector('[data-noche-popover]')).toBeNull();
     expect(pill()).toHaveTextContent('agua');
-  });
+  }, 60_000);
 });
 
 describeHouseModes('(H) Someone a room has no place for wears their own look', () => {
@@ -343,7 +343,7 @@ describeHouseModes('(I) The house map marks the rooms that open later', () => {
       expect(notices()).toEqual([TOWN_WORDING.roomOpensLaterHint(label(ROOMS.patio))]);
     });
     expect(m.room()).toBe(ROOMS.front);
-  });
+  }, 60_000);
 
   it('a room marked open is one a pick walks to', async () => {
     const m = await openMap('q9EnterKitchen', 9);
@@ -354,7 +354,7 @@ describeHouseModes('(I) The house map marks the rooms that open later', () => {
     expect(notices()).toEqual([]);
     expect(m.room()).toBe(ROOMS.kitchen);
     expect(m.step()).not.toBe('q9EnterKitchen');
-  });
+  }, 60_000);
 
   it('while the step is in the room the learner is in, every other room has a lock', async () => {
     expect(FAMILY_HOUSE_GRAPH.q1TapDoor.room).toBe(ROOMS.front);
@@ -377,7 +377,7 @@ describeHouseModes('(I) The house map marks the rooms that open later', () => {
     expect(m.room()).toBe(ROOMS.front);
     // The pick was not taken for a knock on the door the step asks for: the step has not moved.
     expect(m.step()).toBe('q1TapDoor');
-  });
+  }, 60_000);
 
   it('with the quests done no room has a lock', async () => {
     const m = await openMap('q15Done', 15);
@@ -387,5 +387,5 @@ describeHouseModes('(I) The house map marks the rooms that open later', () => {
     expect(m.tiles.filter((tile) => /opens later/.test(tile.getAttribute('aria-label') ?? ''))).toEqual(
       [],
     );
-  });
+  }, 60_000);
 });

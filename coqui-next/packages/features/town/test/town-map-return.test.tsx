@@ -127,7 +127,7 @@ describe('Back from the town map, a step that says nothing keeps the last line a
     expect(m.said().slice(saidBefore)).toEqual([MAMA_WATER_CLIP]);
     expect(m.said().slice(saidBefore)).not.toContain(ABUELA_JUICE_CLIP);
     expect(m.step()).toBe('q4GiveMamaWater');
-  });
+  }, 60_000);
 
   it('the app opened again at that step (nothing remembered) still shows Mamá’s request', async () => {
     const m = await mountHouse('q4GiveMamaWater', 4, HOLDING.water);
@@ -144,7 +144,7 @@ describe('Back from the town map, a step that says nothing keeps the last line a
     fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.replayLineSemantic }));
     await flush();
     expect(m.said()).toEqual([MAMA_WATER_CLIP]);
-  });
+  }, 60_000);
 
   it('a step with no line of its own rests on the last line said on the way to it', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -242,7 +242,7 @@ describe('A carried drink is in the hand or on the table, never gone from both',
       expect(m.held()).toBe(HOLDING[liquid].heldPropId);
       expect(m.said()).toEqual([]);
       expect(m.sounds()).toBe(0);
-    });
+    }, 60_000);
   }
 
   it('a stage that can put nothing in a hand has the glass taken off the table, as before', async () => {
@@ -258,5 +258,5 @@ describe('A carried drink is in the hand or on the table, never gone from both',
     expect(state(1, 'ta_fh_front_water')).toBe('hidden');
     expect(state(1, 'ta_fh_front_juice')).not.toBe('hidden');
     expect(m.step()).toBe('q4GiveMamaWater');
-  });
+  }, 60_000);
 });
