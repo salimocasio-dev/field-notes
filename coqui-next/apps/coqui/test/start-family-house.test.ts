@@ -54,6 +54,9 @@ describe('the Family House quests at start', { timeout: 60_000 }, () => {
     try {
       const quests = run.services.familyHouseQuests;
       expect(quests?.quests).toHaveLength(16);
+      // The engine is built without the native house; the Town feature hosts the unified quests.
+      expect(run.engine.familyHouse).toBeNull();
+      expect(run.services.townEngine).toBe(run.engine);
       expect(quests?.world).toBeDefined();
       expect(quests?.houseTurns).toEqual(run.extras.townPack.houseTurns);
       expect(inFolder(reads)).toContain(`${FOLDER}family_house.ink`);

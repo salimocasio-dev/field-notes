@@ -5,6 +5,8 @@ import {
   type CharacterAppearance,
   type Clock,
   type KeyValueStore,
+  type LearningOutcome,
+  type LearningOutcomeTownEngine,
   type ProgressStore,
   type Rng,
   type Subscribable,
@@ -21,13 +23,11 @@ import {
   TownCalendar,
   TownWorldEngine,
   type A1StageExamHandoff,
-  type FamilyHouseInput,
   type FamilyHouseView,
   type TownDailyState,
   type TownMoveOut,
 } from '@coqui/world';
 
-import { familyHouseOptionsOf } from './family-house-options.ts';
 import { jsonEqual } from './json-equal.ts';
 import {
   changeOf,
@@ -49,20 +49,12 @@ const MAX_DAYS_BACK = 400;
 /** What an action answers once the engine is closed. */
 const CLOSED: TownEvent = { type: 'townNoOpEvent', reason: 'closed' };
 
-const houseGender = (save: TownSave | undefined): 'boy' | 'girl' =>
-  save?.appearance.sex === 'female' ? 'girl' : 'boy';
-
 export interface AppTownEngineOptions {
   readonly pack: TownPack;
   readonly progress: ProgressStore & { readonly a1Done: boolean };
   readonly clock: Clock;
   readonly rng: Rng;
   readonly townStore: KeyValueStore;
-  /**
-   * The Family House's first day: a child's first day is the house, played step by step through
-   * `dispatchFamilyHouse`. Off, the world engine takes every command as it always did.
-   */
-  readonly familyHouse?: boolean;
 }
 
 /**
@@ -106,15 +98,15 @@ export function openableTownSave(raw: string): TownSave | null {
   return save;
 }
 
-function featureFlagsOf(save: TownSave, familyHouse: boolean): Record<string, unknown> {
+function featureFlagsOf(save: TownSave): Record<string, unknown> {
   return Object.fromEntries(
-    Object.entries(save.worldFlags).filter(([key]) => !isEngineOwnedFlag(key, familyHouse)),
+    Object.entries(save.worldFlags).filter(([key]) => !isEngineOwnedFlag(key)),
   );
 }
 
-function engineFlagsOf(save: TownSave, familyHouse: boolean): Record<string, unknown> {
+function engineFlagsOf(save: TownSave): Record<string, unknown> {
   return Object.fromEntries(
-    Object.entries(save.worldFlags).filter(([key]) => isEngineOwnedFlag(key, familyHouse)),
+    Object.entries(save.worldFlags).filter(([key]) => isEngineOwnedFlag(key)),
   );
 }
 
@@ -148,17 +140,16 @@ export interface SaveFailedState {
 
 /**
  * The one record of the Town save; the store only keeps it. Every world flag has one owner: the
- * world engine owns its own state and `world.*`, `lifeStage`, `movedOut`, `a1Stage`; the feature
- * (through `writeExternalSave`) owns every other flag. Nothing is merged back from the store after
+ * world engine owns `world.*`, `lifeStage`, `movedOut`, `a1Stage`; the feature (through
+ * `writeExternalSave`) owns every other flag, including `quest.family_house`, the Family House's
+ * place, written by the Town feature's unified quests. Nothing is merged back from the store after
  * start.
  */
-export class AppTownEngine implements TownEngine {
+export class AppTownEngine implements TownEngine, LearningOutcomeTownEngine {
   private readonly emitter = new Emitter<TownSnapshot>();
   private readonly failures = new Emitter<boolean>();
   private failed = false;
   private inner: TownWorldEngine;
-  // The Family House's lines are the child's gender: the engine is made again when that changes.
-  private innerGender: 'boy' | 'girl';
   private stopInner: () => void;
   private disposed = false;
   private featureFlags: Readonly<Record<string, unknown>> = {};
@@ -177,11 +168,9 @@ export class AppTownEngine implements TownEngine {
 
   constructor(private readonly options: AppTownEngineOptions) {
     const saved = this.readSaved();
-    if (saved !== null) this.featureFlags = featureFlagsOf(saved, this.playsHouse);
-    this.innerGender = houseGender(saved ?? undefined);
+    if (saved !== null) this.featureFlags = featureFlagsOf(saved);
     this.inner = this.world(
       resolveHomeBuildingId(options.pack, options.progress, saved),
-      this.innerGender,
       saved === null ? undefined : this.withinReach(saved),
     );
     this.stopInner = this.follow(this.inner);
@@ -189,11 +178,6 @@ export class AppTownEngine implements TownEngine {
 
   get state(): TownSnapshot {
     return this.inner.state;
-  }
-
-  /** Whether the world engine plays the Family House, and so keeps its place in the save. */
-  private get playsHouse(): boolean {
-    return this.options.familyHouse === true;
   }
 
   get homeBuildingId(): string {
@@ -204,7 +188,9 @@ export class AppTownEngine implements TownEngine {
     return this.featureFlags[CHARACTER_CREATED] === true;
   }
 
-  // What the Town screen reads of the world engine, as the engine now holds it.
+  // What the Town screen reads of the world engine, as the engine now holds it. The world engine
+  // is built without the house, so this is null; the Town feature hosts the Family House with the
+  // unified quests.
   get familyHouse(): FamilyHouseView | null {
     return this.inner.familyHouse;
   }
@@ -248,11 +234,11 @@ export class AppTownEngine implements TownEngine {
   /** The world engine's own state and flags, plus the feature-owned flags. */
   exportSave(): TownSave {
     const save = this.inner.exportSave();
-    return { ...save, worldFlags: { ...engineFlagsOf(save, this.playsHouse), ...this.featureFlags } };
+    return { ...save, worldFlags: { ...engineFlagsOf(save), ...this.featureFlags } };
   }
 
   loadSave(save: TownSave): void {
-    this.featureFlags = featureFlagsOf(save, this.playsHouse);
+    this.featureFlags = featureFlagsOf(save);
     this.adopt(save);
   }
 
@@ -285,7 +271,7 @@ export class AppTownEngine implements TownEngine {
     if (this.disposed) return Promise.reject(new Error('This Town engine is closed.'));
     const parsed = decodeSave(value);
     if (parsed === null) return this.enqueue(() => this.writeRaw(() => value, true));
-    const change = changeOf(parsed, this.exportSave(), this.characterCreated, this.playsHouse);
+    const change = changeOf(parsed, this.exportSave(), this.characterCreated);
     if (isMove(change)) {
       // Memory takes the move only after its own write; until then it lives in the write.
       let written = '';
@@ -316,24 +302,19 @@ export class AppTownEngine implements TownEngine {
   // The world engine's actions: what changes is taken in and saved as `dispatch` does. Once the
   // engine is closed they change nothing, write nothing and answer with nothing.
 
-  /** Whether the step was taken. */
-  dispatchFamilyHouse(cue: object, input: FamilyHouseInput): boolean {
+  /** A word the Town feature taught: marked met, and counted in the day's learning and streak. */
+  recordWordMet(wordId: string): void {
+    if (this.disposed) return;
+    this.inner.recordWordMet(wordId);
+    this.changed(true);
+  }
+
+  /** A check the Town feature graded; false when it was refused or already taken. */
+  recordLearningOutcome(outcome: LearningOutcome): boolean {
     if (this.disposed) return false;
-    const taken = this.inner.dispatchFamilyHouse(cue, input);
-    if (taken) this.changed(true);
-    return taken;
-  }
-
-  /** What the learner can do by voice is not part of the save. */
-  setFamilyHouseSpeechAvailable(available: boolean): void {
-    if (!this.disposed) this.inner.setFamilyHouseSpeechAvailable(available);
-  }
-
-  commitFamilyHouseSleep(cue: object): TownEvent | null {
-    if (this.disposed) return null;
-    const event = this.inner.commitFamilyHouseSleep(cue);
-    if (event !== null) this.changed(true);
-    return event;
+    const accepted = this.inner.recordLearningOutcome(outcome);
+    if (accepted) this.changed(true);
+    return accepted;
   }
 
   completeMoveOut(appearance?: CharacterAppearance): TownMoveOut | null {
@@ -392,21 +373,14 @@ export class AppTownEngine implements TownEngine {
     }
   }
 
-  private world(
-    homeBuildingId: string,
-    gender: 'boy' | 'girl',
-    initialSave: TownSave | undefined,
-  ): TownWorldEngine {
+  private world(homeBuildingId: string, initialSave: TownSave | undefined): TownWorldEngine {
     const { pack, progress, clock, rng } = this.options;
-    const familyHouse =
-      this.options.familyHouse === true ? familyHouseOptionsOf(pack, gender) : null;
     return new TownWorldEngine({
       pack,
       progress,
       clock,
       rng,
       homeBuildingId,
-      ...(familyHouse === null ? {} : { familyHouse }),
       ...(initialSave === undefined ? {} : { initialSave }),
     });
   }
@@ -417,15 +391,13 @@ export class AppTownEngine implements TownEngine {
     });
   }
 
-  /** Replaces the world engine when `record` needs another home building, or another child. */
+  /** Replaces the world engine when `record` needs another home building. */
   private adoptHome(record: TownSave): boolean {
     const home = resolveHomeBuildingId(this.options.pack, this.options.progress, record);
-    const gender = houseGender(record);
-    if (home === this.inner.homeBuildingId && gender === this.innerGender) return false;
+    if (home === this.inner.homeBuildingId) return false;
     const old = this.inner;
     const stopOld = this.stopInner;
-    this.innerGender = gender;
-    this.inner = this.world(home, gender, record);
+    this.inner = this.world(home, record);
     this.stopInner = this.follow(this.inner);
     stopOld();
     old.dispose();
@@ -441,7 +413,7 @@ export class AppTownEngine implements TownEngine {
   private applyChange(change: ExternalChange): void {
     const current = this.exportSave();
     const next = withChange(current, change);
-    this.featureFlags = featureFlagsOf(next, this.playsHouse);
+    this.featureFlags = featureFlagsOf(next);
     const worldChanged =
       !jsonEqual(
         characterAppearanceToJson(next.appearance),
@@ -449,7 +421,7 @@ export class AppTownEngine implements TownEngine {
       ) ||
       next.currentBuildingId !== current.currentBuildingId ||
       next.currentRoomId !== current.currentRoomId ||
-      !jsonEqual(engineFlagsOf(next, this.playsHouse), engineFlagsOf(current, this.playsHouse));
+      !jsonEqual(engineFlagsOf(next), engineFlagsOf(current));
     if (worldChanged) this.adopt(next);
   }
 

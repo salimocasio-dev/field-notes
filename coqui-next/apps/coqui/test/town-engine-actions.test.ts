@@ -4,7 +4,6 @@ import type { LoadedTownPack } from '@coqui/content';
 import { Mulberry32, SPANISH, townItemProgressKey } from '@coqui/contracts';
 import { ProgressStores, type StageExamResult } from '@coqui/progress';
 import { FakeClock, FakeKeyValueStore } from '@coqui/testing';
-import type { FamilyHouseInput } from '@coqui/world';
 import { beforeAll, describe, expect, it } from 'vitest';
 
 import { AppTownEngine, TOWN_SAVE_KEY } from '../src/start/town-engine.ts';
@@ -47,7 +46,6 @@ function engineOn(store: ToggleStore, { examPassed = false } = {}) {
     clock,
     rng: new Mulberry32(1),
     townStore: store,
-    familyHouse: true,
   });
   return { engine, progress };
 }
@@ -55,92 +53,7 @@ function engineOn(store: ToggleStore, { examPassed = false } = {}) {
 const seeded = (flags: Readonly<Record<string, unknown>> = {}) =>
   new ToggleStore({ [TOWN_SAVE_KEY]: encodeSave(makeSave({ flags })) });
 
-function view(engine: AppTownEngine) {
-  const house = engine.familyHouse;
-  if (house === null) throw new Error('the Family House is not running');
-  return house;
-}
-
-/** One house input, then every line it plays. */
-function step(engine: AppTownEngine, input: FamilyHouseInput): void {
-  expect(engine.dispatchFamilyHouse(view(engine).cue, input)).toBe(true);
-  for (;;) {
-    const { playback } = view(engine);
-    if (playback === null) return;
-    const { lineKey, clipId } = playback;
-    expect(engine.dispatchFamilyHouse(view(engine).cue, { kind: 'played', lineKey, clipId })).toBe(
-      true,
-    );
-  }
-}
-
-describe('the Family House actions of AppTownEngine', () => {
-  it('saves a step that was taken, and a restart from the same storage resumes on it', async () => {
-    const store = seeded();
-    const { engine } = engineOn(store);
-    const first = view(engine).step;
-    // The first minutes of the porch: the house keeps its place from the second room on.
-    const taps = [
-      { kind: 'npc', id: 'mama' },
-      { kind: 'prop', id: 'ta_fh_front_house' },
-      { kind: 'door', id: 'door_to_living' },
-      { kind: 'prop', id: 'porch_shutters' },
-      { kind: 'npc', id: 'abuela' },
-      { kind: 'prop', id: 'porch_shutters' },
-      { kind: 'door', id: 'door_to_living' },
-      { kind: 'door', id: 'door_to_living' },
-      { kind: 'prop', id: 'porch_table_juice' },
-      { kind: 'prop', id: 'porch_table_water' },
-    ] as const;
-    for (const tap of taps) step(engine, tap);
-    const second = view(engine).step;
-    expect(second).toBe('q3GiveAbuela1');
-    expect(second).not.toBe(first);
-    await engine.flushWrites();
-    expect(storedSave(store).worldFlags['quest.family_house']).toBeDefined();
-    await engine.dispose();
-
-    const { engine: again } = engineOn(store);
-    expect(view(again).step).toBe(second);
-    await again.dispose();
-  });
-
-  it('refuses a step from a stale cue and saves nothing for it', async () => {
-    const store = seeded();
-    const { engine } = engineOn(store);
-    const stale = view(engine).cue;
-    step(engine, { kind: 'npc', id: 'mama' });
-    await engine.flushWrites();
-    const written = store.payloads.length;
-    expect(engine.dispatchFamilyHouse(stale, { kind: 'npc', id: 'mama' })).toBe(false);
-    await engine.flushWrites();
-    expect(store.payloads.length).toBe(written);
-    await engine.dispose();
-  });
-
-  it('does not save what the learner can do by voice', async () => {
-    const store = seeded();
-    const { engine } = engineOn(store);
-    await engine.flushWrites();
-    const calls = store.calls;
-    engine.setFamilyHouseSpeechAvailable(false);
-    engine.setFamilyHouseSpeechAvailable(true);
-    await engine.flushWrites();
-    expect(store.calls).toBe(calls);
-    await engine.dispose();
-  });
-});
-
 describe('the other actions of AppTownEngine', { timeout: 20000 }, () => {
-  it('saves the day that the house sleep ends, and nothing when there is no sleep to commit', async () => {
-    const store = seeded();
-    const { engine } = engineOn(store);
-    expect(engine.commitFamilyHouseSleep(view(engine).cue)).toBeNull();
-    await engine.flushWrites();
-    expect(store.payloads).toEqual([]);
-    await engine.dispose();
-  });
-
   it.each([
     ['the due prompt', true, (engine: AppTownEngine) => engine.startA1DuePrompt()],
     ['the intro prompt', false, (engine: AppTownEngine) => engine.startA1ExtraIntroPrompt()],
@@ -201,19 +114,27 @@ describe('AppTownEngine once it is closed', () => {
   it('changes nothing, writes nothing and answers with nothing', async () => {
     const store = seeded(HOUSE_DONE);
     const { engine } = engineOn(store, { examPassed: true });
-    const cue = engine.familyHouse?.cue ?? {};
+    const wordId = Object.values(pack.items).find((item) => item.level === 'a1')?.id ?? '';
+    expect(wordId).not.toBe('');
     await engine.dispose();
     const calls = store.calls;
     const payloads = store.payloads.length;
     const state = engine.state;
-    expect(engine.dispatchFamilyHouse(cue, { kind: 'npc', id: 'mama' })).toBe(false);
-    expect(engine.commitFamilyHouseSleep(cue)).toBeNull();
+    expect(
+      engine.recordLearningOutcome({
+        outcomeId: `family_house:3:step:0:${String(SEED_NOW)}`,
+        occurredAtMs: SEED_NOW,
+        wordId,
+        skill: 'ear',
+        ok: true,
+      }),
+    ).toBe(false);
+    engine.recordWordMet(wordId);
     expect(engine.completeMoveOut()).toBeNull();
     expect(engine.startA1DuePrompt()).toBeNull();
     expect(engine.startA1ExtraIntroPrompt()).toBeNull();
     expect(engine.confirmWrongSpokenItem().type).toBe('townNoOpEvent');
     expect(engine.retrySpeakingPrompt().type).toBe('townNoOpEvent');
-    engine.setFamilyHouseSpeechAvailable(false);
     await engine.flushWrites();
     expect(store.calls).toBe(calls);
     expect(store.payloads.length).toBe(payloads);
