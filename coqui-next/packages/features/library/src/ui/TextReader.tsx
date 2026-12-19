@@ -1004,6 +1004,8 @@ export function TextReader({
     void startListening({ sentenceId: target });
   };
 
+  const hasMultipleChapters = doc.chapters.length > 1;
+
   return (
     <NocheScreen>
       <div
@@ -1016,6 +1018,7 @@ export function TextReader({
         <ReaderTopBar
           title={doc.title}
           settingsOpen={settingsOpen}
+          showChapters={hasMultipleChapters}
           onClose={handleClose}
           onOpenSettings={() => {
             if (settingsOpen) {
@@ -1040,7 +1043,7 @@ export function TextReader({
           onPointerUp={handleStagePointerUp}
           onClick={handleStageClick}
         >
-          <main className="library-reader-page">
+          <div className="library-reader-page">
             <div
               key={pageTurn.id}
               className="library-reader-turn"
@@ -1085,7 +1088,7 @@ export function TextReader({
                 />
               ) : null}
             </div>
-          </main>
+          </div>
 
           {tappedWord ? (
             <ReaderWordBubble
@@ -1157,7 +1160,7 @@ export function TextReader({
         />
 
         <NocheSheet
-          open={chaptersOpen}
+          open={chaptersOpen && hasMultipleChapters}
           title={ReaderTexts.chaptersTitle}
           closeLabel={ReaderTexts.close}
           onClose={() => {

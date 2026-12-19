@@ -125,12 +125,14 @@ export function ReadyBookCard({
 export function ImportErrorCard({
   error,
   onDismiss,
+  cardRef,
 }: {
   readonly error: ImportErrorItem;
   readonly onDismiss: () => void;
+  readonly cardRef?: Ref<HTMLDivElement> | undefined;
 }): ReactElement {
   return (
-    <div className="library-import-error" role="alert">
+    <div ref={cardRef} className="library-import-error" role="alert">
       <NocheIcon icon={error.locked === true ? "lock" : "library"} size={24} />
       <span className="library-import-error-body">
         <span className={`library-import-error-name ${typeClass("rowTitle")}`}>{error.fileName}</span>
@@ -152,18 +154,34 @@ export function ImportErrorCard({
 export function SourceTile({
   icon,
   label,
+  note,
+  disabled,
+  title,
   onPress,
   buttonRef,
 }: {
   readonly icon: NocheIconName;
   readonly label: string;
+  readonly note?: string | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly title?: string | undefined;
   readonly onPress: () => void;
-  readonly buttonRef?: Ref<HTMLButtonElement>;
+  readonly buttonRef?: Ref<HTMLButtonElement> | undefined;
 }): ReactElement {
   return (
-    <button ref={buttonRef} type="button" className="library-source-tile" onClick={onPress}>
+    <button
+      ref={buttonRef}
+      type="button"
+      className="library-source-tile"
+      disabled={disabled}
+      title={title}
+      onClick={disabled ? undefined : onPress}
+    >
       <NocheIcon icon={icon} size={22} />
       <span className={`library-source-tile-label ${typeClass("bodySmall")}`}>{label}</span>
+      {note !== undefined ? (
+        <span className={`library-source-tile-note ${typeClass("label")}`}>{note}</span>
+      ) : null}
     </button>
   );
 }

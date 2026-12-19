@@ -70,12 +70,14 @@ function Disc({
 export function ReaderTopBar({
   title,
   settingsOpen,
+  showChapters = true,
   onClose,
   onOpenSettings,
   onOpenChapters,
 }: {
   readonly title: string;
   readonly settingsOpen: boolean;
+  readonly showChapters?: boolean | undefined;
   readonly onClose: () => void;
   readonly onOpenSettings: () => void;
   readonly onOpenChapters: () => void;
@@ -105,15 +107,17 @@ export function ReaderTopBar({
       >
         Aa
       </button>
-      <button
-        type="button"
-        className="noche-pressable library-reader-back"
-        data-testid="reader-chapters-button"
-        aria-label={a11yLabel("chapters")}
-        onClick={onOpenChapters}
-      >
-        <NocheIcon icon="chapters" size={24} strokeWidth={2.2} />
-      </button>
+      {showChapters ? (
+        <button
+          type="button"
+          className="noche-pressable library-reader-back"
+          data-testid="reader-chapters-button"
+          aria-label={a11yLabel("chapters")}
+          onClick={onOpenChapters}
+        >
+          <NocheIcon icon="chapters" size={24} strokeWidth={2.2} />
+        </button>
+      ) : null}
     </header>
   );
 }

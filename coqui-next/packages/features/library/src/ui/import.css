@@ -205,8 +205,14 @@
   flex: none;
   align-items: center;
   justify-content: center;
+  width: var(--noche-size-touch);
+  height: var(--noche-size-touch);
+  min-width: var(--noche-size-touch);
+  min-height: var(--noche-size-touch);
+  margin-inline-end: -12px;
   padding: 0;
   border: 0;
+  border-radius: 50%;
   background: transparent;
   color: var(--noche-text);
   cursor: pointer;
@@ -231,16 +237,23 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   box-sizing: border-box;
   min-width: 0;
-  height: 64px;
-  padding: 0 4px;
+  min-height: 64px;
+  padding: 6px 4px;
   border: 1px solid var(--noche-line);
   border-radius: var(--noche-size-tile);
   background-color: var(--noche-panel);
   color: var(--noche-text);
   cursor: pointer;
+}
+
+.library-source-tile:disabled {
+  border-style: dashed;
+  background-color: transparent;
+  color: var(--noche-label);
+  cursor: default;
 }
 
 .library-source-tile-label {
@@ -250,6 +263,16 @@
   white-space: nowrap;
   font-weight: 600;
   line-height: 1;
+}
+
+.library-source-tile-note {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--noche-label);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .library-import-share {

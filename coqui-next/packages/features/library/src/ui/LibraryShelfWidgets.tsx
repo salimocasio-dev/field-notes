@@ -29,7 +29,7 @@ export function LibraryRemoveSheetBody({
     <NocheSheet
       open={open}
       title={isStory ? LibraryWording.removeStoryTitle : LibraryWording.removeBookTitle}
-      closeLabel={LibraryWording.cancel}
+      closeLabel={LibraryWording.importClose}
       onClose={onClose}
     >
       <div className="library-stack-gap">
@@ -92,7 +92,7 @@ export function WriteStorySheet({
     <NocheSheet
       open={open}
       title={LibraryWording.writeMyStory}
-      closeLabel={LibraryWording.cancel}
+      closeLabel={LibraryWording.importClose}
       onClose={onClose}
     >
       <div className="library-stack-gap">
@@ -123,17 +123,19 @@ export function WriteStorySheet({
           </p>
         ) : null}
 
-        <div className="library-row-between">
+        <div className="library-remove-actions">
           <NocheOutlineButton label={LibraryWording.cancel} onPress={onClose} />
-          <NocheNextButton
-            label={writing ? LibraryWording.writingStoryTitle : LibraryWording.writeStoryAction}
-            small
-            onPress={() => {
-              if (!writing) {
-                onSubmit(wordsInput);
-              }
-            }}
-          />
+          <div className="library-remove-confirm">
+            <NocheNextButton
+              label={writing ? LibraryWording.writingStoryTitle : LibraryWording.writeStoryAction}
+              small
+              onPress={() => {
+                if (!writing) {
+                  onSubmit(wordsInput);
+                }
+              }}
+            />
+          </div>
         </div>
       </div>
     </NocheSheet>
