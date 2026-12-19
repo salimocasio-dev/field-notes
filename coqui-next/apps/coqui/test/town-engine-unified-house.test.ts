@@ -40,7 +40,7 @@ const LEGACY = {
     scriptVersion: 4,
     step: 'q3GiveAbuela1',
     quest: 3,
-    completedQuests: ['q00', 'q01', 'q02'],
+    completedQuests: ['quest_house_00', 'quest_house_01', 'quest_house_02'],
     headlessPhase: 'task',
     headlessBeats: [],
     turnActive: false,
