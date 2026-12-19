@@ -282,6 +282,7 @@ export class ReviewSession {
         placed: [], matched: [], flash: null, transcript: '', speechResult: null,
       },
     });
+    if (cancelled(signal)) return true;
     if (item.kind === 'match') {
       if (!await this.#media.allReady(item.clips, signal)) return this.#skip(entry);
     } else {
@@ -289,7 +290,17 @@ export class ReviewSession {
       if (paths.some((path) => !dedicatedPicture(path))) return this.#skip(entry);
       if (paths.length > 0 && this.options.loadPictures) {
         const loaded = await settledWithin(this.options.loadPictures(paths, signal), signal, MEDIA_LIMIT_MS, false);
-        if (!loaded) return this.#skip(entry);
+        if (cancelled(signal)) return true;
+        if (!loaded) {
+          const { scored } = entry;
+          if (item.kind !== 'cual' || !scored) return this.#skip(entry);
+          const replacement = this.#planner.pictureFallback(scored.target);
+          if (!replacement) return this.#skip(entry);
+          this.#stopRound();
+          if (cancelled(this.#life.signal)) return true;
+          this.#preload(replacement);
+          return this.#open({ ...entry, item: replacement, scored: { ...scored, item: replacement } });
+        }
       }
       if (cancelled(signal)) return true;
       this.#setRound({ phase: 'prompt' });

@@ -49,9 +49,10 @@ const instructions: Record<ReviewItem['kind'], string> = {
   where: 'Listen. Touch the picture that fits.',
   say: 'Listen. Say the sentence back.',
 };
+const sayWordInstruction = 'Listen. Say the word back.';
 
 /** Every line the instruction row can show: the row is as high as the tallest, so nothing under it moves. */
-export const allInstructions: readonly string[] = [...Object.values(instructions), 'Listen. Say the word back.'];
+export const allInstructions: readonly string[] = [...new Set([...Object.values(instructions), sayWordInstruction])];
 
 export function backToWords(tabName: string): string {
   return `Back to ${tabName}`;
@@ -74,7 +75,7 @@ export function heardLine(what: string): string {
 }
 
 export function instruction(item: ReviewItem): string {
-  return item.kind === 'say' && item.wordAlone ? 'Listen. Say the word back.' : instructions[item.kind];
+  return item.kind === 'say' && item.wordAlone ? sayWordInstruction : instructions[item.kind];
 }
 
 export function sessionMeta(count: number, minutes: number, practice: boolean): string {

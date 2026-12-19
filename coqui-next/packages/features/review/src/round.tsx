@@ -20,6 +20,7 @@ export interface RoundGameProps {
   readonly language: Language;
   readonly imageUrl: (path: string) => string;
   readonly streak: number;
+  readonly muted: boolean;
 }
 
 export function isScoredRound(round: ReviewRound): boolean {
@@ -74,7 +75,7 @@ function Reveal({ round, language }: { readonly round: ReviewRound; readonly lan
  * saying what to do and the chip's place, the round speaker (the same in every game that plays a sentence),
  * the game's own area, the reveal.
  */
-export function RoundGame({ round, session, language, imageUrl, streak }: RoundGameProps) {
+export function RoundGame({ round, session, language, imageUrl, streak, muted }: RoundGameProps) {
   const { item, phase, playing } = round;
   const [measure, room] = useBox();
   const [place, wide] = useWide();
@@ -84,7 +85,7 @@ export function RoundGame({ round, session, language, imageUrl, streak }: RoundG
     <div className="rv-round" data-kind={item.kind} ref={place}>
       <Instruction item={item} streak={streak} />
       {item.kind !== 'match' && (
-        <RoundSpeaker playing={playing} onReplay={!playing && (phase === 'answering' || phase === 'reveal') ? () => { session.replay(); } : undefined} />
+        <RoundSpeaker playing={playing && !muted} onReplay={!playing && (phase === 'answering' || phase === 'reveal') ? () => { session.replay(); } : undefined} />
       )}
       <div className="rv-area" data-fit={fits || undefined} data-side={(fits && wide) || undefined} ref={fits ? measure : undefined}>
         {isChoice(item) && <ChoiceGame {...game} item={item} />}

@@ -33,6 +33,7 @@
   border-block-end: 1px solid var(--noche-lesson-border);
 }
 
+.rv-start-card ul:last-child li:last-child { border-block-end: 0; }
 .rv-start-card li p { margin: 0; }
 .rv-start-card li > div > p:first-child { color: var(--noche-text); }
 .rv-start-card .rv-more { margin: 0; padding-block: 8px 4px; }
