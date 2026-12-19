@@ -769,13 +769,15 @@ export function TownRoomScreen({
     (target: TownStageTarget) => {
       haptics.tick();
       setLockedNotice(null);
+      // A tap the scripted house does not take is consumed, not a free-roam reaction.
+      const scriptedHouse = familyHouse !== null && familyHouse.step !== 'q15Done';
       if (target.kind === 'actor') {
         if (familyHouse !== null) {
           const handled = dispatchFamilyHouseInput(familyHouse.cue, {
             kind: 'npc',
             id: target.id,
           });
-          if (handled) return;
+          if (handled || scriptedHouse) return;
         }
         const event = engine.dispatch({ type: 'tapPerson', npcId: target.id });
         if (event.type === 'townDialogueEvent') {
@@ -803,6 +805,7 @@ export function TownRoomScreen({
             if (action.kind === 'door') resetPlayerIfRoomChanged(activeRoomId);
             return;
           }
+          if (scriptedHouse) return;
         }
         const event = engine.dispatch({
           type: 'tapObject',
