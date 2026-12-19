@@ -6,7 +6,7 @@
       "jobEn": "Greet {partner}, introduce yourself, and accept a drink.",
       "minutos": 5,
       "job": "Say hello, say who you are, accept a drink and say thanks.",
-      "opening": "¡Hola! Soy Danny. ¿Cómo estás?"
+      "opening": "¡Hola! Soy Juan. ¿Cómo estás?"
     },
     {
       "id": "casa_agua",
