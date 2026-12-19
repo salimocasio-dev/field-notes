@@ -2,7 +2,7 @@ import {
   makeCharacterAppearance, TOWN_STAGE_CONTRACT_VERSION, type TownStageActorView, type TownStageItemView,
   type TownStageSnapshot,
 } from '@coqui/contracts';
-import { getSceneInteractionAnchor, worldPointToLayout, type TownSceneDescriptor, type Vec3 } from '@coqui/town-scenes';
+import { getSceneInteractionAnchor, worldPointToLayout, type TownSceneDescriptor, type Vec3 } from '@coqui/town-stage';
 import type { CompiledQuest, QuestSnapshot } from '@coqui/world';
 import type { HouseCandidate } from './family-house-content.ts';
 import type { HouseCheckpoint } from './family-house-runtime.ts';
