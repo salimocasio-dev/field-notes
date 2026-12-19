@@ -1,5 +1,5 @@
 // @vitest-environment node
-// #1883: the app's Town engine is built without the native Family House; the Town feature hosts
+// The app's Town engine is built without the native Family House; the Town feature hosts
 // the house with its unified quests and owns `quest.family_house` in the save.
 import type { LoadedTownPack } from '@coqui/content';
 import { isMet, townItemProgressKey } from '@coqui/contracts';

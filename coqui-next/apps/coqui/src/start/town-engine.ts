@@ -49,9 +49,6 @@ const MAX_DAYS_BACK = 400;
 /** What an action answers once the engine is closed. */
 const CLOSED: TownEvent = { type: 'townNoOpEvent', reason: 'closed' };
 
-const houseGender = (save: TownSave | undefined): 'boy' | 'girl' =>
-  save?.appearance.sex === 'female' ? 'girl' : 'boy';
-
 export interface AppTownEngineOptions {
   readonly pack: TownPack;
   readonly progress: ProgressStore & { readonly a1Done: boolean };
@@ -153,8 +150,6 @@ export class AppTownEngine implements TownEngine, LearningOutcomeTownEngine {
   private readonly failures = new Emitter<boolean>();
   private failed = false;
   private inner: TownWorldEngine;
-  // The Family House's lines are the child's gender: the engine is made again when that changes.
-  private innerGender: 'boy' | 'girl';
   private stopInner: () => void;
   private disposed = false;
   private featureFlags: Readonly<Record<string, unknown>> = {};
@@ -174,7 +169,6 @@ export class AppTownEngine implements TownEngine, LearningOutcomeTownEngine {
   constructor(private readonly options: AppTownEngineOptions) {
     const saved = this.readSaved();
     if (saved !== null) this.featureFlags = featureFlagsOf(saved);
-    this.innerGender = houseGender(saved ?? undefined);
     this.inner = this.world(
       resolveHomeBuildingId(options.pack, options.progress, saved),
       saved === null ? undefined : this.withinReach(saved),
@@ -397,14 +391,12 @@ export class AppTownEngine implements TownEngine, LearningOutcomeTownEngine {
     });
   }
 
-  /** Replaces the world engine when `record` needs another home building, or another child. */
+  /** Replaces the world engine when `record` needs another home building. */
   private adoptHome(record: TownSave): boolean {
     const home = resolveHomeBuildingId(this.options.pack, this.options.progress, record);
-    const gender = houseGender(record);
-    if (home === this.inner.homeBuildingId && gender === this.innerGender) return false;
+    if (home === this.inner.homeBuildingId) return false;
     const old = this.inner;
     const stopOld = this.stopInner;
-    this.innerGender = gender;
     this.inner = this.world(home, record);
     this.stopInner = this.follow(this.inner);
     stopOld();
