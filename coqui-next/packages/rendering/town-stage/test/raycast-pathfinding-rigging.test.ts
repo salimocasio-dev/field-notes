@@ -259,7 +259,7 @@ describe('Raycast picking, A* pathfinding, rigging, and zero-React check', () =>
     if (!head) throw new Error('Missing head bone');
 
     let t = 0;
-    const step = (pose: 'idle' | 'talk' | 'wave', frames: number): number => {
+    const step = (pose: 'idle' | 'talk' | 'wave' | 'walk', frames: number): number => {
       speaker.poseKind = pose;
       let maxJump = 0;
       let prev = head.quaternion.clone();
@@ -292,6 +292,27 @@ describe('Raycast picking, A* pathfinding, rigging, and zero-React check', () =>
     expect(waveJump).toBeLessThan(0.12);
     const idleBackJump = step('idle', 15);
     expect(idleBackJump).toBeLessThan(0.12);
+
+    // Walking eases head-look smoothly back toward straight ahead without snapping.
+    const walkStartJump = step('walk', 30);
+    expect(walkStartJump).toBeLessThan(0.15);
+    expect(Math.abs(speakerRig.headLookYaw)).toBeLessThan(0.05);
+    const walkStopJump = step('idle', 30);
+    expect(walkStopJump).toBeLessThan(0.15);
+    expect(speakerRig.headLookYaw).toBeGreaterThan(0.4);
+
+    // A skinned rig with no animation clips never drifts its spine during talk or wave.
+    const staticGltf = makeSkeletonBodyGltf();
+    (staticGltf as { animations: THREE.AnimationClip[] }).animations = [];
+    const staticRig = buildRiggedCharacter(staticGltf, null, 'hair_short_messy', null, reg);
+    const staticSpine = staticRig.spineBone;
+    if (!staticSpine) throw new Error('Missing static spine');
+    const staticRest = staticSpine.quaternion.clone();
+    for (let i = 0; i < 60; i++) {
+      updateCharacterAnimation(staticRig, 1 / 30, i / 30, i < 30 ? 'talk' : 'wave', 0, false);
+      updateNpcHeadLook(staticRig, new THREE.Vector3(1.2, 0, 1.0), 1 / 30, false);
+    }
+    expect(staticRest.angleTo(staticSpine.quaternion)).toBeLessThan(0.2);
     reg.disposeAll();
   });
 

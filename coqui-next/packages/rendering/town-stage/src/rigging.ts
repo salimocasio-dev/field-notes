@@ -1275,11 +1275,7 @@ export function updateNpcHeadLook(
     pitchAngle = Math.sin(char.talkBlend * Math.PI * 2) * 0.06;
   }
 
-  if (
-    char.relaxedShift &&
-    char.spineBone &&
-    (char.currentAnimation === 'idle' || char.currentAnimation === 'talk' || char.currentAnimation === 'wave')
-  ) {
+  if (char.relaxedShift && char.spineBone && Math.abs(char.headLookYaw) > 1e-4) {
     char.spineBone.quaternion.premultiply(_yawQuat.setFromAxisAngle(char.relaxedShift.yaw, char.headLookYaw * 0.22));
   }
   _yawQuat.setFromAxisAngle(char.headYawAxisInParent, char.headLookYaw);
@@ -1380,12 +1376,14 @@ export function updateCharacterAnimation(
     shift.applied = false;
   }
   char.mixer?.update(dt);
-  if (shift && char.spineBone && animation === 'idle') {
+  if (shift && char.spineBone) {
     shift.spinePose.copy(char.spineBone.quaternion);
     if (char.headBone) shift.headPose.copy(char.headBone.quaternion);
     shift.applied = true;
-    const angle = Math.sin(elapsedSec * 1.15 + idlePhaseOffset) * 0.036 * (1 - char.walkWeight);
-    char.spineBone.quaternion.premultiply(_yawQuat.setFromAxisAngle(shift.lateral, angle));
+    if (animation === 'idle') {
+      const angle = Math.sin(elapsedSec * 1.15 + idlePhaseOffset) * 0.036 * (1 - char.walkWeight);
+      char.spineBone.quaternion.premultiply(_yawQuat.setFromAxisAngle(shift.lateral, angle));
+    }
   }
 
   char.waveBlend = animation === 'wave'
