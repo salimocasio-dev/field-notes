@@ -13,6 +13,12 @@ import type { RiggedCharacter } from './rigging.ts';
 import type { BuiltPropEntry, BuiltScene } from './room-builder.ts';
 import { buildProceduralPropVisual } from './sculpts.ts';
 import {
+  apertureDoorwayViews,
+  resolveItemExplicitWorldPosition,
+  resolveItemWorldPosition,
+  shutterApertureHighlighted,
+} from './snapshot-symbols.ts';
+import {
   getUserData,
   HITBOX_LAYER,
   isMesh,
@@ -257,7 +263,18 @@ export function reconcileItemsState(
         prop.resolvedTargetId = itemView.id;
         prop.group.visible = !isHidden;
         syncPropHitTargets(prop, itemView.id, isHidden || !prop.spec.interactive, itemView.state);
-        if (itemView.position !== null) {
+        const explicitWorld = resolveItemExplicitWorldPosition(
+          itemView,
+          descriptor,
+          (x, z) => builtScene.getFloorY(x, z),
+        );
+        if (explicitWorld !== null) {
+          prop.group.position.set(
+            explicitWorld.x - prop.spec.position.x,
+            explicitWorld.y - prop.spec.position.y,
+            explicitWorld.z - prop.spec.position.z,
+          );
+        } else if (itemView.position !== null) {
           const worldXZ = layoutPointToWorld(descriptor.floorSpace, itemView.position, 0);
           const chair = prop.spec.id === 'front_drinking_glass'
             ? descriptor.interactionAnchors?.['porch_chair_empty_glass_on_chair']?.contact : undefined;
@@ -271,6 +288,7 @@ export function reconcileItemsState(
         } else {
           prop.group.position.set(0, 0, 0);
         }
+        prop.group.updateMatrixWorld(true);
         prop.animal?.syncBaseOrigin();
       } else if (firstBind || itemView.state === 'highlighted' || isHeldInHand) {
         prop.resolvedTargetId = itemView.id;
@@ -298,22 +316,14 @@ export function reconcileItemsState(
       continue;
     }
 
-    const anchorContact = descriptor.interactionAnchors?.[itemView.id]?.contact ?? null;
-    if (anchorContact === null && itemView.position === null) continue;
+    const worldPos = resolveItemWorldPosition(
+      itemView,
+      descriptor,
+      (x, z) => builtScene.getFloorY(x, z),
+    );
+    if (worldPos === null) continue;
     seenDynamic.add(itemView.id);
-
-    let floorY: number;
-    let worldPos: StageVec3;
-    if (anchorContact) {
-      floorY = builtScene.getFloorY(anchorContact.x, anchorContact.z);
-      worldPos = { x: anchorContact.x, y: anchorContact.y, z: anchorContact.z };
-    } else {
-      const pos2d = itemView.position;
-      if (!pos2d) continue;
-      const worldXZ = layoutPointToWorld(descriptor.floorSpace, pos2d, 0);
-      floorY = builtScene.getFloorY(worldXZ.x, worldXZ.z);
-      worldPos = { x: worldXZ.x, y: floorY, z: worldXZ.z };
-    }
+    const floorY = builtScene.getFloorY(worldPos.x, worldPos.z);
     const [dynW, dynH, dynD] = resolveDynamicDimensions(itemView.id);
     const proxyW = Math.min(0.42, Math.max(0.22, dynW + 0.08));
     const proxyH = Math.min(0.48, Math.max(0.26, dynH + 0.06));
@@ -354,6 +364,7 @@ export function reconcileItemsState(
 
     dyn.position = worldPos;
     dyn.group.position.set(worldPos.x, worldPos.y, worldPos.z);
+    dyn.group.updateMatrixWorld(true);
     const isHidden = itemView.state === 'hidden' || Boolean(hiddenHeldPropIds?.has(itemView.id));
     dyn.group.visible = !isHidden;
     getUserData(dyn.hitProxy)['hitDisabled'] = isHidden;
@@ -363,6 +374,23 @@ export function reconcileItemsState(
       guidedPos = { x: worldPos.x, y: worldPos.y + Math.max(0.55, dynH + 0.25), z: worldPos.z };
       guidedFloorY = Math.max(worldPos.y, floorY) + 0.03;
     }
+  }
+
+  const windowProp = builtScene.propsById.get('front_window');
+  if (windowProp && !seenProps.has(windowProp) && shutterApertureHighlighted(snapshot, descriptor)) {
+    const defaultId = windowProp.spec.itemId ?? windowProp.spec.touchAreaId ?? windowProp.spec.id;
+    seenProps.add(windowProp);
+    windowProp.resolvedTargetId = defaultId;
+    windowProp.group.visible = true;
+    windowProp.group.position.set(0, 0, 0);
+    syncPropHitTargets(windowProp, defaultId, !windowProp.spec.interactive, 'highlighted');
+    const front = builtScene.frontGeometry;
+    const anchor = front && getUserData(windowProp.hitProxy)['windowOpen'] === true
+      ? { x: front.winX + front.shutterW + 0.1, y: front.winCenterY, z: front.facadeZ + 0.45 }
+      : windowProp.spec.position;
+    guidedTarget = { kind: 'item', id: defaultId };
+    guidedPos = { x: anchor.x, y: anchor.y, z: anchor.z };
+    guidedFloorY = windowProp.floorY + 0.03;
   }
 
   for (const prop of builtScene.props) {
@@ -395,7 +423,8 @@ export function reconcileDoorwaysState(
   snapshot: TownStageSnapshot,
 ): void {
   const seenDoorways = new Set<string>();
-  for (const dwView of snapshot.doorways) {
+  // Apertures are the newer seam for the same doors: one laid over a doorway wins.
+  for (const dwView of apertureDoorwayViews(snapshot, new Set(builtScene.doorwaysById.keys()))) {
     const built = builtScene.doorwaysById.get(dwView.id);
     if (!built) continue;
     seenDoorways.add(built.spec.id);

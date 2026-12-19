@@ -360,15 +360,13 @@
   block-size: 100%;
 }
 
-/* The scene is drawn taller than the screen and hung from the bottom edge, so its middle (where
-   the camera keeps the player) sits above the caption and the mic instead of under them. What is
-   cut off at the top is sky. */
+/* The scene fills the screen edge to edge. The HUD over it is measured and handed to the stage
+   (`safeInsets`), which frames the room inside what the HUD leaves clear. */
 .town-stage-canvas {
   position: absolute;
-  inset-inline: 0;
-  inset-block-end: 0;
+  inset: 0;
   inline-size: 100%;
-  block-size: calc(100% + var(--town-stage-lift, 140px));
+  block-size: 100%;
 }
 
 .town-stage-status {
@@ -958,13 +956,6 @@
    stacked along the bottom centre lie right over them and whoever they talk to. So the tip and
    the dock form one narrow column in the bottom corner at the start side instead. */
 @media (min-width: 900px) {
-  /* With the line and the mic in the corner, nothing lies over the middle of the picture, so the
-     scene is no longer drawn taller than the screen: on a wide, low window that cut the roof and
-     the top of the door and window off. A phone and a narrow window keep the lift. */
-  .town-stage-canvas {
-    --town-stage-lift: 0px;
-  }
-
   .town-dock,
   .town-tip-banner {
     align-self: flex-start;

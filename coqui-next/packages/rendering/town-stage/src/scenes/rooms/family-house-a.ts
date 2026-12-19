@@ -20,6 +20,7 @@ import {
   propAnchor,
   seatAnchor,
 } from './family-house-shared.ts';
+import { buildFrontPorchStandSpots, FRONT_WINDOW_APERTURE_ID } from './family-house-front-stands.ts';
 
 export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDescriptor {
   const PORCH_Y = 0.16;
@@ -387,6 +388,8 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
         mama_table_m2: tableApproach,
         mama_window_mw: vec3(windowX, PORCH_Y, -1.12),
       },
+      standSpots: buildFrontPorchStandSpots(floorSpace, PORCH_Y),
+      shutterApertureIds: [FRONT_WINDOW_APERTURE_ID],
       obstacles: [
         // At 0.42π the open 1 m leaf extends from (-0.5, -1.96) to (-0.25, -0.99).
         // Bound only that panel, leaving the right side free to approach Mamá.

@@ -8,15 +8,13 @@ import {
 import type { FakeTownStage } from '@coqui/testing';
 import {
   AVATAR_RADIUS,
+  createTownStageFactory,
   getTownScene,
   layoutPointToWorld,
   pointBlocked,
-  worldPointToLayout,
-} from '@coqui/town-scenes';
-import {
-  createTownStageFactory,
   type ThreeTownStageController,
   type ThreeTownStageRendererFactory,
+  worldPointToLayout,
 } from '@coqui/town-stage';
 import { FAMILY_HOUSE_ROOMS } from '@coqui/world';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';

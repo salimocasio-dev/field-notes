@@ -35,7 +35,9 @@ import {
   type BuiltScene,
   createFallbackSceneDescriptor,
 } from './room-builder.ts';
+import { frameCameraInSafeArea, resolveSafeInsets } from './safe-frame.ts';
 import { SfxEngine } from './sfx-engine.ts';
+import { resolveSnapshotSymbols, resolveWalkDestination, shutterApertureOpen } from './snapshot-symbols.ts';
 import {
   FloorPartitionedSpatialIndex,
   type SpatialTriggerEntry,
@@ -175,7 +177,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   ) {
     this.mount = mount;
     this.config = config;
-    this.snapshot = validatedSnapshot(options.initial);
+    this.snapshot = this.withSymbols(validatedSnapshot(options.initial));
     this.viewport = options.viewport;
     this.defaultAntialias = config.antialias ?? options.quality.maxPixelRatio > 1.5;
     this.quality = {
@@ -197,11 +199,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       loadGltf: config.loadGltf,
     });
     this.sfxEngine = config.sfxEnabled ? new SfxEngine() : null;
-    if (config.lockedDoorIds) {
-      for (const id of config.lockedDoorIds) {
-        this.lockedDoorIds.add(id);
-      }
-    }
+    for (const id of config.lockedDoorIds ?? []) this.lockedDoorIds.add(id);
     this.actionRunner = new TownActionRunner({
       getSnapshot: () => this.snapshot,
       getDescriptor: () => this.currentDescriptor,
@@ -214,9 +212,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       isReducedMotion: () => this.isReducedMotion(),
       isDisposed: () => this.disposed,
       cancelActorWalk: (actorId) => {
-        cancelActorWalkById(this.actors, actorId, (reqId, reason) => {
-          this.emit({ type: 'rejected', requestId: reqId, reason });
-        });
+        cancelActorWalkById(this.actors, actorId, (reqId, reason) => { this.emit({ type: 'rejected', requestId: reqId, reason }); });
       },
       renderNow: () => { this.renderNow(); },
       scheduleLoopIfNeeded: () => { this.scheduleLoopIfNeeded(); },
@@ -260,19 +256,15 @@ export class ThreeTownStage implements ThreeTownStageController {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = BASE_TONE_MAPPING_EXPOSURE;
     renderer.setPixelRatio(this.dprController.currentPixelRatio);
-    renderer.setSize(
-      Math.max(1, Math.round(this.viewport.width)),
-      Math.max(1, Math.round(this.viewport.height)),
-      false,
-    );
+    renderer.setSize(Math.max(1, Math.round(this.viewport.width)), Math.max(1, Math.round(this.viewport.height)), false);
     this.mount.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
     this.scene = scene;
 
-    const aspect = Math.max(0.2, this.viewport.width / Math.max(1, this.viewport.height));
-    const camera = new THREE.PerspectiveCamera(44, aspect, 0.1, 120);
+    const camera = new THREE.PerspectiveCamera(44, 1, 0.1, 120);
     this.camera = camera;
+    this.frameCamera();
 
     const hemi = new THREE.HemisphereLight();
     const key = new THREE.DirectionalLight();
@@ -394,11 +386,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure = BASE_TONE_MAPPING_EXPOSURE;
       this.renderer.setPixelRatio(this.dprController.currentPixelRatio);
-      this.renderer.setSize(
-        Math.max(1, Math.round(this.viewport.width)),
-        Math.max(1, Math.round(this.viewport.height)),
-        false,
-      );
+      this.renderer.setSize(Math.max(1, Math.round(this.viewport.width)), Math.max(1, Math.round(this.viewport.height)), false);
       this.applyLighting();
       this.syncCamera(true);
       this.updateOcclusion();
@@ -478,9 +466,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     this.startupMicrotaskScheduled = true;
     queueMicrotask(() => {
       this.startupMicrotaskScheduled = false;
-      if (this.disposed || this.listeners.size === 0 || this.pendingStartupEvents.length === 0) {
-        return;
-      }
+      if (this.disposed || this.listeners.size === 0 || this.pendingStartupEvents.length === 0) return;
       const events = this.pendingStartupEvents.splice(0, this.pendingStartupEvents.length);
       for (const evt of events) {
         this.emit(evt);
@@ -513,6 +499,22 @@ export class ThreeTownStage implements ThreeTownStageController {
     } else {
       this.emit(event);
     }
+  }
+
+  /** The snapshot with its spot and anchor ids placed on the scene they name, when it is known. */
+  private withSymbols(snapshot: TownStageSnapshot): TownStageSnapshot {
+    const current = this.currentDescriptor?.id === snapshot.sceneId ? this.currentDescriptor : null;
+    return resolveSnapshotSymbols(snapshot, current ?? this.config.sceneResolver?.(snapshot.sceneId) ?? null);
+  }
+
+  /** The shutters as the snapshot's aperture says, else as the host last set them, else free. */
+  private shutterOverride(): boolean | null {
+    return shutterApertureOpen(this.snapshot, this.currentDescriptor) ?? this.shuttersOpenOverride;
+  }
+
+  /** Frames the camera inside the HUD's safe area (`safeInsets`) of the viewport. */
+  private frameCamera(): void {
+    if (this.camera) frameCameraInSafeArea(this.camera, this.viewport, resolveSafeInsets(this.viewport, this.snapshot));
   }
 
   private isReducedMotion(): boolean {
@@ -655,7 +657,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     );
 
     this.camera.fov = descriptor.camera.fov || 44;
-    this.camera.updateProjectionMatrix();
+    this.frameCamera();
     this.handlePointerCancel();
     this.cameraController.resetForScene(descriptor.camera);
     this.cameraModeOverride = null;
@@ -750,9 +752,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.glbLoader,
       this.elapsedSec,
       reduced,
-      (requestId, reason) => {
-        this.emit({ type: 'rejected', requestId, reason });
-      },
+      (requestId, reason) => { this.emit({ type: 'rejected', requestId, reason }); },
       this.spatialIndex,
       this.quality.shadows,
       (actorId) => this.actionRunner.isActorControlled(actorId),
@@ -760,7 +760,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     );
     reconcileDoorwaysState(this.builtScene, snapshot);
     syncFamilyHouseAutoShutters(
-      this.builtScene, this.currentDescriptor, this.actors, this.shuttersOpenOverride, this.elapsedSec,
+      this.builtScene, this.currentDescriptor, this.actors, this.shutterOverride(), this.elapsedSec,
     );
     if (reduced) this.builtScene.update?.(0, this.elapsedSec, true);
     this.syncItems(snapshot);
@@ -792,7 +792,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (this.disposed) return;
     this.shuttersOpenOverride = open;
     syncFamilyHouseAutoShutters(
-      this.builtScene, this.currentDescriptor, this.actors, open, this.elapsedSec,
+      this.builtScene, this.currentDescriptor, this.actors, this.shutterOverride(), this.elapsedSec,
     );
     this.syncItems(this.snapshot);
     this.builtScene?.update?.(0, this.elapsedSec, this.isReducedMotion());
@@ -801,7 +801,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   apply(snapshot: TownStageSnapshot): void {
     if (this.disposed) return;
-    const next = validatedSnapshot(snapshot);
+    const next = this.withSymbols(validatedSnapshot(snapshot));
     const prev = this.snapshot;
     // Only a host apply consumes re-entry. Asset preloads can also reconcile the scene.
     const reentering = this.reentryPending;
@@ -812,9 +812,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
     this.actionRunner.onSnapshotApplied(prev, next);
 
-    if (!this.sceneMissing && this.loadingSceneId === next.sceneId) {
-      return;
-    }
+    if (!this.sceneMissing && this.loadingSceneId === next.sceneId) return;
 
     if (next.sceneId !== prev.sceneId || this.sceneMissing || this.loadingSceneId !== null) {
       void this.loadScene(next, false)
@@ -860,6 +858,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.actionRunner.onReducedMotionEnabled();
     }
     this.evaluateSpatialTriggers(this.isReducedMotion());
+    this.frameCamera();
     this.syncCamera(this.isReducedMotion());
     this.updateOcclusion();
     this.renderNow();
@@ -896,7 +895,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     switch (command.type) {
       case 'walkTo': {
         this.actionRunner.onCommandForActor('walkTo', command.actorId);
-        this.handleWalkTo(command.requestId, command.actorId, command.to);
+        this.handleWalkTo(command.requestId, command.actorId, resolveWalkDestination(this.currentDescriptor, command.to, command.spotId));
         return;
       }
       case 'turnTo': {
@@ -1000,9 +999,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       builtScene: this.builtScene,
       navController: this.navController,
       reducedMotion: this.isReducedMotion(),
-      onReject: (id, reason) => {
-        this.emit({ type: 'rejected', requestId: id, reason });
-      },
+      onReject: (id, reason) => { this.emit({ type: 'rejected', requestId: id, reason }); },
     });
     if (result.outcome === 'completed_reduced') {
       const hasZoneCorner = this.evaluateSpatialTriggers(true);
@@ -1025,9 +1022,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   }
 
   private rejectAllActiveWalks(reason: 'unreachable' | 'disposed'): void {
-    rejectAllActorWalks(this.actors, reason, (id, why) => {
-      this.emit({ type: 'rejected', requestId: id, reason: why });
-    });
+    rejectAllActorWalks(this.actors, reason, (id, why) => { this.emit({ type: 'rejected', requestId: id, reason: why }); });
   }
 
   private resolveTargetWorldPos(target: TownStageTarget): StageVec3 | null {
@@ -1084,13 +1079,8 @@ export class ThreeTownStage implements ThreeTownStageController {
 
     const nextDpr = this.dprController.updateBudget(viewport, this.quality);
     this.renderer.setPixelRatio(nextDpr);
-    this.renderer.setSize(
-      Math.max(1, Math.round(viewport.width)),
-      Math.max(1, Math.round(viewport.height)),
-      false,
-    );
-    this.camera.aspect = Math.max(0.2, viewport.width / Math.max(1, viewport.height));
-    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(Math.max(1, Math.round(viewport.width)), Math.max(1, Math.round(viewport.height)), false);
+    this.frameCamera();
     this.syncCamera(this.isReducedMotion());
     this.updateOcclusion();
     this.renderNow();
@@ -1121,9 +1111,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     }
     const tick = (nowMs: number): void => {
       this.rafId = null;
-      if (this.disposed || !this.active || this.contextLost || this.isReducedMotion()) {
-        return;
-      }
+      if (this.disposed || !this.active || this.contextLost || this.isReducedMotion()) return;
       this.stepFrameInternal(nowMs);
       this.scheduleLoopIfNeeded();
     };
@@ -1143,9 +1131,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   }
 
   private stepFrameInternal(nowMs: number): void {
-    if (!this.renderer || !this.scene || !this.camera || !this.currentDescriptor || !this.builtScene) {
-      return;
-    }
+    if (!this.renderer || !this.scene || !this.camera || !this.currentDescriptor || !this.builtScene) return;
 
     const rawDtMs = this.lastFrameMs > 0 ? Math.max(0.1, nowMs - this.lastFrameMs) : 16.67;
     this.lastFrameMs = nowMs;
@@ -1188,7 +1174,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     });
 
     updateBuiltAnimals(this.builtScene, simDt, reduced);
-    syncFamilyHouseAutoShutters(built, this.currentDescriptor, this.actors, this.shuttersOpenOverride, this.elapsedSec);
+    syncFamilyHouseAutoShutters(built, this.currentDescriptor, this.actors, this.shutterOverride(), this.elapsedSec);
     built.update?.(simDt, this.elapsedSec, reduced);
     this.pulseRing?.update(simDt);
 

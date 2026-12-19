@@ -12,7 +12,12 @@ import {
   type FamilyHouseStep,
   type FamilyHouseView,
 } from '@coqui/world';
-import { getTownScene, worldPointToLayout, type ScenePropPlacement } from '@coqui/town-scenes';
+import {
+  getTownScene,
+  sceneStandSpot,
+  sceneStandSpotIds,
+  type ScenePropPlacement,
+} from '@coqui/town-stage';
 import {
   FAMILY_HOUSE_FRONT_PORCH_BINDINGS,
   type FamilyHouseRoomTarget,
@@ -99,115 +104,42 @@ export interface ScriptedFamilyHouseNpc {
   readonly spotKey: string;
 }
 
-interface PorchStand {
-  readonly x: number;
-  readonly z: number;
-  /**
-   * Where the learner stands to talk to the person here or hand them something. Without it the
-   * learner stops a step short of the person, on the side they come from.
-   */
-  readonly from?: { readonly x: number; readonly z: number };
-}
-
 /**
- * Where a person stands on the front porch for a spot key, in scene metres, and where the learner
- * stands to reach them. The pack's flat points for these keys sit in the house wall of the 3D
- * porch, and the scene's own points for the porch ones are the very places the learner walks to
- * (in front of the door, the window, the table). So each is a place of its own beside what the
- * step is about, never on the learner's way.
- *
- * The four porch columns stand at x -3.44, -0.92, 0.92 and 3.44 (z 0.04), between the street
- * camera and the porch. The camera follows the learner from side to side, so what a column covers
- * moves with them. Two things follow. A person must not stand where a column covers them from
- * somewhere the learner can be. And a drink is handed over between two people side by side in ONE
- * bay: with one of them each side of a column, the column is in front of the hands.
+ * Where scripted people stand on the front porch, and where the learner stands to reach them, are
+ * the stage's own stand spots: `@coqui/town-stage` publishes them with the porch scene and says
+ * why each is where it is (clear of the columns, the railing and the door's swing, a drink handed
+ * over in one bay). The feature names them by id and nothing else.
  *
  * `abuela_window_a1` is where Abuela (Quest 1, Quest 14) and Papi (Quest 8) come to be greeted:
- * inside the house, in the window alcove, seen through the open shutters. The learner greets them
- * from the porch in front of the window. A tap on someone there lands on the window, which is in
- * front of them, so the room reads a tap on the window as a tap on the person while the step asks
- * for the person and not the window (`windowTapTarget`).
+ * inside the house, in the window alcove, seen through the open shutters. A tap on someone there
+ * lands on the window, which is in front of them, so the room reads a tap on the window as a tap
+ * on the person while the step asks for the person and not the window (`windowTapTarget`).
  *
- * `abuela_door_a2` is where Abuela stands once she has come out (Quest 2 to Quest 7): on the
- * porch between the door and the window, in the window's bay, by the railing. She is handed the
- * water and the juice there, and spoken to in Quest 6 and Quest 7, by a learner who stops on her
- * door side, left of the column, so the glass changes hands in the open. Stopping a step short of
- * her on the way from the table, as the learner did before, put the learner behind the left inner
- * column and the glass behind it too. She is far enough from the door that a finger on the door
- * is never a finger on her.
- *
- * The learner is also sent to the window (x -2.11, z -1.12) and to the big plant (x -2.15,
- * z -0.84) while she stands there, and she is 0.6 m clear of both: by the railing is the one
- * part of the bay that is. The learner cannot then stand straight beside her: 0.6 m to her right
- * on her own line is behind the column from the street. So they stop to her right and a step
- * further back, more beside her than behind, clear of the column and with the glass passing in
- * the open. They are more than two bodies' reach apart (0.62 m), which is where a stage that
- * makes room between two people at a hand-over leaves them be: nearer, it would push the learner
- * back, towards the column.
- *
- * Mamá leads, so she is next to what the step is about. Her door place is right of the door and
- * her window place left of it, both in the middle bay, out of the door's swing (x -0.66 to 0.66,
- * z -2.0 to -1.0). Her table place is at the table itself, at the far end of the table's bay,
- * past the places the learner picks the glasses up from: the learner hands her a drink from
- * beside her without a column in front of it. From her old place in the middle bay the glass
- * crossed the right inner column. There is little room at that end: she is 0.6 m past where the
- * learner stands for the far chair (x 2.36), a body's width off the outer column and the edge of
- * the floor, and between the table and the railing. At the table she is in front of the far
- * chair, so at the steps that ask for a chair she is at her door place (`mamaFrontPorchSpot`).
- *
- * `test/porch-staging.test.ts` checks all of this on the real scene and with the real stage
- * camera: each place is on free floor, clear of the columns, the railing and the door's swing and
- * 0.6 m from every place the learner is sent to; nobody is behind a column from wherever the
- * learner stands, on a phone and on a desktop; and at every hand-over the two people and the
- * glass between them are in view.
+ * Mamá's table place is in front of the far chair, so at the steps that ask for a chair she is at
+ * her door place (`mamaFrontPorchSpot`).
  */
-const FRONT_PORCH_STAND_POINTS: Readonly<Record<string, PorchStand>> = {
-  mama_door_m1: { x: 0.48, z: -0.68 },
-  mama_window_mw: { x: -0.48, z: -0.68 },
-  mama_table_m2: { x: 2.97, z: -0.52, from: { x: 2.31, z: -0.5 } },
-  abuela_window_a1: { x: -2.11, z: -2.3, from: { x: -2.11, z: -1.12 } },
-  abuela_door_a2: { x: -1.72, z: -0.38, from: { x: -1.22, z: -0.78 } },
-};
-
-/** Spot keys with an authored standing place on the front porch. */
-export const FRONT_PORCH_STAND_SPOT_KEYS: readonly string[] = Object.keys(FRONT_PORCH_STAND_POINTS);
+export const FRONT_PORCH_STAND_SPOT_KEYS: readonly string[] = sceneStandSpotIds(
+  getTownScene(FAMILY_HOUSE_ROOMS.front),
+);
 
 /**
- * The floor point (layout units) a scripted person stands on for `spotKey`, when the feature
- * stages that spot itself; null means the pack's own point for the key applies.
+ * The stand spot a scripted person is staged on for `spotKey`, when the stage publishes one for
+ * it in this room; null means the pack's own point for the key applies.
+ */
+export function familyHouseStandSpotId(roomId: string | null, spotKey: string): string | null {
+  if (roomId !== FAMILY_HOUSE_ROOMS.front) return null;
+  return sceneStandSpot(getTownScene(roomId), spotKey)?.id ?? null;
+}
+
+/**
+ * The floor point (layout units) of the stand spot for `spotKey`, as the stage publishes it; null
+ * means the pack's own point for the key applies.
  */
 export function familyHouseStandPoint(roomId: string | null, spotKey: string): TownPoint | null {
-  if (roomId !== FAMILY_HOUSE_ROOMS.front) return null;
-  const stand = FRONT_PORCH_STAND_POINTS[spotKey];
-  const scene = getTownScene(roomId);
-  if (stand === undefined || scene === null) return null;
-  return worldPointToLayout(scene.floorSpace, stand);
-}
-
-/** How near a person is to a staged place to be standing at it, in scene metres. */
-const AT_STAND_REACH = 0.05;
-
-function standAt(
-  roomId: string | null,
-  at: { readonly x: number; readonly z: number },
-): readonly [string, PorchStand] | null {
-  if (roomId !== FAMILY_HOUSE_ROOMS.front) return null;
-  return (
-    Object.entries(FRONT_PORCH_STAND_POINTS).find(
-      ([, stand]) => Math.hypot(stand.x - at.x, stand.z - at.z) <= AT_STAND_REACH,
-    ) ?? null
-  );
-}
-
-/**
- * Where the learner stands (scene metres) to reach a person who is at `at`, when that is a staged
- * porch place with a place of its own to be reached from; null for anywhere else.
- */
-export function familyHouseStandApproach(
-  roomId: string | null,
-  at: { readonly x: number; readonly z: number },
-): { readonly x: number; readonly z: number } | null {
-  return standAt(roomId, at)?.[1].from ?? null;
+  const spotId = familyHouseStandSpotId(roomId, spotKey);
+  return spotId === null || roomId === null
+    ? null
+    : (sceneStandSpot(getTownScene(roomId), spotId)?.point ?? null);
 }
 
 /** The spot key of the window alcove: whoever is there is inside the house, behind the window. */

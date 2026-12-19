@@ -9,18 +9,16 @@ import {
 } from '@coqui/contracts';
 import {
   AVATAR_RADIUS,
+  createTownStageFactory,
   getTownScene,
   layoutPointToWorld,
   pointBlocked,
-  worldPointToLayout,
-} from '@coqui/town-scenes';
-import {
-  createTownStageFactory,
   resolveGarmentColor,
   resolveHairColor,
   resolveSkinToneColor,
   type ThreeTownStageController,
   type ThreeTownStageRendererFactory,
+  worldPointToLayout,
 } from '@coqui/town-stage';
 import { FAMILY_HOUSE_ROOMS, type FamilyHouseStep } from '@coqui/world';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';

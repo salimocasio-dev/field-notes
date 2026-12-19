@@ -2,26 +2,25 @@
 import { MOBILE_TOWN_STAGE_QUALITY, type TownStageSnapshot } from '@coqui/contracts';
 import {
   AVATAR_RADIUS,
+  createTownStageFactory,
   getTownScene,
   pointBlocked,
-  worldPointToLayout,
-} from '@coqui/town-scenes';
-import {
-  createTownStageFactory,
   type ThreeTownStageController,
   type ThreeTownStageRendererFactory,
+  layoutPointToWorldUnclamped as unclampedWorld,
+  resolveTargetApproach,
+  sceneStandSpotAt,
+  worldPointToLayout,
 } from '@coqui/town-stage';
 import { FAMILY_HOUSE_ROOMS, type FamilyHouseStep } from '@coqui/world';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  familyHouseStandApproach,
   familyHouseStandPoint,
   FRONT_PORCH_STAND_SPOT_KEYS,
   FRONT_WINDOW_SPOT_KEY,
 } from '../src/family-house-targets.ts';
 import { buildTownStageSnapshot, PLAYER_ACTOR_ID } from '../src/stage-snapshot.ts';
-import { resolveTargetApproach, unclampedWorld } from '../src/target-approach.ts';
 import { createTownTestEnv, loadActiveSpanishTownPack } from './fixtures.ts';
 import { seedHouseSave, toFields } from './house-bot.ts';
 
@@ -35,6 +34,17 @@ import { seedHouseSave, toFields } from './house-bot.ts';
  */
 
 const FRONT = FAMILY_HOUSE_ROOMS.front;
+
+/** Where the learner stands (scene metres) to reach whoever is at `at`, from the stage's stand spots. */
+function familyHouseStandApproach(
+  roomId: string,
+  at: { readonly x: number; readonly z: number },
+): { readonly x: number; readonly z: number } | null {
+  const scene = getTownScene(roomId);
+  if (scene === null) return null;
+  const spot = sceneStandSpotAt(scene, worldPointToLayout(scene.floorSpace, at));
+  return spot?.reach == null ? null : unclampedWorld(scene.floorSpace, spot.reach);
+}
 const PORCH_FLOOR_Y = 0.16;
 const COLUMN_XS = [-3.44, -0.92, 0.92, 3.44] as const;
 const COLUMN_Z = 0.04;
@@ -297,6 +307,7 @@ describe('A drink is handed over in the open, never behind a column', () => {
 
       // Where the room walks the learner to for a tap on them, coming from the table.
       const approach = resolveTargetApproach(
+        scene,
         base,
         { kind: 'actor', id: handOver.to },
         worldPointToLayout(scene.floorSpace, handOver.comingFrom),
@@ -307,7 +318,8 @@ describe('A drink is handed over in the open, never behind a column', () => {
       expect(from).not.toBeNull();
       expect(Math.hypot(learner.x - (from?.x ?? 0), learner.z - (from?.z ?? 0))).toBeLessThan(0.02);
       // They face the person they hand it to.
-      expect(Math.hypot(approach.face.x - person.x, approach.face.z - person.z)).toBeLessThan(0.02);
+      const face = unclampedWorld(scene.floorSpace, approach.face);
+      expect(Math.hypot(face.x - person.x, face.z - person.z)).toBeLessThan(0.02);
 
       for (const viewport of VIEWPORTS) {
         const label = `${String(viewport.width)}x${String(viewport.height)}`;

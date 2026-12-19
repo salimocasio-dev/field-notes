@@ -2,7 +2,7 @@
 import type { TownActionEvent, TownActionRequest, TownStageEvent } from '@coqui/contracts';
 import { TOWN_STAGE_ACTION_SUPPORT } from '@coqui/town-stage';
 import { FAMILY_HOUSE_GRAPH, FAMILY_HOUSE_ROOMS, type FamilyHouseStep } from '@coqui/world';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import {
   familyHouseHeldHiddenStageIds,
@@ -86,6 +86,25 @@ async function playUntil(factory: WatchedStageFactory, done: () => boolean): Pro
   }
 }
 
+/**
+ * Plays frames, the room keeping up, until `check` passes (it is tried first, before any frame).
+ * Only these frames move the stage on, so nothing is raced against the clock.
+ */
+async function framesUntil(factory: WatchedStageFactory, check: () => void): Promise<void> {
+  for (let i = 0; ; i += 1) {
+    await flush();
+    try {
+      check();
+      return;
+    } catch (error) {
+      if (i >= A_WHILE) throw error;
+    }
+    act(() => {
+      factory.frames(1);
+    });
+  }
+}
+
 async function play(factory: WatchedStageFactory, frames: number): Promise<void> {
   for (let i = 0; i < frames; i += 1) {
     act(() => {
@@ -128,8 +147,7 @@ async function pickUpTheGlass() {
   act(() => {
     factory.tap({ kind: 'item', id: GLASS });
   });
-  await waitFor(async () => {
-    await flush();
+  await framesUntil(factory, () => {
     expect(m.step()).toBe('q7PutGlass');
   });
   expect(m.held()).toBe('item_drinking_glass');
@@ -152,8 +170,7 @@ async function itIsSetDownOnTheTable(
   factory: WatchedStageFactory,
   m: Awaited<ReturnType<typeof mountHouse>>,
 ): Promise<void> {
-  await waitFor(async () => {
-    await flush();
+  await framesUntil(factory, () => {
     expect(m.held()).toBeNull();
   });
   expect(m.step()).not.toBe('q7PutGlass');
@@ -407,6 +424,8 @@ describe('The empty glass of Quest 7 on the real stage', () => {
       expect(m.held()).toBe('item_drinking_glass');
       const framesAtStart = glass().filter((s) => s.when === 'frame').length;
       await playUntil(factory, () => m.held() === null);
+      // The story let go of the glass only once the stage was asked to put it down on the table.
+      expect(factory.requests.findLast(isPutDown)).toBeDefined();
       // The stage walked them all the way (it also says when the turn to the table is done).
       expect(heard.filter((event) => event.type === 'completed').map((e) => e.requestId)).toContain(walks[0]);
       expect(heard.filter((event) => event.type === 'rejected')).toEqual([]);
@@ -582,8 +601,7 @@ describe('The empty glass of Quest 7 on the real stage', () => {
 
     // Once they stand, the stage is asked, with no reach, to hold it again.
     await playUntil(factory, () => factory.requests.some(isQuietHold));
-    await waitFor(async () => {
-      await flush();
+    await framesUntil(factory, () => {
       expect(factory.last(GLASS)).toMatchObject({ inHand: true, onTable: false });
     });
     const holds = factory.requests.filter(isQuietHold);
@@ -628,8 +646,7 @@ describe('The empty glass of Quest 7 on the real stage', () => {
     expect(m.held()).toBe('item_drinking_glass');
 
     await playUntil(factory, () => factory.requests.some(isQuietHold));
-    await waitFor(async () => {
-      await flush();
+    await framesUntil(factory, () => {
       expect(factory.last(GLASS)).toMatchObject({ inHand: true, onTable: false });
     });
     expect(factory.requests.filter(isQuietHold)).toHaveLength(1);
@@ -659,8 +676,7 @@ describeHouseModes('Papi’s empty glass from the living room (Quest 11) is not 
     act(() => {
       factory.tap({ kind: 'item', id: LIVING_GLASS });
     });
-    await waitFor(async () => {
-      await flush();
+    await framesUntil(factory, () => {
       expect(m.held()).toBe('item_drinking_glass');
     });
     // The same name in the hand as the porch's glass has in Quest 7.
@@ -681,8 +697,7 @@ describeHouseModes('Papi’s empty glass from the living room (Quest 11) is not 
       expect(m.engine.state.currentRoomId).toBe(LIVING);
       return;
     }
-    await waitFor(async () => {
-      await flush();
+    await framesUntil(factory, () => {
       expect(m.engine.state.currentRoomId).toBe(FRONT);
     });
     await play(factory, 200);

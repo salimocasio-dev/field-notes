@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
-import { afterEach, beforeAll } from 'vitest';
+import { afterEach, beforeAll, vi } from 'vitest';
 import { loadActiveSpanishTownPack } from './fixtures.ts';
 
 if (
@@ -51,6 +51,7 @@ if (typeof HTMLCanvasElement !== 'undefined') {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 // The Town pack and the Family House quests (Ink compiles) load once per file, before any test can
