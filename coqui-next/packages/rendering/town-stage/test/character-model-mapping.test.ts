@@ -1,13 +1,11 @@
 // @vitest-environment jsdom
 import { MOBILE_TOWN_STAGE_QUALITY } from '@coqui/contracts';
-import {
-  buildFamilyHouseBathroomScene, buildFamilyHouseBedroomScene, buildFamilyHouseFrontScene,
-  buildFamilyHouseKitchenScene, buildFamilyHouseLivingScene, buildFamilyHousePatioScene,
-} from '@coqui/town-scenes';
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
 import {
+  buildFamilyHouseBathroomScene, buildFamilyHouseBedroomScene, buildFamilyHouseFrontScene,
+  buildFamilyHouseKitchenScene, buildFamilyHouseLivingScene, buildFamilyHousePatioScene,
   buildRiggedCharacter,
   buildSceneFromDescriptor,
   CHARACTER_BODY_MODEL_MAP,

@@ -10,6 +10,7 @@ import {
   resolveAnimalKind,
 } from './animal-motion.ts';
 import { prepareMeshForBvh } from './bvh-raycast.ts';
+import type { FrontGeometry } from './family-house/front-geometry.ts';
 import { buildFamilyHouseScene } from './family-house/index.ts';
 import {
   createContactShadowMaterial,
@@ -89,6 +90,7 @@ export interface BuiltScene {
   readonly animals: readonly AnimalPropController[];
   getFloorY(x: number, z: number): number;
   readonly update?: (dt: number, elapsed: number, reducedMotion: boolean) => void;
+  readonly frontGeometry?: FrontGeometry;
   readonly shutterProxies?: readonly THREE.Mesh[];
   readonly setShuttersOpen?: (open: boolean) => void;
 }

@@ -24,14 +24,12 @@ import {
 } from '../types.ts';
 import { buildFamilyHouseBathroom } from './bathroom.ts';
 import { buildFamilyHouseBedroom } from './bedroom.ts';
-import { buildFamilyHouseFront, type BespokeRoomBuildResult, FRONT_WINDOW_X } from './front.ts';
+import { buildFamilyHouseFront, type BespokeRoomBuildResult } from './front.ts';
 import { buildFamilyHouseKitchen } from './kitchen.ts';
 import { buildFamilyHouseLiving } from './living.ts';
 import { createFamilyHouseMaterials, srgbTone } from './materials.ts';
 import { buildFamilyHousePatio } from './patio.ts';
 import { buildColonialPortalVisual, markHitDisabled, setShadowFlags } from './shared.ts';
-
-export { FRONT_WINDOW_X };
 
 export const ALL_FAMILY_HOUSE_ROOM_KEYS = [
   'front',
@@ -304,6 +302,7 @@ export function buildFamilyHouseScene(
         registry,
         shadowsEnabled,
         roomKey === 'front' && doorwaySpec.id === 'door_to_living' ? 'Entrar' : undefined,
+        doorwaySpec.id === 'door_to_living' ? archResult.frontGeometry?.opening : undefined,
       );
       ops.configureInteractiveVisualGroup(
         portal.visualGroup,
@@ -431,6 +430,7 @@ export function buildFamilyHouseScene(
     propsById,
     animals,
     getFloorY,
+    ...(archResult.frontGeometry ? { frontGeometry: archResult.frontGeometry } : {}),
     ...(archResult.update ? { update: archResult.update } : {}),
     ...(archResult.shutterProxies ? { shutterProxies: archResult.shutterProxies } : {}),
     ...(archResult.setShuttersOpen ? {

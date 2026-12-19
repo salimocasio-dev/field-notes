@@ -5,7 +5,7 @@ import type {
 } from '@coqui/contracts';
 import * as THREE from 'three';
 import { prepareMeshForBvh } from './bvh-raycast.ts';
-import { FRONT_WINDOW_X, resolveFamilyHouseRoomKey } from './family-house/index.ts';
+import { resolveFamilyHouseRoomKey } from './family-house/index.ts';
 import { DisposableRegistry } from './materials.ts';
 import { layoutPointToWorld, projectTargetToScreen } from './raycast.ts';
 import type { ActorState } from './stage-helpers.ts';
@@ -282,9 +282,11 @@ export function reconcileItemsState(
       if (itemView.state === 'highlighted' && !isHidden) {
         guidedTarget = { kind: 'item', id: itemView.id };
         const animalOffset = prop.animal?.getLocalOffset() ?? { x: 0, y: 0, z: 0 };
+        const front = builtScene.frontGeometry;
         const anchor = prop.spec.id === 'front_window'
-          ? (getUserData(prop.hitProxy)['windowOpen'] === true
-            ? { x: FRONT_WINDOW_X + 0.78, y: 1.93, z: -1.55 } : prop.spec.position)
+          ? (front && getUserData(prop.hitProxy)['windowOpen'] === true
+            ? { x: front.winX + front.shutterW + 0.1, y: front.winCenterY, z: front.facadeZ + 0.45 }
+            : prop.spec.position)
           : prop.beaconPos;
         guidedPos = {
           x: anchor.x + prop.group.position.x + animalOffset.x,
@@ -425,8 +427,10 @@ export function reconcileDoorwaysState(
   }
 }
 
-export function inWindowAlcove(position: StageVec3): boolean {
-  return Math.abs(position.x - FRONT_WINDOW_X) <= 0.75 && position.z <= -1.95;
+export function inWindowAlcove(scene: BuiltScene, position: StageVec3): boolean {
+  const front = scene.frontGeometry;
+  return !!front && Math.abs(position.x - front.winX) <= front.winW * 0.5 + 0.06
+    && position.z <= front.facadeZ + 0.05;
 }
 
 export function syncFamilyHouseAutoShutters(
@@ -440,7 +444,7 @@ export function syncFamilyHouseAutoShutters(
   let occupied = false;
   for (const actor of actors.values()) {
     if (actor.kind !== 'npc') continue;
-    const inside = inWindowAlcove(actor.position);
+    const inside = inWindowAlcove(builtScene, actor.position);
     occupied ||= inside;
     const revealed = inside && explicitOverride !== false;
     if (revealed && !actor.windowRevealed) actor.waveUntil = elapsedSec + 3.2;

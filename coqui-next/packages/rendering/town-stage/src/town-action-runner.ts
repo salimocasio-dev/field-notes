@@ -529,7 +529,7 @@ export class TownActionRunner {
     const nav = this.ctx.getNavController();
     if (!scene?.setShuttersOpen || !nav) return;
     const mover = partner?.kind === 'player' ? partner : actor;
-    if (this.seatedActors.has(mover.id) || (mover.kind === 'npc' && inWindowAlcove(mover.position))) return;
+    if (this.seatedActors.has(mover.id) || (mover.kind === 'npc' && inWindowAlcove(scene, mover.position))) return;
     const start = nav.findNearestWalkable(mover.position, 0.45)?.position;
     if (!start) return;
     const others = [...this.ctx.getActors().values()].filter((other) => other !== mover);

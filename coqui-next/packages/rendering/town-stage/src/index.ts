@@ -81,24 +81,12 @@ export {
   type StageAtmosphereLighting,
   type StageBeaconColors,
 } from './palette.ts';
+export * from './scenes/index.ts';
+export { auditRoomLayout, type WalkVec2 } from './pathfinding.ts';
 export {
-  auditRoomLayout,
-  AVATAR_RADIUS,
-  findPath,
-  GRID_STEP,
-  hasClearLineOfSight,
-  type PathResult,
-  pointBlocked,
-  runDisconnectedBarrierCheck,
-  snapPointToWalkable,
-  type WalkVec2,
-} from './pathfinding.ts';
-export {
-  layoutPointToWorld,
   pickTargetAtScreenPos,
   projectTargetToScreen,
   type RaycastPickResult,
-  worldPointToLayout,
 } from './raycast.ts';
 export {
   attachHandProp,

@@ -87,18 +87,20 @@ function buildFestoonStringLights(
 
 export function buildFamilyHousePatio(
   root: THREE.Group,
-  _descriptor: StageSceneDescriptor,
+  descriptor: StageSceneDescriptor,
   mats: FamilyHouseMaterials,
   reg: DisposableRegistry,
   shadowsEnabled: boolean,
 ): BespokeRoomBuildResult {
   addCaribbeanSkyDome(root, reg);
 
-  const width = 8.4;
-  const depth = 7.2;
-  const hw = width * 0.5;
-  const hd = depth * 0.5;
-  const wallH = 2.75;
+  // Pavers end 20 cm inside each side boundary. The arches and coping
+  // extend 40 cm above the courtyard's perimeter wall.
+  const hw = descriptor.shell.halfW - 0.2;
+  const hd = descriptor.shell.halfD;
+  const width = hw * 2;
+  const depth = hd * 2;
+  const wallH = descriptor.shell.wallHeight + 0.4;
   const wallT = 0.24;
 
   // Matte warm horizon apron & coral paver courtyard floor
