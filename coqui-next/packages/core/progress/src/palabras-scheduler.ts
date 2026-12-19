@@ -28,6 +28,12 @@ const RETRY_DELAY = 10 * 60_000;
 const LEGACY_PARK_DURATION = 7 * DAY_MS;
 const localCalendar = new StudyCalendar();
 
+// Unlike counters, paso starts at one in parseSkillRecord.
+function skillStep(record: StoredObject): number {
+  const step = jsNumber(own(record, 'paso') ?? 1);
+  return Number.isFinite(step) ? step : 1;
+}
+
 function finiteTimestamp(value: unknown): number | null {
   if (typeof value === 'boolean' || !value) return null;
   const time = jsNumber(value);
@@ -199,8 +205,9 @@ export class PalabrasScheduler {
   ): void {
     e['fallos'] = 0;
     increment(e, 'seguidas');
-    if (numberAt(e, 'seguidas') >= 2 && numberOrZero(e['paso']) < 4) {
-      increment(e, 'paso');
+    const paso = skillStep(e);
+    if (numberAt(e, 'seguidas') >= 2 && paso < 4) {
+      e['paso'] = paso + 1;
       e['seguidas'] = 0;
     }
     const slow = ms != null && ms > SLOW_MS;
@@ -235,7 +242,7 @@ export class PalabrasScheduler {
   private applyMiss(e: StoredObject, t: number, prevGap: number): void {
     e['seguidas'] = 0;
     increment(e, 'fallos');
-    const paso = numberOrZero(e['paso']);
+    const paso = skillStep(e);
     if (paso > 1) e['paso'] = paso - 1;
     if (numberAt(e, 'etapa') > 3) e['etapa'] = 3;
     e['gap'] = Math.max(1, (prevGap > 0 ? prevGap : 1) / 3);
@@ -287,7 +294,7 @@ export class PalabrasScheduler {
 
   private placeEar(ear: StoredObject, gap: number, due: number): void {
     ear['etapa'] = 3;
-    ear['paso'] = Math.max(numberOrZero(ear['paso']), 2);
+    ear['paso'] = Math.max(skillStep(ear), 2);
     ear['gap'] = gap;
     ear['due'] = due;
     ear['presunta'] = 1;

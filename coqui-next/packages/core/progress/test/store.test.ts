@@ -71,11 +71,25 @@ test('a slow correct answer fills missing counts and advances an absent step', (
   expect(store.answer('pan', 'ear', { ok: true, ms: 2001 })).toMatchObject({
     n: 1,
     bien: 1,
-    paso: 1,
+    paso: 2,
     seguidas: 0,
     gap: 0,
     due: clock.now,
   });
+});
+
+test('an omitted step advances like the default first step on the second success', () => {
+  const clock = new FakeClock();
+  const ear = { etapa: 2, seguidas: 1, aciertos: [] };
+  const palabras = {
+    pan: { w: 'pan', ear },
+    sol: { w: 'sol', ear: { ...ear, paso: 1 } },
+  };
+  const keys = new Keys({ [PalabrasStore.storageKey]: JSON.stringify({ palabras }) });
+  const store = new PalabrasStore(keys, clock, { utcOffset: 0 });
+  const promoted = store.answer('pan', 'ear', { ok: true });
+  expect(promoted).toEqual(store.answer('sol', 'ear', { ok: true }));
+  expect(promoted).toMatchObject({ paso: 2, seguidas: 0 });
 });
 
 test('counts a missing miss counter and caps an absent stage on the third miss', () => {
