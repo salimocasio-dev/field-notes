@@ -8,6 +8,7 @@ export {
 } from './split-story';
 export { StageExamLoader, type LoadedStageExam, type StageExamClip } from './stage-exam';
 export { TownPackLoader, type LoadedTownPack, type TownAudioEntry, type TownAudioReport } from './town-pack';
+export * from './town-overlays/index';
 export {
   compileAndCheckInk, createInkStory, generateInkWorldExternals,
   type InkCheckInput, type InkCheckResult, type InkChoiceStep, type InkCoverage, type InkDiagnostic,
