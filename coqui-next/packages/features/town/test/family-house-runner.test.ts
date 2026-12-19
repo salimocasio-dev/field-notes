@@ -344,6 +344,77 @@ describe('A save that is not what this runner wrote', () => {
     expect(JSON.stringify(flagOf(r.env.townEngine.exportSave()))).toBe(JSON.stringify(flagOf(q9)));
   });
 
+  for (const pending of [true, false]) {
+  it(`a save loaded while the runner's own write is in flight (${pending ? 'still pending' : 'about to settle'}) is the learner's: Q9 stays, in the kitchen`, async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const fresh = makeKidTownSave({
+      currentBuildingId: 'family_house',
+      currentRoomId: 'family_house_front',
+      worldFlags: { characterCreated: true, lifeStage: 'a1_kid', movedOut: false, a1Stage: 'a1_1' },
+    });
+    const r = await rig(fresh);
+    // A store whose writes stay pending until released.
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    if (!pending) release();
+    const writes: string[] = [];
+    const store = {
+      read: (key: string) => r.env.townSpaceStore.read(key),
+      write: async (key: string, value: string) => {
+        writes.push(value);
+        await gate;
+        await r.env.townSpaceStore.write(key, value);
+      },
+    };
+    const deps: FamilyHouseRunnerDeps = { ...r.deps, store };
+    const first = r.runner.view(deps);
+    if (first === null) throw new Error('no house');
+    const input = nextHouseInput(r.runner, deps, first, YES_TO_ALL);
+    if (input.kind === 'sleep' || input.kind === 'wait') throw new Error('no first input');
+    r.runner.apply(deps, first.cue, input);
+    expect(writes).toHaveLength(1);
+    // The write is pending; a newer save is loaded over the engine's.
+    const q9 = await seedHouseSave({ pack, step: 'q9HungryChoice' });
+    r.env.townEngine.loadSave(q9);
+    await r.flush();
+    r.runner.reconcile(deps);
+    release();
+    await r.flush();
+    r.runner.reconcile(deps);
+    expect(r.runner.view(deps)?.step).toBe('q9HungryChoice');
+    expect(r.env.townEngine.state.currentRoomId).toBe(q9.currentRoomId);
+    expect(r.env.townEngine.state.currentRoomId).toBe('family_house_kitchen');
+    expect(flagOf(r.env.townEngine.exportSave())['questNumber']).toBe(9);
+    // Nothing written after the newer save carries Quest 0.
+    expect(writes.slice(1).filter((text) => text.includes('"questNumber":0'))).toEqual([]);
+  });
+  }
+
+  it('the runner\'s own writes never make it rebuild: the same adapter keeps playing', async () => {
+    const fresh = makeKidTownSave({
+      currentBuildingId: 'family_house',
+      currentRoomId: 'family_house_front',
+      worldFlags: { characterCreated: true, lifeStage: 'a1_kid', movedOut: false, a1Stage: 'a1_1' },
+    });
+    const r = await rig(fresh);
+    const cues = new Set<object>();
+    for (let i = 0; i < 12; i += 1) {
+      const view = r.runner.view(r.deps);
+      if (view === null) throw new Error('no house');
+      cues.add(view.cue);
+      const input = nextHouseInput(r.runner, r.deps, view, YES_TO_ALL);
+      if (input.kind === 'sleep') break;
+      r.runner.apply(r.deps, view.cue, input.kind === 'wait' ? { kind: 'timeout' } : input);
+      await r.flush();
+      r.runner.reconcile(r.deps);
+    }
+    // A rebuild would restart the story at the first step; the story has moved well on instead.
+    expect(r.runner.view(r.deps)?.step).not.toBe('q0SayMami');
+    expect(r.runner.view(r.deps)?.completedQuests.length).toBeGreaterThan(0);
+  });
+
   it('a questFactoryFrom that does not match the saved quests is read from what the save says', async () => {
     const pack = await loadActiveSpanishTownPack();
     const saved = await seedHouseSave({ pack, step: 'q1TapWindow' });
@@ -363,7 +434,8 @@ describe('A save that is not what this runner wrote', () => {
     }
   });
 
-  it('a pending Q15 sleep with no night written down still lets the learner sleep', async () => {
+  /** A Q15 save waiting for bed, with the wrapper's night set by `night`. */
+  async function bedSave(night: (townDay: number) => number | null) {
     const pack = await loadActiveSpanishTownPack();
     const saved = await seedHouseSave({ pack, step: 'q15SleepBed' });
     const first = await rig(saved);
@@ -378,26 +450,41 @@ describe('A save that is not what this runner wrote', () => {
     await first.flush();
     const flag = first.flag();
     const wrapper = JSON.parse(String(flag['questFactory'])) as Record<string, unknown>;
-    expect(wrapper['sleepFromTownDay']).not.toBeNull();
+    const day = first.env.townEngine.state.townDay;
+    const exported = first.env.townEngine.exportSave();
     const broken: TownSave = {
-      ...first.env.townEngine.exportSave(),
+      ...exported,
       worldFlags: {
-        ...first.env.townEngine.exportSave().worldFlags,
-        [FLAG]: { ...flag, questFactory: JSON.stringify({ ...wrapper, sleepFromTownDay: null }) },
+        ...exported.worldFlags,
+        [FLAG]: { ...flag, questFactory: JSON.stringify({ ...wrapper, sleepFromTownDay: night(day) }) },
       },
     };
-    const r = await rig(broken);
-    const asleep = r.runner.view(r.deps);
-    expect(asleep?.needsSleep).toBe(true);
-    const day = r.env.townEngine.state.townDay;
-    r.runner.reconcile(r.deps);
-    await r.flush();
-    expect((JSON.parse(String(r.flag()['questFactory'])) as Record<string, unknown>)['sleepFromTownDay']).toBe(day);
-    const event = r.runner.sleep(r.deps, asleep?.cue ?? {});
-    expect(event?.type).toBe('townDayAdvancedEvent');
-    expect(r.env.townEngine.state.townDay).toBe(day + 1);
-    expect(r.runner.view(r.deps)?.step).toBe('q15Done');
-  });
+    return { broken, day };
+  }
+
+  const nights: readonly (readonly [string, (day: number) => number | null, number])[] = [
+    ['no night written down', () => null, 1],
+    ['a night far in the future (100)', () => 100, 1],
+    ['a negative night (-1)', () => -1, 1],
+    ['a night that is not a whole day', (day) => day + 0.5, 1],
+    ['tonight (the town day)', (day) => day, 1],
+    ['the host already slept (the town day before)', (day) => day - 1, 0],
+  ];
+  for (const [name, night, advance] of nights) {
+    it(`a pending Q15 sleep with ${name}: ${advance === 1 ? 'one night is taken' : 'it completes without a night'}`, async () => {
+      const { broken, day } = await bedSave(night);
+      const r = await rig(broken);
+      const asleep = r.runner.view(r.deps);
+      expect(asleep?.needsSleep).toBe(true);
+      r.runner.reconcile(r.deps);
+      await r.flush();
+      r.runner.sleep(r.deps, r.runner.view(r.deps)?.cue ?? {});
+      // More presses do nothing more.
+      for (let i = 0; i < 3; i += 1) r.runner.sleep(r.deps, r.runner.view(r.deps)?.cue ?? {});
+      expect(r.env.townEngine.state.townDay).toBe(day + advance);
+      expect(r.runner.view(r.deps)?.step).toBe('q15Done');
+    });
+  }
 });
 
 describe('A door the story does not ask for', () => {

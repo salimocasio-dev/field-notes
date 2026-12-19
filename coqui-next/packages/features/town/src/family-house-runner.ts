@@ -234,7 +234,7 @@ export class FamilyHouseQuestRunner {
     return this.#deviceSpeech && !engine.state.quietMode && (!firstQuestDone || visited);
   }
 
-  /** A pending sleep with no night written down is given the town day it is waiting on. */
+  /** A pending sleep whose night is not today or yesterday is given the town day it is waiting on. */
   private repairedSleep(serialized: string, townDay: number): { text: string; repaired: boolean } {
     try {
       const wrapper: unknown = JSON.parse(serialized);
@@ -242,10 +242,14 @@ export class FamilyHouseQuestRunner {
       const inner: unknown = JSON.parse(wrapper['snapshot']);
       const context = isRecord(inner) ? inner['context'] : null;
       const sleep = isRecord(context) ? context['sleep'] : null;
-      if (sleep === null || sleep === undefined || wrapper['sleepFromTownDay'] != null) {
+      if (sleep === null || sleep === undefined) return { text: serialized, repaired: false };
+      // A night still owed is the town day itself; one day before it means the host already
+      // slept. Any other day cannot be the night (and the quest's own `fromDay` counts calendar
+      // days, not town days), so it is read as the night still owed.
+      const written = wrapper['sleepFromTownDay'];
+      if (typeof written === 'number' && Number.isSafeInteger(written) && written >= townDay - 1 && written <= townDay) {
         return { text: serialized, repaired: false };
       }
-      // The quest's own `fromDay` counts calendar days, not town days, so it cannot be the night.
       return { text: JSON.stringify({ ...wrapper, sleepFromTownDay: townDay }), repaired: true };
     } catch {
       return { text: serialized, repaired: false };
@@ -749,11 +753,9 @@ export class FamilyHouseQuestRunner {
       clock,
       worldFlags: { [FAMILY_HOUSE_FLAG]: flag },
     });
-    const current = (): void => {
-      remember(flagJson(engine.exportSave().worldFlags[FAMILY_HOUSE_FLAG]));
-    };
-    current();
-    void written.then(current, () => {});
+    // What the engine holds after the write is never read back: a save loaded in the meantime
+    // would be taken for ours. Only what this runner encoded counts as its own.
+    void written.catch(() => {});
   }
 }
 
