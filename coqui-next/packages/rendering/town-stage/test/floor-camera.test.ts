@@ -147,7 +147,9 @@ describe('Porch interactions', () => {
       expect(nav.isPointWalkable({ x, y: 0.16, z: 0.18 + AVATAR_RADIUS - 0.05 })).toBe(false);
     }
     expect(nav.isPointWalkable({ x: -0.3, y: 0.16, z: -1.04 })).toBe(false);
-    expect(nav.hasClearSurfaceLine({ x: 0, y: 0, z: 1.4 }, { x: 0, y: 0.16, z: -1.16 })).toBe(true);
+    const doorApproach = front.doorways.find((d) => d.id === 'door_to_living')?.walkTo;
+    if (!doorApproach) throw new Error('Missing door_to_living.walkTo');
+    expect(nav.hasClearSurfaceLine({ x: 0, y: 0, z: 1.4 }, doorApproach)).toBe(true);
   });
 
   it.each(['handOff', 'water', 'drink', 'normal', 'highlighted'])('restores a carried vessel after %s', async (action) => {
