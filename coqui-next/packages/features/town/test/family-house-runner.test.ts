@@ -540,24 +540,29 @@ describe('A save that is not what this runner wrote', () => {
     }, 60_000);
   }
 
-  it('the same pending sleep loaded again after another day is read against the day it is loaded on', async () => {
+  it('a pending sleep loaded on another town day is repaired to that day: one night is taken, once', async () => {
     const { broken, day } = await bedSave(() => 1);
     expect(day).toBe(1);
     const r = await rig(broken);
     expect(r.runner.view(r.deps)?.needsSleep).toBe(true);
-    // The same save, only later in the town (day 8), is loaded and reconciled.
+    // The same save, differing only in the town day (8), is loaded and reconciled.
     r.env.townEngine.loadSave({ ...broken, townDay: 8 });
     r.runner.reconcile(r.deps);
     await r.flush();
-    // The original day-1 save is loaded again on the same runner.
-    r.env.townEngine.loadSave(broken);
-    r.runner.reconcile(r.deps);
-    await r.flush();
-    expect(r.env.townEngine.state.townDay).toBe(1);
+    expect((JSON.parse(String(r.flag()['questFactory'])) as Record<string, unknown>)['sleepFromTownDay']).toBe(8);
     const asleep = r.runner.view(r.deps);
     expect(asleep?.needsSleep).toBe(true);
     r.runner.sleep(r.deps, asleep?.cue ?? {});
     for (let i = 0; i < 3; i += 1) r.runner.sleep(r.deps, r.runner.view(r.deps)?.cue ?? {});
+    expect(r.env.townEngine.state.townDay).toBe(9);
+    expect(r.runner.view(r.deps)?.step).toBe('q15Done');
+    // The original day-1 save loaded again is read against day 1 once more.
+    r.env.townEngine.loadSave(broken);
+    r.runner.reconcile(r.deps);
+    await r.flush();
+    expect(r.env.townEngine.state.townDay).toBe(1);
+    expect(r.runner.view(r.deps)?.needsSleep).toBe(true);
+    r.runner.sleep(r.deps, r.runner.view(r.deps)?.cue ?? {});
     expect(r.env.townEngine.state.townDay).toBe(2);
     expect(r.runner.view(r.deps)?.step).toBe('q15Done');
   }, 60_000);

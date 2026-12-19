@@ -89,6 +89,11 @@ interface Built {
   readonly fields?: Readonly<Record<string, unknown>>;
 }
 
+/** The flag and the town day it was read on: a pending sleep is only true for its own day. */
+function expectedKey(flag: unknown, townDay: number): string {
+  return JSON.stringify([flagJson(flag), townDay]);
+}
+
 function flagJson(value: unknown): string {
   return JSON.stringify(value ?? null);
 }
@@ -112,9 +117,9 @@ export class FamilyHouseQuestRunner {
   #built: Built | null = null;
   #deviceSpeech = true;
   /**
-   * The JSON of the engine's `quest.family_house` flag right after this runner loaded or wrote it.
-   * The house is reused only while the engine still holds exactly this; any other flag was put
-   * there by someone else, and the house is rebuilt from it.
+   * The engine's `quest.family_house` flag (as JSON) and town day right after this runner loaded or wrote it.
+   * The house is reused only while the engine still holds exactly this; any other flag or day was
+   * put there by someone else, and the house is rebuilt from it.
    */
   #expected: string | null = null;
   #dirty = false;
@@ -354,7 +359,7 @@ export class FamilyHouseQuestRunner {
     }
     const gender: Gender = engine.state.appearance.sex === 'female' ? 'girl' : 'boy';
     const built = this.#built;
-    const flagNow = flagJson(saved.worldFlags[FAMILY_HOUSE_FLAG]);
+    const flagNow = expectedKey(saved.worldFlags[FAMILY_HOUSE_FLAG], engine.state.townDay);
     // A save that was loaded over this one (not written by this runner) is the learner's now.
     const ours = built !== null && built.engine === engine && this.#expected === flagNow;
     if (
@@ -759,7 +764,7 @@ export class FamilyHouseQuestRunner {
     void written.catch(() => {});
     // Both ways of writing put the flag into the engine before the first await, so what the
     // engine holds now is what this runner wrote (in the engine's own encoding).
-    this.#expected = flagJson(engine.exportSave().worldFlags[FAMILY_HOUSE_FLAG]);
+    this.#expected = expectedKey(engine.exportSave().worldFlags[FAMILY_HOUSE_FLAG], engine.state.townDay);
   }
 }
 
