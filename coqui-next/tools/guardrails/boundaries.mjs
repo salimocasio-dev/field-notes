@@ -1,7 +1,7 @@
 import path from "node:path";
 import ts from "typescript";
 import { htmlStyles } from "./markup.mjs";
-import { threeModule, townBorderManifest, townBorders } from "./town-borders.mjs";
+import { townBorderManifest, townBorders } from "./town-borders.mjs";
 import { checkAliases, outsideWorkspace, resolveAliases, unsafePath } from "./tsconfig.mjs";
 import { folded, lineAt, memberName, record, scriptTrees, unwrap, walk } from "./workspace.mjs";
 
@@ -108,6 +108,35 @@ function packageImportTargets(imports, spec) {
     typeof target === "string" ? target.replaceAll("*", () => match.substitution) : target);
 }
 
+const dependencyGroups = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
+
+// Every specifier a module path can load: itself, its package #imports targets
+// and the npm:/workspace: aliases that the package or root manifest declares.
+function moduleTargets(spec, from, workspace) {
+  const dir = from ?? ".";
+  const specs = [spec];
+  if (spec.startsWith("#")) {
+    for (const target of packageImportTargets(workspace.manifests.get(dir)?.imports, withoutResourceSuffix(spec)) ?? [])
+      if (typeof target === "string") specs.push(withoutResourceSuffix(target));
+  }
+  const targets = [];
+  for (const target of specs) {
+    targets.push(target);
+    if (target.startsWith(".") || target.startsWith("#")) continue;
+    const bare = target.split(/[?#]/, 1)[0];
+    const name = packageName(bare);
+    for (const owner of new Set([dir, "."])) {
+      const manifest = workspace.manifests.get(owner);
+      for (const group of dependencyGroups) {
+        const value = record(manifest?.[group]) && Object.hasOwn(manifest[group], name) ? manifest[group][name] : undefined;
+        const alias = typeof value === "string" ? dependencyAlias.exec(value)?.[1] : undefined;
+        if (alias) targets.push(alias + bare.slice(name.length));
+      }
+    }
+  }
+  return targets;
+}
+
 function checkManifest(file, from, manifest, workspace, report) {
   if (from?.startsWith("packages/") || manifest.exports !== undefined) {
     const exports = manifest.exports;
@@ -123,7 +152,7 @@ function checkManifest(file, from, manifest, workspace, report) {
       report("exports", "Libraries must expose only their public ./src/index.ts entry point.");
     }
   }
-  for (const group of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
+  for (const group of dependencyGroups) {
     if (manifest[group] === undefined) continue;
     if (!record(manifest[group])) {
       report("dependency", `Invalid ${group} record.`);
@@ -228,7 +257,7 @@ export function boundaries(workspace, emit) {
   }
   for (const [file, tree] of scriptTrees(workspace.files, emit, { moduleSources: true })) {
     const from = workspace.owner(file);
-    const borders = townBorders(file, from, tree, emit);
+    const borders = townBorders(file, from, tree, emit, (spec) => moduleTargets(spec, from, workspace));
     function inspect(node, value, glob = false) {
       const report = (rule, message) => emit(file, lineAt(tree, node.getStart(tree)), "boundaries." + rule, message);
       // For module paths stay consistent with ESLint's static literal convention.
@@ -256,7 +285,6 @@ export function boundaries(workspace, emit) {
         for (const target of targets) {
           if (typeof target !== "string") continue;
           const clean = withoutResourceSuffix(target);
-          if (threeModule(clean)) borders.specifier(node, clean);
           checkTestingSpecifier(clean, from, file, workspace, report, true);
           if (clean.startsWith(".") && pointsToTesting(posix.join(manifestDir, clean))
               && testingRoot !== from) {

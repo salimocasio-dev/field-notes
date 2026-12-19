@@ -166,3 +166,90 @@ test("the ratchet never covers another Town file", () => {
   fails("boundaries", inputs([other, 'import { worldPointToLayout } from "@coqui/town-scenes";']),
     other, "spatial", 1, withTown);
 });
+
+test("each ratchet helper allows exactly one import binding and never a re-export", () => {
+  const snapshot = town + "/src/stage-snapshot.ts";
+  const legacy = 'import { getTownScene, worldPointToLayout } from "@coqui/town-scenes";';
+  passes("boundaries", inputs([snapshot, legacy + "\nworldPointToLayout(a, b); worldPointToLayout(c, d);"]), withTown);
+  for (const extra of [
+    'import { worldPointToLayout as again } from "@coqui/town-scenes";',
+    'import * as scenes from "@coqui/town-scenes"; scenes.worldPointToLayout(a, b);',
+    'const { worldPointToLayout: w } = await import("@coqui/town-scenes");',
+  ]) fails("boundaries", inputs([snapshot, legacy + "\n" + extra]), snapshot, "spatial", 2, withTown);
+  for (const extra of [
+    'export { worldPointToLayout as project } from "@coqui/town-scenes";',
+    'export { worldPointToLayout } from "@coqui/town-scenes";',
+    'export * from "@coqui/town-scenes";',
+    'export * as scenes from "@coqui/town-scenes";',
+    "export { worldPointToLayout as project };",
+    "export default worldPointToLayout;",
+    "export const project = worldPointToLayout;",
+  ]) fails("boundaries", inputs([snapshot, legacy + "\n" + extra]), snapshot, "spatial", 2, withTown);
+  fails("boundaries", inputs([snapshot, 'export { worldPointToLayout };\n' + legacy]), snapshot, "spatial", 1,
+    withTown);
+});
+
+test("namespace access, destructuring and dynamic import callbacks cannot reach helpers", () => {
+  for (const file of [featureFile, coreFile]) {
+    for (const code of [
+      'import * as stage from "@coqui/town-stage"; stage["layoutPointToWorld"](a, b);',
+      'import * as stage from "@coqui/town-stage"; stage[`vec${3}`](1, 2, 3);',
+      'import * as stage from "@coqui/town-stage"; const name = "vec3"; stage[name](a, b, c);',
+      'import * as stage from "@coqui/town-stage"; const { layoutPointToWorld: w } = stage;',
+      'import * as stage from "@coqui/town-stage"; const alias = stage; alias.vec3(a, b, c);',
+      'import * as stage from "@coqui/town-stage"; const { ...rest } = stage; rest.box3(a, b);',
+      'stage.vec3(a, b, c); import * as stage from "@coqui/town-stage";',
+      'import stage = require("@coqui/town-stage"); stage["box3"](a, b);',
+      'const { layoutPointToWorld } = await import("@coqui/town-stage");',
+      'const { "layoutPointToWorld": w } = await import("@coqui/town-stage");',
+      'import("@coqui/town-stage").then(({ layoutPointToWorld }) => layoutPointToWorld(a, b));',
+      'import("@coqui/town-scenes").then(function ({ worldPointToLayout: w }) { return w; });',
+      'import("@coqui/town-stage").then((stage) => stage.vec3(a, b, c));',
+      '(await import("@coqui/town-stage"))["box3"](a, b);',
+    ]) fails("boundaries", inputs([file, code]), file, "spatial");
+  }
+  passes("boundaries", inputs([featureFile, 'import * as scenes from "@coqui/town-scenes";' +
+    'const { getTownScene } = scenes; scenes["getTownScene"]("porch");' +
+    'import("@coqui/town-scenes").then(({ getTownScene: get }) => get("porch"));']));
+});
+
+test("package #imports and dependency aliases of the stage are checked like the real names", () => {
+  const pkg = root.words + "/package.json";
+  const entry = [root.words + "/src/index.ts", "export {};"];
+  const withManifest = (fields, file, code) =>
+    inputs(entry, [pkg, manifest({ exports: "./src/index.ts", ...fields })], [file, code]);
+  const stageImports = { imports: { "#stage": "@coqui/town-stage", "#scenes/*": "@coqui/town-scenes" } };
+  for (const code of [
+    'export { layoutPointToWorld } from "#stage";',
+    'import { layoutPointToWorld } from "#stage";',
+    'import * as stage from "#stage"; stage.vec3(a, b, c);',
+    'const { vec3 } = await import("#stage");',
+    'import { worldPointToLayout } from "#scenes/any";',
+  ]) fails("boundaries", withManifest(stageImports, featureFile, code), featureFile, "spatial");
+  passes("boundaries", withManifest(stageImports, featureFile, 'import type { TownStage } from "#stage";'));
+  const stageAlias = { dependencies: { stage: "workspace:@coqui/town-stage@*" } };
+  fails("boundaries", withManifest(stageAlias, featureFile, 'import { vec3 } from "stage";'), featureFile, "spatial");
+});
+
+test("aliased three dependencies are rejected in shipped src and allowed in tests", () => {
+  const pkg = root.words + "/package.json";
+  const entry = [root.words + "/src/index.ts", "export {};"];
+  const code = 'import * as T from "renderer";';
+  for (const devDependencies of [{ renderer: "npm:three@0.187.0" }, { renderer: "npm:@types/three@0.187.0" }]) {
+    const files = (file, text = code) =>
+      inputs(entry, [pkg, manifest({ exports: "./src/index.ts", devDependencies })], [file, text]);
+    fails("boundaries", files(featureFile), featureFile, "three");
+    fails("boundaries", files(featureFile, 'import "renderer/addons/controls/OrbitControls.js";'), featureFile, "three");
+    passes("boundaries", files(root.words + "/test/stage.test.ts"));
+    passes("boundaries", files(root.words + "/dev/preview.ts"));
+    passes("boundaries", files(root.words + "/src/screen.spec.ts"));
+  }
+  const rootPkg = ["package.json", JSON.stringify({ name: "coqui-next", private: true,
+    devDependencies: { renderer: "npm:three@0.187.0" } })];
+  fails("boundaries", inputs(rootPkg, [coreFile, code]), coreFile, "three");
+  passes("boundaries", inputs(rootPkg, [root.words + "/test/stage.test.ts", code], [stageFile, code]));
+  const aliased = (file) => inputs(entry, [pkg, manifest({ exports: "./src/index.ts",
+    devDependencies: { renderer: "npm:three@0.187.0" }, imports: { "#gl": "renderer" } })], [file, 'import "#gl";']);
+  fails("boundaries", aliased(featureFile), featureFile, "three");
+  passes("boundaries", aliased(root.words + "/test/stage.test.ts"));
+});

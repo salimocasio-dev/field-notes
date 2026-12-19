@@ -55,71 +55,127 @@ function coordinateLiteral(node) {
   return ts.isNewExpression(node) && memberName(unwrap(node.expression)) === "Vector3";
 }
 
-function spatialModule(node) {
-  node = unwrap(node);
-  return Boolean(node && ts.isStringLiteralLike(node) && spatialPackages.has(packageName(node.text)));
-}
-
-function loadedModule(node) {
-  node = unwrap(node);
-  if (node && ts.isAwaitExpression(node)) node = unwrap(node.expression);
-  if (!node || !ts.isCallExpression(node)) return false;
-  const callee = unwrap(node.expression);
-  return (callee.kind === ts.SyntaxKind.ImportKeyword || memberName(callee) === "require")
-    && spatialModule(node.arguments[0]);
-}
-
 const ratchetMessage = (what, count, allowed) => allowed
   ? `${what} (${count} found). The Town Borders ratchet allows only ${allowed} here and must shrink.`
   : `${what}.`;
 
+const exported = (node) => Boolean(ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Export);
+
 // Inspects one script tree. Call visit(node) for each walked node, then done().
-export function townBorders(file, from, tree, emit) {
+// resolve(spec) lists every package a specifier can load: itself, its package
+// #imports targets and the npm:/workspace: dependency aliases declared for it.
+export function townBorders(file, from, tree, emit, resolve = (spec) => [spec]) {
   const three = threeScope(file, from);
   const spatial = spatialScope(file, from);
   const allowance = spatialRatchet[file] ?? {};
   const imports = [];
   const literals = [];
   const helpers = [];
+  // Bindings that hold a whole spatial module, and local names of imported helpers.
   const namespaces = new Set();
-  const helper = (node, name) => {
-    if (spatialHelpers.has(name) || name === "*") helpers.push([node, name]);
+  const locals = new Map();
+  const localExports = [];
+  const helper = (node, name, reexport = false) => {
+    if (name === undefined || name === "*" || spatialHelpers.has(name)) helpers.push([node, name ?? "*", reexport]);
   };
+  const spatialModule = (node) => {
+    node = unwrap(node);
+    return Boolean(node && ts.isStringLiteralLike(node)
+      && resolve(node.text).some((spec) => spatialPackages.has(packageName(spec))));
+  };
+  const loadedModule = (node) => {
+    node = unwrap(node);
+    if (node && ts.isAwaitExpression(node)) node = unwrap(node.expression);
+    if (!node || !ts.isCallExpression(node)) return false;
+    const callee = unwrap(node.expression);
+    return (callee.kind === ts.SyntaxKind.ImportKeyword || memberName(callee) === "require")
+      && spatialModule(node.arguments[0]);
+  };
+  // An expression whose value is a whole spatial module.
+  const moduleValue = (node) => {
+    node = unwrap(node);
+    return Boolean(node && ((ts.isIdentifier(node) && namespaces.has(node.text)) || loadedModule(node)));
+  };
+  // A binding that receives a whole spatial module.
+  const bind = (name) => {
+    if (ts.isIdentifier(name)) namespaces.add(name.text);
+    else if (ts.isObjectBindingPattern(name)) {
+      for (const element of name.elements) {
+        if (element.dotDotDotToken) bind(element.name);
+        else {
+          const key = element.propertyName ? propertyName(element.propertyName)
+            : ts.isIdentifier(element.name) ? element.name.text : undefined;
+          helper(element, key);
+          if (spatialHelpers.has(key) && ts.isIdentifier(element.name)) locals.set(element.name.text, key);
+        }
+      }
+    }
+  };
+  // Imports are hoisted, so a use can precede them: learn their bindings first.
+  if (spatial) {
+    for (const statement of tree.statements) {
+      if (ts.isImportDeclaration(statement) && spatialModule(statement.moduleSpecifier)) {
+        const bindings = statement.importClause?.namedBindings;
+        if (bindings && ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+        else if (bindings) {
+          for (const element of bindings.elements) {
+            const name = (element.propertyName ?? element.name).text;
+            if (spatialHelpers.has(name)) locals.set(element.name.text, name);
+          }
+        }
+      }
+      if (ts.isImportEqualsDeclaration(statement) && ts.isExternalModuleReference(statement.moduleReference)
+          && spatialModule(statement.moduleReference.expression)) namespaces.add(statement.name.text);
+    }
+  }
   return {
     // Called for every static module specifier that boundaries inspects.
     specifier(node, spec) {
-      if (three && threeModule(spec)) imports.push(node);
+      if (three && resolve(spec).some(threeModule)) imports.push(node);
     },
     visit(node) {
       if (!spatial) return;
       if (coordinateLiteral(node)) literals.push(node);
-      if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && spatialModule(node.moduleSpecifier)) {
-        const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
-        if (!bindings) {
-          if (ts.isExportDeclaration(node)) helper(node, "*");
-        } else if (ts.isNamespaceImport(bindings) || ts.isNamespaceExport(bindings)) {
-          if (ts.isExportDeclaration(node)) helper(node, "*");
-          else namespaces.add(bindings.name.text);
-        } else {
+      if (ts.isImportDeclaration(node) && spatialModule(node.moduleSpecifier)) {
+        const bindings = node.importClause?.namedBindings;
+        if (bindings && ts.isNamedImports(bindings))
           for (const element of bindings.elements) helper(element, (element.propertyName ?? element.name).text);
-        }
       }
-      if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference)
-          && spatialModule(node.moduleReference.expression)) namespaces.add(node.name.text);
+      // A re-export hands the helper to files outside the ratchet: never allowed.
+      if (ts.isExportDeclaration(node) && node.moduleSpecifier && spatialModule(node.moduleSpecifier)) {
+        const bindings = node.exportClause;
+        if (!bindings || ts.isNamespaceExport(bindings)) helper(node, "*", true);
+        else for (const element of bindings.elements) helper(element, (element.propertyName ?? element.name).text, true);
+      }
+      if (ts.isExportDeclaration(node) && !node.moduleSpecifier && node.exportClause
+          && ts.isNamedExports(node.exportClause)) {
+        for (const element of node.exportClause.elements) localExports.push([element, (element.propertyName ?? element.name).text]);
+      }
+      if (ts.isExportAssignment(node) && ts.isIdentifier(unwrap(node.expression)))
+        localExports.push([node, unwrap(node.expression).text]);
       if (ts.isImportTypeNode(node) && spatialModule(node.argument.literal) && node.qualifier)
         helper(node, ts.isIdentifier(node.qualifier) ? node.qualifier.text : node.qualifier.left.getText(tree));
-      if (ts.isVariableDeclaration(node) && loadedModule(node.initializer)) {
-        if (ts.isObjectBindingPattern(node.name)) {
-          for (const element of node.name.elements)
-            helper(element, propertyName(element.propertyName ?? element.name));
-        } else if (ts.isIdentifier(node.name)) namespaces.add(node.name.text);
+      if (ts.isVariableDeclaration(node) && node.initializer) {
+        const value = unwrap(node.initializer);
+        if (moduleValue(value)) {
+          if (exported(node)) helper(node, "*", true);
+          bind(node.name);
+        } else if (ts.isIdentifier(value) && locals.has(value.text)) {
+          if (exported(node)) helper(node, locals.get(value.text), true);
+          if (ts.isIdentifier(node.name)) locals.set(node.name.text, locals.get(value.text));
+        }
       }
-      if ((ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)
-          && namespaces.has(node.expression.text)) || (ts.isQualifiedName(node) && ts.isIdentifier(node.left)
-          && namespaces.has(node.left.text))) {
-        helper(node, ts.isQualifiedName(node) ? node.right.text : node.name.text);
+      // import("…").then(({ helper }) => …) and import("…").then((stage) => …)
+      if (ts.isCallExpression(node) && memberName(unwrap(node.expression)) === "then"
+          && ts.isPropertyAccessExpression(unwrap(node.expression)) && loadedModule(unwrap(node.expression).expression)) {
+        const callback = unwrap(node.arguments[0]);
+        if (callback && (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) && callback.parameters[0])
+          bind(callback.parameters[0].name);
       }
-      if (ts.isPropertyAccessExpression(node) && loadedModule(node.expression)) helper(node, node.name.text);
+      if ((ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) && moduleValue(node.expression))
+        helper(node, memberName(node));
+      if (ts.isQualifiedName(node) && ts.isIdentifier(node.left) && namespaces.has(node.left.text))
+        helper(node, node.right.text);
     },
     done() {
       const report = (node, rule, message) => emit(file, lineAt(tree, node.getStart(tree)), "boundaries." + rule, message);
@@ -135,11 +191,24 @@ export function townBorders(file, from, tree, emit) {
           "Features and core cannot hardcode 3D world coordinates; name a stage anchor or spot ID",
           literals.length, allowedLiterals));
       }
-      const allowedHelpers = new Set(allowance.helpers ?? []);
-      for (const [node, name] of helpers) {
-        if (allowedHelpers.has(name)) continue;
-        report(node, "spatial", `Features and core cannot use the metric spatial helper ${
-          name === "*" ? "re-export" : name} from @coqui/town-stage or @coqui/town-scenes; use symbolic stage IDs.`);
+      for (const [node, name] of localExports) {
+        if (locals.has(name)) helper(node, locals.get(name), true);
+        else if (namespaces.has(name)) helper(node, "*", true);
+      }
+      // Each listed helper may appear once, as the single import binding it had on main.
+      const budget = new Set(allowance.helpers ?? []);
+      const seen = new Map();
+      for (const [node, name, reexport] of helpers) {
+        if (!reexport) {
+          const count = (seen.get(name) ?? 0) + 1;
+          seen.set(name, count);
+          if (budget.has(name) && count === 1) continue;
+        }
+        const what = name === "*" ? "a whole spatial module" : `the metric spatial helper ${name}`;
+        report(node, "spatial", reexport
+          ? `Features and core cannot re-export ${what} from @coqui/town-stage or @coqui/town-scenes.`
+          : `Features and core cannot use ${what} from @coqui/town-stage or @coqui/town-scenes; use symbolic stage IDs${
+            budget.has(name) ? ". The Town Borders ratchet allows one use here and must shrink" : ""}.`);
       }
     },
   };
