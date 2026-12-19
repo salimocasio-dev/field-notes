@@ -129,7 +129,7 @@ export function recordHouseOutcomes(input: HouseOutcomeInput): TaughtLedger {
       // when the engine plays the house; the learner's progress is written directly otherwise.
       if (supportsLearningOutcomes(input.engine)) {
         recordLearningOutcome(input.engine, {
-          outcomeId: `family_house:${String(quest)}:${input.step}:${String(index)}:${String(now)}`,
+          outcomeId: `family_house:${String(quest)}:${input.step}:${check.itemId}:${String(before.context.checks.length + index)}:${String(now)}`,
           occurredAtMs: now,
           wordId: check.itemId,
           skill: 'ear',
