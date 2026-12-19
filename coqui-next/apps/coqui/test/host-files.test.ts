@@ -19,7 +19,7 @@ const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
 const CSP =
   "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; " +
   "img-src 'self' data: blob: https://i.ytimg.com; font-src 'self'; media-src 'self' blob:; " +
-  "connect-src 'self' blob: data:; worker-src 'self' blob:; frame-src 'none'; " +
+  "connect-src 'self' blob: data:; worker-src 'self' blob:; frame-src https://www.youtube-nocookie.com; " +
   "object-src 'none'; base-uri 'none'; form-action 'none'";
 
 describe('index.html', () => {
