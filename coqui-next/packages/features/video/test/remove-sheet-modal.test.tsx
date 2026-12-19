@@ -92,4 +92,42 @@ describe('pinned remove-subtitles sheet is a modal dialog', () => {
     });
     expect(screen.queryByTestId('transcript-remove-sheet')).not.toBeInTheDocument();
   });
+
+  it('covers the full screen with the overlay while padding the sheet below the pinned stage', async () => {
+    const { services } = createFakeServices();
+    const store = new TranscriptStore(createPrefixedKeyValueStore(services.keyValueStore));
+    await store.save('LtCorVH5ukU', 'WEBVTT\n\n00:00.000 --> 00:05.000\nHola ventana.\n');
+    render(
+      <VideoScreen
+        services={services}
+        videoId="LtCorVH5ukU"
+        player={() => new FakeVideoPlayerPort()}
+        personalUseTranscripts
+      />,
+    );
+
+    const stage = screen.getByTestId('video-player').parentElement;
+    expect(stage).not.toBeNull();
+    if (stage !== null) {
+      stage.getBoundingClientRect = () => ({
+        top: 0,
+        left: 0,
+        right: 420,
+        bottom: 292,
+        width: 420,
+        height: 292,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      });
+    }
+
+    const trigger = await screen.findByTestId('transcript-remove');
+    fireEvent.click(trigger);
+    await screen.findByTestId('transcript-remove-sheet');
+
+    const overlay = screen.getByTestId('transcript-remove-overlay');
+    expect(overlay.style.insetBlockStart).toBe('');
+    expect(overlay.style.paddingBlockStart).toBe('292px');
+  });
 });

@@ -3,14 +3,17 @@ import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_APP_IDENTITY_ORIGIN,
+  GOOGLE_PRIVACY_URL,
   PlaylistPlaceStore,
   PlaylistScreen,
   TranscriptStore,
   VIDEO_WORDING,
+  VideoInfoSection,
   VideoModuleScreen,
   VideoScreen,
   VideoShelf,
   VideosScreen,
+  YOUTUBE_TERMS_URL,
   computeSidewaysMetrics,
   createPrefixedKeyValueStore,
   createVideoModule,
@@ -503,5 +506,152 @@ describe('Video UI screens and VideoModule', () => {
       VIDEO_WORDING.inRepasoToday,
     );
     expect(progressStore.addedWord('ventana')?.meaning).toBe('window');
+  });
+
+  it('VideoInfoSection and VideoScreen omit orphan "on YouTube" when metadata is empty or title-only', () => {
+    const { services } = createFakeServices();
+    const fakePlayer = new FakeVideoPlayerPort();
+
+    const { rerender } = render(
+      <VideoScreen
+        services={services}
+        videoId="FO2VKAnR9yw"
+        player={() => fakePlayer}
+        personalUseTranscripts={false}
+      />,
+    );
+
+    expect(screen.queryByTestId('video-info')).not.toBeInTheDocument();
+    expect(screen.queryByText(VIDEO_WORDING.onYouTube)).not.toBeInTheDocument();
+
+    act(() => {
+      fakePlayer.emit({ title: '  Mi Video  ', author: '   ', durationMs: 0 });
+    });
+    const infoTitleOnly = screen.getByTestId('video-info');
+    expect(infoTitleOnly).toHaveTextContent('Mi Video');
+    expect(infoTitleOnly).not.toHaveTextContent(VIDEO_WORDING.onYouTube);
+
+    act(() => {
+      fakePlayer.emit({ title: 'Mi Video', author: 'Canal Uno', durationMs: 120_000 });
+    });
+    const infoFull = screen.getByTestId('video-info');
+    expect(infoFull).toHaveTextContent('Mi Video');
+    expect(infoFull).toHaveTextContent(`Canal Uno · 2 min · ${VIDEO_WORDING.onYouTube}`);
+
+    rerender(<VideoInfoSection title="   " author="   " totalMinutes={null} />);
+    expect(screen.queryByTestId('video-info')).not.toBeInTheDocument();
+
+    rerender(<VideoInfoSection title="" author="Creador" totalMinutes={null} />);
+    expect(screen.getByTestId('video-info')).toHaveTextContent(
+      `Creador · ${VIDEO_WORDING.onYouTube}`,
+    );
+  });
+
+  it('PlaylistScreen shows "YouTube playlist" for an unknown unsaved playlist and "Saved playlist" once saved', async () => {
+    const { services } = createFakeServices();
+
+    render(
+      <PlaylistScreen
+        services={services}
+        playlistId="PL1234567890123"
+        personalUseTranscripts={false}
+      />,
+    );
+
+    expect(screen.getByTestId('playlist-title')).toHaveTextContent(VIDEO_WORDING.youTubePlaylist);
+    expect(screen.getByTestId('playlist-title')).not.toHaveTextContent(VIDEO_WORDING.savedPlaylist);
+    expect(screen.getByTestId('playlist-save')).toHaveTextContent(VIDEO_WORDING.save);
+
+    fireEvent.click(screen.getByTestId('playlist-save'));
+    await waitFor(() => {
+      expect(screen.getByTestId('playlist-save')).toHaveAttribute('data-saved', 'true');
+    });
+    expect(screen.getByTestId('playlist-title')).toHaveTextContent(VIDEO_WORDING.savedPlaylist);
+  });
+
+  it('VideosScreen deduplicates saved suggested playlists (by YouTube ID and slug) and restores on remove', async () => {
+    // Case 1: Saved by YouTube playlist ID
+    const runA = createFakeServices();
+    const storeA = createPrefixedKeyValueStore(runA.services.keyValueStore);
+    const shelfA = new VideoShelf(storeA);
+    await shelfA.save('playlist', 'PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U', 100);
+
+    const viewA = render(<VideosScreen services={runA.services} personalUseTranscripts />);
+    expect(
+      screen.getByTestId('videos-saved-playlist-PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('videos-card-spanish-playground-buena-gente'),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByTestId('videos-remove-playlist-PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U'),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByTestId('videos-card-spanish-playground-buena-gente'),
+      ).toBeInTheDocument();
+    });
+    viewA.unmount();
+
+    // Case 2: Saved by registry slug
+    const runB = createFakeServices();
+    const storeB = createPrefixedKeyValueStore(runB.services.keyValueStore);
+    const shelfB = new VideoShelf(storeB);
+    await shelfB.save('playlist', 'spanish-playground-buena-gente', 200);
+
+    render(<VideosScreen services={runB.services} personalUseTranscripts />);
+    expect(
+      screen.getByTestId('videos-saved-playlist-spanish-playground-buena-gente'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId('videos-card-spanish-playground-buena-gente'),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByTestId('videos-remove-playlist-spanish-playground-buena-gente'),
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByTestId('videos-card-spanish-playground-buena-gente'),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('VideoLegalFooter renders accessible external links on VideosScreen, PlaylistScreen, and VideoScreen', () => {
+    const assertLegalLinks = () => {
+      const termsLink = screen.getByRole('link', { name: VIDEO_WORDING.youTubeTerms });
+      expect(termsLink).toHaveAttribute('href', YOUTUBE_TERMS_URL);
+      expect(termsLink).toHaveAttribute('target', '_blank');
+      expect(termsLink).toHaveAttribute('rel', 'noopener noreferrer');
+
+      const privacyLink = screen.getByRole('link', { name: VIDEO_WORDING.googlePrivacy });
+      expect(privacyLink).toHaveAttribute('href', GOOGLE_PRIVACY_URL);
+      expect(privacyLink).toHaveAttribute('target', '_blank');
+      expect(privacyLink).toHaveAttribute('rel', 'noopener noreferrer');
+    };
+
+    const { services } = createFakeServices();
+    const { rerender } = render(<VideosScreen services={services} personalUseTranscripts />);
+    assertLegalLinks();
+
+    rerender(
+      <PlaylistScreen
+        services={services}
+        playlistId="PLHWAe4rFdBzy69XpSbjA5BuDwfE64Y_8U"
+        personalUseTranscripts
+      />,
+    );
+    assertLegalLinks();
+
+    rerender(
+      <VideoScreen
+        services={services}
+        videoId="LtCorVH5ukU"
+        player={() => new FakeVideoPlayerPort()}
+        personalUseTranscripts={false}
+      />,
+    );
+    assertLegalLinks();
   });
 });

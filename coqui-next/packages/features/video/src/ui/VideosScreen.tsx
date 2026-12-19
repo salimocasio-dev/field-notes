@@ -176,8 +176,36 @@ export function VideosScreen({
     setSaved(next);
   };
 
+  const savedPlaylistIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of saved) {
+      if (item.kind !== 'playlist') continue;
+      ids.add(item.id);
+      const resolved = playlistFor(item.id, { all: playlists, enablePending });
+      if (resolved !== null) {
+        ids.add(resolved.id);
+        if (resolved.youTubePlaylistId !== null && resolved.youTubePlaylistId !== undefined) {
+          ids.add(resolved.youTubePlaylistId);
+        }
+      }
+    }
+    return ids;
+  }, [saved, playlists, enablePending]);
+
+  const suggested = useMemo(
+    () =>
+      enabled.filter(
+        (playlist) =>
+          !savedPlaylistIds.has(playlist.id) &&
+          (playlist.youTubePlaylistId === null ||
+            playlist.youTubePlaylistId === undefined ||
+            !savedPlaylistIds.has(playlist.youTubePlaylistId)),
+      ),
+    [enabled, savedPlaylistIds],
+  );
+
   const ranked = rankFeed(
-    enabled.map((playlist) => ({
+    suggested.map((playlist) => ({
       playlist,
       knownPercent: percents[playlist.id] ?? null,
     })),

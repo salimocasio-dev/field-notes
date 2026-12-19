@@ -74,6 +74,7 @@ export const VIDEO_WORDING = {
   savedShelf: 'Saved',
   savedVideo: 'Saved video',
   savedPlaylist: 'Saved playlist',
+  youTubePlaylist: 'YouTube playlist',
   suggested: 'Suggested for your level',
   noSuggestions: 'Nothing to suggest yet.',
 
