@@ -57,6 +57,15 @@ Salim's words come first. If anything here disagrees with what he said, do what 
 - A few stories hold more than one lane. A scene port holds `lane:coqui_scenes` and `lane:feature_story`, because a scene's tests live in both. It holds both lanes until merged, and its branch is `story/<n>`. Its story lists every other path it may change (the scene's own `coqui/ref/pp/<scene>/`, for example).
 - Stories in a series (the scene ports) are taken lowest number first.
 
+## Coquí Next 3D Town borders (Salim, 2026-12-19)
+
+Salim decided on 2026-12-19 that the 3D Town has one owner for space and one for the learner's screen, and that coupled bugs get fixed at the root in one story instead of patched across layers.
+
+- **One spatial owner.** `@coqui/town-stage` (`lane:next-town-stage`) alone owns 3D room geometry, room descriptors, openings (doors, shutters), prop placements, hitboxes, the navmesh, the camera and NPC stand spots. `coqui-next/assets/town-scenes` folds into it in #1896.
+- **Feature owns the screen, by symbol.** `@coqui/feature-town` (`lane:next-feature-town`) owns the React HUD, captions, word-tap meanings, speech turns and quest orchestration. It names places only by symbolic anchor and spot IDs that the stage publishes: never hardcoded world coordinates, and never a workaround in one layer for a bug in the other.
+- **One story for coupled work (`next_town_slice` in `tools/lanes.json`).** Work that truly needs stage and feature together, optionally with visual QA, is one story with `lane:next-feature-town` + `lane:next-town-stage` (+ `lane:next-visual-qa`) and the `multi-package-ok` label on both the issue and the PR. Its branch is `lane/next-feature-town+next-town-stage/<n>` or `lane/next-feature-town+next-town-stage+next-visual-qa/<n>` (lanes in alphabetical order; `board.py claim` prints it). The claim holds every listed lane until the PR is merged or closed, and CI fails the branch without the PR label or with files outside those lanes. No other lane joins this span.
+- **Look at the real picture.** A PR that changes 3D Town scenes, rendering, the camera or HUD framing includes real-browser WebGL2 screenshots at desktop and phone size (or one contact sheet). The builder and the cross-company reviewer each look at them before sign-off.
+
 ## Your loop
 
 All commands are run from the repo root. `<you>` is `claude`, `codex` or `gemini`.

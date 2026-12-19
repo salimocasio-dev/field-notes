@@ -6,6 +6,7 @@ Run: python3 tools/test_lanes_next.py
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 import sys
 import tempfile
@@ -34,6 +35,16 @@ def load_errors(data: dict) -> list[str]:
         except lanes.LaneMapError as exc:
             return str(exc).split("\n  - ")[1:]
     return []
+
+
+def drop_next_lanes(d: dict) -> None:
+    """Remove every coqui-next lane and the sanctioned spans that name one."""
+    d["lanes"] = {k: v for k, v in d["lanes"].items() if not k.startswith("next-")}
+    d["sanctioned_multi_package"] = {
+        name: rule
+        for name, rule in d.get("sanctioned_multi_package", {}).items()
+        if not any(lid.startswith("next-") for combo in rule["combinations"] for lid in combo)
+    }
 
 
 def mutated(fn) -> dict:
@@ -76,7 +87,7 @@ class RealMapTests(unittest.TestCase):
         def strip(d: dict) -> None:
             for key in ("package_root_prefixes", "workspaces", "lockfile_rules"):
                 d.pop(key)
-            d["lanes"] = {k: v for k, v in d["lanes"].items() if not k.startswith("next-")}
+            drop_next_lanes(d)
         data = mutated(strip)
         self.assertEqual(load_errors(data), [])
         lm, errs = lanes.parse_lane_map(data)
@@ -89,7 +100,7 @@ class RealMapTests(unittest.TestCase):
         data["workspaces"].pop("next")
         data["package_root_prefixes"] = [data["package_root_prefix"]]
         data.pop("lockfile_rules")
-        data["lanes"] = {k: v for k, v in data["lanes"].items() if not k.startswith("next-")}
+        drop_next_lanes(data)
         self.assertEqual(load_errors(data), [])
 
     def test_no_auto_merge_must_be_bool(self) -> None:
@@ -497,6 +508,168 @@ class IssueLaneTests(unittest.TestCase):
             self.assertIsNone(lanes.validate_issue_lanes(self.lm, [lid], []))
         self.assertIsNone(lanes.validate_issue_lanes(self.lm, ["app", "coqui_platform"], ["multi-package-ok"]))
         self.assertIsNotNone(lanes.validate_issue_lanes(self.lm, ["app", "coqui_platform"], []))
+
+
+def _issue(number: int, label_names: list[str]) -> dict:
+    return {"number": number, "title": f"story {number}", "labels": [{"name": n} for n in label_names]}
+
+
+def _load_check_lanes():
+    spec = importlib.util.spec_from_file_location(
+        "check_lanes", TOOLS_DIR.parent / ".github" / "scripts" / "check_lanes.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class NextTownSliceTests(unittest.TestCase):
+    """#1895: next_town_slice lets one story fix 3D Town stage + feature (+ visual QA) together."""
+
+    STAGE = "coqui-next/packages/rendering/town-stage/src/rooms.ts"
+    FEATURE = "coqui-next/packages/features/town/src/hud.tsx"
+    QA = "coqui-next/e2e/town-visual-qa/src/family-house.spec.ts"
+    PAIR = ["next-feature-town", "next-town-stage"]
+    TRIO = ["next-feature-town", "next-town-stage", "next-visual-qa"]
+    OK = ["multi-package-ok"]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.lm = lanes.load_lane_map(TOOLS_DIR / "lanes.json", validate=True)
+        cls.check_lanes = _load_check_lanes()
+
+    def check(self, branch: str, files: list[str], labels=None) -> list[str]:
+        res = lanes.resolve_branch(self.lm, branch)
+        return [
+            msg
+            for _p, msg in lanes.check_changed_files(
+                self.lm, res, files, block_packages_on_unrestricted=True, labels=labels
+            )
+        ]
+
+    def test_rule_is_registered(self) -> None:
+        rule = self.lm.sanctioned_multi_package["next_town_slice"]
+        self.assertEqual(rule.combinations, (tuple(self.PAIR), tuple(self.TRIO)))
+        self.assertEqual(rule.branch_style, "lane")
+        self.assertEqual(rule.requires_label, "multi-package-ok")
+        self.assertEqual(rule.extra_paths, ())
+        self.assertIs(lanes.find_sanctioned_multi_package(self.lm, reversed(self.TRIO)), rule)
+
+    def test_branches_resolve_with_required_label(self) -> None:
+        cases = (
+            ("lane/next-feature-town+next-town-stage/1895", self.PAIR, [self.STAGE, self.FEATURE]),
+            ("lane/next-feature-town+next-town-stage+next-visual-qa/1895", self.TRIO,
+             [self.STAGE, self.FEATURE, self.QA]),
+        )
+        for branch, ids, files in cases:
+            with self.subTest(branch=branch):
+                res = lanes.resolve_branch(self.lm, branch)
+                self.assertIsNone(res.error)
+                self.assertEqual(res.lane_ids, tuple(ids))
+                self.assertEqual(res.required_label, "multi-package-ok")
+                for lid in ids:
+                    for pat in self.lm.lanes[lid].paths:
+                        self.assertIn(pat, res.allowed_paths)
+                self.assertEqual(self.check(branch, files, labels=self.OK), [])
+                self.assertEqual(self.check(branch, [*files, "coqui/requests/1895-x.md"], labels=self.OK), [])
+                # CI (check_lanes.py) accepts the span once the label is carried.
+                self.assertEqual(self.check_lanes._next_branch_violations(self.lm, res), [])
+
+    def test_fails_closed_without_verified_label(self) -> None:
+        branch = "lane/next-feature-town+next-town-stage/1895"
+        for labels in (None, [], ["other"]):
+            with self.subTest(labels=labels):
+                msgs = self.check(branch, [self.STAGE, self.FEATURE], labels=labels)
+                self.assertEqual(len(msgs), 1, msgs)
+                self.assertIn("requires the verified PR label 'multi-package-ok'", msgs[0])
+
+    def test_rejects_files_outside_constituent_lanes(self) -> None:
+        pair = "lane/next-feature-town+next-town-stage/1895"
+        trio = "lane/next-feature-town+next-town-stage+next-visual-qa/1895"
+        strays = (
+            "coqui-next/packages/core/content/src/a.ts",
+            "coqui-next/packages/core/contracts/src/a.ts",
+            "coqui-next/assets/town-scenes/rooms/a.json",
+            "coqui-next/apps/coqui/src/main.tsx",
+            LOCKFILE,
+            "docs/x.md",
+            "tools/lanes.json",
+        )
+        for branch in (pair, trio):
+            for stray in strays:
+                with self.subTest(branch=branch, stray=stray):
+                    msgs = self.check(branch, [self.STAGE, stray], labels=self.OK)
+                    self.assertTrue(any(f"'{stray}'" in m for m in msgs), msgs)
+        # The pair does not reach visual QA; only the trio does.
+        msgs = self.check(pair, [self.STAGE, self.QA], labels=self.OK)
+        self.assertTrue(any(self.QA in m for m in msgs), msgs)
+        mixed = self.check(pair, [self.STAGE, "coqui/packages/features/feature_town/lib/a.dart"], labels=self.OK)
+        self.assertTrue(mixed)
+
+    def test_unsanctioned_combinations_still_rejected(self) -> None:
+        for extra in ("next-content", "next-contracts", "next-app", "next-town-scenes"):
+            for base in (self.PAIR, self.TRIO):
+                ids = sorted([*base, extra])
+                branch = f"lane/{'+'.join(ids)}/1895"
+                with self.subTest(branch=branch):
+                    res = lanes.resolve_branch(self.lm, branch)
+                    self.assertIsNotNone(res.error)
+                    self.assertIn("unsanctioned", res.error)
+                    err = lanes.validate_issue_lanes(self.lm, ids, self.OK)
+                    self.assertIn("not a sanctioned multi-package combination", err)
+        for ids in (["next-town-stage", "next-visual-qa"], ["next-feature-town", "next-visual-qa"]):
+            with self.subTest(ids=ids):
+                self.assertIsNotNone(lanes.resolve_branch(self.lm, f"lane/{'+'.join(ids)}/1895").error)
+                self.assertIsNotNone(lanes.validate_issue_lanes(self.lm, ids, self.OK))
+        res = lanes.resolve_branch(self.lm, "lane/next-feature-town+next-town-stage/oops")
+        self.assertIsNone(res.error)
+        self.assertTrue(self.check_lanes._next_branch_violations(self.lm, res))
+
+    def test_flutter_sanctioned_pairs_keep_claim_time_label_only(self) -> None:
+        res = lanes.resolve_branch(self.lm, "lane/app+coqui_platform/1")
+        self.assertIsNone(res.error)
+        self.assertIsNone(res.required_label)
+
+    def test_issue_validation_and_branch_generation(self) -> None:
+        for ids in (self.PAIR, self.TRIO):
+            with self.subTest(ids=ids):
+                self.assertIn("multi-package-ok", lanes.validate_issue_lanes(self.lm, ids, []))
+                self.assertIsNone(lanes.validate_issue_lanes(self.lm, ids, self.OK))
+                self.assertIsNone(lanes.validate_issue_lanes(self.lm, list(reversed(ids)), self.OK))
+                self.assertEqual(lanes.branch_for_lanes(self.lm, 1895, list(reversed(ids))),
+                                 f"lane/{'+'.join(ids)}/1895")
+
+    def test_board_claim_locks_every_constituent_lane(self) -> None:
+        import board  # noqa: E402  (tools/board.py; no network in evaluate_claim)
+
+        ready = ["type:story", "status:ready", "agent:claude"]
+        trio_lanes = [f"lane:{lid}" for lid in self.TRIO]
+        branch, err = board.evaluate_claim(self.lm, _issue(1900, [*ready, *trio_lanes]), "claude", [])
+        self.assertIsNone(branch)
+        self.assertIn("multi-package-ok", err)
+        branch, err = board.evaluate_claim(self.lm, _issue(1900, [*ready, *trio_lanes, *self.OK]), "claude", [])
+        self.assertIsNone(err)
+        self.assertEqual(branch, "lane/next-feature-town+next-town-stage+next-visual-qa/1900")
+        self.assertEqual(board.branch_for(1900, trio_lanes, self.lm), branch)
+
+        held = [_issue(1900, ["type:story", "status:claimed", "agent:claude", *trio_lanes, *self.OK])]
+        for lid in self.TRIO:
+            with self.subTest(single=lid):
+                _b, err = board.evaluate_claim(self.lm, _issue(1901, [*ready, f"lane:{lid}"]), "claude", held)
+                self.assertIsNotNone(err)
+                self.assertIn(f"lane:{lid}", err)
+                self.assertIn("#1900", err)
+        pair = _issue(1902, [*ready, "lane:next-feature-town", "lane:next-town-stage", *self.OK])
+        _b, err = board.evaluate_claim(self.lm, pair, "claude", held)
+        self.assertIn("#1900", err)
+        # A held single lane blocks the slice too.
+        held_stage = [_issue(1903, ["type:story", "status:in-review", "agent:codex", "lane:next-town-stage"])]
+        _b, err = board.evaluate_claim(self.lm, pair, "claude", held_stage)
+        self.assertIn("#1903", err)
+        # Unrelated next lanes stay free.
+        branch, err = board.evaluate_claim(self.lm, _issue(1904, [*ready, "lane:next-content"]), "claude", held)
+        self.assertIsNone(err)
+        self.assertEqual(branch, "lane/next-content/1904")
 
 
 if __name__ == "__main__":
