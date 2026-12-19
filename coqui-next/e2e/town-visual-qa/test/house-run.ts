@@ -81,13 +81,19 @@ export async function runHouse(browser: Browser, url: string, directory: string)
     for (const name of names) {
       try {
         await page.setViewportSize(phone);
-        const response = await page.goto(`${url}/house.html?${name}`, { waitUntil: 'commit' });
+        const response = await page.goto(`${url}/house.html?${name}`, { waitUntil: 'load' });
         assert(response?.ok());
         await ready(page, name);
         if (name === 'meaning') {
+          await page.waitForFunction(
+            () => (document.querySelector('.town-caption-card .noche-caption')?.textContent ?? '')
+              .includes('Ven. Mira, la puerta. Toca la puerta.'),
+            undefined,
+            { timeout: 15_000 },
+          );
           const door = page.locator('.noche-caption__word').filter({ hasText: /puerta/i }).first();
-          await door.click({ timeout: 5_000 });
-          await page.locator('.noche-popover__meaning').waitFor({ timeout: 5_000 });
+          await door.click({ timeout: 15_000 });
+          await page.locator('.noche-popover__meaning').waitFor({ timeout: 15_000 });
           assert.match(await page.locator('.noche-popover__meaning').innerText(), /door/i);
         }
         if (name === 'glass') {

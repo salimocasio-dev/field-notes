@@ -51,6 +51,12 @@ const townEngine = new TownWorldEngine({
       'porch_table_water', 'porch_table_juice']) },
   },
 });
+// Keep static QA checkpoints pinned on their task caption across all viewport captures so the
+// 12-second idle-help nudge never swaps out the caption mid-click or between resizes.
+const dispatchFamilyHouse = townEngine.dispatchFamilyHouse.bind(townEngine);
+townEngine.dispatchFamilyHouse = (cue, input) => (
+  input.kind === 'timeout' ? false : dispatchFamilyHouse(cue, input)
+);
 
 const render = new RenderObserver();
 const loader = new GLTFLoader();

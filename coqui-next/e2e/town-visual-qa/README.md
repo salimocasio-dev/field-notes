@@ -30,7 +30,7 @@ The browser mounts `TownRoomScreen`, its caption and word controls, and the shar
 
 At 393×852, 360×800, 390×844 and 1280×800, the runner checks the active guide against the rendered canvas, measured insets, HUD rectangles, DOM hit testing and the stage picker. It also inspects the visible door and shutter hinges, window sightline, and actor and prop bounds against columns and walls. Console, page and WebGL errors fail the run.
 
-Open `playwright-report/town-contact-sheet.png` in this package for the six labelled phone captures. Set `COQUI_TOWN_CONTACT_SHEET_PATH` to choose a different output file. The browser canvas preserves the original resolution. Individual phone and desktop PNGs and the measurements in `report.json` stay in `test-results/<run-id>/`. The runner writes the sheet even when a spatial assertion reports a defect. CI runs the package tests but its workflow does not upload files. Use the same model inventory when reproducing a finding.
+Open `playwright-report/town-contact-sheet.png` in this package for the six labelled phone captures. Set `COQUI_TOWN_CONTACT_SHEET_PATH` to choose a different output file. The browser canvas preserves the original resolution. Individual phone and desktop PNGs and the measurements in `report.json` stay in `test-results/<run-id>/`. The runner writes the sheet once all six checkpoints finish, even when a spatial assertion reports a defect (a crashing checkpoint stops early and writes `failed-<name>.png` instead). CI runs the package tests but its workflow does not upload files. Use the same model inventory when reproducing a finding.
 
 ## What the browser checks
 
