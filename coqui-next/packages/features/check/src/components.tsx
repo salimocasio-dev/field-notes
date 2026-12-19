@@ -3,7 +3,7 @@ import {
   CourseText as NocheCourseText, NocheIcon, NocheNextButton, NocheOutlineButton, NocheSheet, typeClass,
   type NocheIconData, type NocheIconName, type NocheTypeName,
 } from '@coqui/ui';
-import { useLayoutEffect, useRef, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { checkIcons } from './icons.ts';
 import { copy, examCopy } from './wording.ts';
 import './check.css';
@@ -31,10 +31,17 @@ export function Picture({ path, resolve, description, size = 64 }: {
 }) {
   const src = resolve(path.trim());
   const style = { '--check-picture': `${String(size)}px` } as CSSProperties;
-  return src == null || src === '' ? (
+  return <PictureLoad key={src ?? ''} src={src} description={description} style={style} />;
+}
+
+function PictureLoad({ src, description, style }: {
+  readonly src: string | null | undefined; readonly description: string | undefined; readonly style: CSSProperties;
+}) {
+  const [failed, setFailed] = useState(false);
+  return failed || src == null || src === '' ? (
     <span className={tx('bodySmall', 'check-picture check-picture--missing')} style={style} role="img"
       aria-label={description ?? copy.comingSoon}>{examCopy.pictureNotLoaded}</span>
-  ) : <img className="check-picture" style={style} src={src} alt={description ?? ''} />;
+  ) : <img className="check-picture" style={style} src={src} alt={description ?? ''} onError={() => { setFailed(true); }} />;
 }
 
 export function Chevron({ size = 18 }: { readonly size?: number }) {
@@ -97,17 +104,51 @@ export function letterFor(index: number, uppercase: boolean): string {
 }
 
 /** Tabs in a rounded track: one is selected. */
-export function Segmented<T extends string | number>({ label, options, selected, onChange }: {
+export function Segmented<T extends string | number>({ label, options, selected, onChange, pendingFocus }: {
   readonly label?: string | undefined;
   readonly options: readonly { readonly value: T; readonly label: string }[];
   readonly selected: T;
   readonly onChange: (value: T) => void;
+  readonly pendingFocus?: RefObject<boolean>;
 }) {
+  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const tabStop = Math.max(0, options.findIndex((option) => option.value === selected));
+
+  useLayoutEffect(() => {
+    // A writing task switch remounts the tabs after the top bar has focused its heading.
+    if (pendingFocus?.current !== true) return;
+    pendingFocus.current = false;
+    tabs.current[tabStop]?.focus();
+  }, [pendingFocus, tabStop]);
+
+  function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let target: number;
+    switch (event.key) {
+      case 'Home': target = 0; break;
+      case 'End': target = options.length - 1; break;
+      case 'ArrowLeft':
+      case 'ArrowRight': {
+        const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
+        const step = (event.key === 'ArrowRight') !== rtl ? 1 : -1;
+        target = (index + step + options.length) % options.length;
+        break;
+      }
+      default: return;
+    }
+    event.preventDefault();
+    const option = options[target];
+    if (option === undefined) return;
+    tabs.current[target]?.focus();
+    if (option.value !== selected) onChange(option.value);
+  }
+
   return (
     <div className="check-segmented" role="tablist" aria-label={label}>
-      {options.map((option) => (
+      {options.map((option, index) => (
         <button key={String(option.value)} type="button" role="tab" aria-selected={option.value === selected}
           className={tx(option.value === selected ? 'buttonStrong' : 'button', 'check-segmented__tab')}
+          tabIndex={index === tabStop ? 0 : -1} ref={(tab) => { tabs.current[index] = tab; }}
+          onKeyDown={(event) => { onKeyDown(event, index); }}
           onClick={() => { onChange(option.value); }}>{option.label}</button>
       ))}
     </div>

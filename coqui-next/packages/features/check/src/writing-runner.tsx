@@ -1,4 +1,4 @@
-import { useId, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useId, useState, type ChangeEvent, type FocusEvent, type ReactNode, type RefObject } from 'react';
 import { ChoiceCard, ContextCard, DockPill, PillPair, ScrollFooterLayout } from './chrome.tsx';
 import { BulletLine, CourseText, Outline, Segmented, tx } from './components.tsx';
 import { examShownPassage, isExamFormField } from './exam-scoring.ts';
@@ -35,7 +35,18 @@ function Editor({ item, task, ctx, short, fields }: {
     id, value: text, lang: ctx.language.code, dir: ctx.language.direction,
     translate: 'no' as const, spellCheck: false, autoComplete: 'off', autoCorrect: 'off',
     className: tx('bodyLarge', 'check-field'), 'aria-label': item.prompt,
-    onFocus: () => { fields.focus = item.id; },
+    onFocus: (event: FocusEvent<Field>) => {
+      fields.focus = item.id;
+      if (short) return;
+      const editor = event.currentTarget;
+      const body = editor.closest('.check-scroll');
+      if (body === null) return;
+      const fieldBox = editor.getBoundingClientRect();
+      const bodyBox = body.getBoundingClientRect();
+      const top = fieldBox.top - bodyBox.top - 8;
+      const bottom = fieldBox.bottom - bodyBox.bottom + 8;
+      if (top < 0 || bottom > 0) body.scrollTop += Math.min(top, bottom);
+    },
     onChange: (event: ChangeEvent<Field>) => {
       ctx.change({ answers: withAnswer(ctx.run.state.answers, item.id, event.currentTarget.value) });
     },
@@ -47,7 +58,7 @@ function Editor({ item, task, ctx, short, fields }: {
     return (
       <div className="check-editor" data-short={short}>
         <span className={tx('primarySmall')}>{item.prompt}</span>
-        {short ? <input {...props} aria-label={item.prompt} /> : <textarea {...props} rows={2} />}
+        {short ? <input {...props} aria-label={item.prompt} /> : <textarea {...props} rows={5} />}
         {short ? null : (
           <div className="check-field-meta">
             <span className={tx('bodySmall')}>{examCopy.wordCount(words)}</span>
@@ -84,23 +95,23 @@ function Dock({ main, task, ctx, fields, children }: {
     ? `${examCopy.wordCount(words)}${range === undefined ? '' : ` · ${examCopy.wordRange(range.min, range.max)}`}`
     : range === undefined ? examCopy.wordCount(words) : `${String(words)} ${copy.wordCountRecommended(words, range.min, range.max)}`;
   return (
-    <div className="check-dock check-dock--split">
+    <div className="check-dock check-dock--split check-dock--writing">
       <div className="check-dock__scroll">
-      {main === undefined || exam ? null : <p className={tx('bodySmall', 'check-label-text')} aria-live="off">{line}</p>}
-      {range === undefined || exam ? null : (
-        <div className="check-range" aria-hidden="true">
-          <div className="check-range__bar"><span style={{ inlineSize: `${String(Math.round(writingFraction(words, range.min, range.max) * 100))}%` }} /></div>
-          <span className={tx('bodySmall', 'check-label-text')} style={{ insetInlineStart: '50%' }}>{range.min}</span>
-          <span className={tx('bodySmall', 'check-label-text')} style={{ insetInlineStart: '75%' }}>{range.max}</span>
-        </div>
-      )}
-      {keys.length === 0 || main === undefined ? null : (
-        <div className="check-accents" role="group" aria-label={copy.accentsGroupLabel}>
-          {keys.map((character) => <button className={tx('button', 'check-accent')} key={character} type="button"
-            aria-label={copy.typeCharacter(character)} onMouseDown={(event) => { event.preventDefault(); }}
-            onClick={() => { insert(character); }}>{character}</button>)}
-        </div>
-      )}
+        {main === undefined || exam ? null : <p className={tx('bodySmall', 'check-label-text')} aria-live="off">{line}</p>}
+        {range === undefined || exam ? null : (
+          <div className="check-range" aria-hidden="true">
+            <div className="check-range__bar"><span style={{ inlineSize: `${String(Math.round(writingFraction(words, range.min, range.max) * 100))}%` }} /></div>
+            <span className={tx('bodySmall', 'check-label-text')} style={{ insetInlineStart: '50%' }}>{range.min}</span>
+            <span className={tx('bodySmall', 'check-label-text')} style={{ insetInlineStart: '75%' }}>{range.max}</span>
+          </div>
+        )}
+        {keys.length === 0 || main === undefined ? null : (
+          <div className="check-accents" role="group" aria-label={copy.accentsGroupLabel}>
+            {keys.map((character) => <button className={tx('button', 'check-accent')} key={character} type="button"
+              aria-label={copy.typeCharacter(character)} onMouseDown={(event) => { event.preventDefault(); }}
+              onClick={() => { insert(character); }}>{character}</button>)}
+          </div>
+        )}
       </div>
       <div className="check-dock__bar">{children}</div>
     </div>
@@ -111,7 +122,9 @@ function answeredTasks(ctx: PaperContext): number {
   return ctx.run.paper.tasks.filter((entry) => scoredItems(entry).some((item) => string(ctx.run.state.answers[item.id]).trim() !== '')).length;
 }
 
-export function WritingRunner({ task, ctx }: { readonly task: CheckTask; readonly ctx: PaperContext }) {
+export function WritingRunner({ task, ctx, pendingTaskTabFocus }: {
+  readonly task: CheckTask; readonly ctx: PaperContext; readonly pendingTaskTabFocus: RefObject<boolean>;
+}) {
   const { run, language, picture } = ctx;
   const saved = run.state;
   const exam = run.mode === 'exam';
@@ -146,7 +159,12 @@ export function WritingRunner({ task, ctx }: { readonly task: CheckTask; readonl
     ctx.confirm({ title: copy.confirmFinishWritingTitle, body: `${lines.join(' ')} ${copy.cantChangeTextsAfter}`,
       label: copy.finishWriting, confirm: ctx.finish, keep: copy.keepWriting });
   };
-  const goTask = (index: number) => { ctx.change({ taskIndex: index, pageIndex: 0 }); };
+  const goTask = (index: number) => ctx.change({ taskIndex: index, pageIndex: 0 });
+  function selectTaskTab(index: number) {
+    if (index === saved.taskIndex) return;
+    pendingTaskTabFocus.current = true;
+    if (!goTask(index)) pendingTaskTabFocus.current = false;
+  }
   const [fields] = useState(() => ({ map: new Map<string, Field>(), focus: '' }));
   const main = items.find((item) => !(exam && isExamFormField(item)));
   const actions = exam ? (
@@ -164,7 +182,7 @@ export function WritingRunner({ task, ctx }: { readonly task: CheckTask; readonl
         {exam ? null : (
           <Segmented label={copy.taskSwitcherLabel} selected={saved.taskIndex}
             options={run.paper.tasks.map((entry, index) => ({ value: index, label: copy.taskLabel(entry.number) }))}
-            onChange={goTask} />
+            onChange={selectTaskTab} pendingFocus={pendingTaskTabFocus} />
         )}
         <CourseText as="p" course={language} type="bodyLarge" className="check-label-text">{task.instructions}</CourseText>
         {choosing ? (
