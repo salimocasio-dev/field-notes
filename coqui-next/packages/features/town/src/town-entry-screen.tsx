@@ -18,6 +18,7 @@ import {
   useClock,
   useKeyValueStore,
   useProgressStore,
+  useFamilyHouseQuests,
   useStorageSpace,
   useTownEngine,
   useTownPack,
@@ -54,6 +55,7 @@ import {
   supportsExternalSaveWrite,
   TOWN_STORAGE_SPACE,
 } from './save-store.ts';
+import { FAMILY_HOUSE_BUILDING_ID, unifiedFamilyHouseInProgress } from './family-house-guard.ts';
 import type { HouseLineMemory } from './labels.ts';
 import { TownMapScreen } from './town-map.tsx';
 import { TownRoomScreen } from './town-room-screen.tsx';
@@ -246,18 +248,27 @@ export function TownEntryScreen({
   const routePlaceId = route.type === 'placeRoute' ? route.placeId : null;
   const routeTab = route.type === 'tabRoute' ? route.tab : null;
 
+  const familyHouseQuests = useFamilyHouseQuests();
+  // Read at the moment of the action (the live save), not from render.
+  const houseInProgress = useCallback(
+    () => unifiedFamilyHouseInProgress(engine, familyHouseQuests),
+    [engine, familyHouseQuests],
+  );
+
   // React to incoming route changes (`placeRoute` or `tabRoute('map')`).
   useEffect(() => {
     if (!characterCreated) return;
     if (routePlaceId !== null) {
-      engine.dispatch({ type: 'travelTo', buildingId: routePlaceId, roomId: null });
+      if (!(houseInProgress() && routePlaceId !== FAMILY_HOUSE_BUILDING_ID)) {
+        engine.dispatch({ type: 'travelTo', buildingId: routePlaceId, roomId: null });
+      }
       void persistMapOpen(townStore, false);
       setMode('room');
     } else if (routeTab === 'map') {
       void persistMapOpen(townStore, true);
       setMode('map');
     }
-  }, [characterCreated, engine, routePlaceId, routeTab, townStore]);
+  }, [characterCreated, engine, houseInProgress, routePlaceId, routeTab, townStore]);
 
   // Trigger Grow-Up if progress crosses into graduation during an active session.
   useEffect(() => {
@@ -472,6 +483,10 @@ export function TownEntryScreen({
         isA1KidMode={isA1KidMode}
         activeHomeBuildingId={activeHomeBuildingId}
         onTravel={(buildingId) => {
+          if (houseInProgress() && buildingId !== FAMILY_HOUSE_BUILDING_ID) {
+            openRoom();
+            return true;
+          }
           const event = engine.dispatch({ type: 'travelTo', buildingId, roomId: null });
           if (event.type === 'townTravelledEvent') {
             openRoom();
@@ -485,6 +500,10 @@ export function TownEntryScreen({
           return false;
         }}
         onSleep={() => {
+          if (houseInProgress()) {
+            openRoom();
+            return;
+          }
           engine.dispatch({ type: 'sleepAtHome' });
         }}
         onBackToRoom={openRoom}
