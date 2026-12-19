@@ -296,3 +296,33 @@ test("destructuring assignments, awaited import variables, suffixed #imports and
     'import * as scenes from "@coqui/town-scenes";\nexport const { worldPointToLayout } = scenes;']),
     featureFile, "spatial", 2);
 });
+
+test("default dynamic-import exports, namespace spreads and lexical shadowing", () => {
+  const loader = town + "/src/scene-loader.ts";
+  const sibling = town + "/src/sibling.ts";
+  const consumer = 'import scenes from "./scene-loader.ts"; export const project = scenes.worldPointToLayout;';
+  for (const [code, line] of [
+    ['export default await import("@coqui/town-scenes");', 1],
+    ['const pending = import("@coqui/town-scenes");\nexport default await pending;', 2],
+    ['import * as townScenes from "@coqui/town-scenes";\nexport default { ...townScenes };', 2],
+  ]) {
+    fails("boundaries", inputs([loader, code], [sibling, consumer]), loader, "spatial", line, withTown);
+    fails("boundaries", inputs([featureFile, code]), featureFile, "spatial", line);
+    fails("boundaries", inputs([coreFile, code]), coreFile, "spatial", line);
+  }
+  const snapshot = town + "/src/stage-snapshot.ts";
+  fails("boundaries", inputs([snapshot,
+    'import * as townScenes from "@coqui/town-scenes";\nexport const { worldPointToLayout } = { ...townScenes };']),
+    snapshot, "spatial", 2, withTown);
+  passes("boundaries", inputs([featureFile,
+    'import * as townScenes from "@coqui/town-scenes";\nexport const { getTownScene } = { ...townScenes };']));
+  // Shadowing a top-level spatial namespace or aliasing inside a callback never breaks sibling code.
+  passes("boundaries", inputs([featureFile,
+    'import * as scenes from "@coqui/town-scenes";\n' +
+    'export function pick(scenes: Record<string, string>, id: string) { return scenes[id]; }\n' +
+    'import("@coqui/town-scenes").then((m) => { const local = m; return local.getTownScene("porch"); });\n' +
+    'export function other(local: Record<string, string>, id: string) { return local[id]; }']));
+  fails("boundaries", inputs([featureFile,
+    'import("@coqui/town-scenes").then((m) => { const local = m; return local.worldPointToLayout; });']),
+    featureFile, "spatial", 1);
+});

@@ -61,6 +61,27 @@ const ratchetMessage = (what, count, allowed) => allowed
 
 const exported = (node) => Boolean(ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Export);
 
+const isScopeNode = (node) => ts.isSourceFile(node) || ts.isBlock(node) || ts.isModuleBlock(node)
+  || ts.isCaseBlock(node) || ts.isFunctionLike(node) || ts.isCatchClause(node)
+  || ts.isForStatement(node) || ts.isForInStatement(node) || ts.isForOfStatement(node);
+
+function scopeOf(node, fallback) {
+  for (let current = node?.parent; current; current = current.parent) {
+    if (isScopeNode(current)) return current;
+  }
+  return fallback;
+}
+
+function collectBoundNames(name, out) {
+  if (!name) return;
+  if (ts.isIdentifier(name)) out.add(name.text);
+  else if (ts.isObjectBindingPattern(name) || ts.isArrayBindingPattern(name)) {
+    for (const element of name.elements) {
+      if (ts.isBindingElement(element)) collectBoundNames(element.name, out);
+    }
+  }
+}
+
 // Inspects one script tree. Call visit(node) for each walked node, then done().
 // resolve(spec) lists every package a specifier can load: itself, its package
 // #imports targets and the npm:/workspace: dependency aliases declared for it.
@@ -71,11 +92,35 @@ export function townBorders(file, from, tree, emit, resolve = (spec) => [spec]) 
   const imports = [];
   const literals = [];
   const helpers = [];
-  // Bindings that hold a whole spatial module, and local names of imported helpers.
-  const namespaces = new Set();
+  // Lexically scoped bindings that hold a whole spatial module, and local names of imported helpers.
   const scopedNamespaces = new Map();
+  const scopeDecls = new Map();
   const locals = new Map();
   const localExports = [];
+  const declaredInScope = (scope) => {
+    let names = scopeDecls.get(scope);
+    if (names) return names;
+    names = new Set();
+    if (ts.isFunctionLike(scope)) {
+      for (const param of scope.parameters) collectBoundNames(param.name, names);
+      if (scope.name && ts.isIdentifier(scope.name)) names.add(scope.name.text);
+    } else if (ts.isCatchClause(scope) && scope.variableDeclaration) {
+      collectBoundNames(scope.variableDeclaration.name, names);
+    } else if ((ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope))
+        && scope.initializer && ts.isVariableDeclarationList(scope.initializer)) {
+      for (const decl of scope.initializer.declarations) collectBoundNames(decl.name, names);
+    } else if (ts.isBlock(scope) || ts.isSourceFile(scope) || ts.isModuleBlock(scope)) {
+      for (const statement of scope.statements) {
+        if (ts.isVariableStatement(statement)) {
+          for (const decl of statement.declarationList.declarations) collectBoundNames(decl.name, names);
+        } else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name) {
+          names.add(statement.name.text);
+        }
+      }
+    }
+    scopeDecls.set(scope, names);
+    return names;
+  };
   const helper = (node, name, reexport = false, namedImport = false) => {
     if (name === undefined || name === "*" || spatialHelpers.has(name))
       helpers.push([node, name ?? "*", reexport, namedImport]);
@@ -95,31 +140,33 @@ export function townBorders(file, from, tree, emit, resolve = (spec) => [spec]) 
   };
   const isNamespace = (node) => {
     if (!ts.isIdentifier(node)) return false;
-    if (namespaces.has(node.text)) return true;
     for (let current = node.parent; current; current = current.parent) {
+      if (!isScopeNode(current)) continue;
       if (scopedNamespaces.get(current)?.has(node.text)) return true;
+      if (declaredInScope(current).has(node.text)) return false;
     }
     return false;
   };
-  // An expression whose value is a whole spatial module (or a promise of one).
+  // An expression whose value is a whole spatial module (or a promise/spread copy of one).
   const moduleValue = (node) => {
     node = unwrap(node);
     if (node && ts.isAwaitExpression(node)) node = unwrap(node.expression);
-    return Boolean(node && (isNamespace(node) || loadedModule(node)));
+    if (!node) return false;
+    if (ts.isObjectLiteralExpression(node))
+      return node.properties.some((item) => ts.isSpreadAssignment(item) && moduleValue(item.expression));
+    return isNamespace(node) || loadedModule(node);
   };
   const addNamespace = (name, scope) => {
-    if (!scope) namespaces.add(name);
-    else {
-      let names = scopedNamespaces.get(scope);
-      if (!names) scopedNamespaces.set(scope, names = new Set());
-      names.add(name);
-    }
+    const target = scope ?? tree;
+    let names = scopedNamespaces.get(target);
+    if (!names) scopedNamespaces.set(target, names = new Set());
+    names.add(name);
   };
   // A binding that receives a whole spatial module.
   const bind = (name, { isExported = false, scope = null } = {}) => {
     if (ts.isIdentifier(name)) {
       if (isExported) helper(name, "*", true);
-      addNamespace(name.text, scope);
+      addNamespace(name.text, scope ?? scopeOf(name, tree));
     } else if (ts.isObjectBindingPattern(name)) {
       for (const element of name.elements) {
         if (element.dotDotDotToken) bind(element.name, { isExported, scope });
@@ -136,7 +183,7 @@ export function townBorders(file, from, tree, emit, resolve = (spec) => [spec]) 
     for (const item of obj.properties) {
       if (ts.isSpreadAssignment(item)) {
         const target = unwrap(item.expression);
-        if (target && ts.isIdentifier(target)) namespaces.add(target.text);
+        if (target && ts.isIdentifier(target)) addNamespace(target.text, scopeOf(target, tree));
       } else if (ts.isShorthandPropertyAssignment(item)) {
         const key = item.name.text;
         helper(item, key);
@@ -154,7 +201,7 @@ export function townBorders(file, from, tree, emit, resolve = (spec) => [spec]) 
     for (const statement of tree.statements) {
       if (ts.isImportDeclaration(statement) && spatialModule(statement.moduleSpecifier)) {
         const bindings = statement.importClause?.namedBindings;
-        if (bindings && ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+        if (bindings && ts.isNamespaceImport(bindings)) addNamespace(bindings.name.text, tree);
         else if (bindings) {
           for (const element of bindings.elements) {
             const name = (element.propertyName ?? element.name).text;
@@ -163,7 +210,7 @@ export function townBorders(file, from, tree, emit, resolve = (spec) => [spec]) 
         }
       }
       if (ts.isImportEqualsDeclaration(statement) && ts.isExternalModuleReference(statement.moduleReference)
-          && spatialModule(statement.moduleReference.expression)) namespaces.add(statement.name.text);
+          && spatialModule(statement.moduleReference.expression)) addNamespace(statement.name.text, tree);
     }
   }
   return {
@@ -189,8 +236,11 @@ export function townBorders(file, from, tree, emit, resolve = (spec) => [spec]) 
           && ts.isNamedExports(node.exportClause)) {
         for (const element of node.exportClause.elements) localExports.push([element, (element.propertyName ?? element.name).text]);
       }
-      if (ts.isExportAssignment(node) && ts.isIdentifier(unwrap(node.expression)))
-        localExports.push([node, unwrap(node.expression).text]);
+      if (ts.isExportAssignment(node)) {
+        const value = unwrap(node.expression);
+        if (moduleValue(value)) helper(node, "*", true);
+        else if (value && ts.isIdentifier(value)) localExports.push([node, value.text]);
+      }
       if (ts.isImportTypeNode(node) && spatialModule(node.argument.literal) && node.qualifier)
         helper(node, ts.isIdentifier(node.qualifier) ? node.qualifier.text : node.qualifier.left.getText(tree));
       if (ts.isVariableDeclaration(node) && node.initializer) {
@@ -198,7 +248,7 @@ export function townBorders(file, from, tree, emit, resolve = (spec) => [spec]) 
         const isExported = exported(node)
           || Boolean(node.parent?.parent && ts.isVariableStatement(node.parent.parent) && exported(node.parent.parent));
         if (moduleValue(value)) {
-          bind(node.name, { isExported });
+          bind(node.name, { isExported, scope: scopeOf(node, tree) });
         } else if (ts.isIdentifier(value) && locals.has(value.text)) {
           if (isExported) helper(node, locals.get(value.text), true);
           if (ts.isIdentifier(node.name)) locals.set(node.name.text, locals.get(value.text));
@@ -207,7 +257,7 @@ export function townBorders(file, from, tree, emit, resolve = (spec) => [spec]) 
       if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && moduleValue(node.right)) {
         const left = unwrap(node.left);
         if (left && ts.isObjectLiteralExpression(left)) bindAssignment(left);
-        else if (left && ts.isIdentifier(left)) namespaces.add(left.text);
+        else if (left && ts.isIdentifier(left)) addNamespace(left.text, scopeOf(left, tree));
       }
       // import("…").then(({ helper }) => …) and pending.then((stage) => …)
       if (ts.isCallExpression(node) && memberName(unwrap(node.expression)) === "then"
@@ -237,7 +287,7 @@ export function townBorders(file, from, tree, emit, resolve = (spec) => [spec]) 
       }
       for (const [node, name] of localExports) {
         if (locals.has(name)) helper(node, locals.get(name), true);
-        else if (namespaces.has(name)) helper(node, "*", true);
+        else if (scopedNamespaces.get(tree)?.has(name)) helper(node, "*", true);
       }
       // Each listed helper may appear once, strictly as the named import binding it had on main.
       const budget = new Set(allowance.helpers ?? []);
