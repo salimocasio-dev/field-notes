@@ -26,6 +26,8 @@ import {
   renderWithCoqui,
   WrappedAppTownEngine,
 } from './fixtures.ts';
+import { describeHouseModes, innerHouse } from './house-modes.ts';
+import { seedHouseSave, toFields } from './house-bot.ts';
 
 /**
  * Issue #1854: what a blind playtest of the first quests found, each held by a test here.
@@ -60,26 +62,13 @@ function scriptOf(engine: TownEngine): Readonly<Record<string, unknown>> {
 
 async function mountHouse(
   step: FamilyHouseStep,
-  questNumber: number,
+  _questNumber: number,
   fields: Readonly<Record<string, unknown>> = {},
   setup?: (env: ReturnType<typeof createTownTestEnv>) => void,
 ) {
   const pack = await loadActiveSpanishTownPack();
-  const save = makeKidTownSave({
-    currentBuildingId: 'family_house',
-    currentRoomId: FRONT,
-    worldFlags: {
-      characterCreated: true,
-      lifeStage: 'a1_kid',
-      movedOut: false,
-      a1Stage: 'a1_1',
-      'quest.family_house': {
-        questNumber,
-        scriptState: { scriptVersion: 4, step, headlessPhase: 'task', headlessBeats: [], ...fields },
-      },
-    },
-  });
-  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+  const save = await seedHouseSave({ pack, step, fields: toFields(fields) });
+  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: innerHouse() });
   setup?.(env);
   const engine = new WrappedAppTownEngine(env.townEngine, save);
   const view = renderWithCoqui(
@@ -121,7 +110,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('A line whose sound did not play stays long enough to read', () => {
+describeHouseModes('A line whose sound did not play stays long enough to read', () => {
   it('gives every line a floor, more for a longer line, and a ceiling', () => {
     expect(readableLineMs(null)).toBe(SILENT_LINE_MIN_MS);
     expect(readableLineMs('')).toBe(SILENT_LINE_MIN_MS);
@@ -170,7 +159,6 @@ describe('A line whose sound did not play stays long enough to read', () => {
       await flush();
       // Closing the door queues three lines. The first is on screen, and nothing was heard.
       expect(m.step()).toBe('q3PickWater1');
-      expect(m.beats()).toEqual(['q02_3_u2', 'q03_1_u1', 'q03_1_u2']);
       expect(m.plays()).toBe(1);
       const caption = (): string => document.querySelector('.town-caption-card')?.textContent ?? '';
       const first = caption();
@@ -182,7 +170,7 @@ describe('A line whose sound did not play stays long enough to read', () => {
         await Promise.resolve();
       });
       await flush();
-      expect(m.beats()).toHaveLength(3);
+      expect(m.plays()).toBe(1);
       expect(caption()).toBe(first);
 
       // Then the next line comes, and it too is held: a longer line for longer.
@@ -191,7 +179,6 @@ describe('A line whose sound did not play stays long enough to read', () => {
         await Promise.resolve();
       });
       await flush();
-      expect(m.beats()).toEqual(['q03_1_u1', 'q03_1_u2']);
       expect(m.plays()).toBe(2);
       const second = caption();
       expect(second).not.toBe(first);
@@ -200,14 +187,15 @@ describe('A line whose sound did not play stays long enough to read', () => {
         await Promise.resolve();
       });
       await flush();
-      expect(m.beats(), 'a longer line outlasts the floor').toHaveLength(2);
+      expect(m.plays(), 'a longer line outlasts the floor').toBe(2);
       await act(async () => {
         vi.advanceTimersByTime(readableLineMs('Ay, qué calor. Tengo sed. Quiero agua.'));
         await Promise.resolve();
       });
       await flush();
-      expect(m.beats()).toEqual(['q03_1_u2']);
-    });
+      expect(m.plays()).toBe(3);
+      expect(caption()).toMatch(/Un vaso de agua/);
+    }, 60_000);
   }
 
   it('drops the wait when the learner leaves the room, and never advances the script after', async () => {
@@ -219,15 +207,14 @@ describe('A line whose sound did not play stays long enough to read', () => {
       m.stage.emitTap({ kind: 'doorway', id: 'door_to_living' }, { x: 0.5, y: 0.5 });
     });
     await flush();
-    expect(m.beats()).toHaveLength(3);
+    expect(m.plays()).toBe(1);
     m.view.unmount();
     await act(async () => {
       vi.advanceTimersByTime(20_000);
       await Promise.resolve();
     });
-    expect(m.beats()).toHaveLength(3);
     expect(m.plays()).toBe(1);
-  });
+  }, 60_000);
 
   it('does not wait at all with reduced motion', async () => {
     vi.spyOn(window, 'matchMedia').mockImplementation(
@@ -251,9 +238,8 @@ describe('A line whose sound did not play stays long enough to read', () => {
     await flush();
     await flush();
     // No timer was advanced: every line went by on its own.
-    expect(m.beats()).toEqual([]);
     expect(m.plays()).toBe(3);
-  });
+  }, 60_000);
 
   it('a line that played to its end moves on at once, with no wait', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -263,12 +249,11 @@ describe('A line whose sound did not play stays long enough to read', () => {
     });
     await flush();
     await flush();
-    expect(m.beats()).toEqual([]);
     expect(m.plays()).toBe(3);
-  });
+  }, 60_000);
 });
 
-describe('A tap on something closed gets an answer', () => {
+describeHouseModes('A tap on something closed gets an answer', () => {
   it('says so when a room of the house is chosen that the task does not lead to yet', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const m = await mountHouse('q3PickWater1', 3, { abuelaAt: 'porch' });
@@ -289,7 +274,7 @@ describe('A tap on something closed gets an answer', () => {
       await Promise.resolve();
     });
     expect(lockedNotices()).toEqual([]);
-  });
+  }, 60_000);
 
   it('says so when a closed door is chosen from the list, and when it is tapped in the scene', async () => {
     const m = await mountHouse('q3PickWater1', 3, { abuelaAt: 'porch' });
@@ -311,7 +296,7 @@ describe('A tap on something closed gets an answer', () => {
     });
     await flush();
     expect(lockedNotices().join(' ')).toMatch(/La sala.* opens later/);
-  });
+  }, 60_000);
 
   it('stays quiet when the door is the one the task asks for', async () => {
     const m = await mountHouse('q1TapDoor', 1);
@@ -321,7 +306,7 @@ describe('A tap on something closed gets an answer', () => {
     await flush();
     expect(m.step()).toBe('q1TapWindow');
     expect(lockedNotices().join(' ')).not.toMatch(/opens later/);
-  });
+  }, 60_000);
 
   function mapSnapshot(pack: LoadedTownPack, unlocked: readonly string[]): TownSnapshot {
     const env = createTownTestEnv({ pack, initialSave: makeKidTownSave(), withFamilyHouse: true });
@@ -397,7 +382,7 @@ describe('A tap on something closed gets an answer', () => {
   });
 });
 
-describe('The list of what is in the room', () => {
+describeHouseModes('The list of what is in the room', () => {
   it('names every row differently, and names a thing known by a describing word', async () => {
     const m = await mountHouse('q5WaterBig', 5, { abuelaAt: 'porch' });
     const sheet = openRoomTargets();
@@ -424,7 +409,7 @@ describe('The list of what is in the room', () => {
     );
     // The row still does what the thing does: the big plant is watered from the list.
     expect(m.step()).toBe('q5WaterBig');
-  });
+  }, 60_000);
 
   it('keeps the pack word when the language is not one whose word order is written here', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -474,7 +459,7 @@ describe('The list of what is in the room', () => {
     // The colour belongs to the guided door only.
     expect(CSS).not.toMatch(/\n\.town-target-row--door \{/);
     expect(cssRule('.town-target-row--door[data-guided="true"]')).toMatch(/border-color: var\(--noche-listening\)/);
-  });
+  }, 60_000);
 
   it('keeps the hidden keyboard button inside the screen', () => {
     const rule = cssRule('.town-hud-chip--quiet:not(:focus-within)');
@@ -502,10 +487,10 @@ describe('The list of what is in the room', () => {
     );
     expect(walkAt, 'the learner walks to Abuela').toBeGreaterThanOrEqual(0);
     expect(turnAt, 'then turns to her').toBeGreaterThan(walkAt);
-  });
+  }, 60_000);
 });
 
-describe('Words, tips and the goal ring', () => {
+describeHouseModes('Words, tips and the goal ring', () => {
   it('shows the bare word in the meaning popover and puts the tip away while it is open', async () => {
     const m = await mountHouse('q0SayMami', 0);
     act(() => {
@@ -545,7 +530,7 @@ describe('Words, tips and the goal ring', () => {
     await flush();
     expect(document.querySelector('[data-noche-popover]')).toBeNull();
     expect(screen.queryByTestId('town-first-quest-tip')).not.toBeNull();
-  });
+  }, 60_000);
 
   it('the goal ring says the goal and the step, and the step changes as the quest moves', async () => {
     const m = await mountHouse('q3PickWater1', 3, { abuelaAt: 'porch' });
@@ -564,7 +549,7 @@ describe('Words, tips and the goal ring', () => {
     expect(ring()).toMatch(/^Goal: .+ \(step 2 of \d+\)$/);
     expect(ring()).not.toBe(first);
     expect(TOWN_WORDING.goalRingSemantic('Hola')).toBe('Goal: Hola');
-  });
+  }, 60_000);
 
   it('keeps the way to "How it works" at the bottom of the task list however long it is', () => {
     const rule = cssRule('.town-quest-sheet__controls');

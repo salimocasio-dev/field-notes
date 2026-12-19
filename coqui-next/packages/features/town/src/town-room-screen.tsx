@@ -10,6 +10,7 @@ import { NocheScreen, useReducedMotion } from '@coqui/ui';
 import {
   useClipPlayer,
   useClock,
+  useFamilyHouseQuests,
   useHaptics,
   useKeyValueStore,
   usePhoneVoice,
@@ -42,7 +43,6 @@ import {
   familyHouseHighlightStageIds,
   readHouseScriptState,
   hasEligibleA1DueReview,
-  LocalFamilyHouseRunner,
   resolveA1ExamHandoff,
   resolveActiveHomeBuildingId,
   resolveCanMoveOut,
@@ -54,13 +54,11 @@ import {
   resolveShopCatalogIds,
   retrySpeakingOnEngine,
   shortestFamilyHouseDoorPath,
-  supportsNativeFamilyHouse,
-  wasFamilyHouseSpeechAccepted,
   worldCapabilitiesOf,
-  type LocalFamilyHouseDeps,
 } from './engine-bridge.ts';
 import {
   recallHouseLine,
+  resolveBeatCaption,
   resolveActiveQuestInfo,
   resolveBeatLine,
   resolveHouseRestingCaption,
@@ -71,7 +69,11 @@ import {
 } from './labels.ts';
 import { FirstQuestTipBanner, ringTipKey, TownQuestSheet } from './quest-sheet.tsx';
 import { hasRoomCues, RoomCues, type RoomCuesProps } from './hud-parts.tsx';
-import { familyHouseOpenRoomIds, guideActorNpcId } from './family-house-targets.ts';
+import {
+  familyHouseOpenRoomIds,
+  familyHouseStageIdsForProp,
+  guideActorNpcId,
+} from './family-house-targets.ts';
 import { silentLineHoldMs } from './line-pacing.ts';
 import { RoomHud } from './room-hud.tsx';
 import { RoomSwitcherDrawer } from './room-switcher.tsx';
@@ -88,6 +90,7 @@ import { StageView, type StageViewHandle } from './stage-view.tsx';
 import type { HouseActionInput, HouseActionStateView } from './house-actions.ts';
 import { useCarriedDrink, useCarriedDrinkRestore } from './use-carried-drink.ts';
 import { useHouseActionController } from './use-house-action-controller.ts';
+import { useFamilyHouseRunner } from './use-family-house-runner.ts';
 import { usePageVisible } from './use-page-visible.ts';
 import { TOWN_WORDING } from './wording.ts';
 
@@ -112,9 +115,9 @@ export interface TownRoomScreenProps {
   readonly lineMemory?: { current: HouseLineMemory | null } | undefined;
 }
 
-// Reads the engine save whenever `localHouseRevision` ticks (feature-only writes emit no snapshot).
+// Reads the engine save whenever the house revision ticks (feature-only writes emit no snapshot).
 function readSaveAtRevision(engine: ReturnType<typeof useTownEngine>, revision: number): TownSave {
-  if (!Number.isFinite(revision)) throw new RangeError('Invalid local house revision');
+  if (!Number.isFinite(revision)) throw new RangeError('Invalid house revision');
   return engine.exportSave();
 }
 
@@ -131,7 +134,6 @@ export function TownRoomScreen({
 }: TownRoomScreenProps) {
   const engine = useTownEngine();
   const caps = worldCapabilitiesOf(engine);
-  const nativeFamilyHouse = supportsNativeFamilyHouse(engine) ? engine : null;
   const progress = useProgressStore();
   const clipPlayer = useClipPlayer();
   const speechListener = useSpeechListener();
@@ -139,6 +141,7 @@ export function TownRoomScreen({
   const dictionary = useWordDictionary();
   const clock = useClock();
   const rng = useRng();
+  const familyHouseQuests = useFamilyHouseQuests();
   const haptics = useHaptics();
   const fallbackStore = useKeyValueStore();
   const scopedStorage = useStorageSpace(TOWN_STORAGE_SPACE);
@@ -177,32 +180,6 @@ export function TownRoomScreen({
     }
     return progress.levelResult?.['a1Done'] === true;
   }, [progress, progressRevision]);
-
-  const localHouseRunner = useMemo(() => new LocalFamilyHouseRunner(), []);
-  const localHouseRevisionRef = useRef(0);
-  const localHouseRevision = useSyncExternalStore(
-    useCallback(
-      (cb: () => void) =>
-        localHouseRunner.subscribe(() => {
-          localHouseRevisionRef.current += 1;
-          cb();
-        }),
-      [localHouseRunner],
-    ),
-    () => localHouseRevisionRef.current,
-  );
-
-  const localHouseDeps = useMemo<LocalFamilyHouseDeps>(
-    () => ({
-      engine,
-      pack,
-      progress,
-      store: townStore,
-      clock,
-      rng,
-    }),
-    [engine, pack, progress, townStore, clock, rng],
-  );
 
   const [tipsState, setTipsState] = useState<FirstQuestTipsState>(() => readTipsState(townStore));
   const [questSheetOpen, setQuestSheetOpen] = useState(false);
@@ -271,29 +248,28 @@ export function TownRoomScreen({
     }
   }, [running, clipPlayer, phoneVoice]);
 
-  const saved: TownSave = useMemo(
-    () => readSaveAtRevision(engine, localHouseRevision),
-    [engine, snapshot, localHouseRevision],
-  );
-  const worldFlags = saved.worldFlags;
   // Ticks when the mic check below changes what the house may ask for: the engine swaps its cue
   // without a change event, so the view is read again.
   const [houseSpeechRevision, setHouseSpeechRevision] = useState(0);
-  const familyHouse = useMemo<FamilyHouseView | null>(() => {
-    if (houseSpeechRevision < 0) return null;
-    if (nativeFamilyHouse !== null) {
-      return nativeFamilyHouse.familyHouse;
-    }
-    if (localHouseRevision < 0) return null;
-    return localHouseRunner.view(localHouseDeps);
-  }, [
-    nativeFamilyHouse,
-    localHouseRunner,
-    localHouseDeps,
-    localHouseRevision,
-    houseSpeechRevision,
+  // The engine's own house is used only while it is playing it (today's app); otherwise the
+  // unified Quest Factory runner plays it. Request: coqui/requests/1863-next-feature-town-needs-next-app-feature-hosted-family-house.md
+  const house = useFamilyHouseRunner({
+    engine,
+    pack,
+    progress,
+    store: townStore,
+    clock,
+    rng,
+    quests: familyHouseQuests,
     snapshot,
-  ]);
+    speechRevision: houseSpeechRevision,
+  });
+  const familyHouse = house.view;
+  const saved: TownSave = useMemo(
+    () => readSaveAtRevision(engine, house.revision),
+    [engine, snapshot, house.revision],
+  );
+  const worldFlags = saved.worldFlags;
 
   const activeRoomId = resolveActiveRoomId(pack, snapshot);
   const roomLayout = activeRoomId !== null ? pack.rooms[activeRoomId] : undefined;
@@ -333,18 +309,21 @@ export function TownRoomScreen({
     onHandTransferCutShort: carried.onHandTransferCutShort,
   });
 
+  const {
+    readView: readHouseView,
+    script: readHouseScript,
+    dispatch: dispatchHouse,
+    sleep: sleepHouse,
+  } = house;
   const readHouseActionSnapshot = useCallback((): {
     readonly stateView: HouseActionStateView;
     readonly view: FamilyHouseView;
     readonly worldFlags: TownSave['worldFlags'];
   } | null => {
-    const view =
-      nativeFamilyHouse !== null
-        ? nativeFamilyHouse.familyHouse
-        : localHouseRunner.view(localHouseDeps);
+    const view = readHouseView();
     if (view === null) return null;
     const currentSave = engine.exportSave();
-    const script = readHouseScriptState(currentSave.worldFlags);
+    const script = readHouseScript() ?? readHouseScriptState(currentSave.worldFlags);
     return {
       view,
       worldFlags: currentSave.worldFlags,
@@ -357,7 +336,7 @@ export function TownRoomScreen({
         script,
       },
     };
-  }, [engine, localHouseDeps, localHouseRunner, nativeFamilyHouse]);
+  }, [engine, readHouseView, readHouseScript]);
 
   const notifyHouseActionTransition = useCallback(
     (before: HouseActionStateView | null, input: HouseActionInput): void => {
@@ -399,33 +378,21 @@ export function TownRoomScreen({
         input.kind !== 'speechUnavailable' &&
         input.kind !== 'door';
       const before = shouldPlanAction ? (readHouseActionSnapshot()?.stateView ?? null) : null;
-      const handled =
-        nativeFamilyHouse !== null
-          ? nativeFamilyHouse.dispatchFamilyHouse(cue, input)
-          : localHouseRunner.apply(localHouseDeps, cue, input);
+      const handled = dispatchHouse(cue, input);
       if (handled && shouldPlanAction) {
         notifyHouseActionTransition(before, input);
       }
       return handled;
     },
-    [
-      localHouseDeps,
-      localHouseRunner,
-      nativeFamilyHouse,
-      notifyHouseActionTransition,
-      readHouseActionSnapshot,
-    ],
+    [dispatchHouse, notifyHouseActionTransition, readHouseActionSnapshot],
   );
 
+  const setHouseSpeech = house.setSpeech;
   const setFamilyHouseSpeech = useCallback(
     (available: boolean): void => {
-      if (nativeFamilyHouse !== null) {
-        nativeFamilyHouse.setFamilyHouseSpeechAvailable(available);
-      } else {
-        localHouseRunner.setSpeechAvailable(localHouseDeps, available);
-      }
+      setHouseSpeech(available);
     },
-    [nativeFamilyHouse, localHouseRunner, localHouseDeps],
+    [setHouseSpeech],
   );
 
   // The house starts out assuming no microphone. Ask the device once the house is on screen (a
@@ -464,22 +431,12 @@ export function TownRoomScreen({
     (cue: object): void => {
       const shouldPlanAction = (stageHandleRef.current?.actionSupport() ?? null) !== null;
       const before = shouldPlanAction ? (readHouseActionSnapshot()?.stateView ?? null) : null;
-      if (nativeFamilyHouse !== null) {
-        nativeFamilyHouse.commitFamilyHouseSleep(cue);
-      } else {
-        localHouseRunner.sleep(localHouseDeps, cue);
-      }
+      sleepHouse(cue);
       if (shouldPlanAction) {
         notifyHouseActionTransition(before, { kind: 'sleep' });
       }
     },
-    [
-      localHouseDeps,
-      localHouseRunner,
-      nativeFamilyHouse,
-      notifyHouseActionTransition,
-      readHouseActionSnapshot,
-    ],
+    [sleepHouse, notifyHouseActionTransition, readHouseActionSnapshot],
   );
 
   const isA1KidMode = resolveIsA1KidMode(engine, saved, snapshot);
@@ -504,7 +461,11 @@ export function TownRoomScreen({
         if (option.itemId !== null) ids.add(option.itemId);
       }
     }
-    if (familyHouse !== null) {
+    if (familyHouse !== null && house.targets !== null) {
+      for (const propId of house.targets.propIds) {
+        for (const id of familyHouseStageIdsForProp(activeRoomId, propId)) ids.add(id);
+      }
+    } else if (familyHouse !== null) {
       const script = readHouseScriptState(worldFlags);
       const phase = script['headlessPhase'];
       for (const id of familyHouseHighlightStageIds(
@@ -518,7 +479,7 @@ export function TownRoomScreen({
       }
     }
     return ids;
-  }, [snapshot.activePrompt, familyHouse, worldFlags, activeRoomId]);
+  }, [snapshot.activePrompt, familyHouse, house.targets, worldFlags, activeRoomId]);
 
   const hiddenItemIds = carried.hiddenItemIds;
 
@@ -537,6 +498,7 @@ export function TownRoomScreen({
         playerAt: null,
         reducedMotion,
         familyHouse,
+        houseTargets: house.targets,
         highlightedItemIds,
         hiddenItemIds,
         activeActionItemIds,
@@ -548,6 +510,7 @@ export function TownRoomScreen({
       worldFlags,
       reducedMotion,
       familyHouse,
+      house.targets,
       highlightedItemIds,
       hiddenItemIds,
       activeActionItemIds,
@@ -571,7 +534,12 @@ export function TownRoomScreen({
   const playbackLineKey = familyHouse?.playback?.lineKey ?? null;
   const playbackClipId = familyHouse?.playback?.clipId ?? null;
   const playbackSpeakerId = familyHouse?.playback?.speakerId ?? null;
-  const blockPlaybackForAction = isFollowUpGated && playbackLineKey !== 'q06_3_u1';
+  const playbackLineText = house.playingLine?.text ?? null;
+  // The line that follows drinking plays while the drinking action does; every other waits for it.
+  const drinkLineClipId = useMemo(() => resolveBeatCaption(pack, 'q06_3_u1')?.clipId ?? null, [pack]);
+  const isDrinkLine =
+    playbackLineKey === 'q06_3_u1' || (drinkLineClipId !== null && playbackClipId === drinkLineClipId);
+  const blockPlaybackForAction = isFollowUpGated && !isDrinkLine;
   useEffect(() => {
     if (
       !running ||
@@ -586,7 +554,8 @@ export function TownRoomScreen({
     let cancelled = false;
     let holdTimer: ReturnType<typeof setTimeout> | null = null;
     const shownAtMs = clock.nowMs();
-    const lineText = resolveBeatLine(pack, playbackLineKey, snapshot.appearance.sex);
+    const lineText =
+      playbackLineText ?? resolveBeatLine(pack, playbackLineKey, snapshot.appearance.sex);
     if (lineText !== null) {
       setLockedNotice(null);
       const sameLine = (prev: BeatCaption | null): boolean =>
@@ -645,6 +614,7 @@ export function TownRoomScreen({
     playbackLineKey,
     playbackClipId,
     playbackSpeakerId,
+    playbackLineText,
     dispatchFamilyHouseInput,
     pack,
     snapshot.appearance.sex,
@@ -662,6 +632,8 @@ export function TownRoomScreen({
   const fhChoiceCount = familyHouse?.choices.length ?? 0;
   const fhCanSpeak = familyHouse?.canSpeak === true;
   const fhNeedsSleep = familyHouse?.needsSleep === true;
+  const fhTimedWait = house.waitMilliseconds;
+  const houseTargets = house.targets;
   useEffect(() => {
     if (
       !running ||
@@ -676,8 +648,13 @@ export function TownRoomScreen({
     ) {
       return undefined;
     }
-    const stepSpec = FAMILY_HOUSE_GRAPH[fhStep];
-    const isHelpWait = stepSpec.help !== undefined || fhCanSpeak;
+    // A timed wait the story sets (the unified quests say so) is short; waiting for help is long.
+    // The runner path reads the step's own JSON; the graph is only for an engine that plays the house.
+    const hasHelpLine =
+      houseTargets !== null
+        ? houseTargets.hasHelpLine
+        : FAMILY_HOUSE_GRAPH[fhStep].help !== undefined;
+    const isHelpWait = fhTimedWait !== null ? false : hasHelpLine || fhCanSpeak;
     const delayMs = isHelpWait ? 12_000 : reducedMotion ? 150 : 1200;
     const timer = setTimeout(() => {
       dispatchFamilyHouseInput(playbackCue, { kind: 'timeout' });
@@ -694,6 +671,8 @@ export function TownRoomScreen({
     fhChoiceCount,
     fhCanSpeak,
     fhNeedsSleep,
+    fhTimedWait,
+    houseTargets,
     isListeningSpeech,
     reducedMotion,
     running,
@@ -753,7 +732,7 @@ export function TownRoomScreen({
     if (familyHouse.playback !== null) return null;
     if (familyHouse.step === 'q15Done' || familyHouse.needsSleep) return null;
     if (houseLine !== null) return houseLine;
-    const phase = readHouseScriptState(worldFlags)['headlessPhase'];
+    const phase = (house.script() ?? readHouseScriptState(worldFlags))['headlessPhase'];
     return resolveHouseRestingCaption(
       pack,
       familyHouse,
@@ -764,6 +743,7 @@ export function TownRoomScreen({
     activePrompt,
     captionOverride,
     familyHouse,
+    house,
     houseLine,
     pack,
     snapshot.appearance.sex,
@@ -916,8 +896,16 @@ export function TownRoomScreen({
           kind: 'door',
           id: doorwayId,
         });
+        // The runner decides before the house is touched: a door the story does not ask for (and
+        // no wrong-door hint answers) is not forwarded and stays shut, below.
         if (handled) {
           resetPlayerIfRoomChanged(activeRoomId);
+          return;
+        }
+        // While the story is on, a door it does not ask for stays shut, as the engine's own
+        // house keeps it.
+        if (familyHouse.step !== 'q15Done' && doorway.targetRoomId !== null) {
+          showRoomOpensLater(doorway.targetRoomId);
           return;
         }
       }
@@ -939,6 +927,7 @@ export function TownRoomScreen({
       engine,
       familyHouse,
       handleOpenMap,
+      pack,
       resetPlayerIfRoomChanged,
       roomLayout?.doorways,
       showRoomOpensLater,
@@ -969,7 +958,9 @@ export function TownRoomScreen({
     const open = familyHouseOpenRoomIds(
       pack,
       activeRoomId,
-      FAMILY_HOUSE_GRAPH[familyHouse.step].room,
+      house.targets === null
+        ? FAMILY_HOUSE_GRAPH[familyHouse.step].room
+        : (house.targets.stepRoomId ?? activeRoomId),
       familyHouse.doorTarget,
     );
     const building = snapshot.currentBuildingId;
@@ -978,7 +969,7 @@ export function TownRoomScreen({
         .filter((room) => room.buildingId === building && !open.has(room.id))
         .map((room) => room.id),
     );
-  }, [activeRoomId, familyHouse, pack, snapshot.currentBuildingId]);
+  }, [activeRoomId, familyHouse, house.targets, pack, snapshot.currentBuildingId]);
 
   const handleSelectRoomFromSwitcher = useCallback(
     (roomId: string) => {
@@ -994,10 +985,7 @@ export function TownRoomScreen({
         const hops = shortestFamilyHouseDoorPath(pack, activeRoomId, roomId);
         let movedAny = false;
         for (const hop of hops) {
-          const liveView =
-            nativeFamilyHouse !== null
-              ? nativeFamilyHouse.familyHouse
-              : localHouseRunner.view(localHouseDeps);
+          const liveView = house.readView();
           if (liveView === null) break;
           const handled = dispatchFamilyHouseInput(liveView.cue, {
             kind: 'door',
@@ -1025,10 +1013,8 @@ export function TownRoomScreen({
       dispatchFamilyHouseInput,
       engine,
       familyHouse,
-      localHouseDeps,
-      localHouseRunner,
+      house,
       lockedRoomIds,
-      nativeFamilyHouse,
       pack,
       resetPlayerIfRoomChanged,
       showRoomOpensLater,
@@ -1099,12 +1085,7 @@ export function TownRoomScreen({
         result,
       });
       if (handled) {
-        isCorrect = wasFamilyHouseSpeechAccepted(
-          pack,
-          familyHouse.step,
-          beforeSave,
-          engine.exportSave(),
-        );
+        isCorrect = house.speechAccepted(pack, familyHouse.step, beforeSave, engine.exportSave());
       }
     } else {
       const event = engine.dispatch({ type: 'submitSpeech', result });
@@ -1133,6 +1114,7 @@ export function TownRoomScreen({
     engine,
     familyHouse,
     handlePlayClip,
+    house,
     pack,
     setFamilyHouseSpeech,
     speechListener,

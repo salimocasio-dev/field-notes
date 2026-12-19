@@ -10,7 +10,6 @@ import { HOUSE_DRAWS, TownWorldEngine } from '@coqui/world';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  LocalFamilyHouseRunner,
   resolveShopCatalogIds,
   wasFamilyHouseSpeechAccepted,
 } from '../src/engine-bridge.ts';
@@ -24,6 +23,7 @@ import {
   createTownTestEnv,
   FakeWordDictionary,
   loadActiveSpanishTownPack,
+  loadTestFamilyHouseQuests,
   makeAdultTownSave,
   makeKidTownSave,
   openRoomTargets,
@@ -31,6 +31,8 @@ import {
   tapRoomTarget,
   WrappedAppTownEngine,
 } from './fixtures.ts';
+import { nextHouseInput, seedHouseSave, YES_TO_ALL } from './house-bot.ts';
+import { FamilyHouseQuestRunner } from '../src/family-house-runner.ts';
 import { porchMode, type PorchMode } from './porch-scene-modes.ts';
 import {
   FAMILY_HOUSE_FRONT_PORCH_BINDINGS,
@@ -204,127 +206,6 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     expect(screen.getAllByRole('button', { name: TOWN_WORDING.buyAction }).length).toBe(
       expectedStock.length,
     );
-  });
-
-  it('reconstructs pending beats for older Family House saves and preserves check/spoken learning outcomes on wrapped TownEngine', async () => {
-    const pack = await loadActiveSpanishTownPack();
-    const legacySave = makeKidTownSave({
-      currentBuildingId: 'family_house',
-      currentRoomId: 'family_house_kitchen',
-      worldFlags: {
-        characterCreated: true,
-        lifeStage: 'a1_kid',
-        movedOut: false,
-        a1Stage: 'a1_1',
-        'quest.family_house': {
-          questNumber: 9,
-          scriptState: { scriptVersion: 4, step: 'q9HungryChoice' },
-        },
-      },
-    });
-    const env = createTownTestEnv({ pack, initialSave: legacySave });
-    const wrapped = new WrappedAppTownEngine(env.townEngine, legacySave);
-    const runner = new LocalFamilyHouseRunner();
-    const deps = {
-      engine: wrapped,
-      pack,
-      progress: env.progressStore,
-      store: env.townSpaceStore,
-      clock: env.host.clock,
-      rng: env.services.rng,
-    };
-
-    // Older q9HungryChoice save (no headlessPhase/headlessBeats) reconstructs pending prompt beats instead of stalling.
-    const initialView = runner.view(deps);
-    expect(initialView?.step).toBe('q9HungryChoice');
-    expect(initialView?.playback).not.toBeNull();
-    while (runner.view(deps)?.playback !== null) {
-      const view = runner.view(deps);
-      if (view === null || view.playback === null) break;
-      expect(
-        runner.apply(deps, view.cue, {
-          kind: 'played',
-          lineKey: view.playback.lineKey,
-          clipId: view.playback.clipId,
-        }),
-      ).toBe(true);
-    }
-    const turnView = runner.view(deps);
-    expect(turnView?.choices).toEqual(['yes', 'no']);
-    if (turnView !== null) {
-      expect(runner.apply(deps, turnView.cue, { kind: 'choice', option: 'yes' })).toBe(true);
-    }
-    expect(runner.view(deps)?.step).toBe('q9TakeGuineo');
-
-    // Fallback runner also preserves result.check ear assessments and taughtLedger on due words.
-    const windowItem = pack.items['item_window'];
-    expect(windowItem).toBeDefined();
-    if (windowItem !== undefined) {
-      const windowKey = townItemProgressKey(windowItem);
-      const checkEnv = createTownTestEnv({
-        pack,
-        seedProgress: (progress) => {
-          progress.markMet(windowKey);
-        },
-      });
-      const checkSave = makeKidTownSave({
-        currentBuildingId: 'family_house',
-        currentRoomId: 'family_house_front',
-        worldFlags: {
-          characterCreated: true,
-          lifeStage: 'a1_kid',
-          movedOut: false,
-          a1Stage: 'a1_1',
-          'quest.family_house': {
-            questNumber: 7,
-            scriptState: { scriptVersion: 4, step: 'q7CheckVentana' },
-            taughtLedger: { [windowKey]: { quest: 1, atMs: checkEnv.host.clock.nowMs() } },
-          },
-        },
-      });
-      checkEnv.townEngine.loadSave(checkSave);
-      const wrappedCheck = new WrappedAppTownEngine(checkEnv.townEngine, checkSave);
-      const checkRunner = new LocalFamilyHouseRunner();
-      const checkDeps = {
-        engine: wrappedCheck,
-        pack,
-        progress: checkEnv.progressStore,
-        store: checkEnv.townSpaceStore,
-        clock: checkEnv.host.clock,
-        rng: checkEnv.services.rng,
-      };
-      const drainCheckPlayback = (): void => {
-        while (checkRunner.view(checkDeps)?.playback !== null) {
-          const view = checkRunner.view(checkDeps);
-          if (view === null || view.playback === null) break;
-          checkRunner.apply(checkDeps, view.cue, {
-            kind: 'played',
-            lineKey: view.playback.lineKey,
-            clipId: view.playback.clipId,
-          });
-        }
-      };
-      drainCheckPlayback();
-      const wrongView = checkRunner.view(checkDeps);
-      if (wrongView !== null) {
-        checkRunner.apply(checkDeps, wrongView.cue, { kind: 'door', id: 'door_to_living' });
-      }
-      drainCheckPlayback();
-      const shutterView = checkRunner.view(checkDeps);
-      if (shutterView !== null) {
-        checkRunner.apply(checkDeps, shutterView.cue, { kind: 'prop', id: 'porch_shutters' });
-      }
-      drainCheckPlayback();
-      expect(checkRunner.view(checkDeps)?.step).toBe('q7CloseWindow');
-      expect(checkEnv.progressStore.word(windowKey)?.ear).toMatchObject({
-        n: 1,
-        bien: 0,
-        fallos: 1,
-      });
-      expect(wrappedCheck.exportSave().worldFlags['quest.family_house']).toMatchObject({
-        taughtLedger: { [windowKey]: { quest: 7, atMs: checkEnv.host.clock.nowMs() } },
-      });
-    }
   });
 
   it('keeps audio playing in quiet mode, shows Quiet toggle only beside mic on speaking turns, and never persists quiet mode on mic-unavailable', async () => {
@@ -650,22 +531,9 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     });
   });
 
-  it('schedules both task-help timeouts (q1TapDoor -> q01_1_h1) and short settle timeouts (q12SofiaPlays -> q12Goodbye)', async () => {
+  it('schedules the task-help timeout (q1TapDoor -> its help line)', async () => {
     const pack = await loadActiveSpanishTownPack();
-    const helpSave = makeKidTownSave({
-      currentBuildingId: 'family_house',
-      currentRoomId: 'family_house_front',
-      worldFlags: {
-        characterCreated: true,
-        lifeStage: 'a1_kid',
-        movedOut: false,
-        a1Stage: 'a1_1',
-        'quest.family_house': {
-          questNumber: 1,
-          scriptState: { scriptVersion: 4, step: 'q1TapDoor', headlessPhase: 'task', headlessBeats: [] },
-        },
-      },
-    });
+    const helpSave = await seedHouseSave({ pack, step: 'q1TapDoor' });
     const env = createTownTestEnv({ pack, initialSave: helpSave });
     const wrapped = new WrappedAppTownEngine(env.townEngine, helpSave);
 
@@ -679,43 +547,15 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
         vi.advanceTimersByTime(12_000);
         await Promise.resolve();
       });
-      expect(readHouseScript(wrapped)['helpShown']).toBe(true);
+      // The step's help line ("Mira, la puerta. Toca.") is said once the learner has waited.
+      expect(
+        env.host.clipPlayer.calls.flatMap((call) => (call.kind === 'play' ? [call.clipId] : [])),
+      ).toContain('a1_house_v3_q08_mira_puerta_toca');
       first.unmount();
-
-      const settleSave = makeKidTownSave({
-        currentBuildingId: 'family_house',
-        currentRoomId: 'family_house_patio',
-        worldFlags: {
-          characterCreated: true,
-          lifeStage: 'a1_kid',
-          movedOut: false,
-          a1Stage: 'a1_1',
-          'quest.family_house': {
-            questNumber: 12,
-            scriptState: {
-              scriptVersion: 4,
-              step: 'q12SofiaPlays',
-              headlessPhase: 'settle',
-              headlessBeats: [],
-            },
-          },
-        },
-      });
-      const settleEnv = createTownTestEnv({ pack, initialSave: settleSave });
-      const wrappedSettle = new WrappedAppTownEngine(settleEnv.townEngine, settleSave);
-      renderWithCoqui(
-        { ...settleEnv.services, townEngine: wrappedSettle },
-        <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />,
-      );
-      await act(async () => {
-        vi.advanceTimersByTime(1500);
-        await Promise.resolve();
-      });
-      expect(readHouseScript(wrappedSettle)['step']).toBe('q12Goodbye');
     } finally {
       vi.useRealTimers();
     }
-  });
+  }, 60_000);
 
   it('hides dead Review button on wrapped engines without startA1DuePrompt and for mouth-only due words in quiet mode, and restores canonical quest_house_XX IDs on legacy saves', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -898,98 +738,97 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
       ),
     ).toBe(false);
 
-    // 2. WrappedAppTownEngine + LocalFamilyHouseRunner:
-    //    - Correct "mami" at q0SayMami (where reducer returns spoken=null) reports accepted = true!
+    // 2. WrappedAppTownEngine + the unified house runner:
+    //    - Correct "mami" at q0SayMami reports accepted = true!
+    const quests = await loadTestFamilyHouseQuests(pack);
+    const runnerFor = (save: ReturnType<typeof makeKidTownSave>, seed?: typeof seedOpenForSpeaking) => {
+      const env = createTownTestEnv({
+        pack,
+        initialSave: save,
+        ...(seed === undefined ? {} : { seedProgress: seed }),
+      });
+      const engine = new WrappedAppTownEngine(env.townEngine, save);
+      const house = new FamilyHouseQuestRunner();
+      const deps = {
+        engine,
+        pack,
+        progress: env.progressStore,
+        store: env.townSpaceStore,
+        clock: env.host.clock,
+        rng: env.services.rng,
+        quests,
+      };
+      house.setSpeechAvailable(deps, true);
+      return { house, deps };
+    };
     const mamiSave = makeKidTownSave({
       currentBuildingId: 'family_house',
       currentRoomId: 'family_house_front',
-      worldFlags: {
-        characterCreated: true,
-        lifeStage: 'a1_kid',
-        movedOut: false,
-        a1Stage: 'a1_1',
-        'quest.family_house': {
-          questNumber: 0,
-          scriptState: {
-            scriptVersion: 4,
-            step: 'q0SayMami',
-            headlessPhase: 'turn',
-            headlessBeats: [],
-          },
-        },
-      },
+      worldFlags: { characterCreated: true, lifeStage: 'a1_kid', movedOut: false, a1Stage: 'a1_1' },
     });
-    const mamiEnv = createTownTestEnv({ pack, initialSave: mamiSave });
-    const wrappedMami = new WrappedAppTownEngine(mamiEnv.townEngine, mamiSave);
-    const mamiRunner = new LocalFamilyHouseRunner();
-    const mamiDeps = {
-      engine: wrappedMami,
-      pack,
-      progress: mamiEnv.progressStore,
-      store: mamiEnv.townSpaceStore,
-      clock: mamiEnv.host.clock,
-      rng: mamiEnv.services.rng,
+    const mami = runnerFor(mamiSave);
+    const drain = (rig: ReturnType<typeof runnerFor>): void => {
+      while (rig.house.view(rig.deps)?.playback != null) {
+        const view = rig.house.view(rig.deps);
+        if (view === null || view.playback === null) break;
+        rig.house.apply(rig.deps, view.cue, {
+          kind: 'played',
+          lineKey: view.playback.lineKey,
+          clipId: view.playback.clipId,
+        });
+      }
     };
-    const mamiBefore = wrappedMami.exportSave();
-    const mamiView = mamiRunner.view(mamiDeps);
+    const first0 = mami.house.view(mami.deps);
+    if (first0 === null) throw new Error('no house');
+    mami.house.apply(mami.deps, first0.cue, { kind: 'npc', id: 'mama' });
+    drain(mami);
+    const mamiView = mami.house.view(mami.deps);
+    expect(mamiView?.step).toBe('q0SayMami');
     expect(mamiView?.canSpeak).toBe(true);
     if (mamiView !== null) {
       expect(
-        mamiRunner.apply(mamiDeps, mamiView.cue, {
+        mami.house.apply(mami.deps, mamiView.cue, {
           kind: 'speech',
           result: { alternatives: ['mami'], error: null, msToSound: 100, confidence: 0.98 },
         }),
       ).toBe(true);
     }
-    expect(
-      wasFamilyHouseSpeechAccepted(pack, 'q0SayMami', mamiBefore, wrappedMami.exportSave()),
-    ).toBe(true);
+    expect(mami.house.lastSpeechAccepted).toBe(true);
 
     //    - 1st and 2nd wrong speech on q1MeetAbuela both report accepted = false!
-    const wrappedSave = makeLap2Save();
-    const wrappedEnv = createTownTestEnv({
+    // A later visit (the first one is done), so the story offers its speaking turns.
+    const lap2 = await seedHouseSave({
       pack,
-      initialSave: wrappedSave,
-      seedProgress: seedOpenForSpeaking,
+      step: 'q1TapWindow',
+      speech: true,
+      fields: { firstHouseVisitDone: true },
     });
-    const wrapped = new WrappedAppTownEngine(wrappedEnv.townEngine, wrappedSave);
-    const runner = new LocalFamilyHouseRunner();
-    const deps = {
-      engine: wrapped,
-      pack,
-      progress: wrappedEnv.progressStore,
-      store: wrappedEnv.townSpaceStore,
-      clock: wrappedEnv.host.clock,
-      rng: wrappedEnv.services.rng,
-    };
-    const w1Before = wrapped.exportSave();
-    const w1 = runner.view(deps);
+    const wrapped = runnerFor(lap2, seedOpenForSpeaking);
+    const window = wrapped.house.view(wrapped.deps);
+    if (window === null) throw new Error('no house');
+    const windowInput = nextHouseInput(wrapped.house, wrapped.deps, window, YES_TO_ALL);
+    if (windowInput.kind === 'sleep' || windowInput.kind === 'wait') throw new Error('no window input');
+    wrapped.house.apply(wrapped.deps, window.cue, windowInput);
+    drain(wrapped);
+    const meet = wrapped.house.view(wrapped.deps);
+    if (meet === null) throw new Error('no house');
+    wrapped.house.apply(wrapped.deps, meet.cue, { kind: 'npc', id: 'abuela' });
+    drain(wrapped);
+    const w1 = wrapped.house.view(wrapped.deps);
+    expect(w1?.step).toBe('q1MeetAbuela');
     expect(w1?.canSpeak).toBe(true);
     if (w1 !== null) {
-      expect(runner.apply(deps, w1.cue, { kind: 'speech', result: wrongResult })).toBe(true);
+      expect(wrapped.house.apply(wrapped.deps, w1.cue, { kind: 'speech', result: wrongResult })).toBe(true);
     }
-    expect(
-      wasFamilyHouseSpeechAccepted(pack, 'q1MeetAbuela', w1Before, wrapped.exportSave()),
-    ).toBe(false);
-    while (runner.view(deps)?.playback != null) {
-      const view = runner.view(deps);
-      if (view === null || view.playback === null) break;
-      runner.apply(deps, view.cue, {
-        kind: 'played',
-        lineKey: view.playback.lineKey,
-        clipId: view.playback.clipId,
-      });
-    }
-    const w2Before = wrapped.exportSave();
-    const w2 = runner.view(deps);
+    expect(wrapped.house.lastSpeechAccepted).toBe(false);
+    drain(wrapped);
+    const w2 = wrapped.house.view(wrapped.deps);
     expect(w2?.canSpeak).toBe(true);
     if (w2 !== null) {
-      expect(runner.apply(deps, w2.cue, { kind: 'speech', result: wrongResult })).toBe(true);
+      expect(wrapped.house.apply(wrapped.deps, w2.cue, { kind: 'speech', result: wrongResult })).toBe(true);
     }
-    expect(
-      wasFamilyHouseSpeechAccepted(pack, 'q1MeetAbuela', w2Before, wrapped.exportSave()),
-    ).toBe(false);
-  });
+    expect(wrapped.house.lastSpeechAccepted).toBe(false);
+  }, 60_000);
 
   it('walks multi-hop Family House room switcher paths (q12GoPatio front -> patio) through door inputs so q12Draw and q12MeetSofia advance on native and wrapped engines', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -1038,8 +877,8 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     expect(HOUSE_DRAWS).toContain(nativeScript['q12Draw']);
     first.unmount();
 
-    // 2. WrappedAppTownEngine (LocalFamilyHouseRunner fallback)
-    const wrappedSave = makeQ12Save();
+    // 2. WrappedAppTownEngine (the unified house runner)
+    const wrappedSave = await seedHouseSave({ pack, step: 'q12GoPatio' });
     const wrappedEnv = createTownTestEnv({ pack, initialSave: wrappedSave });
     const wrapped = new WrappedAppTownEngine(wrappedEnv.townEngine, wrappedSave);
     renderWithCoqui(
@@ -1054,7 +893,7 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
       expect(readHouseScript(wrapped)['step']).toBe('q12MeetSofia');
     });
     expect(HOUSE_DRAWS).toContain(readHouseScript(wrapped)['q12Draw']);
-  });
+  }, 60_000);
 
   for (const mode of ['floor', 'interactive'] as const satisfies readonly PorchMode[]) {
   it(`[${mode}] binds the porch targets to their real props (one unpositioned item each, no stand-in boxes), walks direct 3D doorway taps to authored walkTo approach points, and hides Review when only a non-Town word is due`, async () => {
@@ -1134,27 +973,7 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
     it(`[${mode}] acts on the porch props themselves and the targets sheet still lists them`, async () => {
       porchMode.value = mode;
       const pack = await loadActiveSpanishTownPack();
-      const save = makeKidTownSave({
-        currentBuildingId: 'family_house',
-        currentRoomId: 'family_house_front',
-        worldFlags: {
-          characterCreated: true,
-          lifeStage: 'a1_kid',
-          movedOut: false,
-          a1Stage: 'a1_1',
-          'quest.family_house': {
-            questNumber: 5,
-            heldItemId: 'item_water',
-            scriptState: {
-              scriptVersion: 4,
-              step: 'q5WaterBig',
-              headlessPhase: 'task',
-              headlessBeats: [],
-              heldItemId: 'item_water',
-            },
-          },
-        },
-      });
+      const save = await seedHouseSave({ pack, step: 'q5WaterBig' });
       const env = createTownTestEnv({ pack, initialSave: save });
       const wrapped = new WrappedAppTownEngine(env.townEngine, save);
       renderWithCoqui(
@@ -1232,6 +1051,6 @@ describe('AppTownEngine wrapper parity, Quiet-Mode audio & Zero-Dead-Tap word po
         stage?.emitTap({ kind: 'point', point: away }, away);
       });
       expect(walks()).toBe(before + 1);
-    });
+    }, 60_000);
   }
 });

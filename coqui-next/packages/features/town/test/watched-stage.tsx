@@ -16,17 +16,18 @@ import {
   type ThreeTownStage,
   type ThreeTownStageRendererFactory,
 } from '@coqui/town-stage';
-import { FAMILY_HOUSE_ROOMS, type FamilyHouseStep } from '@coqui/world';
+import type { FamilyHouseStep } from '@coqui/world';
 import { act } from '@testing-library/react';
 import * as THREE from 'three';
 import { TownEntryScreen } from '../src/index.ts';
 import {
   createTownTestEnv,
   loadActiveSpanishTownPack,
-  makeKidTownSave,
   renderWithCoqui,
   WrappedAppTownEngine,
 } from './fixtures.ts';
+import { innerHouse } from './house-modes.ts';
+import { seedHouseSave, toFields } from './house-bot.ts';
 
 /**
  * The Family House porch on the real stage, watched: where each porch glass can be seen (in the
@@ -34,7 +35,6 @@ import {
  * of a carried drink.
  */
 
-const FRONT = FAMILY_HOUSE_ROOMS.front;
 export const WAY_OUT = { kind: 'doorway', id: 'exit_to_town_map' } as const;
 export const WAY_OUT_AT = { x: 0.5, y: 0.95 } as const;
 
@@ -50,34 +50,6 @@ function scriptOf(engine: TownEngine): Readonly<Record<string, unknown>> {
   const script = (raw as Readonly<Record<string, unknown>>)['scriptState'];
   if (typeof script !== 'object' || script === null || Array.isArray(script)) return {};
   return script as Readonly<Record<string, unknown>>;
-}
-
-function houseSave(
-  step: FamilyHouseStep,
-  questNumber: number,
-  fields: Readonly<Record<string, unknown>> = {},
-) {
-  return makeKidTownSave({
-    currentBuildingId: 'family_house',
-    currentRoomId: FRONT,
-    worldFlags: {
-      characterCreated: true,
-      lifeStage: 'a1_kid',
-      movedOut: false,
-      a1Stage: 'a1_1',
-      'quest.family_house': {
-        questNumber,
-        scriptState: {
-          scriptVersion: 4,
-          step,
-          headlessPhase: 'task',
-          headlessBeats: [],
-          abuelaAt: 'porch',
-          ...fields,
-        },
-      },
-    },
-  });
 }
 
 export const HOLDING = {
@@ -102,13 +74,13 @@ export const GLASSES = {
 
 export async function mountHouse(
   step: FamilyHouseStep,
-  questNumber: number,
+  _questNumber: number,
   fields: Readonly<Record<string, unknown>> = {},
   townStageFactory?: TownStageFactory<HTMLElement>,
 ) {
   const pack = await loadActiveSpanishTownPack();
-  const save = houseSave(step, questNumber, fields);
-  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+  const save = await seedHouseSave({ pack, step, fields: toFields(fields) });
+  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: innerHouse() });
   const engine = new WrappedAppTownEngine(env.townEngine, save);
   const view = renderWithCoqui(
     {

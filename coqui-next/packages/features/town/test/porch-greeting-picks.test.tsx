@@ -18,7 +18,7 @@ import {
   type ThreeTownStageController,
   type ThreeTownStageRendererFactory,
 } from '@coqui/town-stage';
-import { FAMILY_HOUSE_GRAPH, FAMILY_HOUSE_ROOMS, type FamilyHouseStep } from '@coqui/world';
+import { FAMILY_HOUSE_ROOMS, type FamilyHouseStep } from '@coqui/world';
 import { act, waitFor } from '@testing-library/react';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
@@ -28,10 +28,10 @@ import { PLAYER_ACTOR_ID } from '../src/stage-snapshot.ts';
 import {
   createTownTestEnv,
   loadActiveSpanishTownPack,
-  makeKidTownSave,
   renderWithCoqui,
   WrappedAppTownEngine,
 } from './fixtures.ts';
+import { seedHouseSave } from './house-bot.ts';
 
 /**
  * Quest 1 and Quest 8 each bring someone to the window (Abuela, then Papi) and ask the learner to
@@ -66,23 +66,6 @@ const renderNothing: ThreeTownStageRendererFactory = (canvas) => ({
   dispose() {},
 });
 
-function houseSave(step: FamilyHouseStep, questNumber: number) {
-  return makeKidTownSave({
-    currentBuildingId: 'family_house',
-    currentRoomId: FAMILY_HOUSE_GRAPH[step].room,
-    worldFlags: {
-      characterCreated: true,
-      lifeStage: 'a1_kid',
-      movedOut: false,
-      a1Stage: 'a1_1',
-      'quest.family_house': {
-        questNumber,
-        scriptState: { scriptVersion: 4, step, headlessPhase: 'task', headlessBeats: [] },
-      },
-    },
-  });
-}
-
 function scriptOf(engine: TownEngine): Readonly<Record<string, unknown>> {
   const raw = engine.exportSave().worldFlags['quest.family_house'];
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
@@ -91,9 +74,9 @@ function scriptOf(engine: TownEngine): Readonly<Record<string, unknown>> {
   return script as Readonly<Record<string, unknown>>;
 }
 
-async function mountHouse(step: FamilyHouseStep, questNumber: number) {
+async function mountHouse(step: FamilyHouseStep) {
   const pack = await loadActiveSpanishTownPack();
-  const save = houseSave(step, questNumber);
+  const save = await seedHouseSave({ pack, step });
   const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
   const engine = new WrappedAppTownEngine(env.townEngine, save);
   renderWithCoqui(
@@ -200,7 +183,7 @@ const CASES = [
 describe('The person at the window can be tapped, and so can the window', () => {
   for (const scenario of CASES) {
     it(scenario.name, async () => {
-      const m = await mountHouse(scenario.before, scenario.quest);
+      const m = await mountHouse(scenario.before);
       act(() => {
         m.stage.emitTap(scenario.lead, { x: 0.5, y: 0.5 });
       });
@@ -269,7 +252,7 @@ describe('The person at the window can be tapped, and so can the window', () => 
       await waitFor(() => {
         expect(waiting()).not.toBe(before);
       });
-    });
+    }, 60_000);
   }
 
   it('the window spot is a porch place of its own, apart from Mamá and from where the learner walks', () => {

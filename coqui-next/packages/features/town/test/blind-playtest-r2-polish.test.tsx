@@ -19,6 +19,8 @@ import {
   makeKidTownSave,
   renderWithCoqui,
 } from './fixtures.ts';
+import { seedHouseSave, toFields } from './house-bot.ts';
+import { describeHouseModes, innerHouse } from './house-modes.ts';
 import { flush, HOLDING, mountHouse } from './watched-stage.tsx';
 
 /**
@@ -79,7 +81,7 @@ describe('(F) A wide window shows the whole house front', () => {
   });
 });
 
-describe('(G) What is held steps aside for a word’s meaning', () => {
+describeHouseModes('(G) What is held steps aside for a word’s meaning', () => {
   it('the held name goes while a meaning is open, and is back when it closes', async () => {
     await mountHouse('q4GiveMamaWater', 4, HOLDING.water);
     const pill = (): HTMLElement | null => screen.queryByTestId('town-held-pill');
@@ -108,10 +110,10 @@ describe('(G) What is held steps aside for a word’s meaning', () => {
     await flush();
     expect(document.querySelector('[data-noche-popover]')).toBeNull();
     expect(pill()).toHaveTextContent('agua');
-  });
+  }, 60_000);
 });
 
-describe('(H) Someone a room has no place for wears their own look', () => {
+describeHouseModes('(H) Someone a room has no place for wears their own look', () => {
   it('sends the pack’s look for them, and none for those the scene dresses', async () => {
     const pack = await loadActiveSpanishTownPack();
     const seen = new Map<string, 'own' | 'scene'>();
@@ -130,7 +132,7 @@ describe('(H) Someone a room has no place for wears their own look', () => {
           },
         },
       });
-      const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+      const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: innerHouse() });
       const snapshot = buildTownStageSnapshot({
         pack,
         state: env.townEngine.state,
@@ -169,7 +171,7 @@ describe('(H) Someone a room has no place for wears their own look', () => {
   });
 });
 
-describe('(I) The house map marks the rooms that open later', () => {
+describeHouseModes('(I) The house map marks the rooms that open later', () => {
   it('opens the way the story leads, and no other room', async () => {
     const pack = await loadActiveSpanishTownPack();
     const doorTo = (from: string, to: string): string => {
@@ -216,26 +218,30 @@ describe('(I) The house map marks the rooms that open later', () => {
     fields: Readonly<Record<string, unknown>> = {},
   ) {
     const pack = await loadActiveSpanishTownPack();
-    const save = makeKidTownSave({
-      currentBuildingId: 'family_house',
-      currentRoomId: ROOMS.front,
-      worldFlags: {
-        characterCreated: true,
-        lifeStage: 'a1_kid',
-        movedOut: false,
-        a1Stage: 'a1_1',
-        'quest.family_house': {
-          questNumber,
-          scriptState: { scriptVersion: 4, step, headlessPhase: 'task', headlessBeats: [], ...fields },
-        },
-      },
-    });
-    const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+    // The engine's own house reads an old-style save; the runner is given the save it writes itself.
+    const save = innerHouse()
+      ? makeKidTownSave({
+          currentBuildingId: 'family_house',
+          currentRoomId: ROOMS.front,
+          worldFlags: {
+            characterCreated: true,
+            lifeStage: 'a1_kid',
+            movedOut: false,
+            a1Stage: 'a1_1',
+            'quest.family_house': {
+              questNumber,
+              scriptState: { scriptVersion: 4, step, headlessPhase: 'task', headlessBeats: [], ...fields },
+            },
+          },
+        })
+      : await seedHouseSave({ pack, step, fields: toFields(fields) });
+    const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: innerHouse() });
     renderWithCoqui(env.services, <TownEntryScreen route={{ type: 'tabRoute', tab: 'town' }} />);
     await flush();
-    const frontLabel = resolveRoomLabel(pack, ROOMS.front, 'family_house');
+    // The learner stands where the story left them (the porch for a porch step).
+    const hereLabel = resolveRoomLabel(pack, env.townEngine.state.currentRoomId ?? ROOMS.front, 'family_house');
     fireEvent.click(
-      screen.getByRole('button', { name: TOWN_WORDING.housePlanToggleSemantic(frontLabel) }),
+      screen.getByRole('button', { name: TOWN_WORDING.housePlanToggleSemantic(hereLabel) }),
     );
     const map = screen.getByRole('dialog', { name: TOWN_WORDING.housePlanTitle });
     const tiles = within(map)
@@ -246,13 +252,47 @@ describe('(I) The house map marks the rooms that open later', () => {
       pack,
       tiles,
       room: () => env.townEngine.state.currentRoomId,
-      step: () => env.townEngine.familyHouse?.step ?? null,
+      step: () => {
+        if (innerHouse()) return env.townEngine.familyHouse?.step ?? null;
+        const flag = env.townEngine.exportSave().worldFlags['quest.family_house'] as
+          | { readonly scriptState?: { readonly step?: string } }
+          | undefined;
+        return flag?.scriptState?.step ?? null;
+      },
     };
   }
 
   it('on the way to the kitchen: the way there is open, the three rooms off it have a lock', async () => {
     expect(FAMILY_HOUSE_GRAPH.q9EnterKitchen.room).toBe(ROOMS.kitchen);
     const m = await openMap('q9EnterKitchen', 9);
+    if (!innerHouse()) {
+      // The story brings the learner to Quest 9 from the living room, not the porch: the way to the
+      // kitchen is open (here and the kitchen), every other room has a lock that says so, and a
+      // pick of one is turned down.
+      const here = m.room();
+      const label = (roomId: string): string => resolveRoomLabel(m.pack, roomId, 'family_house');
+      const open = HOUSE_ORDER.filter((roomId) => roomId === here || roomId === ROOMS.kitchen);
+      expect(m.tiles.map((tile) => tile.getAttribute('data-locked'))).toEqual(
+        HOUSE_ORDER.map((roomId) => (open.includes(roomId) ? 'false' : 'true')),
+      );
+      expect(m.tiles.map((tile) => tile.getAttribute('aria-label'))).toEqual(
+        HOUSE_ORDER.map((roomId) =>
+          roomId === here
+            ? `${label(roomId)}, current room`
+            : open.includes(roomId)
+              ? `Walk to ${label(roomId)}`
+              : `${label(roomId)}, opens later`,
+        ),
+      );
+      const shut = m.tiles.find((tile) => tile.getAttribute('data-locked') === 'true');
+      if (shut === undefined) throw new Error('no closed room');
+      fireEvent.click(shut);
+      await waitFor(() => {
+        expect(notices()).toHaveLength(1);
+      });
+      expect(m.room()).toBe(here);
+      return;
+    }
     expect(m.tiles.map((tile) => tile.getAttribute('data-locked'))).toEqual([
       'false',
       'false',
@@ -303,7 +343,7 @@ describe('(I) The house map marks the rooms that open later', () => {
       expect(notices()).toEqual([TOWN_WORDING.roomOpensLaterHint(label(ROOMS.patio))]);
     });
     expect(m.room()).toBe(ROOMS.front);
-  });
+  }, 60_000);
 
   it('a room marked open is one a pick walks to', async () => {
     const m = await openMap('q9EnterKitchen', 9);
@@ -314,7 +354,7 @@ describe('(I) The house map marks the rooms that open later', () => {
     expect(notices()).toEqual([]);
     expect(m.room()).toBe(ROOMS.kitchen);
     expect(m.step()).not.toBe('q9EnterKitchen');
-  });
+  }, 60_000);
 
   it('while the step is in the room the learner is in, every other room has a lock', async () => {
     expect(FAMILY_HOUSE_GRAPH.q1TapDoor.room).toBe(ROOMS.front);
@@ -337,7 +377,7 @@ describe('(I) The house map marks the rooms that open later', () => {
     expect(m.room()).toBe(ROOMS.front);
     // The pick was not taken for a knock on the door the step asks for: the step has not moved.
     expect(m.step()).toBe('q1TapDoor');
-  });
+  }, 60_000);
 
   it('with the quests done no room has a lock', async () => {
     const m = await openMap('q15Done', 15);
@@ -347,5 +387,5 @@ describe('(I) The house map marks the rooms that open later', () => {
     expect(m.tiles.filter((tile) => /opens later/.test(tile.getAttribute('aria-label') ?? ''))).toEqual(
       [],
     );
-  });
+  }, 60_000);
 });

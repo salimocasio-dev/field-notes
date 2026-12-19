@@ -62,6 +62,11 @@ export interface BuildTownStageSnapshotInput {
   readonly playerAt: TownPoint | null;
   readonly reducedMotion: boolean;
   readonly familyHouse?: FamilyHouseView | null;
+  /** The people and doors the unified quests accept now; absent, the old step table says. */
+  readonly houseTargets?: {
+    readonly npcIds: ReadonlySet<string>;
+    readonly doorIds: ReadonlySet<string>;
+  } | null;
   readonly highlightedItemIds?: ReadonlySet<string>;
   readonly hiddenItemIds?: ReadonlySet<string>;
   readonly activeActionItemIds?: ReadonlySet<string>;
@@ -76,6 +81,7 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
     playerAt,
     reducedMotion,
     familyHouse = null,
+    houseTargets = null,
     highlightedItemIds,
     hiddenItemIds,
     activeActionItemIds,
@@ -290,13 +296,17 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
     // guide over the live actor and makes no box for it), always after the room's own things, so
     // the one guide the stage draws is over the person. Only someone who is on stage is marked.
     if (familyHouse !== null) {
-      for (const npcId of familyHouseHighlightNpcIds(
-        roomId,
-        familyHouse.step,
-        housePhaseNow,
-        familyHouse.heldItemId,
-        houseScript,
-      )) {
+      const highlightedNpcIds =
+        houseTargets !== null
+          ? houseTargets.npcIds
+          : familyHouseHighlightNpcIds(
+              roomId,
+              familyHouse.step,
+              housePhaseNow,
+              familyHouse.heldItemId,
+              houseScript,
+            );
+      for (const npcId of highlightedNpcIds) {
         const guideId = guideActorItemId(npcId);
         if (npcId === PLAYER_ACTOR_ID || !seenActors.has(npcId) || seenItems.has(guideId)) continue;
         seenItems.set(guideId, items.length);
@@ -309,13 +319,15 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
     const askedDoorIds =
       familyHouse === null
         ? null
-        : familyHouseHighlightDoorIds(
-            roomId,
-            familyHouse.step,
-            housePhaseNow,
-            familyHouse.heldItemId,
-            houseScript,
-          );
+        : houseTargets !== null
+          ? houseTargets.doorIds
+          : familyHouseHighlightDoorIds(
+              roomId,
+              familyHouse.step,
+              housePhaseNow,
+              familyHouse.heldItemId,
+              houseScript,
+            );
     const seenDoorways = new Set<string>();
     for (const doorway of scene.doorways) {
       if (seenDoorways.has(doorway.id)) continue;

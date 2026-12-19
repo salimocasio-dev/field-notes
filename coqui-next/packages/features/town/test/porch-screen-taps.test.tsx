@@ -16,10 +16,10 @@ import { TownEntryScreen } from '../src/index.ts';
 import {
   createTownTestEnv,
   loadActiveSpanishTownPack,
-  makeKidTownSave,
   renderWithCoqui,
   WrappedAppTownEngine,
 } from './fixtures.ts';
+import { seedHouseSave } from './house-bot.ts';
 import { porchMode, type PorchMode } from './porch-scene-modes.ts';
 
 vi.mock('@coqui/town-scenes', async (importOriginal) => {
@@ -283,27 +283,7 @@ describe('porch props: projected screen taps, floor-tap fixture (props not inter
 
   async function mountQ5() {
     const pack = await loadActiveSpanishTownPack();
-    const save = makeKidTownSave({
-      currentBuildingId: 'family_house',
-      currentRoomId: ROOM,
-      worldFlags: {
-        characterCreated: true,
-        lifeStage: 'a1_kid',
-        movedOut: false,
-        a1Stage: 'a1_1',
-        'quest.family_house': {
-          questNumber: 5,
-          heldItemId: 'item_water',
-          scriptState: {
-            scriptVersion: 4,
-            step: 'q5WaterBig',
-            headlessPhase: 'task',
-            headlessBeats: [],
-            heldItemId: 'item_water',
-          },
-        },
-      },
-    });
+    const save = await seedHouseSave({ pack, step: 'q5WaterBig' });
     const env = createTownTestEnv({ pack, initialSave: save });
     const wrapped = new WrappedAppTownEngine(env.townEngine, save);
     renderWithCoqui(

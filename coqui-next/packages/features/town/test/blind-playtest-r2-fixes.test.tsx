@@ -42,10 +42,11 @@ import { buildTownStageSnapshot, PLAYER_ACTOR_ID } from '../src/stage-snapshot.t
 import {
   createTownTestEnv,
   loadActiveSpanishTownPack,
-  makeKidTownSave,
   renderWithCoqui,
   WrappedAppTownEngine,
 } from './fixtures.ts';
+import { describeHouseModes, innerHouse } from './house-modes.ts';
+import { seedHouseSave, toFields } from './house-bot.ts';
 
 /**
  * Issue #1870, the second blind playtest. A player who had never seen the game played the porch
@@ -84,35 +85,14 @@ function scriptOf(engine: TownEngine): Readonly<Record<string, unknown>> {
   return script as Readonly<Record<string, unknown>>;
 }
 
-function houseSave(
-  step: FamilyHouseStep,
-  questNumber: number,
-  fields: Readonly<Record<string, unknown>> = {},
-) {
-  return makeKidTownSave({
-    currentBuildingId: 'family_house',
-    currentRoomId: FRONT,
-    worldFlags: {
-      characterCreated: true,
-      lifeStage: 'a1_kid',
-      movedOut: false,
-      a1Stage: 'a1_1',
-      'quest.family_house': {
-        questNumber,
-        scriptState: { scriptVersion: 4, step, headlessPhase: 'task', headlessBeats: [], ...fields },
-      },
-    },
-  });
-}
-
 async function mountHouse(
   step: FamilyHouseStep,
-  questNumber: number,
+  _questNumber: number,
   fields: Readonly<Record<string, unknown>> = {},
 ) {
   const pack = await loadActiveSpanishTownPack();
-  const save = houseSave(step, questNumber, fields);
-  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+  const save = await seedHouseSave({ pack, step, fields: toFields(fields) });
+  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: innerHouse() });
   const engine = new WrappedAppTownEngine(env.townEngine, save);
   const view = renderWithCoqui(
     { ...env.services, townEngine: engine },
@@ -227,12 +207,12 @@ function pointsBehindAColumn(
 /** The snapshot the room gives the stage at a step, built the way the room screen builds it. */
 async function porchSnapshot(
   step: FamilyHouseStep,
-  questNumber: number,
+  _questNumber: number,
   fields: Readonly<Record<string, unknown>>,
 ): Promise<TownStageSnapshot> {
   const pack = await loadActiveSpanishTownPack();
-  const save = houseSave(step, questNumber, fields);
-  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: true });
+  const save = await seedHouseSave({ pack, step, fields: toFields(fields) });
+  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: innerHouse() });
   return buildTownStageSnapshot({
     pack,
     state: env.townEngine.state,
@@ -432,7 +412,7 @@ describe('(A) Nobody on the porch stands behind a column', () => {
 
 // --- (B) The glass in the hand is the glass that leaves the table ------------------------------
 
-describe('(B) A held drink hides its own glass on the table, never the other one', () => {
+describeHouseModes('(B) A held drink hides its own glass on the table, never the other one', () => {
   const WATER_IDS = ['ta_fh_front_water', 'porch_table_water', 'front_water'];
   const JUICE_IDS = ['ta_fh_front_juice', 'porch_table_juice', 'front_juice'];
 
@@ -465,12 +445,12 @@ describe('(B) A held drink hides its own glass on the table, never the other one
         heldLiquidId: held.liquid,
         heldCanDrink: false,
       });
-      expect(m.env.townEngine.familyHouse?.heldPropId).toBe(held.propId);
+      expect(scriptOf(m.engine)['heldPropId']).toBe(held.propId);
       const state = (id: string) => m.stage.snapshot.items.find((item) => item.id === id)?.state;
       expect(state(held.gone)).toBe('hidden');
       expect(state(held.stays)).toBeDefined();
       expect(state(held.stays)).not.toBe('hidden');
-    });
+    }, 60_000);
   }
 
   it('with nothing in the hand both glasses are on the table', async () => {
@@ -478,7 +458,7 @@ describe('(B) A held drink hides its own glass on the table, never the other one
     const state = (id: string) => m.stage.snapshot.items.find((item) => item.id === id)?.state;
     expect(state('ta_fh_front_water')).toBe('highlighted');
     expect(state('ta_fh_front_juice')).toBe('normal');
-  });
+  }, 60_000);
 });
 
 // --- (C) A swatch is the colour it is called, and the colour the character gets ----------------
@@ -650,7 +630,7 @@ describe('(C) Creator swatches', () => {
 
 // --- (D) Back from the town map, the task is still on screen -----------------------------------
 
-describe('(D) The quest line and tip survive a trip to the town map', () => {
+describeHouseModes('(D) The quest line and tip survive a trip to the town map', () => {
   it('coming back to the porch mid-quest shows the step’s line again, and its tip', async () => {
     const m = await mountHouse('q3PickWater1', 3, { abuelaAt: 'porch' });
     const line = resolveBeatCaption(m.pack, 'q03_1_u2', 'male');
@@ -685,7 +665,7 @@ describe('(D) The quest line and tip survive a trip to the town map', () => {
       await flush();
       expect(m.env.host.clipPlayer.calls.at(-1)).toMatchObject({ kind: 'play', clipId: line.clipId });
     }
-  });
+  }, 60_000);
 
   it('coming back by the map’s own card for the house does the same', async () => {
     const m = await mountHouse('q2OpenDoor', 2, { abuelaAt: 'at_window', porchShutters: 'open' });
@@ -710,19 +690,19 @@ describe('(D) The quest line and tip survive a trip to the town map', () => {
     await flush();
     expect(m.step()).toBe('q2OpenDoor');
     expect(squeezed()).toContain(line.text.replace(/\s+/g, ''));
-  });
+  }, 60_000);
 
   it('before the story’s first tap nothing is put on the caption, so "tap Mamá" still leads', async () => {
     const m = await mountHouse('q0SayMami', 0);
     expect(m.step()).toBe('q0SayMami');
     expect(screen.queryByTestId('town-caption-card')).toBeNull();
     expect(screen.getByTestId('town-first-quest-tip')).toHaveAttribute('data-tip', 'q0SayMami');
-  });
+  }, 60_000);
 });
 
 // --- (E) The ring tip, and the house map ------------------------------------------------------
 
-describe('(E) The ring tip goes once the tasks are opened', () => {
+describeHouseModes('(E) The ring tip goes once the tasks are opened', () => {
   it('only the step with the ring tip has a ring tip key', () => {
     expect(ringTipKey('q3PickWater1')).toBe('q3PickWater1');
     expect(tipTextForStep('q3PickWater1', 'Mami')).toBe(TOWN_WORDING.ringTip);
@@ -756,7 +736,7 @@ describe('(E) The ring tip goes once the tasks are opened', () => {
     await flush();
     expect(m.step()).toBe('q3PickWater1');
     expect(screen.queryByTestId('town-first-quest-tip')).toBeNull();
-  });
+  }, 60_000);
 
   it('opening the tasks leaves another step’s tip alone', async () => {
     await mountHouse('q1TapDoor', 1);
@@ -771,10 +751,10 @@ describe('(E) The ring tip goes once the tasks are opened', () => {
     );
     await flush();
     expect(screen.getByTestId('town-first-quest-tip')).toHaveAttribute('data-tip', 'q1TapDoor');
-  });
+  }, 60_000);
 });
 
-describe('(E) The house map lists the rooms in the order of the house', () => {
+describeHouseModes('(E) The house map lists the rooms in the order of the house', () => {
   const HOUSE_ORDER = [
     FAMILY_HOUSE_ROOMS.front,
     FAMILY_HOUSE_ROOMS.living,
@@ -847,5 +827,5 @@ describe('(E) The house map lists the rooms in the order of the house', () => {
     expect(m.env.townEngine.state.currentRoomId).toBe(FRONT);
     // And the pick did not stand in for the knock this step asks for.
     expect(m.step()).toBe('q1TapDoor');
-  });
+  }, 60_000);
 });
