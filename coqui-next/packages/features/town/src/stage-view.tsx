@@ -6,14 +6,24 @@ import {
   type TownPack,
   type TownPoint,
   type TownRoomLayout,
+  type TownStageActorView,
   type TownStageAssetResolver,
   type TownStageCommand,
   type TownStageEvent,
   type TownStageSnapshot,
+  type TownStageSafeInsets,
   type TownStageTarget,
   type TownStageViewport,
 } from '@coqui/contracts';
-import { getTownScene, worldPointToLayout } from '@coqui/town-scenes';
+import {
+  ARRIVED_DISTANCE,
+  getTownScene,
+  layoutFloorDistance,
+  layoutHeadingToward,
+  layoutOnWalkFloor,
+  resolveTargetApproach,
+  type TownSceneDescriptor,
+} from '@coqui/town-stage';
 import { CourseText, NocheIcon, typeClass, useReducedMotion } from '@coqui/ui';
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { boundPropAtPoint } from './bound-prop-tap.ts';
@@ -22,14 +32,6 @@ import { HandClosingWait, type HeldIntent } from './hand-closing-wait.ts';
 import { stageKeepsGlassInHand } from './house-actions.ts';
 import { resolveItemLabel, resolveRoomLabel } from './labels.ts';
 import { PLAYER_ACTOR_ID } from './stage-snapshot.ts';
-import {
-  ARRIVED_DISTANCE,
-  headingToward,
-  resolveTargetApproach,
-  unclampedWorld,
-  worldDistance,
-  type FloorWorldPoint,
-} from './target-approach.ts';
 import { usePageVisible } from './use-page-visible.ts';
 import { useTownStageSession, type TownStageSessionHandle } from './use-town-stage-session.ts';
 import { TOWN_WORDING } from './wording.ts';
@@ -115,8 +117,6 @@ export interface StageViewProps {
   /** A walk of the learner's is over: they got there, or the stage called it off. */
   readonly onPlayerWalkEnd?: (() => void) | undefined;
   readonly transientItemIds?: ReadonlySet<string> | undefined;
-  /** Whether the porch window's shutters are open; null leaves them to the stage. */
-  readonly shuttersOpen?: boolean | null | undefined;
 }
 
 /**
@@ -143,14 +143,14 @@ type PendingWalk =
       readonly kind: 'doorway';
       readonly roomId: string | null;
       readonly point: TownPoint;
-      readonly face: FloorWorldPoint | null;
+      readonly face: TownPoint | null;
       readonly doorwayId: string;
     }
   | {
       readonly kind: 'target';
       readonly roomId: string | null;
       readonly point: TownPoint;
-      readonly face: FloorWorldPoint;
+      readonly face: TownPoint;
       readonly target: TownStageTarget;
     };
 
@@ -174,6 +174,11 @@ const NPC_MOVE_EPSILON = 1;
 const GUIDE_PULSE_FIRST_MS = 700;
 const GUIDE_PULSE_EVERY_MS = 2800;
 
+/** The scene the stage draws for the snapshot's room, as the stage publishes it. */
+function roomScene(snapshot: TownStageSnapshot): TownSceneDescriptor | null {
+  return snapshot.roomId !== null ? getTownScene(snapshot.roomId) : null;
+}
+
 function samePoint(a: TownPoint, b: TownPoint): boolean {
   return Math.hypot(a.x - b.x, a.y - b.y) <= NPC_MOVE_EPSILON;
 }
@@ -188,27 +193,29 @@ function withNpcPlaces(
   places: ReadonlyMap<string, NpcPlace>,
 ): {
   readonly snapshot: TownStageSnapshot;
-  readonly moves: readonly { readonly npcId: string; readonly to: TownPoint }[];
+  readonly moves: readonly { readonly npcId: string; readonly to: TownPoint; readonly spotId?: string }[];
 } {
-  const moves: { npcId: string; to: TownPoint }[] = [];
+  const moves: { npcId: string; to: TownPoint; spotId?: string }[] = [];
   if (snapshot.reducedMotion) return { snapshot, moves };
-  const scene = snapshot.roomId !== null ? getTownScene(snapshot.roomId) : null;
+  const scene = roomScene(snapshot);
   // Someone off the floor people walk on (Abuela in the window alcove, inside the house) has no
   // way across it: they are simply there, or gone from there, never walked through the wall.
-  const onFloor = (point: TownPoint): boolean => {
-    if (scene === null) return true;
-    const at = unclampedWorld(scene.floorSpace, point);
-    const { minX, maxX, minZ, maxZ } = scene.walkBounds;
-    return at.x >= minX && at.x <= maxX && at.z >= minZ && at.z <= maxZ;
-  };
+  const onFloor = (point: TownPoint): boolean => layoutOnWalkFloor(scene, point);
   const actors = snapshot.actors.map((actor) => {
     if (actor.kind !== 'npc') return actor;
     const place = places.get(actor.id);
     if (place === undefined || place.roomId !== snapshot.roomId) return actor;
     if (samePoint(place.point, actor.position)) return actor;
     if (!onFloor(place.point) || !onFloor(actor.position)) return actor;
-    moves.push({ npcId: actor.id, to: actor.position });
-    return { ...actor, position: place.point };
+    // They walk to their new spot by symbol; until then they are where they stood, by point.
+    moves.push({ npcId: actor.id, to: actor.position, ...(actor.spotId !== undefined ? { spotId: actor.spotId } : {}) });
+    const stillThere: { -readonly [K in keyof TownStageActorView]: TownStageActorView[K] } = {
+      ...actor,
+      position: place.point,
+    };
+    delete stillThere.spotId;
+    delete stillThere.anchorId;
+    return stillThere;
   });
   return moves.length === 0 ? { snapshot, moves } : { snapshot: { ...snapshot, actors }, moves };
 }
@@ -233,24 +240,19 @@ function arriveAt(
   placeRef: React.RefObject<PlayerPlace>,
   snapshot: TownStageSnapshot,
   point: TownPoint,
-  face: FloorWorldPoint | null,
+  face: TownPoint | null,
 ): void {
-  const scene = snapshot.roomId !== null ? getTownScene(snapshot.roomId) : null;
+  const scene = roomScene(snapshot);
   const previous = placeRef.current.roomId === snapshot.roomId ? placeRef.current : null;
   let heading = previous?.heading ?? null;
-  if (scene !== null) {
-    const here = unclampedWorld(scene.floorSpace, point);
-    if (face !== null) {
-      heading = headingToward(here, face) ?? heading;
-    } else {
-      const from =
-        previous?.point ??
-        snapshot.actors.find((actor) => actor.id === PLAYER_ACTOR_ID)?.position ??
-        null;
-      if (from !== null) {
-        heading = headingToward(unclampedWorld(scene.floorSpace, from), here) ?? heading;
-      }
-    }
+  if (face !== null) {
+    heading = layoutHeadingToward(scene, point, face) ?? heading;
+  } else {
+    const from =
+      previous?.point ??
+      snapshot.actors.find((actor) => actor.id === PLAYER_ACTOR_ID)?.position ??
+      null;
+    if (from !== null) heading = layoutHeadingToward(scene, from, point) ?? heading;
   }
   placeRef.current = { roomId: snapshot.roomId, point, heading };
 }
@@ -304,9 +306,9 @@ function interactWith(ctx: TapContext, requestId: string, target: TownStageTarge
  */
 function approachThenInteract(ctx: TapContext, requestId: string, target: TownStageTarget): void {
   const { snapshot, playerAtRef, walksRef } = ctx;
-  const scene = snapshot.roomId !== null ? getTownScene(snapshot.roomId) : null;
+  const scene = roomScene(snapshot);
   const place = playerAtRef.current.roomId === snapshot.roomId ? playerAtRef.current : null;
-  const approach = resolveTargetApproach(snapshot, target, place?.point ?? null);
+  const approach = resolveTargetApproach(scene, snapshot, target, place?.point ?? null);
   if (scene === null || approach === null) {
     interactWith(ctx, requestId, target);
     return;
@@ -317,10 +319,7 @@ function approachThenInteract(ctx: TapContext, requestId: string, target: TownSt
     null;
   if (
     playerPoint !== null &&
-    worldDistance(
-      unclampedWorld(scene.floorSpace, playerPoint),
-      unclampedWorld(scene.floorSpace, approach.point),
-    ) <= ARRIVED_DISTANCE
+    layoutFloorDistance(scene, playerPoint, approach.point) <= ARRIVED_DISTANCE
   ) {
     arriveAt(playerAtRef, snapshot, playerPoint, approach.face);
     interactWith(ctx, requestId, target);
@@ -339,10 +338,63 @@ function approachThenInteract(ctx: TapContext, requestId: string, target: TownSt
     requestId,
     actorId: PLAYER_ACTOR_ID,
     to: approach.point,
+    ...(approach.spotId !== undefined ? { spotId: approach.spotId } : {}),
   });
   if (!sent && walksRef.current.delete(requestId)) {
     interactWith(ctx, requestId, target);
   }
+}
+
+/** The HUD along the top of the room: the room's name, the goal ring, the quest row. */
+const TOP_HUD = '.town-hud-top';
+/** The HUD along the bottom: the caption dock (line, mic, choices) and a tip over it. */
+const BOTTOM_HUD = '.town-dock, .town-tip-banner';
+/**
+ * A bottom HUD narrower than this share of the stage (the desktop corner column) leaves the
+ * middle of the picture clear, so the stage need not frame the room above it.
+ */
+const WIDE_HUD_SHARE = 0.6;
+
+/**
+ * How much of the stage the room's HUD covers, measured on the screen as laid out: the top HUD
+ * down to its lower edge, the bottom HUD up to its upper edge, and at least the band the app's tab
+ * bar floats over. The stage frames the room inside what is left (`safeInsets`), and still draws
+ * edge to edge under the HUD. Undefined while nothing is laid out (a test DOM, say).
+ */
+function measureSafeInsets(mount: HTMLElement): TownStageSafeInsets | undefined {
+  const screen = mount.closest('.town-room-screen');
+  const box = mount.getBoundingClientRect();
+  if (screen === null || box.width <= 0 || box.height <= 0) return undefined;
+  let top = 0;
+  let bottom = 0;
+  for (const element of screen.querySelectorAll(TOP_HUD)) {
+    const rect = element.getBoundingClientRect();
+    if (rect.height > 0) top = Math.max(top, rect.bottom - box.top);
+  }
+  for (const element of screen.querySelectorAll(BOTTOM_HUD)) {
+    const rect = element.getBoundingClientRect();
+    if (rect.height > 0 && rect.width >= box.width * WIDE_HUD_SHARE) {
+      bottom = Math.max(bottom, box.bottom - rect.top);
+    }
+  }
+  const tabBar = Number.parseFloat(getComputedStyle(screen).getPropertyValue('--noche-size-above-tab-bar'));
+  if (Number.isFinite(tabBar)) bottom = Math.max(bottom, tabBar);
+  const px = (value: number): number => Math.max(0, Math.round(Math.min(value, box.height)));
+  return { top: px(top), right: 0, bottom: px(bottom), left: 0 };
+}
+
+function sameViewport(a: TownStageViewport | null, b: TownStageViewport): boolean {
+  const x = a?.safeInsets;
+  const y = b.safeInsets;
+  return (
+    a !== null &&
+    a.width === b.width &&
+    a.height === b.height &&
+    a.devicePixelRatio === b.devicePixelRatio &&
+    (x === y ||
+      (x !== undefined && y !== undefined && x.top === y.top && x.bottom === y.bottom &&
+        x.left === y.left && x.right === y.right))
+  );
 }
 
 function useContainerViewport(mount: HTMLElement | null): TownStageViewport | null {
@@ -353,18 +405,38 @@ function useContainerViewport(mount: HTMLElement | null): TownStageViewport | nu
       const { clientWidth, clientHeight } = mount;
       const width = clientWidth > 0 ? clientWidth : 360;
       const height = clientHeight > 0 ? clientHeight : 480;
-      setViewport({
+      const safeInsets = measureSafeInsets(mount);
+      const next: TownStageViewport = {
         width,
         height,
         devicePixelRatio: typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1,
-      });
+        ...(safeInsets !== undefined ? { safeInsets } : {}),
+      };
+      setViewport((current) => (sameViewport(current, next) ? current : next));
     };
     read();
+    // The HUD grows and shrinks (a line, the mic, a tip) without the stage changing size.
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(read) : null;
     observer?.observe(mount);
+    const screen = mount.closest('.town-room-screen');
+    const watchHud = () => {
+      for (const element of screen?.querySelectorAll(`${TOP_HUD}, ${BOTTOM_HUD}`) ?? []) {
+        observer?.observe(element);
+      }
+    };
+    watchHud();
+    const hudChanges =
+      screen !== null && typeof MutationObserver === 'function'
+        ? new MutationObserver(() => {
+            watchHud();
+            read();
+          })
+        : null;
+    if (screen !== null) hudChanges?.observe(screen, { childList: true });
     window.addEventListener('resize', read);
     return () => {
       observer?.disconnect();
+      hudChanges?.disconnect();
       window.removeEventListener('resize', read);
     };
   }, [mount]);
@@ -383,7 +455,6 @@ interface MountedStageProps {
   readonly onActionEvent?: ((event: TownActionEvent) => void) | undefined;
   readonly onStageHands?: ((change: StageHandsChange) => void) | undefined;
   readonly onPlayerWalkEnd?: (() => void) | undefined;
-  readonly shuttersOpen?: boolean | null | undefined;
   readonly onContextLostChange: (lost: boolean) => void;
   readonly onFatalError: () => void;
   readonly handleOutRef: React.RefObject<TownStageSessionHandle | null>;
@@ -408,7 +479,6 @@ function MountedStage({
   onActionEvent,
   onStageHands,
   onPlayerWalkEnd,
-  shuttersOpen,
   onContextLostChange,
   onFatalError,
   handleOutRef,
@@ -448,7 +518,6 @@ function MountedStage({
     mount,
     options,
     active,
-    shuttersOpen,
     onActionEvent: (event) => {
       onActionEvent?.(event);
       // After the room has heard it: what waited for the hand to close is carried out now.
@@ -579,7 +648,7 @@ function MountedStage({
     }
     if (tapped.kind === 'doorway') {
       const doorwayId = tapped.id;
-      const approach = resolveTargetApproach(snapshot, tapped);
+      const approach = resolveTargetApproach(roomScene(snapshot), snapshot, tapped);
       walksRef.current.set(requestId, {
         kind: 'doorway',
         roomId: snapshot.roomId,
@@ -647,7 +716,13 @@ function MountedStage({
       commandSeqRef.current += 1;
       const requestId = `town-npc-${String(commandSeqRef.current)}`;
       walks.set(move.npcId, { requestId, roomId: snapshot.roomId, to: move.to });
-      const sent = stage.send({ type: 'walkTo', requestId, actorId: move.npcId, to: move.to });
+      const sent = stage.send({
+        type: 'walkTo',
+        requestId,
+        actorId: move.npcId,
+        to: move.to,
+        ...(move.spotId !== undefined ? { spotId: move.spotId } : {}),
+      });
       if (!sent && walks.get(move.npcId)?.requestId === requestId) {
         walks.delete(move.npcId);
         places.set(move.npcId, { roomId: snapshot.roomId, point: move.to });
@@ -702,7 +777,6 @@ export function StageView({
   onStageHands,
   onPlayerWalkEnd,
   transientItemIds,
-  shuttersOpen,
 }: StageViewProps) {
   const [mount, setMount] = useState<HTMLElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -759,9 +833,11 @@ export function StageView({
           onDoorwayArrive(doorwayId);
           return;
         }
-        const scene = snapshot.roomId !== null ? getTownScene(snapshot.roomId) : null;
-        const door = scene?.doorways.find((d) => d.id === doorwayId);
-        if (scene == null || door === undefined) {
+        const approach = resolveTargetApproach(roomScene(snapshot), snapshot, {
+          kind: 'doorway',
+          id: doorwayId,
+        });
+        if (approach === null) {
           onDoorwayArrive(doorwayId);
           return;
         }
@@ -772,12 +848,12 @@ export function StageView({
           handWait.hold({ kind: 'door', requestId, roomId: snapshot.roomId, doorwayId });
           return;
         }
-        const to = worldPointToLayout(scene.floorSpace, door.walkTo);
+        const to = approach.point;
         walksRef.current.set(requestId, {
           kind: 'doorway',
           roomId: snapshot.roomId,
           point: to,
-          face: { x: door.position.x, z: door.position.z },
+          face: approach.face,
           doorwayId,
         });
         latestIntentRef.current = requestId;
@@ -867,7 +943,6 @@ export function StageView({
           onActionEvent={onActionEvent}
           onStageHands={onStageHands}
           onPlayerWalkEnd={onPlayerWalkEnd}
-          shuttersOpen={shuttersOpen}
           onContextLostChange={setContextLost}
           onFatalError={() => {
             setFatalError(true);

@@ -7,6 +7,7 @@ import {
   type TownSnapshot,
   type TownStageActorView,
   type TownStageAnimation,
+  type TownStageApertureView,
   type TownStageDoorwayView,
   type TownStageFactory,
   type TownStageItemView,
@@ -15,12 +16,16 @@ import {
 import { prepareActiveTownPack } from '@coqui/town-overlays';
 import {
   buildActiveTownScenes,
-  getSceneInteractionAnchor,
+  createTownStageFactory,
+  FRONT_WINDOW_APERTURE_ID,
   getTownScene,
   isRetiredTownRoom,
-  worldPointToLayout,
-} from '@coqui/town-scenes';
-import { createTownStageFactory, type StageSceneDescriptor } from '@coqui/town-stage';
+  sceneAnchorPoint,
+  sceneNpcPoint,
+  scenePropPoint,
+  sceneSpawnPoint,
+  type StageSceneDescriptor,
+} from '@coqui/town-stage';
 import { roomCast, type FamilyHouseView } from '@coqui/world';
 import { toStageAppearance } from './creator-catalog.ts';
 import {
@@ -28,6 +33,7 @@ import {
   familyHouseHighlightDoorIds,
   familyHouseHighlightNpcIds,
   familyHouseStandPoint,
+  familyHouseStandSpotId,
   guideActorItemId,
   porchEmptyGlassAnchorId,
   readHouseScriptState,
@@ -71,6 +77,11 @@ export interface BuildTownStageSnapshotInput {
   readonly hiddenItemIds?: ReadonlySet<string>;
   readonly activeActionItemIds?: ReadonlySet<string>;
   readonly activeSpeakerId?: string | null;
+  /**
+   * Whether the porch window's shutters are open (`porchShuttersOpen`); null or absent leaves them
+   * to the stage, which opens them for whoever stands in the window.
+   */
+  readonly shuttersOpen?: boolean | null;
 }
 
 export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): TownStageSnapshot {
@@ -86,6 +97,7 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
     hiddenItemIds,
     activeActionItemIds,
     activeSpeakerId = null,
+    shuttersOpen = null,
   } = input;
 
   const roomId = resolveActiveRoomId(pack, state);
@@ -97,9 +109,10 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
   const actors: TownStageActorView[] = [];
   const items: TownStageItemView[] = [];
   const doorways: TownStageDoorwayView[] = [];
+  const apertures: TownStageApertureView[] = [];
 
   if (scene !== null) {
-    const spawn = worldPointToLayout(scene.floorSpace, scene.spawn);
+    const spawn = sceneSpawnPoint(scene) ?? { x: 0, y: 0 };
     const animation: TownStageAnimation = 'idle';
     actors.push({
       id: PLAYER_ACTOR_ID,
@@ -123,6 +136,7 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       if (seenActors.has(npcId) || npc === undefined) return;
       seenActors.add(npcId);
       const roomSpot = spotKey !== undefined ? roomSpots?.[spotKey] : undefined;
+      const standSpotId = spotKey !== undefined ? familyHouseStandSpotId(roomId, spotKey) : null;
       const standPoint = spotKey !== undefined ? familyHouseStandPoint(roomId, spotKey) : null;
       const anchor = scene.npcs.find((candidate) => candidate.npcId === npcId);
       // The stage dresses a person from the scene's own entry for them when it has one, found by
@@ -131,17 +145,22 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       // repaint the look the scene gave them (Abuela's apron in the kitchen).
       const authoredLook =
         anchor !== undefined || scene.npcs.some((candidate) => candidate.id === npcId);
+      // A person on a stand spot the stage publishes is placed there by symbol; one at the scene's
+      // own figure of them by that figure's anchor. The position is the same place, as fallback.
+      const symbol: Pick<TownStageActorView, 'spotId' | 'anchorId'> =
+        standPoint !== null && standSpotId !== null
+          ? { spotId: standSpotId }
+          : roomSpot === undefined && anchor !== undefined
+            ? { anchorId: anchor.id }
+            : {};
       const position =
         standPoint !== null
           ? standPoint
           : roomSpot !== undefined
           ? { x: roomSpot.x, y: roomSpot.y }
           : anchor === undefined
-            ? worldPointToLayout(scene.floorSpace, {
-                ...scene.spawn,
-                x: scene.spawn.x + (fallbackIndex + 1) * 0.9,
-              })
-            : worldPointToLayout(scene.floorSpace, anchor.position);
+            ? (sceneSpawnPoint(scene, (fallbackIndex + 1) * 0.9) ?? spawn)
+            : (sceneNpcPoint(scene, npcId) ?? spawn);
       const animation: TownStageAnimation =
         !reducedMotion && activeSpeakerId === npcId ? 'talk' : 'idle';
       actors.push({
@@ -151,6 +170,7 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
         heading: headingOf(anchor?.rotationY ?? 0),
         animation,
         appearance: authoredLook ? null : toStageAppearance(npc.appearance),
+        ...symbol,
       });
     };
 
@@ -185,19 +205,21 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
         highlightedItemIds?.has(itemId) === true ||
         (prop.itemId !== null && highlightedItemIds?.has(prop.itemId) === true);
       let position: TownPoint | null = null;
+      let anchorId: string | undefined;
       if (
         roomId === 'family_house_front' &&
         itemId === 'ta_fh_front_drinking_glass' &&
         porchEmptyGlassAnchorId(houseScript, familyHouse?.heldPropId ?? null) ===
           'porch_chair_empty_glass_on_chair'
       ) {
-        const anchor = getSceneInteractionAnchor(scene, 'porch_chair_empty_glass_on_chair');
-        position = anchor !== null ? worldPointToLayout(scene.floorSpace, anchor.contact) : null;
+        position = sceneAnchorPoint(scene, 'porch_chair_empty_glass_on_chair');
+        if (position !== null) anchorId = 'porch_chair_empty_glass_on_chair';
       }
       items.push({
         id: itemId,
         position,
         state: stateOf(isHidden, isHighlighted),
+        ...(anchorId !== undefined ? { anchorId } : {}),
       });
     }
     for (const extra of extraFamilyHouseRoomTargets(roomId, familyHouse, worldFlags)) {
@@ -257,29 +279,22 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
         continue;
       }
       seenItems.set(extra.id, items.length);
-      const interactionAnchor = getSceneInteractionAnchor(
-        scene,
-        extra.interactionAnchorId ?? extra.id,
-      );
+      const extraAnchorId = extra.interactionAnchorId ?? extra.id;
+      const anchorAt = sceneAnchorPoint(scene, extraAnchorId);
       const spot = extra.spotKey !== undefined ? roomSpots?.[extra.spotKey] : undefined;
       const basePos =
-        interactionAnchor !== null
-          ? worldPointToLayout(scene.floorSpace, interactionAnchor.contact)
+        anchorAt !== null
+          ? anchorAt
           : spot !== undefined
             ? { x: spot.x, y: spot.y }
             : anchorProp !== undefined
-              ? worldPointToLayout(scene.floorSpace, {
-                  x: anchorProp.position.x + (extra.offsetX ?? 0),
-                  z: anchorProp.position.z,
-                })
-              : worldPointToLayout(scene.floorSpace, {
-                  x: scene.spawn.x + (extra.offsetX ?? 0.5),
-                  z: scene.spawn.z,
-                });
+              ? (scenePropPoint(scene, anchorProp.id, extra.offsetX ?? 0) ?? spawn)
+              : (sceneSpawnPoint(scene, extra.offsetX ?? 0.5) ?? spawn);
       items.push({
         id: extra.id,
         position: basePos,
         state,
+        ...(anchorAt !== null ? { anchorId: extraAnchorId } : {}),
       });
     }
     if (activeActionItemIds !== undefined) {
@@ -343,6 +358,18 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
           doorway.id === familyHouse?.doorTarget || askedDoorIds?.has(doorway.id) === true,
       });
     }
+    // The same doors as apertures, and the porch window's shutters with them once the story says
+    // whether they are open: the stage opens and shuts them, and switches what a tap there hits.
+    for (const { id, open, highlighted } of doorways) apertures.push({ id, open, highlighted });
+    if (shuttersOpen !== null && scene.shutterApertureIds?.includes(FRONT_WINDOW_APERTURE_ID) === true) {
+      const pane = scene.props.find((prop) => prop.id === FRONT_WINDOW_APERTURE_ID);
+      const paneId = pane?.touchAreaId ?? FRONT_WINDOW_APERTURE_ID;
+      apertures.push({
+        id: FRONT_WINDOW_APERTURE_ID,
+        open: shuttersOpen,
+        highlighted: items.some((item) => item.id === paneId && item.state === 'highlighted'),
+      });
+    }
   }
 
   return {
@@ -354,6 +381,7 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
     actors,
     items,
     doorways,
+    ...(scene !== null ? { apertures } : {}),
     camera:
       actors.length === 0 ? { mode: 'overview' } : { mode: 'follow', actorId: PLAYER_ACTOR_ID },
     reducedMotion,

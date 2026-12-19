@@ -3,6 +3,7 @@ export {
   box3FromCenter,
   canonicalFloorSpace,
   layoutPointToWorld,
+  layoutPointToWorldUnclamped,
   makeNpcAnchor,
   makeOverlayBinding,
   makeSignAnchor,
@@ -68,6 +69,11 @@ export {
   getSceneInteractionAnchor,
   GRANDPARENT_HAIR_TOKEN_ID,
 } from './rooms/family-house.ts';
+export {
+  buildFrontPorchStandSpots,
+  FRONT_WINDOW_APERTURE_ID,
+  reachSpotIdOf,
+} from './rooms/family-house-front-stands.ts';
 export { convertGenericTownRoom } from './rooms/generic-converter.ts';
 export {
   GENERIC_SPANISH_ROOM_LAYOUTS,
@@ -115,6 +121,7 @@ export {
   type SceneSignAnchor,
   type SceneSourceKind,
   type SceneSpot,
+  type SceneStandSpot,
   type SceneValidationResult,
   type SceneWindowSpec,
   type SpatialValidationCode,

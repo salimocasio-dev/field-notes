@@ -4,9 +4,14 @@ import type {
   TownStage,
   TownStageFactory,
   TownStageOptions,
+  TownStageSnapshot,
 } from '@coqui/contracts';
-import { getTownScene } from '@coqui/town-scenes';
-import { createTownStageFactory, type ThreeTownStageRendererFactory } from '@coqui/town-stage';
+import {
+  createTownStageFactory,
+  FRONT_WINDOW_APERTURE_ID,
+  getTownScene,
+  type ThreeTownStageRendererFactory,
+} from '@coqui/town-stage';
 import { FAMILY_HOUSE_ROOMS, type FamilyHouseStep } from '@coqui/world';
 import { act, waitFor } from '@testing-library/react';
 import * as THREE from 'three';
@@ -28,9 +33,10 @@ import { seedHouseSave, toFields } from './house-bot.ts';
 
 /**
  * Issue #1890: Abuela is inside the house, in the window alcove, and is seen through the porch
- * window only while its shutters are open. The room tells the stage whether they are: closed
- * until the story opens them, open while it has them open or someone stands in the window, closed
- * again when it shuts them. With the shutters closed nobody stands on the porch in her place.
+ * window only while its shutters are open. The room tells the stage whether they are, as the
+ * porch window's aperture in each snapshot: closed until the story opens them, open while it has
+ * them open or someone stands in the window, closed again when it shuts them. With the shutters
+ * closed nobody stands on the porch in her place.
  */
 
 const FRONT = FAMILY_HOUSE_ROOMS.front;
@@ -58,35 +64,36 @@ const renderNothing: ThreeTownStageRendererFactory = (canvas) => ({
   dispose() {},
 });
 
-interface ShutterStage extends TownStage {
-  setShuttersOpen?: (open: boolean) => void;
+/** What a snapshot says of the porch window: open, shut, or nothing (no shutters in the room). */
+function windowOpen(snapshot: TownStageSnapshot): boolean | undefined {
+  return snapshot.apertures?.find((aperture) => aperture.id === FRONT_WINDOW_APERTURE_ID)?.open;
 }
 
 /**
- * Wraps a stage factory and writes down what each stage is told about the shutters. A stage with
- * no shutters of its own (the plain test stage) is given some when `give` is set.
+ * Wraps a stage factory and writes down what each snapshot the stage is given says of the porch
+ * window's shutters. `told` keeps each change once; `seen` keeps every snapshot's word.
  */
 class ShutterWatch implements TownStageFactory<HTMLElement> {
   readonly told: boolean[] = [];
-  readonly stages: ShutterStage[] = [];
-  /** Whether each stage came with shutters of its own. */
-  readonly ownShutters: boolean[] = [];
+  readonly seen: (boolean | undefined)[] = [];
+  readonly stages: TownStage[] = [];
 
-  constructor(
-    private readonly inner: TownStageFactory<HTMLElement>,
-    private readonly give: boolean,
-  ) {}
+  constructor(private readonly inner: TownStageFactory<HTMLElement>) {}
+
+  private note(snapshot: TownStageSnapshot): void {
+    const open = windowOpen(snapshot);
+    this.seen.push(open);
+    if (open !== undefined && open !== this.told.at(-1)) this.told.push(open);
+  }
 
   async create(mount: HTMLElement, options: TownStageOptions): Promise<TownStage> {
-    const stage: ShutterStage = await this.inner.create(mount, options);
-    const own = stage.setShuttersOpen?.bind(stage);
-    this.ownShutters.push(own !== undefined);
-    if (own !== undefined || this.give) {
-      stage.setShuttersOpen = (open) => {
-        this.told.push(open);
-        own?.(open);
-      };
-    }
+    this.note(options.initial);
+    const stage = await this.inner.create(mount, options);
+    const apply = stage.apply.bind(stage);
+    stage.apply = (snapshot) => {
+      this.note(snapshot);
+      apply(snapshot);
+    };
     this.stages.push(stage);
     return stage;
   }
@@ -103,7 +110,7 @@ function scriptOf(engine: TownEngine): Readonly<Record<string, unknown>> {
 async function mountHouse(
   step: FamilyHouseStep,
   fields: Readonly<Record<string, unknown>> = {},
-  kind: 'plain' | 'plain without shutters' | 'real' = 'plain',
+  kind: 'plain' | 'real' = 'plain',
 ) {
   const pack = await loadActiveSpanishTownPack();
   const save = await seedHouseSave({ pack, step, fields: toFields(fields) });
@@ -113,7 +120,6 @@ async function mountHouse(
     kind === 'real'
       ? createTownStageFactory({ createRenderer: renderNothing, sceneResolver: (id) => getTownScene(id) })
       : env.host.townStageFactory,
-    kind === 'plain',
   );
   const view = renderWithCoqui(
     { ...env.services, townEngine: engine, townStageFactory: watch },
@@ -220,38 +226,34 @@ describe('The porch window shutters follow the story', () => {
     expect(walked).not.toContain('abuela');
   }, 60_000);
 
-  it('are told again each time the stage has drawn its scene, which forgets them', async () => {
+  it('stay in every snapshot, so a stage that draws its scene again still has them', async () => {
     const m = await mountHouse('q1MeetAbuela', { abuelaAt: 'at_window', porchShutters: 'open' });
-    expect(m.watch.told.at(-1)).toBe(true);
-    const before = m.watch.told.length;
+    expect(m.watch.told).toEqual([true]);
     act(() => {
       m.plain().emitReady();
     });
     await flush();
-    expect(m.watch.told.length).toBe(before + 1);
-    expect(m.watch.told.at(-1)).toBe(true);
     act(() => {
       m.plain().emitContextRestored();
     });
     await flush();
-    expect(m.watch.told.length).toBe(before + 2);
-    expect(m.watch.told.at(-1)).toBe(true);
+    expect(windowOpen(m.plain().snapshot)).toBe(true);
+    expect(m.watch.seen.every((open) => open === true)).toBe(true);
   });
 
-  it('a stage with no shutters is simply not told', async () => {
-    const m = await mountHouse('q1MeetAbuela', { abuelaAt: 'at_window', porchShutters: 'open' }, 'plain without shutters');
-    expect(m.watch.ownShutters).toEqual([false]);
-    expect(m.watch.told).toEqual([]);
-    expect(m.people()).toContain('abuela');
+  it('a room with no shutters says nothing of them', async () => {
+    const m = await mountHouse('q11SitKidChair');
+    expect(m.plain().snapshot.roomId).not.toBe(FRONT);
+    expect(m.plain().snapshot.apertures?.length ?? 0).toBeGreaterThan(0);
+    expect(windowOpen(m.plain().snapshot)).toBeUndefined();
   });
 
-  it('the 3D stage has the shutters the room talks to', async () => {
+  it('the 3D stage is given the shutters its porch scene names', async () => {
+    expect(getTownScene(FRONT)?.shutterApertureIds).toEqual([FRONT_WINDOW_APERTURE_ID]);
     const closed = await mountHouse('q1TapDoor', {}, 'real');
-    expect(closed.watch.ownShutters).toEqual([true]);
     expect(closed.watch.told.at(-1)).toBe(false);
     closed.view.unmount();
     const open = await mountHouse('q1MeetAbuela', { abuelaAt: 'at_window', porchShutters: 'open' }, 'real');
-    expect(open.watch.ownShutters).toEqual([true]);
     expect(open.watch.told.at(-1)).toBe(true);
   }, 60_000);
 });

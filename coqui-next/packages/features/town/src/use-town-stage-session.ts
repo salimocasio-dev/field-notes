@@ -27,20 +27,6 @@ export interface UseTownStageSessionProps {
    */
   readonly onAttached?: ((sceneId: string) => void) | undefined;
   readonly onError: (error: unknown) => void;
-  /**
-   * Whether the Family House porch window's shutters are open, for a stage that has shutters to
-   * work. Null leaves them to the stage (it opens them when someone is at the window).
-   */
-  readonly shuttersOpen?: boolean | null | undefined;
-}
-
-/** A stage whose porch window shutters can be opened and closed (the 3D stage). */
-interface StageWithShutters {
-  setShuttersOpen(open: boolean): void;
-}
-
-function hasShutters(stage: object): stage is StageWithShutters {
-  return typeof (stage as { readonly setShuttersOpen?: unknown }).setShuttersOpen === 'function';
 }
 
 export interface TownStageSessionHandle {
@@ -59,11 +45,22 @@ interface Attachment {
   update(): void;
 }
 
+function sameInsets(left: TownStageViewport['safeInsets'], right: TownStageViewport['safeInsets']): boolean {
+  if (left === undefined || right === undefined) return left === right;
+  return (
+    Object.is(left.top, right.top) &&
+    Object.is(left.right, right.right) &&
+    Object.is(left.bottom, right.bottom) &&
+    Object.is(left.left, right.left)
+  );
+}
+
 function sameViewport(left: TownStageViewport, right: TownStageViewport): boolean {
   return (
     Object.is(left.width, right.width) &&
     Object.is(left.height, right.height) &&
-    Object.is(left.devicePixelRatio, right.devicePixelRatio)
+    Object.is(left.devicePixelRatio, right.devicePixelRatio) &&
+    sameInsets(left.safeInsets, right.safeInsets)
   );
 }
 
@@ -138,23 +135,9 @@ export function useTownStageSession(props: UseTownStageSessionProps): TownStageS
         }
 
         stage = created;
-        // The stage forgets what it was told about the shutters each time it draws a scene, so it
-        // is told again whenever it has drawn one, and whenever the story opens or closes them.
-        const shutters = hasShutters(created) ? created : null;
-        let shuttersTold: boolean | null = null;
-        const syncShutters = (again: boolean): void => {
-          const wanted = latest.current.shuttersOpen ?? null;
-          if (shutters === null || wanted === null) {
-            shuttersTold = null;
-            return;
-          }
-          if (!again && wanted === shuttersTold) return;
-          shuttersTold = wanted;
-          shutters.setShuttersOpen(wanted);
-        };
+        // The porch window's shutters travel in the snapshot, as an aperture, like the doors.
         const stop = stage.subscribe((event) => {
           if (closed) return;
-          if (event.type === 'ready' || event.type === 'contextRestored') syncShutters(true);
           latest.current.onEvent(event);
         });
         if (isClosed()) {
@@ -201,7 +184,6 @@ export function useTownStageSession(props: UseTownStageSessionProps): TownStageS
               active = nextActive;
               created.setActive(active);
             }
-            if (!closed) syncShutters(false);
           } catch (error) {
             fail(error);
           }

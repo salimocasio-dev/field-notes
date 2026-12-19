@@ -23,7 +23,7 @@ import {
   type TownStageViewport,
 } from '@coqui/contracts';
 import { FakeTownStage } from '@coqui/testing';
-import { getSceneInteractionAnchor, getTownScene, worldPointToLayout } from '@coqui/town-scenes';
+import { getSceneInteractionAnchor, getTownScene, worldPointToLayout } from '@coqui/town-stage';
 import { CoquiProvider } from '@coqui/wiring';
 import { FAMILY_HOUSE_ROOMS, type FamilyHouseStep } from '@coqui/world';
 import { act, fireEvent, screen, within } from '@testing-library/react';

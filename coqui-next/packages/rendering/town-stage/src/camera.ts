@@ -20,6 +20,8 @@ const CORNER_YAW: Readonly<Record<TownRoomCorner, number>> = {
 };
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
+/** How much of the scene camera's rise over its aim the porch keeps on a portrait screen. */
+const PORTRAIT_PORCH_RISE = 0.86;
 const FADE_DOWN_SEC = 0.075;
 const FADE_UP_SEC = 0.105;
 const FADE_TOTAL_SEC = FADE_DOWN_SEC + FADE_UP_SEC;
@@ -292,7 +294,9 @@ export class TownCameraController {
     if (inputs.frontPorch && !this.supportsCornerTurn && !close) {
       // Keep the facade upright and the central bay open between the columns.
       const { position, target: aim } = inputs.sceneCamera;
-      offset.set(0, position.y - aim.y + pitch * 3, position.z - aim.z)
+      // On a phone the camera comes down a little, so the line to the window alcove passes under
+      // the porch eaves: whoever stands in the window shows to the top of their head.
+      offset.set(0, (position.y - aim.y) * (portrait ? PORTRAIT_PORCH_RISE : 1) + pitch * 3, position.z - aim.z)
         .multiplyScalar(boost * (overview || portrait ? 1.12 : 1));
       if (!target) focus.x *= 0.5;
       focus.z = (focus.z + aim.z) / 2;

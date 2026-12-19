@@ -606,7 +606,8 @@ describe('Camera framing', () => {
     const { position, target } = stage.getCameraState();
     const { position: eye, target: aim } = front.camera;
     const boost = Math.min(1.65, 0.88 * phone.height / phone.width);
-    expect(position.y - target.y).toBeCloseTo((eye.y - aim.y) * boost * 1.12);
+    // A phone keeps 0.86 of the scene camera's rise, so the window alcove shows under the eaves.
+    expect(position.y - target.y).toBeCloseTo((eye.y - aim.y) * 0.86 * boost * 1.12);
     expect(target.y).toBeGreaterThan(aim.y);
   });
 

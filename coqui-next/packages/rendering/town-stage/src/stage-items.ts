@@ -12,6 +12,7 @@ import type { ActorState } from './stage-helpers.ts';
 import type { RiggedCharacter } from './rigging.ts';
 import type { BuiltPropEntry, BuiltScene } from './room-builder.ts';
 import { buildProceduralPropVisual } from './sculpts.ts';
+import { apertureDoorwayViews } from './snapshot-symbols.ts';
 import {
   getUserData,
   HITBOX_LAYER,
@@ -395,7 +396,8 @@ export function reconcileDoorwaysState(
   snapshot: TownStageSnapshot,
 ): void {
   const seenDoorways = new Set<string>();
-  for (const dwView of snapshot.doorways) {
+  // Apertures are the newer seam for the same doors: one laid over a doorway wins.
+  for (const dwView of apertureDoorwayViews(snapshot, new Set(builtScene.doorwaysById.keys()))) {
     const built = builtScene.doorwaysById.get(dwView.id);
     if (!built) continue;
     seenDoorways.add(built.spec.id);

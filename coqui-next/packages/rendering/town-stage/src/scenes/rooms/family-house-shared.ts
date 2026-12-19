@@ -22,6 +22,7 @@ import type {
   ScenePropPlacement,
   SceneShell,
   SceneSpot,
+  SceneStandSpot,
   TownSceneDescriptor,
   Vec3,
   WalkBounds,
@@ -111,6 +112,8 @@ export interface FamilyHouseRoomConfig {
   readonly walkBounds: WalkBounds;
   readonly elevationZones?: readonly ElevationZone[];
   readonly extraSpots?: Readonly<Record<string, Vec3>>;
+  readonly standSpots?: Readonly<Record<string, SceneStandSpot>>;
+  readonly shutterApertureIds?: readonly string[];
   readonly obstacles: readonly SceneObstacle[];
   readonly doorways: readonly SceneDoorway[];
   readonly props: readonly ScenePropPlacement[];
@@ -351,6 +354,10 @@ export function buildFamilyHouseScene(
     walkBounds: config.walkBounds,
     elevationZones: config.elevationZones ?? [],
     spots,
+    ...(config.standSpots !== undefined ? { standSpots: config.standSpots } : {}),
+    ...(config.shutterApertureIds !== undefined
+      ? { shutterApertureIds: config.shutterApertureIds }
+      : {}),
     obstacles: config.obstacles,
     doorways: config.doorways,
     props: config.props,

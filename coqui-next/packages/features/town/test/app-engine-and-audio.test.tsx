@@ -1,11 +1,11 @@
-import type * as TownScenes from '@coqui/town-scenes';
+import type * as TownStage from '@coqui/town-stage';
 import {
   slotForStep,
   townItemProgressKey,
   townSaveToJson,
   type TownEngine,
 } from '@coqui/contracts';
-import { getTownScene, worldPointToLayout } from '@coqui/town-scenes';
+import { getTownScene, worldPointToLayout } from '@coqui/town-stage';
 import { HOUSE_DRAWS, TownWorldEngine } from '@coqui/world';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -39,8 +39,8 @@ import {
   familyHouseStandPoint,
 } from '../src/family-house-targets.ts';
 
-vi.mock('@coqui/town-scenes', async (importOriginal) => {
-  const original = await importOriginal<typeof TownScenes>();
+vi.mock('@coqui/town-stage', async (importOriginal) => {
+  const original = await importOriginal<typeof TownStage>();
   const modes = await import('./porch-scene-modes.ts');
   return {
     ...original,

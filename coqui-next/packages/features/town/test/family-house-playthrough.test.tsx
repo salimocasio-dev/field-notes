@@ -1,4 +1,4 @@
-import type * as TownScenes from '@coqui/town-scenes';
+import type * as TownStage from '@coqui/town-stage';
 import {
   parseTownSave,
   townSaveToJson,
@@ -8,7 +8,11 @@ import {
 } from '@coqui/contracts';
 import { OfflineDictionary, type LoadedFamilyHouseQuests, type LoadedTownPack } from '@coqui/content';
 import type { FakeTownStage } from '@coqui/testing';
-import { getTownScene, worldPointToLayout } from '@coqui/town-scenes';
+import {
+  familyHouseSpatialRooms,
+  getTownScene,
+  worldPointToLayout,
+} from '@coqui/town-stage';
 import {
   compileQuest,
   FAMILY_HOUSE_ROOMS,
@@ -19,7 +23,6 @@ import {
 } from '@coqui/world';
 import { act, fireEvent, screen, within, type RenderResult } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { familyHouseSpatialRooms } from '../src/family-house-spatial.ts';
 import {
   extraFamilyHouseRoomTargets,
   FAMILY_HOUSE_FRONT_PORCH_BINDINGS,
@@ -41,8 +44,8 @@ import {
 import { seedHouseSave } from './house-bot.ts';
 import { porchMode, type PorchMode } from './porch-scene-modes.ts';
 
-vi.mock('@coqui/town-scenes', async (importOriginal) => {
-  const original = await importOriginal<typeof TownScenes>();
+vi.mock('@coqui/town-stage', async (importOriginal) => {
+  const original = await importOriginal<typeof TownStage>();
   const modes = await import('./porch-scene-modes.ts');
   return {
     ...original,
@@ -82,7 +85,7 @@ interface RunPlan {
   readonly q9Hungry: Pick;
   readonly q9Another: Pick;
   readonly q12Play: Pick;
-  /** How the front porch is authored in town-scenes for this run. */
+  /** How the front porch is authored in the stage scenes for this run. */
   readonly porch: PorchMode;
   /** Checkpoints: unmount and resume at the first sight of each step. `fresh` also rebuilds the engine from the saved JSON. */
   readonly checkpoints: Readonly<Record<string, 'same' | 'fresh'>>;
@@ -796,7 +799,7 @@ const COVERAGE_PLANS: readonly RunPlan[] = [
     checkpoints: { q9HungryChoice: 'same', q12MeetSofia: 'same', q15GoBedroom: 'fresh' },
   },
   {
-    name: 'porch props authored interactive (town-scenes flip): taps the banana choice, ball draw PG, Quiet mode',
+    name: 'porch props authored interactive (scene flip): taps the banana choice, ball draw PG, Quiet mode',
     draw: 'PG',
     q0: 'quiet',
     q6: { yes: false, mode: 'chip' },

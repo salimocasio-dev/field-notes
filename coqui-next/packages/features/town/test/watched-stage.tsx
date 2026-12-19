@@ -10,15 +10,16 @@ import type {
   TownStageSnapshot,
   TownStageTarget,
 } from '@coqui/contracts';
-import { getTownScene } from '@coqui/town-scenes';
 import {
   createTownStageFactory,
+  getTownScene,
   type ThreeTownStage,
   type ThreeTownStageRendererFactory,
 } from '@coqui/town-stage';
 import type { FamilyHouseStep } from '@coqui/world';
 import { act } from '@testing-library/react';
 import * as THREE from 'three';
+import { vi } from 'vitest';
 import { TownEntryScreen } from '../src/index.ts';
 import {
   createTownTestEnv,
@@ -164,6 +165,11 @@ export class WatchedStageFactory implements TownStageFactory<HTMLElement> {
   }
 
   async create(mount: HTMLElement, options: TownStageOptions): Promise<TownStage> {
+    // Only `frames` moves the stage on. jsdom's own animation frames would step it too, by the
+    // wall clock, between the frames a test plays: under a busy machine a walk could then be over
+    // before the test had played a frame of it. (The setup puts the real ones back after each test.)
+    vi.stubGlobal('requestAnimationFrame', () => 1);
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
     const stage = await this.real.create(mount, options);
     const index = this.stages.length;
     this.stages.push(stage);
