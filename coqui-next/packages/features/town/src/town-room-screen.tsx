@@ -555,6 +555,8 @@ export function TownRoomScreen({
   const isDrinkLine =
     playbackLineKey === 'q06_3_u1' || (drinkLineClipId !== null && playbackClipId === drinkLineClipId);
   const blockPlaybackForAction = isFollowUpGated && !isDrinkLine;
+  const roomNowRef = useRef(activeRoomId);
+  roomNowRef.current = activeRoomId;
   useEffect(() => {
     if (
       !running ||
@@ -567,6 +569,8 @@ export function TownRoomScreen({
       return undefined;
     }
     let cancelled = false;
+    let sounding = false;
+    const saidIn = roomNowRef.current;
     let holdTimer: ReturnType<typeof setTimeout> | null = null;
     const shownAtMs = clock.nowMs();
     const lineText =
@@ -597,11 +601,13 @@ export function TownRoomScreen({
       // The player answers `false` when the recording is missing, would not load, or the sound is
       // off, and may reject. Either way nothing was heard.
       let heard: boolean;
+      sounding = true;
       try {
         heard = await clipPlayer.play(playbackClipId);
       } catch {
         heard = false;
       }
+      sounding = false;
       if (cancelled) return;
       if (heard) {
         finishLine();
@@ -623,6 +629,9 @@ export function TownRoomScreen({
       // Leaving the room, a new line, a pause or the learner's own tap ends the wait.
       cancelled = true;
       if (holdTimer !== null) clearTimeout(holdTimer);
+      // Walked off to another room mid-line: the voice stops there, and nobody is heard from a
+      // room the learner has left. The line was not heard out, so it is said again on the way back.
+      if (sounding && roomNowRef.current !== saidIn) void clipPlayer.stop().catch(() => {});
     };
   }, [
     playbackCue,

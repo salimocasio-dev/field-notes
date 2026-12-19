@@ -58,6 +58,7 @@ async function mountHouse(step: FamilyHouseStep, fields: Readonly<Record<string,
   const label = (roomId: string): string => resolveRoomLabel(pack, roomId, 'family_house');
   return {
     pack,
+    env,
     engine,
     stage,
     label,
@@ -217,6 +218,63 @@ describe('Free entry to the house and wandering between its rooms', () => {
       await flush();
       expect(m.step()).toBe('q1TapWindow');
     });
+    expect(m.room()).toBe(ROOMS.front);
+  }, 60_000);
+
+  it('walking off to another room in the middle of a line stops the voice, and the line is said again on the way back', async () => {
+    const m = await mountHouse('q3PickWater1', { abuelaAt: 'porch' });
+    const player = m.env.host.clipPlayer;
+    // Every recording goes on until it is ended here: a line is still being said when they leave.
+    player.outcomes.shift = () => 'pending';
+    const heard = (): string[] =>
+      player.calls.flatMap((call) =>
+        call.kind === 'play' ? [`play ${call.clipId}`] : call.kind === 'stop' ? ['stop'] : [],
+      );
+    const tap = async (target: { kind: 'item' | 'actor'; id: string }): Promise<void> => {
+      act(() => {
+        m.stage().emitTap(target, { x: 0.5, y: 0.5 });
+      });
+      await flush();
+    };
+
+    // The water, then Abuela: she thanks the learner, and her recording starts.
+    await tap({ kind: 'item', id: 'ta_fh_front_water' });
+    expect(m.step()).toBe('q3GiveAbuela1');
+    // Their own tap in the same room cut nobody off.
+    expect(heard()).toEqual([]);
+    await tap({ kind: 'actor', id: 'abuela' });
+    const step = m.step();
+    const said = heard();
+    expect(said).toHaveLength(1);
+    const line = said[0] ?? '';
+    expect(line).toMatch(/^play /);
+
+    // Mid-line, the learner picks the kitchen on the house map. The voice stops there: nobody is
+    // heard talking from the porch while they stand in the kitchen.
+    await m.pickOnMap(ROOMS.kitchen);
+    expect(m.room()).toBe(ROOMS.kitchen);
+    expect(heard()).toEqual([line, 'stop']);
+    // The line was not heard out, so the story did not move on, and nothing else is said here.
+    expect(m.step()).toBe(step);
+    await m.pickOnMap(ROOMS.patio);
+    await flush();
+    expect(heard()).toEqual([line, 'stop']);
+    expect(m.step()).toBe(step);
+
+    // Back on the porch the same line is said again, from its start.
+    await m.pickOnMap(ROOMS.front);
+    expect(m.room()).toBe(ROOMS.front);
+    expect(heard()).toEqual([line, 'stop', line]);
+    expect(m.step()).toBe(step);
+
+    // Heard out this time, it is over: it is not said a third time, and nothing is stopped.
+    const again = player.calls.findLast((call) => call.kind === 'play');
+    act(() => {
+      if (again !== undefined && 'finish' in again) again.finish(true);
+    });
+    await flush();
+    expect(heard().filter((entry) => entry === line)).toHaveLength(2);
+    expect(heard().filter((entry) => entry === 'stop')).toHaveLength(1);
     expect(m.room()).toBe(ROOMS.front);
   }, 60_000);
 });

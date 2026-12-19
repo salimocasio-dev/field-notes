@@ -381,6 +381,8 @@ export function useHouseActionController({
         const support = handle.actionSupport();
         const started = handle.startAction(
           support === null ? directive.request : houseActionForStage(directive.request, support),
+          // A glass shown back in the hand that the stage keeps only once this is over.
+          restoresRef.current.get(actionId)?.untilOver === true,
         );
         if (!started) {
           forgetAction(actionId, true);

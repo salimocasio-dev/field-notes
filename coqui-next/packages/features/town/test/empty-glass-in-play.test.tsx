@@ -2,7 +2,7 @@
 import type { TownActionEvent, TownActionRequest, TownStageEvent } from '@coqui/contracts';
 import { TOWN_STAGE_ACTION_SUPPORT } from '@coqui/town-stage';
 import { FAMILY_HOUSE_GRAPH, FAMILY_HOUSE_ROOMS, type FamilyHouseStep } from '@coqui/world';
-import { act, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import {
   familyHouseHeldHiddenStageIds,
@@ -18,8 +18,9 @@ import {
   stageKeepsGlassInHand,
   type HouseActionStateView,
 } from '../src/house-actions.ts';
+import { TOWN_WORDING } from '../src/index.ts';
 import { describeHouseModes, innerHouse } from './house-modes.ts';
-import { flush, mountHouse, WatchedStageFactory } from './watched-stage.tsx';
+import { flush, mountHouse, WatchedStageFactory, type Sighting } from './watched-stage.tsx';
 
 /**
  * Issue #1890, the empty glass of Quest 7 ("pick up the glass", "put it on the table").
@@ -31,7 +32,8 @@ import { flush, mountHouse, WatchedStageFactory } from './watched-stage.tsx';
  *   standing, walking, until it is put down. It plays the put-down by its own name, `place`. On it
  *   the pick-up ends after the grab. (A pick-up that held on, as on the other kind, was cut short
  *   by the first walk, and the glass was in nobody's hand and on no chair while the learner
- *   walked.)
+ *   walked.) It keeps the glass only once the pick-up is over, so a tap that comes between the
+ *   grab and the end waits those few frames: a walk then would put the glass back on the chair.
  * - One that does not holds it only while an action uses it: the moment the pick-up was over the
  *   empty glass left the hand. So the pick-up holds on, and after a walk the stage is asked to
  *   hold it again. It has no action called `place`: the put-down is the reach it does know.
@@ -142,6 +144,14 @@ async function putItOnTheTable(
   act(() => {
     factory.tap({ kind: 'item', id: TABLE });
   });
+  await itIsSetDownOnTheTable(factory, m);
+}
+
+/** After a tap on the table got there: the put-down is asked for, played, and leaves it there. */
+async function itIsSetDownOnTheTable(
+  factory: WatchedStageFactory,
+  m: Awaited<ReturnType<typeof mountHouse>>,
+): Promise<void> {
   await waitFor(async () => {
     await flush();
     expect(m.held()).toBeNull();
@@ -256,73 +266,292 @@ describe('The empty glass of Quest 7 on the real stage', () => {
       await putItOnTheTable(factory, m);
       expect(factory.requests).toHaveLength(2);
       // It left the hand when the put-down let go of it on the table, and not again after.
-      const sinceGrab = glass().slice(grabbedAt);
-      const letGo = sinceGrab.findIndex(
-        (s) => s.when === `contact ${factory.requests[1]?.actionId ?? ''}`,
-      );
-      expect(letGo).toBeGreaterThan(-1);
-      expect(sinceGrab[letGo]).toMatchObject({ inHand: false, onTable: true });
-      expect(sinceGrab.slice(letGo).filter((s) => s.inHand)).toEqual([]);
-      // Until then no frame the stage played had it out of the hand. (To put it down the stage
-      // needs it drawn: the room shows it and asks in one go, with no frame between. That one
-      // moment, and no other, has it out of the hand, and the next has it back.)
-      const untilLetGo = sinceGrab.slice(0, letGo);
-      expect(untilLetGo.filter((s) => !s.inHand && s.when === 'frame')).toEqual([]);
-      const shownToPutDown = untilLetGo.flatMap((s, index) => (s.inHand ? [] : [index]));
-      expect(shownToPutDown).toHaveLength(1);
-      const shownAt = shownToPutDown[0] ?? -1;
-      expect(untilLetGo[shownAt]).toMatchObject({ when: 'snapshot', onTable: true });
-      expect(untilLetGo[shownAt + 1]).toMatchObject({ inHand: true, onTable: false });
-      expect(untilLetGo[shownAt + 1]?.when).toBe(`accepted ${factory.requests[1]?.actionId ?? ''}`);
-      // And it was never nowhere.
-      expect(factory.goneFromBoth(GLASS)).toEqual([]);
+      expectInHandFromGrabToTable(factory, glass().slice(grabbedAt));
+    },
+    60_000,
+  );
+
+  /**
+   * The pick-up, played to a few frames past its grab and no further: the hand has closed on the
+   * glass, and the stage keeps it there only once the pick-up is over.
+   */
+  async function grabbedButNotOver() {
+    const picked = await pickUpTheGlass();
+    const { factory, reach } = picked;
+    await playUntil(factory, () => reach().includes('contact grab'));
+    await play(factory, 6);
+    expect(reach()).toEqual(['accepted', 'contact grab']);
+    const stage = factory.stages[0];
+    if (stage === undefined) throw new Error('no stage is up');
+    expect(stage.getHeldPropOwner(GLASS)).toEqual(PLAYER);
+    const glass = (): Sighting[] => factory.sightings[GLASS] ?? [];
+    const grabbedAt = glass().findIndex((s) => s.inHand);
+    expect(grabbedAt).toBeGreaterThan(-1);
+    // What the stage is told to do with the learner's feet, and what it says of their walks.
+    const walks: string[] = [];
+    const send = stage.send.bind(stage);
+    stage.send = (command) => {
+      if (command.type === 'walkTo' && command.actorId === 'player') walks.push(command.requestId);
+      send(command);
+    };
+    const heard: TownStageEvent[] = [];
+    stage.subscribe((event) => heard.push(event));
+    // From here on the stage itself walks the learner: that is what cut the pick-up short.
+    factory.realWalks = true;
+    return { ...picked, stage, glass, grabbedAt, walks, heard };
+  }
+
+  /**
+   * From the grab to the table: the pick-up ran to its end, and at every moment the stage or the
+   * room did something the glass was in the learner's hand, until the put-down let go of it on
+   * the table. It was never back on the chair, and never nowhere.
+   */
+  function expectInHandFromGrabToTable(
+    factory: WatchedStageFactory,
+    carried: readonly Sighting[],
+  ): void {
+    const putDown = factory.requests.findLast(isPutDown);
+    const letGo = carried.findIndex((s) => s.when === `contact ${putDown?.actionId ?? ''}`);
+    expect(letGo).toBeGreaterThan(-1);
+    expect(carried[letGo]).toMatchObject({ inHand: false, onTable: true });
+    expect(carried.slice(letGo).filter((s) => s.inHand)).toEqual([]);
+    // Until then no frame the stage played had it out of the hand. (To put it down the stage
+    // needs it drawn: the room shows it and asks in one go, with no frame between. That one
+    // moment, and no other, has it out of the hand, and the next has it back.)
+    const untilLetGo = carried.slice(0, letGo);
+    expect(untilLetGo.filter((s) => !s.inHand && s.when === 'frame')).toEqual([]);
+    const shownToPutDown = untilLetGo.flatMap((s, index) => (s.inHand ? [] : [index]));
+    expect(shownToPutDown).toHaveLength(1);
+    const shownAt = shownToPutDown[0] ?? -1;
+    expect(untilLetGo[shownAt]).toMatchObject({ when: 'snapshot', onTable: true });
+    expect(untilLetGo[shownAt + 1]).toMatchObject({ inHand: true, onTable: false });
+    expect(untilLetGo[shownAt + 1]?.when).toBe(`accepted ${putDown?.actionId ?? ''}`);
+    expect(factory.goneFromBoth(GLASS)).toEqual([]);
+  }
+
+  it.runIf(STAGE_CARRIES)(
+    'on a stage that carries it, a tap on the floor right after the grab waits for the pick-up to end: the glass is in the hand through the whole walk and to the table',
+    async () => {
+      const { factory, m, reach, stage, glass, grabbedAt, walks, heard } =
+        await grabbedButNotOver();
+
+      // The learner taps the floor, six frames after the grab. Nothing is asked of the stage yet:
+      // a walk now would end the pick-up, and the stage would put the glass back on the chair.
+      act(() => {
+        factory.tap({ kind: 'point', point: FLOOR_AT }, FLOOR_AT);
+      });
+      await flush();
+      expect(walks).toEqual([]);
+      expect(reach()).toEqual(['accepted', 'contact grab']);
+      expect(stage.getHeldPropOwner(GLASS)).toEqual(PLAYER);
+
+      // The pick-up runs to its end, a few frames on, and the walk is asked for at that moment.
+      const framesAtTap = glass().filter((s) => s.when === 'frame').length;
+      await playUntil(factory, () => reach().includes('ended finished'));
+      expect(reach()).toEqual(['accepted', 'contact grab', 'ended finished']);
+      expect(glass().filter((s) => s.when === 'frame').length - framesAtTap).toBeLessThan(45);
+      expect(walks).toHaveLength(1);
+      expect(heard.filter((event) => event.type === 'completed')).toEqual([]);
+
+      // They walk all the way there, over many frames, and stand a while.
+      const framesAtStart = glass().filter((s) => s.when === 'frame').length;
+      await playUntil(factory, () => heard.some((event) => event.type === 'completed'));
+      expect(heard.filter((event) => event.type === 'completed')).toHaveLength(1);
+      expect(heard.filter((event) => event.type === 'rejected')).toEqual([]);
+      const walked = glass().filter((s) => s.when === 'frame').length - framesAtStart;
+      expect(walked).toBeGreaterThan(20);
+      await play(factory, 120);
+      expect(walks).toHaveLength(1);
+
+      // From the grab on, at every moment (each frame of the wait and of the walk among them),
+      // the glass was in the learner's hand: never on the chair again, never nowhere.
+      const carried = glass().slice(grabbedAt);
+      expect(carried.length).toBeGreaterThan(walked + 120);
+      expect(carried.filter((s) => !s.inHand || s.onTable)).toEqual([]);
+      expect(stage.getHeldPropOwner(GLASS)).toEqual(PLAYER);
+      // The pick-up was never cut short, so nothing more was asked to put the glass back in the hand.
+      expect(factory.requests).toHaveLength(1);
+      expect(m.held()).toBe('item_drinking_glass');
+      expect(m.step()).toBe('q7PutGlass');
+
+      factory.realWalks = false;
+      await putItOnTheTable(factory, m);
+      expect(factory.requests).toHaveLength(2);
+      expectInHandFromGrabToTable(factory, glass().slice(grabbedAt));
     },
     60_000,
   );
 
   it.runIf(STAGE_CARRIES)(
-    'on a stage that carries it, a pick-up cut short after the grab puts the glass back on the chair, drawn there, and it is in the hand again when the learner stands',
+    'on a stage that carries it, a tap on the table right after the grab waits for the pick-up to end: the glass goes from the hand to the table, and is never back on the chair',
+    async () => {
+      const { factory, m, reach, stage, glass, grabbedAt, walks, heard } =
+        await grabbedButNotOver();
+
+      // The learner taps the table, six frames after the grab. The walk to it waits.
+      act(() => {
+        factory.tap({ kind: 'item', id: TABLE });
+      });
+      await flush();
+      expect(walks).toEqual([]);
+      expect(reach()).toEqual(['accepted', 'contact grab']);
+      expect(stage.getHeldPropOwner(GLASS)).toEqual(PLAYER);
+      // The tap has not acted yet: the story still has the glass held.
+      expect(m.step()).toBe('q7PutGlass');
+      expect(factory.requests).toHaveLength(1);
+
+      // The pick-up runs to its end; then they walk to the table, glass in hand.
+      await playUntil(factory, () => reach().includes('ended finished'));
+      expect(reach()).toEqual(['accepted', 'contact grab', 'ended finished']);
+      expect(walks).toHaveLength(1);
+      expect(m.held()).toBe('item_drinking_glass');
+      const framesAtStart = glass().filter((s) => s.when === 'frame').length;
+      await playUntil(factory, () => m.held() === null);
+      // The stage walked them all the way (it also says when the turn to the table is done).
+      expect(heard.filter((event) => event.type === 'completed').map((e) => e.requestId)).toContain(walks[0]);
+      expect(heard.filter((event) => event.type === 'rejected')).toEqual([]);
+      // (The table is a step or two from the chair: a short walk, and still a walk.)
+      expect(glass().filter((s) => s.when === 'frame').length - framesAtStart).toBeGreaterThan(0);
+      expect(walks).toHaveLength(1);
+
+      // There, the tap acts: the glass is put down from the hand.
+      await itIsSetDownOnTheTable(factory, m);
+      // Two things were asked of the stage and no more: the pick-up and the put-down. The glass
+      // never had to be put back in the hand.
+      expect(factory.requests).toHaveLength(2);
+      expect(reach()).toEqual(['accepted', 'contact grab', 'ended finished']);
+      expectInHandFromGrabToTable(factory, glass().slice(grabbedAt));
+    },
+    60_000,
+  );
+
+  it.runIf(STAGE_CARRIES)(
+    'on a stage that carries it, only the latest tap after the grab is carried out',
+    async () => {
+      const { factory, m, reach, glass, grabbedAt, walks, heard } = await grabbedButNotOver();
+
+      // The floor, then the table, before the pick-up is over: the learner changed their mind.
+      act(() => {
+        factory.tap({ kind: 'point', point: FLOOR_AT }, FLOOR_AT);
+      });
+      await flush();
+      act(() => {
+        factory.tap({ kind: 'item', id: TABLE });
+      });
+      await flush();
+      expect(walks).toEqual([]);
+
+      await playUntil(factory, () => m.held() === null);
+      // One walk, to the table: the floor was never walked to.
+      expect(walks).toHaveLength(1);
+      expect(heard.filter((event) => event.type === 'completed').map((e) => e.requestId)).toContain(walks[0]);
+      expect(heard.filter((event) => event.type === 'rejected')).toEqual([]);
+      expect(reach()).toEqual(['accepted', 'contact grab', 'ended finished']);
+      await itIsSetDownOnTheTable(factory, m);
+      expect(factory.requests).toHaveLength(2);
+      expectInHandFromGrabToTable(factory, glass().slice(grabbedAt));
+    },
+    60_000,
+  );
+
+  /** The rows of the list of what is in the room, by their names. */
+  function listRows(): HTMLElement[] {
+    fireEvent.click(screen.getByRole('button', { name: /^House map, currently in / }));
+    fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.roomTargetsOpenButton }));
+    return within(screen.getByRole('dialog')).getAllByRole('button', { name: /^(Talk to|Tap|Go to)/ });
+  }
+
+  it.runIf(STAGE_CARRIES)(
+    'on a stage that carries it, the table picked from the list right after the grab waits the same way',
+    async () => {
+      const { factory, m, reach, stage, glass, grabbedAt, walks } = await grabbedButNotOver();
+      const row = listRows().find((r) => /mesa/i.test(r.getAttribute('aria-label') ?? ''));
+      if (row === undefined) throw new Error('the list has no row for the table');
+      fireEvent.click(row);
+      await flush();
+      expect(walks).toEqual([]);
+      expect(reach()).toEqual(['accepted', 'contact grab']);
+      expect(stage.getHeldPropOwner(GLASS)).toEqual(PLAYER);
+      expect(m.step()).toBe('q7PutGlass');
+
+      await playUntil(factory, () => m.held() === null);
+      expect(reach()).toEqual(['accepted', 'contact grab', 'ended finished']);
+      expect(walks).toHaveLength(1);
+      await itIsSetDownOnTheTable(factory, m);
+      expect(factory.requests).toHaveLength(2);
+      expectInHandFromGrabToTable(factory, glass().slice(grabbedAt));
+    },
+    60_000,
+  );
+
+  it.runIf(STAGE_CARRIES)(
+    'on a stage that carries it, a door picked from the list right after the grab waits for the pick-up to end',
+    async () => {
+      const { factory, m, reach, stage, glass, grabbedAt, walks } = await grabbedButNotOver();
+      const row = listRows().find((r) => /^Go to/.test(r.getAttribute('aria-label') ?? ''));
+      if (row === undefined) throw new Error('the list has no row for a door');
+      fireEvent.click(row);
+      await flush();
+      expect(walks).toEqual([]);
+      expect(reach()).toEqual(['accepted', 'contact grab']);
+      expect(stage.getHeldPropOwner(GLASS)).toEqual(PLAYER);
+
+      // The pick-up ends by itself; only then do they set off for the door, glass in hand.
+      await playUntil(factory, () => walks.length > 0);
+      expect(reach()).toEqual(['accepted', 'contact grab', 'ended finished']);
+      expect(walks).toHaveLength(1);
+      expect(stage.getHeldPropOwner(GLASS)).toEqual(PLAYER);
+      const sinceGrab = glass().slice(grabbedAt);
+      expect(sinceGrab.filter((s) => !s.inHand || s.onTable)).toEqual([]);
+      expect(m.held()).toBe('item_drinking_glass');
+    },
+    60_000,
+  );
+
+  it.runIf(STAGE_CARRIES)(
+    'on a stage that carries it, a tap while the glass is being shown back in the hand waits too',
     async () => {
       const { factory, m, reach } = await pickUpTheGlass();
-      await playUntil(factory, () => reach().includes('contact grab'));
-      expect(reach()).toEqual(['accepted', 'contact grab']);
-      expect(factory.last(GLASS)).toMatchObject({ inHand: true, onTable: false });
-
-      // The learner walks off before the pick-up is over. The stage keeps the glass in the hand
-      // only once it is: cut short, it puts the glass back where it was.
+      // The learner walks off before the grab: the glass stays on the chair.
       factory.realWalks = true;
       act(() => {
         factory.tap({ kind: 'point', point: FLOOR_AT }, FLOOR_AT);
       });
-      factory.realWalks = false;
       await flush();
-      expect(reach()).toEqual(['accepted', 'contact grab', 'ended interrupted superseded']);
-      expect(factory.stages[0]?.getHeldPropOwner(GLASS)).toBeNull();
-      expect(m.held()).toBe('item_drinking_glass');
-      // The room draws it there: it is not hidden as a thing in the hand is.
+      expect(reach()).toEqual(['accepted', 'ended interrupted superseded']);
       expect(factory.last(GLASS)).toMatchObject({ inHand: false, onTable: true });
 
-      // Nothing is asked of the stage while they walk: that would stop them.
-      await play(factory, 5);
-      expect(factory.requests).toHaveLength(1);
-      expect(factory.last(GLASS)).toMatchObject({ inHand: false, onTable: true });
-
-      // Once they stand, the stage is asked, with no reach, to put it in the hand, and keeps it.
+      // Once they stand, the stage is asked to show it in the hand. It keeps it there only once
+      // that is over, so a tap on the floor before then waits.
       await playUntil(factory, () => factory.requests.some(isQuietHold));
-      const again = factory.requests.filter(isQuietHold);
-      expect(again).toHaveLength(1);
-      expect(again[0]).toMatchObject({ mode: 'oneShot', actor: PLAYER });
-      await playUntil(factory, () => kinds(factory.eventsOf(again[0])).includes('ended finished'));
-      expect(kinds(factory.eventsOf(again[0]))).toEqual(['accepted', 'ended finished']);
-      await play(factory, 120);
-      expect(factory.last(GLASS)).toMatchObject({ inHand: true, onTable: false });
-      expect(factory.stages[0]?.getHeldPropOwner(GLASS)).toEqual(PLAYER);
+      const hold = factory.requests.find(isQuietHold);
+      const said = (): string[] => kinds(factory.eventsOf(hold));
+      expect(said()).toEqual(['accepted']);
+      const stage = factory.stages[0];
+      if (stage === undefined) throw new Error('no stage is up');
+      expect(stage.getHeldPropOwner(GLASS)).toEqual(PLAYER);
+      const shownAt = (factory.sightings[GLASS] ?? []).length;
+      act(() => {
+        factory.tap({ kind: 'point', point: { x: 240, y: 320 } }, { x: 240, y: 320 });
+      });
+      await flush();
+      expect(said()).toEqual(['accepted']);
+      expect(stage.getHeldPropOwner(GLASS)).toEqual(PLAYER);
+
+      await playUntil(factory, () => said().includes('ended finished'));
+      expect(said()).toEqual(['accepted', 'ended finished']);
+      await play(factory, 200);
+      // In the hand from the moment it was shown there, through the second walk: asked for once.
+      const since = (factory.sightings[GLASS] ?? []).slice(shownAt);
+      expect(since.length).toBeGreaterThan(200);
+      expect(since.filter((s) => !s.inHand || s.onTable)).toEqual([]);
+      expect(factory.requests.filter(isQuietHold)).toHaveLength(1);
       expect(factory.requests).toHaveLength(2);
       expect(factory.goneFromBoth(GLASS)).toEqual([]);
 
+      factory.realWalks = false;
       await putItOnTheTable(factory, m);
       expect(factory.requests).toHaveLength(3);
-      expect(factory.goneFromBoth(GLASS)).toEqual([]);
     },
     60_000,
   );
@@ -406,9 +635,18 @@ describe('The empty glass of Quest 7 on the real stage', () => {
     expect(factory.requests.filter(isQuietHold)).toHaveLength(1);
     expect(factory.goneFromBoth(GLASS)).toEqual([]);
 
-    // The table is tapped at once, while the glass is still being put in the hand: whether the
-    // stage lets that finish or cuts it short for the put-down, the glass is never nowhere.
-    await putItOnTheTable(factory, m);
+    // The table is tapped at once, while the glass is still being put in the hand. The tap waits
+    // for that to be over (the stage keeps the glass only then), and the glass is never nowhere.
+    const hold = factory.requests.find(isQuietHold);
+    expect(kinds(factory.eventsOf(hold))).toEqual(['accepted']);
+    act(() => {
+      factory.tap({ kind: 'item', id: TABLE });
+    });
+    await flush();
+    expect(m.held()).toBe('item_drinking_glass');
+    await playUntil(factory, () => m.held() === null);
+    expect(kinds(factory.eventsOf(hold))).toEqual(['accepted', 'ended finished']);
+    await itIsSetDownOnTheTable(factory, m);
     expect(factory.goneFromBoth(GLASS)).toEqual([]);
   }, 60_000);
 });

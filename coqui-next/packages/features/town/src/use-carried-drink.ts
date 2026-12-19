@@ -25,7 +25,9 @@ import type { StageHandsChange } from './stage-view.tsx';
  * after the grab, and the glass is in the hand through every walk until the put-down takes it to
  * the table. One thing differs from a full glass: such a stage keeps the empty one only once the
  * action that put it in the hand is over. Cut short before then (the learner walks off mid-reach),
- * the glass is back where it was, drawn there, and the stage is asked again when they stand. It is
+ * the glass is back where it was, drawn there, and the stage is asked again when they stand. That
+ * is only a reach cut short before the grab: once the hand has closed, what the learner asks for
+ * waits the few frames until the action is over (`HandClosingWait`, in the stage view). It is
  * held for nobody else: Papi's empty glass from the living room (Quest 11) has the same name in
  * the hand, and is not the porch's wherever it is carried (`emptyGlassFrom`).
  *

@@ -18,6 +18,7 @@ import { CourseText, NocheIcon, typeClass, useReducedMotion } from '@coqui/ui';
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { boundPropAtPoint } from './bound-prop-tap.ts';
 import { guideActorNpcId, windowTapTarget } from './family-house-targets.ts';
+import { HandClosingWait, type HeldIntent } from './hand-closing-wait.ts';
 import { stageKeepsGlassInHand } from './house-actions.ts';
 import { resolveItemLabel, resolveRoomLabel } from './labels.ts';
 import { PLAYER_ACTOR_ID } from './stage-snapshot.ts';
@@ -41,7 +42,12 @@ export interface StageFallbackTarget {
 export interface StageViewHandle {
   send(command: TownStageCommand): boolean;
   actionSupport(): TownActionSupport | null;
-  startAction(request: TownActionRequest): boolean;
+  /**
+   * `inHandFromStart`: the action has a thing in the learner's hand from its first frame, and the
+   * stage takes it back out if the action is cut short (the empty glass shown back in the hand).
+   * What the learner asks for waits until such an action is over (see `HandClosingWait`).
+   */
+  startAction(request: TownActionRequest, inHandFromStart?: boolean): boolean;
   releaseAction(actionId: string): boolean;
   cancelAction(actionId: string): boolean;
   cancelAllActions(): void;
@@ -384,6 +390,10 @@ interface MountedStageProps {
   readonly walksRef: React.RefObject<Map<string, PendingWalk>>;
   readonly latestIntentRef: React.RefObject<string | null>;
   readonly commandSeqRef: React.RefObject<number>;
+  /** What the learner asks for waits here while their hand closes on a thing. */
+  readonly handWait: HandClosingWait;
+  /** Carries out a row of the list or a door that waited, as the screen is now. */
+  readonly carryOutListIntent: (intent: Exclude<HeldIntent, { kind: 'tap' }>) => void;
 }
 
 function MountedStage({
@@ -405,6 +415,8 @@ function MountedStage({
   walksRef,
   latestIntentRef,
   commandSeqRef,
+  handWait,
+  carryOutListIntent,
 }: MountedStageProps) {
   const reducedMotion = useReducedMotion();
 
@@ -437,20 +449,19 @@ function MountedStage({
     options,
     active,
     shuttersOpen,
-    onActionEvent,
+    onActionEvent: (event) => {
+      onActionEvent?.(event);
+      // After the room has heard it: what waited for the hand to close is carried out now.
+      handWait.heard(event);
+    },
     onAttached: (sceneId) => {
       // Walks asked of a stage that is gone are never answered: nobody is walking on this one.
       walksRef.current.clear();
+      handWait.reset();
       onStageHands?.(emptiedHands(stage.actionSupport(), sceneId));
     },
     onEvent: (event: TownStageEvent) => {
-      const ctx: TapContext = {
-        snapshot,
-        playerAtRef,
-        walksRef,
-        send: (command) => stage.send(command),
-        onTargetTap,
-      };
+      const ctx = tapContext();
       const interact = (requestId: string, target: TownStageTarget): void => {
         interactWith(ctx, requestId, target);
       };
@@ -461,48 +472,13 @@ function MountedStage({
         // This tap is now what the learner wants. An earlier walk may still end (the stage keeps
         // it going when it refuses a new one), but what it was for no longer happens.
         latestIntentRef.current = requestId;
-        const tapped = resolveSceneTap(snapshot, event.target);
-        if (tapped.kind === 'point') {
-          const boundId = boundPropAtPoint(
-            withPlayerPlace(snapshot, playerAtRef.current),
-            event.point,
-          );
-          if (boundId !== null) {
-            approachThenInteract(ctx, requestId, { kind: 'item', id: boundId });
-            return;
-          }
-          walksRef.current.set(requestId, {
-            kind: 'point',
-            roomId: snapshot.roomId,
-            point: event.point,
-          });
-          stage.send({ type: 'walkTo', requestId, actorId: PLAYER_ACTOR_ID, to: event.point });
+        const tap = { requestId, target: event.target, point: event.point };
+        if (handWait.closing) {
+          // Their hand is closing on a thing: a walk or a turn now would take it out again.
+          handWait.hold({ kind: 'tap', roomId: snapshot.roomId, ...tap });
           return;
         }
-        if (tapped.kind === 'doorway') {
-          const doorwayId = tapped.id;
-          const approach = resolveTargetApproach(snapshot, tapped);
-          walksRef.current.set(requestId, {
-            kind: 'doorway',
-            roomId: snapshot.roomId,
-            point: approach?.point ?? event.point,
-            face: approach?.face ?? null,
-            doorwayId,
-          });
-          stage.send({
-            type: 'walkTo',
-            requestId,
-            actorId: PLAYER_ACTOR_ID,
-            to: approach?.point ?? event.point,
-          });
-          return;
-        }
-        if (tapped.kind === 'actor' && tapped.id === PLAYER_ACTOR_ID) {
-          stage.send({ type: 'pulse', requestId, target: tapped });
-          onTargetTap(tapped);
-          return;
-        }
-        approachThenInteract(ctx, requestId, tapped);
+        actOnTap(tap);
         return;
       }
 
@@ -573,6 +549,77 @@ function MountedStage({
       onFatalError();
     },
   });
+
+  const tapContext = (): TapContext => ({
+    snapshot,
+    playerAtRef,
+    walksRef,
+    send: (command) => stage.send(command),
+    onTargetTap,
+  });
+
+  /** What a tap in the scene does: a walk, a door, or a walk to a person or thing and the tap. */
+  const actOnTap = (tap: {
+    readonly requestId: string;
+    readonly target: TownStageTarget;
+    readonly point: TownPoint;
+  }): void => {
+    const { requestId, point } = tap;
+    const ctx = tapContext();
+    const tapped = resolveSceneTap(snapshot, tap.target);
+    if (tapped.kind === 'point') {
+      const boundId = boundPropAtPoint(withPlayerPlace(snapshot, playerAtRef.current), point);
+      if (boundId !== null) {
+        approachThenInteract(ctx, requestId, { kind: 'item', id: boundId });
+        return;
+      }
+      walksRef.current.set(requestId, { kind: 'point', roomId: snapshot.roomId, point });
+      stage.send({ type: 'walkTo', requestId, actorId: PLAYER_ACTOR_ID, to: point });
+      return;
+    }
+    if (tapped.kind === 'doorway') {
+      const doorwayId = tapped.id;
+      const approach = resolveTargetApproach(snapshot, tapped);
+      walksRef.current.set(requestId, {
+        kind: 'doorway',
+        roomId: snapshot.roomId,
+        point: approach?.point ?? point,
+        face: approach?.face ?? null,
+        doorwayId,
+      });
+      stage.send({
+        type: 'walkTo',
+        requestId,
+        actorId: PLAYER_ACTOR_ID,
+        to: approach?.point ?? point,
+      });
+      return;
+    }
+    if (tapped.kind === 'actor' && tapped.id === PLAYER_ACTOR_ID) {
+      stage.send({ type: 'pulse', requestId, target: tapped });
+      onTargetTap(tapped);
+      return;
+    }
+    approachThenInteract(ctx, requestId, tapped);
+  };
+
+  // What waited for the hand to close is carried out as the screen is now: only when it is still
+  // the learner's latest request, and they are still in the room it was asked in.
+  useLayoutEffect(() => {
+    handWait.carryOut = (intent) => {
+      if (latestIntentRef.current !== intent.requestId || intent.roomId !== snapshot.roomId) return;
+      if (intent.kind === 'tap') actOnTap(intent);
+      else carryOutListIntent(intent);
+    };
+  });
+  // The stage is gone (the screen closed, or the room is shown as a list): nothing waits for it.
+  useEffect(
+    () => () => {
+      handWait.reset();
+      handWait.carryOut = null;
+    },
+    [handWait],
+  );
 
   // After the stage has the snapshot: remember where everyone stands, and walk the people the
   // script moved. A walk the stage will not do ends as a plain move on the next snapshot.
@@ -677,18 +724,24 @@ export function StageView({
   const walksRef = useRef(new Map<string, PendingWalk>());
   const latestIntentRef = useRef<string | null>(null);
   const commandSeqRef = useRef(0);
+  const [handWait] = useState(() => new HandClosingWait());
 
-  useImperativeHandle(
-    stageHandleRef,
-    () => ({
+  const handle = useMemo(
+    (): StageViewHandle => ({
       send(command: TownStageCommand): boolean {
         return stageHandle.current?.send(command) ?? false;
       },
       actionSupport(): TownActionSupport | null {
         return stageHandle.current?.actionSupport() ?? null;
       },
-      startAction(request: TownActionRequest): boolean {
-        return stageHandle.current?.startAction(request) ?? false;
+      startAction(request: TownActionRequest, inHandFromStart = false): boolean {
+        const session = stageHandle.current;
+        if (session === null) return false;
+        // The stage may say all there is to say of the action before it returns.
+        handWait.asked(request, inHandFromStart);
+        const started = session.startAction(request);
+        if (!started) handWait.notAsked(request.actionId);
+        return started;
       },
       releaseAction(actionId: string): boolean {
         return stageHandle.current?.releaseAction(actionId) ?? false;
@@ -714,6 +767,11 @@ export function StageView({
         }
         commandSeqRef.current += 1;
         const requestId = `town-door-${String(commandSeqRef.current)}`;
+        if (handWait.closing) {
+          latestIntentRef.current = requestId;
+          handWait.hold({ kind: 'door', requestId, roomId: snapshot.roomId, doorwayId });
+          return;
+        }
         const to = worldPointToLayout(scene.floorSpace, door.walkTo);
         walksRef.current.set(requestId, {
           kind: 'doorway',
@@ -751,6 +809,10 @@ export function StageView({
         commandSeqRef.current += 1;
         const requestId = `town-list-${String(commandSeqRef.current)}`;
         latestIntentRef.current = requestId;
+        if (handWait.closing) {
+          handWait.hold({ kind: 'row', requestId, roomId: snapshot.roomId, target });
+          return;
+        }
         approachThenInteract(
           {
             snapshot,
@@ -767,8 +829,9 @@ export function StageView({
         return walksRef.current.size > 0;
       },
     }),
-    [fatalError, onDoorwayArrive, onTargetTap, snapshot],
+    [fatalError, handWait, onDoorwayArrive, onTargetTap, snapshot],
   );
+  useImperativeHandle(stageHandleRef, () => handle, [handle]);
 
   const course = useMemo(
     () => ({
@@ -814,6 +877,11 @@ export function StageView({
           walksRef={walksRef}
           latestIntentRef={latestIntentRef}
           commandSeqRef={commandSeqRef}
+          handWait={handWait}
+          carryOutListIntent={(intent) => {
+            if (intent.kind === 'door') handle.walkToDoorway(intent.doorwayId);
+            else handle.tapTarget(intent.target);
+          }}
         />
       ) : null}
 

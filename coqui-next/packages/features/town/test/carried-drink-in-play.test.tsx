@@ -250,23 +250,38 @@ describe('A pick-up cut short leaves the glass where the stage has it', () => {
     await giveMamaTheWater(factory, m);
   });
 
-  it('after the grab: the stage puts the glass back, the room shows it there, then in the hand', async () => {
+  it('after the grab: the walk waits for the pick-up to end, and the glass stays in the hand', async () => {
     const { factory, m, reach } = await reachForTheWater();
     await playUntil(factory, () => reach().includes('contact grab'));
     expect(reach()).toEqual(['accepted', 'contact grab']);
     expect(factory.last(WATER)).toMatchObject({ inHand: true, onTable: false });
+    const grabbedAt = (factory.sightings[WATER] ?? []).findIndex((s) => s.inHand);
 
-    await tapTheFloor(factory);
-    expect(reach()).toEqual(['accepted', 'contact grab', 'ended interrupted superseded']);
-    // The stage let go of it: it is on the table again, and the room keeps it drawn there.
-    expect(factory.stages[0]?.getHeldPropOwner(WATER)).toBeNull();
-    expect(factory.last(WATER)).toMatchObject({ inHand: false, onTable: true });
+    // A walk now would end the pick-up and the stage would put the glass back on the table. So
+    // the tap waits the few frames the pick-up has left, and the learner walks with it in hand.
+    factory.realWalks = true;
+    act(() => {
+      factory.tap({ kind: 'point', point: FLOOR_AT }, FLOOR_AT);
+    });
+    await flush();
+    expect(reach()).toEqual(['accepted', 'contact grab']);
+    expect(factory.stages[0]?.getHeldPropOwner(WATER)).toEqual(PLAYER);
+
+    await playUntil(factory, () => reach().includes('ended finished'));
+    expect(reach()).toEqual(['accepted', 'contact grab', 'ended finished']);
+    act(() => {
+      factory.frames(240);
+    });
+    await flush();
+    factory.realWalks = false;
     expect(m.held()).toBe('porch_water_glass_full');
 
+    // In the hand at every moment since the grab: never back on the table, never asked for again.
+    const carried = (factory.sightings[WATER] ?? []).slice(grabbedAt);
+    expect(carried.length).toBeGreaterThan(240);
+    expect(carried.filter((s) => !s.inHand || s.onTable)).toEqual([]);
     expect(factory.requests).toHaveLength(1);
-    await playUntil(factory, () => quietRestores(factory, WATER).length > 0);
-    await untilInHand(factory, WATER);
-    expect(quietRestores(factory, WATER)).toHaveLength(1);
+    expect(quietRestores(factory, WATER)).toEqual([]);
     expect(factory.goneFromBoth(WATER)).toEqual([]);
 
     await giveMamaTheWater(factory, m);
