@@ -74,6 +74,21 @@ describe('Family House navigation', () => {
     expectReachable(front, 'steps', vec3(0, 0.16, 0.04));
   });
 
+  it('leaves room beside the open door to give Mamá juice at the bistro table', () => {
+    const front = requireRoom('family_house_front');
+    // q4GiveMamaJuice checks a spot 65 cm to the left of Mamá's table position.
+    const approach = vec3(0.85 - 0.65, 0.16, -0.8);
+    expectReachable(front, 'q4GiveMamaJuice', approach);
+    const door = front.doorways.find(({ id }) => id === 'door_to_living');
+    if (!door) throw new Error('Missing front door');
+    for (const start of [door.arrival, approach]) {
+      for (const prop of front.props) {
+        if (!prop.walkTo) continue;
+        expect(findPath(start, prop.walkTo, front.walkBounds, front.obstacles).reachable, prop.id).toBe(true);
+      }
+    }
+  });
+
   it('opens both sides of the front cobbles while preserving planter clearance', () => {
     const front = requireRoom('family_house_front');
     expect(AVATAR_RADIUS).toBe(0.26);

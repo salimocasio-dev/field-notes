@@ -27,10 +27,7 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
   const bistroX = 2.28;
   const bistroZ = -1.3;
   const tableTopY = PORCH_Y + 0.68;
-  // The hinge is 4 cm forward of the facade. Reserve the full swing even
-  // while crossing the porch, with room for the avatar at the approach.
-  const swingEndZ = FACADE_Z + 1.05;
-  // Stay in the central opening on the flat deck (steps start at z = 0.18),
+  // Stand beyond the full swing on the flat deck (steps start at z = 0.18),
   // at least 0.6 m from all three scripted positions for Mamá.
   const doorApproach = vec3(-0.08, PORCH_Y, -0.09);
   // Stand to one side of each target so the player doesn't cover its tap area.
@@ -386,7 +383,9 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
         mama_window_mw: vec3(-2.11, PORCH_Y, -1.12),
       },
       obstacles: [
-        { id: 'front_door_swing', minX: -0.55, maxX: 0.55, minZ: FACADE_Z, maxZ: swingEndZ },
+        // At 0.42π the open 1 m leaf extends from (-0.5, -1.96) to (-0.25, -0.99).
+        // Bound only that panel, leaving the right side free to approach Mamá.
+        { id: 'front_door_leaf', minX: -0.54, maxX: -0.21, minZ: FACADE_Z, maxZ: FACADE_Z + 1.02 },
         // Stop each rail at the 28 cm column bases so the footprints meet without overlap.
         { id: 'balustrade_left', minX: -3.3, maxX: -1.06, minZ: -0.1, maxZ: 0.26 },
         { id: 'balustrade_right', minX: 1.06, maxX: 3.3, minZ: -0.1, maxZ: 0.26 },
