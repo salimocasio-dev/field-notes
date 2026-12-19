@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { CoquiProvider } from '@coqui/wiring';
 import { townItemProgressKey, type TownEngine, type TownSave } from '@coqui/contracts';
 import type { QuestSnapshot } from '@coqui/world';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
@@ -95,6 +96,19 @@ async function openMap(m: Mounted): Promise<void> {
   expect(screen.getByRole('heading', { name: TOWN_WORDING.townMapButton })).toBeInTheDocument();
 }
 
+/** Sends the screen a new route, as the app's navigator would. */
+async function sendRoute(
+  m: Mounted,
+  route: React.ComponentProps<typeof TownEntryScreen>['route'],
+): Promise<void> {
+  m.view.rerender(
+    <CoquiProvider services={{ ...m.env.services, townEngine: m.engine }}>
+      <TownEntryScreen route={route} />
+    </CoquiProvider>,
+  );
+  await flush();
+}
+
 const roomShown = (): boolean =>
   screen.queryByRole('button', { name: TOWN_WORDING.roomTargetsLabel }) !== null;
 
@@ -183,13 +197,64 @@ describe('The unified Family House keeps the learner in it (#1885)', () => {
     });
     expect(caption()).not.toContain('casa');
     const before = m.said().length;
-    const replay = screen.queryByRole('button', { name: TOWN_WORDING.replayLineSemantic });
-    if (replay !== null) {
-      fireEvent.click(replay);
-      await flush();
-    }
-    expect(m.said().slice(before)).not.toContain('tap_house');
+    fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.replayLineSemantic }));
+    await flush();
+    expect(line.clipId).not.toBeNull();
+    expect(m.said().slice(before)).toEqual([line.clipId]);
     expect(m.said()).not.toContain('tap_house');
+  }, 60_000);
+
+  it('4b. at q9CheckAbuela in the kitchen, the map card for the house and a route to it keep the hint', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const save = await seedHouseSave({ pack, step: 'q9CheckAbuela' });
+    const caption = (): string =>
+      (screen.queryByTestId('town-caption-card')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const replayClip = async (m: Mounted): Promise<string[]> => {
+      const before = m.said().length;
+      fireEvent.click(screen.getByRole('button', { name: TOWN_WORDING.replayLineSemantic }));
+      await flush();
+      return m.said().slice(before);
+    };
+    const hear = async (m: Mounted) => {
+      act(() => {
+        m.stage().emitTap({ kind: 'actor', id: 'mama' }, { x: 0.5, y: 0.5 });
+      });
+      await flush();
+      return { text: caption(), clip: await replayClip(m) };
+    };
+
+    const a = await mount(save);
+    expect(stepOf(a.engine)).toBe('q9CheckAbuela');
+    const room = a.engine.state.currentRoomId;
+    const heard = await hear(a);
+    expect(heard.clip).toHaveLength(1);
+    expect(heard.clip[0]).toBe('a1_house_v3_q09_no_soy_mami_mira_abuela');
+    // The kitchen has no way out on the stage, so the map is opened by its tab.
+    await sendRoute(a, { type: 'tabRoute', tab: 'map' });
+    expect(screen.getByRole('heading', { name: TOWN_WORDING.townMapButton })).toBeInTheDocument();
+    const houseCard = [...document.querySelectorAll<HTMLElement>('button[data-locked="false"]')].find(
+      (button) => /family|house|casa/i.test(button.getAttribute('aria-label') ?? ''),
+    );
+    if (houseCard === undefined) throw new Error('the map has no Family House card');
+    fireEvent.click(houseCard);
+    await flush();
+    expect(roomShown()).toBe(true);
+    expect(a.engine.state.currentRoomId).toBe(room);
+    expect(stepOf(a.engine)).toBe('q9CheckAbuela');
+    expect(caption()).toBe(heard.text);
+    expect(await replayClip(a)).toEqual(heard.clip);
+    a.view.unmount();
+
+    // A route to the house: the room is mounted already on the saved hint's step, so the hint is
+    // heard, the route is sent, and the room and line must not change.
+    const b = await mount(save);
+    const heardB = await hear(b);
+    await sendRoute(b, { type: 'placeRoute', placeId: HOUSE });
+    expect(roomShown()).toBe(true);
+    expect(b.engine.state.currentRoomId).toBe(room);
+    expect(stepOf(b.engine)).toBe('q9CheckAbuela');
+    expect(caption()).toBe(heardB.text);
+    expect(await replayClip(b)).toEqual(heardB.clip);
   }, 60_000);
 
   it('5. a finished house: Sleep and travel work, and a free tap gets its free-roam reaction', async () => {

@@ -254,12 +254,20 @@ export function TownEntryScreen({
     () => unifiedFamilyHouseInProgress(engine, familyHouseQuests),
     [engine, familyHouseQuests],
   );
+  // While the house is unfinished, travel is only for a learner outside it going in. Already in it,
+  // the room is reopened as it is (a travel would reset the room and drop the remembered line).
+  const houseBlocksTravel = useCallback(
+    (buildingId: string): boolean =>
+      houseInProgress() &&
+      (buildingId !== FAMILY_HOUSE_BUILDING_ID || engine.state.currentBuildingId === FAMILY_HOUSE_BUILDING_ID),
+    [engine, houseInProgress],
+  );
 
   // React to incoming route changes (`placeRoute` or `tabRoute('map')`).
   useEffect(() => {
     if (!characterCreated) return;
     if (routePlaceId !== null) {
-      if (!(houseInProgress() && routePlaceId !== FAMILY_HOUSE_BUILDING_ID)) {
+      if (!houseBlocksTravel(routePlaceId)) {
         engine.dispatch({ type: 'travelTo', buildingId: routePlaceId, roomId: null });
       }
       void persistMapOpen(townStore, false);
@@ -268,7 +276,7 @@ export function TownEntryScreen({
       void persistMapOpen(townStore, true);
       setMode('map');
     }
-  }, [characterCreated, engine, houseInProgress, routePlaceId, routeTab, townStore]);
+  }, [characterCreated, engine, houseBlocksTravel, routePlaceId, routeTab, townStore]);
 
   // Trigger Grow-Up if progress crosses into graduation during an active session.
   useEffect(() => {
@@ -483,7 +491,7 @@ export function TownEntryScreen({
         isA1KidMode={isA1KidMode}
         activeHomeBuildingId={activeHomeBuildingId}
         onTravel={(buildingId) => {
-          if (houseInProgress() && buildingId !== FAMILY_HOUSE_BUILDING_ID) {
+          if (houseBlocksTravel(buildingId)) {
             openRoom();
             return true;
           }
