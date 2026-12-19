@@ -5,6 +5,7 @@ import {
   stageMax as storeStageMax,
   type Clock,
   type CourseCatalog,
+  type PhoneVoice,
   type ProgressStore,
   type ReviewPair,
   type Skill,
@@ -96,6 +97,9 @@ export interface WordsView {
   readonly speakingParkedTodayCount: number;
   readonly speakingNextBackDays: number | null;
   readonly speakingNextBackCount: number;
+  readonly readingParkedTodayCount: number;
+  readonly readingNextBackDays: number | null;
+  readonly readingNextBackCount: number;
 }
 
 export function skillViewOf(view: WordsView, skill: WordsSkill): SkillWordsView {
@@ -119,16 +123,28 @@ export function reviewDoneLine(view: WordsView): string {
 }
 
 export function reviewDoneLineFor(view: WordsView, skill: WordsSkill): string {
-  if (skill !== 'speaking') return reviewDoneLine(view);
-  if (view.speaking.dueToday > 0) return WORDS_WORDING.speakingPracticePrompt;
-  if (view.speaking.rows.length === 0) return WORDS_WORDING.nothingToReview;
-  if (view.speakingParkedTodayCount > 0) {
-    return WORDS_WORDING.backLaterToday(view.speakingParkedTodayCount);
+  if (skill === 'listening') return reviewDoneLine(view);
+  if (skill === 'speaking') {
+    if (view.speaking.dueToday > 0) return WORDS_WORDING.speakingPracticePrompt;
+    if (view.speaking.rows.length === 0) return WORDS_WORDING.nothingToReview;
+    if (view.speakingParkedTodayCount > 0) {
+      return WORDS_WORDING.backLaterToday(view.speakingParkedTodayCount);
+    }
+    if (view.speakingNextBackDays === null) return WORDS_WORDING.speakingPracticePrompt;
+    return WORDS_WORDING.reviewDoneNext(
+      view.speakingNextBackCount,
+      whenBackLine(view.speakingNextBackDays),
+    );
   }
-  if (view.speakingNextBackDays === null) return WORDS_WORDING.speakingPracticePrompt;
+  if (view.reading.dueToday > 0) return WORDS_WORDING.readingPracticePrompt;
+  if (view.reading.rows.length === 0) return WORDS_WORDING.nothingToReview;
+  if (view.readingParkedTodayCount > 0) {
+    return WORDS_WORDING.backLaterToday(view.readingParkedTodayCount);
+  }
+  if (view.readingNextBackDays === null) return WORDS_WORDING.readingPracticePrompt;
   return WORDS_WORDING.reviewDoneNext(
-    view.speakingNextBackCount,
-    whenBackLine(view.speakingNextBackDays),
+    view.readingNextBackCount,
+    whenBackLine(view.readingNextBackDays),
   );
 }
 
@@ -206,9 +222,9 @@ export class ServingView {
   readonly pairs: ReadonlyMap<string, ReviewPair>;
   private readonly served = new Map<string, boolean>();
 
-  constructor(course: CourseCatalog, progress: ProgressStore) {
+  constructor(course: CourseCatalog, progress: ProgressStore, phoneVoice: PhoneVoice | null = null) {
     this.progress = progress;
-    this.serving = repasoServingFromCatalog(course, progress);
+    this.serving = repasoServingFromCatalog(course, progress, phoneVoice);
     this.pairs = pairsByWord(course);
   }
 
@@ -548,6 +564,7 @@ export interface WordsViewDeps {
   readonly course: CourseCatalog;
   readonly progress: ProgressStore;
   readonly clock: Clock;
+  readonly phoneVoice?: PhoneVoice | null;
 }
 
 export function buildWordsViewSync(
@@ -559,7 +576,7 @@ export function buildWordsViewSync(
   const resolvedStageMax = Math.max(1, options.stageMax ?? storeStageMax(progress));
   const allWords = Array.from(progress.words);
 
-  const view = new ServingView(course, progress);
+  const view = new ServingView(course, progress, deps.phoneVoice ?? null);
   const listeningDueToday = view.dueToday(nowMs);
   const listeningDueCount = view.dueTodayCount(nowMs);
   const listeningDueKeys = new Set(listeningDueToday.map((w) => addedWordKey(w)));
@@ -598,6 +615,7 @@ export function buildWordsViewSync(
   const hasReviewWords = listening.rows.some((r) => view.canServe(r.record.w));
   const listeningNext = nextBackFor(listening.rows, nowMs);
   const speakingNext = nextBackFor(speaking.rows, nowMs);
+  const readingNext = nextBackFor(reading.rows, nowMs);
 
   return Object.freeze({
     listening,
@@ -614,6 +632,9 @@ export function buildWordsViewSync(
     speakingParkedTodayCount: speaking.parkedTodayCount,
     speakingNextBackDays: speakingNext.days,
     speakingNextBackCount: speakingNext.count,
+    readingParkedTodayCount: reading.parkedTodayCount,
+    readingNextBackDays: readingNext.days,
+    readingNextBackCount: readingNext.count,
   });
 }
 

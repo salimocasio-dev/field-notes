@@ -392,11 +392,17 @@ export function NocheBarChart({
   readonly semanticLabel: string;
 }) {
   const maxVal = items.reduce((max, item) => Math.max(max, item.value), 0);
+  const isEmpty = maxVal <= 0;
   const style = {
     '--words-chart-delay': `${String(WORDS_MOTION.chartArrivalDelayMs)}ms`,
   } as CSSProperties;
   return (
-    <div role="img" aria-label={semanticLabel} className="words-chart" style={style}>
+    <div
+      role="img"
+      aria-label={semanticLabel}
+      className={`words-chart${isEmpty ? ' words-chart--empty' : ''}`}
+      style={style}
+    >
       {items.map((item, index) => {
         const height = chartBarHeight(item.value, maxVal);
         const today = item.highlighted === true;
@@ -531,31 +537,37 @@ export function WordPicture({
   alt = '',
   imageUrl = defaultWordImageUrl,
   size = 'large',
+  onError,
 }: {
   readonly path: string;
   readonly alt?: string;
   readonly imageUrl?: WordImageUrl;
   readonly size?: 'large' | 'small';
+  readonly onError?: () => void;
 }) {
   const [failed, setFailed] = useState(false);
   const trimmed = path.trim();
-  if (!isValidWordAssetPath(trimmed)) return null;
+
+  useEffect(() => {
+    setFailed(false);
+  }, [trimmed]);
+
+  if (!isValidWordAssetPath(trimmed) || failed) return null;
 
   return (
     <div
       dir="ltr"
       className={`words-picture-frame words-picture-frame--${size}`}
     >
-      {!failed && (
-        <img
-          src={imageUrl(trimmed)}
-          alt={alt}
-          className="words-picture-img"
-          onError={() => {
-            setFailed(true);
-          }}
-        />
-      )}
+      <img
+        src={imageUrl(trimmed)}
+        alt={alt}
+        className="words-picture-img"
+        onError={() => {
+          setFailed(true);
+          onError?.();
+        }}
+      />
     </div>
   );
 }
@@ -637,6 +649,7 @@ export function TappableSentenceLine({
   );
   const [openKey, setOpenKey] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const buttonRefs = useRef(new Map<string, HTMLButtonElement>());
 
   useEffect(() => {
@@ -701,6 +714,16 @@ export function TappableSentenceLine({
       document.removeEventListener('keydown', handleKeyDown, true);
       document.removeEventListener('pointerdown', handlePointerDown, true);
     };
+  }, [openKey]);
+
+  useEffect(() => {
+    if (
+      openKey !== null &&
+      popoverRef.current !== null &&
+      typeof popoverRef.current.scrollIntoView === 'function'
+    ) {
+      popoverRef.current.scrollIntoView({ block: 'nearest', behavior: 'auto' });
+    }
   }, [openKey]);
 
   const singleTargetWord = useMemo(
@@ -770,7 +793,12 @@ export function TappableSentenceLine({
           : ''}
       </span>
       {openSegment !== undefined && openMeaning !== null && (
-        <div role="note" data-testid="word-tap-popover" className="words-meaning-popover">
+        <div
+          ref={popoverRef}
+          role="note"
+          data-testid="word-tap-popover"
+          className="words-meaning-popover"
+        >
           <CourseText course={course} type="body" className="words-meaning-popover__word">
             {openSegment.text}
           </CourseText>

@@ -6,6 +6,7 @@ import {
   RepasoData,
   repasoDataFromCatalog,
   repasoServingFromCatalog,
+  WordPictureIndex,
   wordPictureIndexOf,
   wordPicturePathOf,
   WORDS_WORDING,
@@ -15,6 +16,7 @@ import {
   makePlace,
   makeRepasoSentence,
   makeRepasoWord,
+  makeWordPicture,
   RawGetterCourseCatalog,
   Rig,
   TestCourseCatalog,
@@ -270,5 +272,78 @@ describe('repaso-count & buildWordsViewSync', () => {
 
     const serving = repasoServingFromCatalog(catalog, rig.progress);
     expect(serving?.dueTodayCount(rig.now)).toBe(1);
+  });
+
+  it('gates non-course added word games on phoneVoice and treats cognates without phoneVoice as unservable', () => {
+    const course = new TestCourseCatalog({
+      repaso: new RepasoData([], []),
+    });
+    const rig = new Rig({ course });
+    addAddedWord(
+      rig.progress,
+      makeAddedWord({
+        word: 'kayak',
+        meaning: 'kayak',
+        sentence: 'El kayak.',
+        addedAt: rig.now,
+      }),
+    );
+    addAddedWord(
+      rig.progress,
+      makeAddedWord({
+        word: 'gato',
+        meaning: 'cat',
+        sentence: 'El gato.',
+        addedAt: rig.now,
+      }),
+    );
+
+    const withoutVoice = repasoServingFromCatalog(rig.course, rig.progress, rig.phoneVoice);
+    expect(withoutVoice?.gamesFor('kayak')).toEqual([]);
+    expect(withoutVoice?.canServe('kayak')).toBe(false);
+    expect(withoutVoice?.gamesFor('gato')).toEqual(['meaning']);
+    expect(withoutVoice?.canServe('gato')).toBe(true);
+    expect(withoutVoice?.dueToday(rig.now)).toEqual(['gato']);
+
+    rig.phoneVoice.supportedLocales.add('es-US');
+    const withVoice = repasoServingFromCatalog(rig.course, rig.progress, rig.phoneVoice);
+    expect(withVoice?.gamesFor('kayak')).toEqual(['hear', 'match', 'say', 'build']);
+    expect(withVoice?.canServe('kayak')).toBe(true);
+    expect(withVoice?.gamesFor('gato')).toEqual(['meaning', 'hear', 'match', 'say', 'build']);
+    expect(withVoice?.dueToday(rig.now)).toEqual(['kayak', 'gato']);
+  });
+
+  it('excludes cual and falls back to hear when a pair word lacks a valid picture', () => {
+    const course = new TestCourseCatalog({
+      pairs: [makePair('puerta'), makePair('ventana')],
+      repaso: new RepasoData(
+        [],
+        [
+          makeRepasoWord({
+            word: 'puerta',
+            pairLines: [{ clip: 'p-puerta', text: 'La puerta.', story: null }],
+          }),
+          makeRepasoWord({
+            word: 'ventana',
+            pairLines: [{ clip: 'p-ventana', text: 'La ventana.', story: null }],
+          }),
+          makeRepasoWord({ word: 'mesa' }),
+          makeRepasoWord({ word: 'silla' }),
+        ],
+      ),
+      wordPictureIndex: new WordPictureIndex([
+        makeWordPicture({ word: 'puerta', picturable: true, image: 'word_assets/puerta.png' }),
+        makeWordPicture({ word: 'ventana', picturable: false, image: 'word_assets/ventana.png' }),
+      ]),
+    });
+    const rig = new Rig({ course });
+    rig.seedWord('puerta', { ear: 1, due: -1 });
+    rig.seedWord('ventana', { ear: 1, due: -1 });
+
+    const serving = repasoServingFromCatalog(rig.course, rig.progress);
+    expect(serving?.gamesFor('puerta')).toEqual(['cual']);
+    expect(serving?.gamesFor('ventana')).toEqual(['hear']);
+    expect(serving?.canServe('puerta')).toBe(true);
+    expect(serving?.canServe('ventana')).toBe(true);
   });
 });

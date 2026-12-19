@@ -8,11 +8,13 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   dictionaryForCourse,
+  formatDictionaryAutofill,
   formatDictionaryMeanings,
   hasEarProgress,
   lookupSingleWordMeaning,
   lookUpWord,
   RepasoData,
+  sanitizeDictionarySenses,
   WORDS_WORDING,
 } from '../src/index.ts';
 import {
@@ -311,5 +313,50 @@ describe('word-lookup: lookUpWord', () => {
     ];
     expect(formatDictionaryMeanings('casa', emptyMeanings)).toBeNull();
     expect(await lookupSingleWordMeaning(dict, SPANISH, 'fue')).toBe('ir: to go / ser: to be');
+  });
+
+  it('sanitizes pejorative/vulgar senses and returns concise primary autofill', () => {
+    expect(
+      sanitizeDictionarySenses('butterfly; butterfly stroke; effeminate man; male homosexual'),
+    ).toEqual(['butterfly', 'butterfly stroke']);
+    expect(
+      formatDictionaryMeanings('mariposa', [
+        { headword: 'mariposa', meaning: 'butterfly; butterfly stroke; effeminate man' },
+      ]),
+    ).toBe('butterfly; butterfly stroke');
+    expect(
+      formatDictionaryAutofill('mariposa', [
+        { headword: 'mariposa', meaning: 'butterfly; butterfly stroke; effeminate man' },
+      ]),
+    ).toBe('butterfly');
+
+    expect(
+      formatDictionaryMeanings('bollo', [
+        { headword: 'bollo', meaning: 'bun; puff, tuft; dyke' },
+      ]),
+    ).toBe('bun; puff, tuft');
+    expect(
+      formatDictionaryAutofill('bollo', [
+        { headword: 'bollo', meaning: 'bun; puff, tuft; dyke' },
+      ]),
+    ).toBe('bun');
+
+    expect(
+      formatDictionaryMeanings('rusa', [
+        { headword: 'rusa', meaning: 'mammary intercourse; titwank; tit fuck' },
+      ]),
+    ).toBeNull();
+    expect(
+      formatDictionaryAutofill('rusa', [
+        { headword: 'rusa', meaning: 'mammary intercourse; titwank; tit fuck' },
+      ]),
+    ).toBeNull();
+
+    expect(
+      formatDictionaryAutofill('fue', [
+        { headword: 'ir', meaning: 'to go' },
+        { headword: 'ser', meaning: 'to be' },
+      ]),
+    ).toBe('to go');
   });
 });

@@ -3,6 +3,7 @@ import {
   addedWordKey,
   courseLanguage,
   makeAddedWord,
+  stageMax as storeStageMax,
   supportsAddedWords,
   type AppNavigator,
   type ClipPlayer,
@@ -26,7 +27,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ClipLoop, stopPhoneVoice } from './clip-loop.ts';
 import {
   dictionaryForCourse,
-  formatDictionaryMeanings,
+  formatDictionaryAutofill,
   lookUpWord,
   type WordLookup,
 } from './word-lookup.ts';
@@ -81,6 +82,8 @@ export function AddBoxSheetBody({
   const [wordText, setWordText] = useState('');
   const [meaningText, setMeaningText] = useState('');
   const [asTyped, setAsTyped] = useState(false);
+  const [meaningEdited, setMeaningEdited] = useState(false);
+  const [settledDictKey, setSettledDictKey] = useState<string | null>(null);
   const [, setProgressTick] = useState(0);
 
   const meaningInputRef = useRef<HTMLInputElement>(null);
@@ -116,14 +119,22 @@ export function AddBoxSheetBody({
     });
   }, [progress]);
 
-  const lookup = lookUpWord({ course, progress, clock }, wordText, { asTyped });
+  const lookup = lookUpWord({ course, progress, clock, phoneVoice }, wordText, { asTyped });
   const lookupKind = lookup.kind;
   const unknownWord = lookup.kind === 'unknown' ? lookup.word : null;
+  const dict = dictionaryForCourse(wordDictionary, lang);
+  const dictKey =
+    lookupKind === 'unknown' && unknownWord !== null
+      ? `${lang.code}:${addedWordKey(unknownWord)}`
+      : null;
+  const lookupPending =
+    dictKey !== null && dict !== null && !meaningEdited && settledDictKey !== dictKey;
 
   useEffect(() => {
     if (lookupKind !== 'unknown' || unknownWord === null) {
       dictReqRef.current += 1;
       lastDictKeyRef.current = null;
+      setSettledDictKey(null);
       if (meaningFromDictRef.current) {
         meaningFromDictRef.current = false;
         setMeaningText('');
@@ -131,9 +142,9 @@ export function AddBoxSheetBody({
       return;
     }
 
-    const dictKey = `${lang.code}:${addedWordKey(unknownWord)}`;
-    if (dictKey === lastDictKeyRef.current) return;
-    lastDictKeyRef.current = dictKey;
+    const nextDictKey = `${lang.code}:${addedWordKey(unknownWord)}`;
+    if (nextDictKey === lastDictKeyRef.current) return;
+    lastDictKeyRef.current = nextDictKey;
     dictReqRef.current += 1;
     if (meaningFromDictRef.current) {
       meaningFromDictRef.current = false;
@@ -142,14 +153,14 @@ export function AddBoxSheetBody({
     const isMeaningEdited = (): boolean => meaningEditedRef.current;
     if (isMeaningEdited()) return;
 
-    const dict = dictionaryForCourse(wordDictionary, lang);
-    if (dict === null) return;
+    const courseDict = dictionaryForCourse(wordDictionary, lang);
+    if (courseDict === null) return;
 
     const req = dictReqRef.current;
     const targetWord = unknownWord;
     void (async () => {
       try {
-        const results = await dict.lookup(targetWord);
+        const results = await courseDict.lookup(targetWord);
         if (
           !mountedRef.current ||
           addingRef.current ||
@@ -158,12 +169,16 @@ export function AddBoxSheetBody({
         ) {
           return;
         }
-        const formatted = formatDictionaryMeanings(targetWord, results);
+        const formatted = formatDictionaryAutofill(targetWord, results);
         if (formatted === null) return;
         meaningFromDictRef.current = true;
         setMeaningText(formatted);
       } catch {
         // Offline dictionary lookup failures leave the field empty.
+      } finally {
+        if (mountedRef.current && req === dictReqRef.current) {
+          setSettledDictKey(nextDictKey);
+        }
       }
     })();
   }, [lookupKind, unknownWord, wordDictionary, lang]);
@@ -180,9 +195,11 @@ export function AddBoxSheetBody({
     ) {
       setMeaningText('');
       meaningEditedRef.current = false;
+      setMeaningEdited(false);
       meaningFromDictRef.current = false;
     } else if (meaningText.trim() === '') {
       meaningEditedRef.current = false;
+      setMeaningEdited(false);
     }
     lastWordRef.current = next;
     setAsTyped(false);
@@ -191,6 +208,7 @@ export function AddBoxSheetBody({
 
   const handleMeaningChanged = (next: string): void => {
     meaningEditedRef.current = true;
+    setMeaningEdited(true);
     meaningFromDictRef.current = false;
     dictReqRef.current += 1;
     setMeaningText(next);
@@ -322,7 +340,7 @@ export function AddBoxSheetBody({
         </div>
       )}
 
-      {lookup.kind === 'unknown' && meaningText.trim() === '' && (
+      {lookup.kind === 'unknown' && meaningText.trim() === '' && !lookupPending && (
         <NoteText text={WORDS_WORDING.needMeaning} className="words-above-8" />
       )}
 
@@ -546,7 +564,9 @@ export interface AddWordSheetProps {
   readonly nav: AppNavigator;
   readonly phoneVoice?: PhoneVoice | null;
   readonly wordDictionary?: WordDictionary | null;
+  readonly stageMax?: number;
   readonly imageUrl?: WordImageUrl;
+  readonly onAdded?: (word: string) => void;
 }
 
 export function AddWordSheet({
@@ -558,10 +578,13 @@ export function AddWordSheet({
   nav,
   phoneVoice = null,
   wordDictionary = null,
+  stageMax,
   imageUrl = defaultWordImageUrl,
+  onAdded,
 }: AddWordSheetProps) {
   const closedRef = useRef(false);
   const seeingRef = useRef(false);
+  const [closed, setClosed] = useState(false);
   const [wordSheetTarget, setWordSheetTarget] = useState<{
     readonly record: WordRecord;
     readonly picturePath: string | null;
@@ -580,6 +603,7 @@ export function AddWordSheet({
   const handleClose = useCallback(() => {
     if (closedRef.current) return;
     closedRef.current = true;
+    setClosed(true);
     stopAudio();
     nav.back();
   }, [stopAudio, nav]);
@@ -605,17 +629,24 @@ export function AddWordSheet({
         return;
       }
       stopAudio();
-      void course.linesWith(word, playedStories(course, progress)).then((lines) => {
-        if (closedRef.current) return;
-        setWordSheetTarget({
-          record,
-          picturePath: wordPicturePathOf(course, word),
-          lines,
+      void course
+        .linesWith(word, playedStories(course, progress))
+        .catch(() => [] as readonly HeardLine[])
+        .then((lines) => {
+          if (closedRef.current) return;
+          setWordSheetTarget({
+            record,
+            picturePath: wordPicturePathOf(course, word),
+            lines,
+          });
         });
-      });
     },
     [course, progress, stopAudio, handleClose],
   );
+
+  if (closed) return null;
+
+  const resolvedStageMax = Math.max(1, stageMax ?? storeStageMax(progress));
 
   if (wordSheetTarget !== null) {
     return (
@@ -625,6 +656,7 @@ export function AddWordSheet({
         record={wordSheetTarget.record}
         picturePath={wordSheetTarget.picturePath}
         lines={wordSheetTarget.lines}
+        stageMax={resolvedStageMax}
         imageUrl={imageUrl}
         course={course}
         progress={progress}
@@ -649,7 +681,9 @@ export function AddWordSheet({
           phoneVoice={phoneVoice}
           wordDictionary={wordDictionary}
           close={handleCloseFromBody}
-          onAdded={() => undefined}
+          onAdded={(word) => {
+            onAdded?.(word);
+          }}
           onSee={handleSee}
           imageUrl={imageUrl}
         />

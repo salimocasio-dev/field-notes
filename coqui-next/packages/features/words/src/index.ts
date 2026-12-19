@@ -37,10 +37,12 @@ export { comesBack, occurrences, sameLocalDate, wordTokens } from './text-rules.
 export type { Occurrence } from './text-rules.ts';
 export {
   dictionaryForCourse,
+  formatDictionaryAutofill,
   formatDictionaryMeanings,
   hasEarProgress,
   lookupSingleWordMeaning,
   lookUpWord,
+  sanitizeDictionarySenses,
   soloClipOf,
 } from './word-lookup.ts';
 export type {

@@ -9,6 +9,7 @@ import {
   useProgressStore,
   useWordDictionary,
 } from '@coqui/wiring';
+import { useRef, useState } from 'react';
 import { AddWordSheet } from './add-box.tsx';
 import type { WordImageUrl } from './word-parts.tsx';
 import { WordsTab } from './words-tab.tsx';
@@ -30,39 +31,49 @@ export function WordsScreen({ route, stageMax, initialSkill, imageUrl }: WordsSc
   const clips = useClipPlayer();
   const phoneVoice = usePhoneVoice();
   const nav = useAppNavigator();
+  const noticeIdRef = useRef(0);
+  const [externalNotice, setExternalNotice] = useState<{
+    readonly id: number;
+    readonly word: string;
+  } | null>(null);
 
-  if (route.type === 'tabRoute' && route.tab === 'words') {
+  if ((route.type === 'tabRoute' && route.tab === 'words') || route.type === 'addWordRoute') {
     return (
-      <WordsTab
-        course={course}
-        progress={progress}
-        clock={clock}
-        clips={clips}
-        haptics={haptics}
-        nav={nav}
-        phoneVoice={phoneVoice}
-        wordDictionary={wordDictionary}
-        {...(stageMax !== undefined ? { stageMax } : {})}
-        {...(initialSkill !== undefined ? { initialSkill } : {})}
-        {...(imageUrl !== undefined ? { imageUrl } : {})}
-      />
+      <>
+        <WordsTab
+          course={course}
+          progress={progress}
+          clock={clock}
+          clips={clips}
+          haptics={haptics}
+          nav={nav}
+          phoneVoice={phoneVoice}
+          wordDictionary={wordDictionary}
+          externalNotice={externalNotice}
+          {...(stageMax !== undefined ? { stageMax } : {})}
+          {...(initialSkill !== undefined ? { initialSkill } : {})}
+          {...(imageUrl !== undefined ? { imageUrl } : {})}
+        />
+        {route.type === 'addWordRoute' && supportsAddedWords(progress) && (
+          <AddWordSheet
+            course={course}
+            progress={progress}
+            clock={clock}
+            clips={clips}
+            haptics={haptics}
+            nav={nav}
+            phoneVoice={phoneVoice}
+            wordDictionary={wordDictionary}
+            {...(stageMax !== undefined ? { stageMax } : {})}
+            {...(imageUrl !== undefined ? { imageUrl } : {})}
+            onAdded={(word) => {
+              noticeIdRef.current += 1;
+              setExternalNotice({ id: noticeIdRef.current, word });
+            }}
+          />
+        )}
+      </>
     );
-  }
-
-  if (route.type === 'addWordRoute') {
-    return supportsAddedWords(progress) ? (
-      <AddWordSheet
-        course={course}
-        progress={progress}
-        clock={clock}
-        clips={clips}
-        haptics={haptics}
-        nav={nav}
-        phoneVoice={phoneVoice}
-        wordDictionary={wordDictionary}
-        {...(imageUrl !== undefined ? { imageUrl } : {})}
-      />
-    ) : null;
   }
 
   return null;

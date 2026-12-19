@@ -84,6 +84,12 @@ export const WORDS_WORDING = {
   dueCardSemanticLabel(count: number): string {
     return `${String(count)} ${WORDS_WORDING.dueTodayLabel(count).replaceAll('\n', ' ')}, ${WORDS_WORDING.startReview}`;
   },
+  speakingDueCardSemanticLabel(count: number): string {
+    return `${String(count)} ${WORDS_WORDING.dueTodayLabel(count).replaceAll('\n', ' ')}, ${WORDS_WORDING.practiceSpeaking}`;
+  },
+  readingDueCardSemanticLabel(count: number): string {
+    return `${String(count)} ${WORDS_WORDING.dueTodayLabel(count).replaceAll('\n', ' ')}, ${WORDS_WORDING.practiceReading}`;
+  },
 
   chartHeading(totalWords: number): string {
     return totalWords === 1
@@ -128,9 +134,12 @@ export const WORDS_WORDING = {
 
   startReview: 'Start review',
   practiceNow: 'Practice now',
+  practiceSpeaking: 'Practice speaking',
+  practiceReading: 'Practice reading',
   reviewDone: 'Done for today',
   nothingToReview: 'Nothing to review yet',
   speakingPracticePrompt: `Practice speaking in stories and ${COQUI_LABELS.speak}`,
+  readingPracticePrompt: `Practice reading in ${COQUI_LABELS.library}`,
   reviewDoneNext(count: number, when: string): string {
     return `${WORDS_WORDING.reviewDone} · ${String(count)} ${when}`;
   },
@@ -222,8 +231,10 @@ export const WORDS_WORDING = {
     }
   },
   removeFromReview: `Remove from ${COQUI_LABELS.review}`,
+  removeQuestionPrefix: 'Remove ',
+  removeQuestionSuffix: '?',
   removeQuestion(word: string): string {
-    return `Remove ${word}?`;
+    return `${WORDS_WORDING.removeQuestionPrefix}${word}${WORDS_WORDING.removeQuestionSuffix}`;
   },
   removeBodyOwn: `It leaves ${COQUI_LABELS.review} and your counts go down by one.`,
   removeBodyCourse:

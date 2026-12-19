@@ -8,6 +8,7 @@ import {
   type AddedWord,
   type CourseCatalog,
   type Language,
+  type PhoneVoice,
   type ProgressStore,
   type ReviewPair,
   type SkillRecord,
@@ -23,6 +24,11 @@ import {
   requireRecord,
   requireString,
 } from './json-helpers.ts';
+import {
+  WordPictureIndex,
+  wordPictureHasPicture,
+  wordPictureIndexOf,
+} from './word-pictures.ts';
 
 export const REPASO_GAMES = ['cual', 'meaning', 'hear', 'match', 'say', 'build'] as const;
 export type RepasoGame = (typeof REPASO_GAMES)[number];
@@ -249,6 +255,8 @@ export class RepasoServing {
   readonly data: RepasoData;
   readonly progress: ProgressStore;
   readonly language: Language;
+  readonly wordPictures: WordPictureIndex;
+  readonly phoneVoice: boolean;
   readonly addedWords: readonly AddedWord[];
   readonly met: readonly RepasoWord[];
 
@@ -264,10 +272,14 @@ export class RepasoServing {
     readonly progress: ProgressStore;
     readonly pairs: Iterable<ReviewPair>;
     readonly language?: Language;
+    readonly wordPictures?: WordPictureIndex | null;
+    readonly phoneVoice?: boolean;
   }) {
     this.data = options.data;
     this.progress = options.progress;
     this.language = options.language ?? SPANISH;
+    this.wordPictures = options.wordPictures ?? WordPictureIndex.empty;
+    this.phoneVoice = options.phoneVoice ?? false;
     this.pairWords = new Set(Array.from(options.pairs, (pair) => pair.word));
 
     const courseMap = new Map<string, RepasoWord>();
@@ -318,9 +330,48 @@ export class RepasoServing {
     return this.pairWords.has(word.word);
   }
 
-  cualLines(word: RepasoWord): readonly RepasoPairLine[] {
+  hasPicture(word: RepasoWord): boolean {
+    const entry = this.wordPictures.entryFor(word.word);
+    return entry !== null && wordPictureHasPicture(entry);
+  }
+
+  private finishedPairLines(word: RepasoWord): readonly RepasoPairLine[] {
     if (!this.hasPair(word)) return [];
     return word.pairLines.filter((line) => this.finished(line.story));
+  }
+
+  cualLines(word: RepasoWord): readonly RepasoPairLine[] {
+    if (!this.hasPicture(word)) return [];
+    return this.finishedPairLines(word);
+  }
+
+  pairHearingFallbacks(word: RepasoWord): readonly RepasoPairLine[] {
+    const out: RepasoPairLine[] = [];
+    for (const line of this.finishedPairLines(word)) {
+      const lineTokens = this.tokensOf(line.text);
+      const lineTokenSet = new Set(lineTokens);
+      const forbidden: string[] = [];
+      for (const candidate of this.data.words) {
+        const folded = this.tokensOf(candidate.word);
+        if (folded.length > 0 && folded.every((token) => lineTokenSet.has(token))) {
+          forbidden.push(candidate.word);
+        }
+      }
+      const cue: RepasoSentence = {
+        clip: line.clip,
+        story: line.story ?? '',
+        text: line.text,
+        tokens: lineTokens,
+        forbidden,
+        picture: null,
+        forHearing: true,
+        forBuilding: false,
+      };
+      if (this.hasFairTilePair(this.wrongTileChoicesFromPool(word, cue, this.data.words))) {
+        out.push(line);
+      }
+    }
+    return out;
   }
 
   hearSentences(word: RepasoWord): readonly RepasoSentence[] {
@@ -353,6 +404,7 @@ export class RepasoServing {
       const sentence = this.data.sentences[index];
       if (sentence !== undefined && this.hearable(word, sentence)) return true;
     }
+    if (this.pairHearingFallbacks(word).length > 0) return true;
     if (this.canServeMeaning(word)) return true;
     return (
       this.addedByKey.has(addedWordKey(word.word)) &&
@@ -364,7 +416,8 @@ export class RepasoServing {
     const cw = this.courseWord(text);
     if (cw !== null) {
       const games: RepasoGame[] = [];
-      if (this.cualLines(cw).length > 0) games.push('cual');
+      const cual = this.cualLines(cw);
+      if (cual.length > 0) games.push('cual');
       if (
         this.canServeMeaning(cw) ||
         (this.addedByKey.has(addedWordKey(cw.word)) &&
@@ -372,7 +425,12 @@ export class RepasoServing {
       ) {
         games.push('meaning');
       }
-      if (this.hearSentences(cw).length > 0) games.push('hear');
+      if (
+        this.hearSentences(cw).length > 0 ||
+        (cual.length === 0 && this.pairHearingFallbacks(cw).length > 0)
+      ) {
+        games.push('hear');
+      }
       if (
         cw.sentences.some((index) => {
           const sentence = this.data.sentences[index];
@@ -404,9 +462,11 @@ export class RepasoServing {
     ) {
       games.push('meaning');
     }
-    games.push('hear', 'match', 'say');
-    if (aw.sentence !== null && aw.sentence.trim() !== '' && this.tokensOf(aw.sentence).length >= 2) {
-      games.push('build');
+    if (this.phoneVoice) {
+      games.push('hear', 'match', 'say');
+      if (aw.sentence !== null && aw.sentence.trim() !== '' && this.tokensOf(aw.sentence).length >= 2) {
+        games.push('build');
+      }
     }
     return Object.freeze(games);
   }
@@ -499,7 +559,15 @@ export class RepasoServing {
     sentence: RepasoSentence,
     options: { readonly singleWords?: boolean } = {},
   ): readonly RepasoWord[] {
-    const singleWords = options.singleWords ?? false;
+    return this.wrongTileChoicesFromPool(target, sentence, this.met, options.singleWords ?? false);
+  }
+
+  private wrongTileChoicesFromPool(
+    target: RepasoWord,
+    sentence: RepasoSentence,
+    pool: readonly RepasoWord[],
+    singleWords = false,
+  ): readonly RepasoWord[] {
     const inSentence = this.wordsIn(sentence);
     const banned = new Set<string>([target.word, ...target.apart, ...sentence.forbidden]);
     for (const forbiddenWord of sentence.forbidden) {
@@ -508,13 +576,32 @@ export class RepasoServing {
         for (const apartWord of entry.apart) banned.add(apartWord);
       }
     }
-    return this.met.filter(
+    return pool.filter(
       (candidate) =>
         !banned.has(candidate.word) &&
         !candidate.apart.includes(target.word) &&
         !this.tokensOf(candidate.word).some((token) => inSentence.has(token)) &&
         (!singleWords || this.tokensOf(candidate.word).length === 1),
     );
+  }
+
+  private hasFairTilePair(choices: readonly RepasoWord[]): boolean {
+    for (let i = 0; i < choices.length; i += 1) {
+      const a = choices[i];
+      if (a === undefined) continue;
+      for (let j = i + 1; j < choices.length; j += 1) {
+        const b = choices[j];
+        if (
+          b !== undefined &&
+          a.word !== b.word &&
+          !a.apart.includes(b.word) &&
+          !b.apart.includes(a.word)
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   private tokensOf(text: string): readonly string[] {
@@ -603,13 +690,25 @@ export function repasoDataFromCatalog(course: CourseCatalog): RepasoData | null 
 export function repasoServingFromCatalog(
   course: CourseCatalog,
   progress: ProgressStore,
+  phoneVoice?: PhoneVoice | null,
 ): RepasoServing | null {
   const data = repasoDataFromCatalog(course);
   if (data === null) return null;
+  const language = courseLanguage(course);
+  let canSpeak = false;
+  if (phoneVoice !== undefined && phoneVoice !== null) {
+    try {
+      canSpeak = phoneVoice.canSpeak(language.recognitionLocale);
+    } catch {
+      canSpeak = false;
+    }
+  }
   return new RepasoServing({
     data,
     progress,
     pairs: course.pairs,
-    language: courseLanguage(course),
+    language,
+    wordPictures: wordPictureIndexOf(course),
+    phoneVoice: canSpeak,
   });
 }

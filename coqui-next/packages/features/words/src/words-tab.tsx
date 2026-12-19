@@ -66,6 +66,7 @@ export interface WordsTabProps {
   readonly stageMax?: number;
   readonly initialSkill?: WordsSkill;
   readonly imageUrl?: WordImageUrl;
+  readonly externalNotice?: { readonly id: number; readonly word: string } | null;
 }
 
 interface NoticeState {
@@ -104,6 +105,7 @@ export function WordsTab({
   stageMax,
   initialSkill = 'listening',
   imageUrl = defaultWordImageUrl,
+  externalNotice = null,
 }: WordsTabProps) {
   const [view, setView] = useState<WordsView | null>(null);
   const [skill, setSkill] = useState<WordsSkill>(initialSkill);
@@ -121,6 +123,7 @@ export function WordsTab({
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const midnightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const openingWordRef = useRef(false);
+  const lastExternalNoticeIdRef = useRef(0);
   const pendingAddResultRef = useRef<{ added: string | null; see: string | null }>({
     added: null,
     see: null,
@@ -130,14 +133,14 @@ export function WordsTab({
     const myGen = ++genRef.current;
     const loadedDate = localDateTuple(clock.nowMs());
     const nextView = await buildWordsView(
-      { course, progress, clock },
+      { course, progress, clock, phoneVoice },
       stageMax !== undefined ? { stageMax } : {},
     );
     if (myGen !== genRef.current) return;
     loadedDateRef.current = loadedDate;
     setView(nextView);
     setSkill((prev) => (!nextView.tracksReading && prev === 'reading' ? 'listening' : prev));
-  }, [course, progress, clock, stageMax]);
+  }, [course, progress, clock, phoneVoice, stageMax]);
 
   const scheduleMidnightRefresh = useCallback(() => {
     if (midnightTimerRef.current !== null) clearTimeout(midnightTimerRef.current);
@@ -188,7 +191,9 @@ export function WordsTab({
         }
         stopPhoneVoice(phoneVoice);
         const picturePath = wordPicturePathOf(course, word);
-        const lines = await course.linesWith(word, playedStories(course, progress));
+        const lines = await course
+          .linesWith(word, playedStories(course, progress))
+          .catch(() => [] as readonly HeardLine[]);
         setWordSheet({ record, picturePath, lines });
       } finally {
         openingWordRef.current = false;
@@ -200,7 +205,7 @@ export function WordsTab({
   const showNotice = useCallback(
     (word: string) => {
       const freshView = buildWordsViewSync(
-        { course, progress, clock },
+        { course, progress, clock, phoneVoice },
         stageMax !== undefined ? { stageMax } : {},
       );
       const key = addedWordKey(word);
@@ -211,7 +216,7 @@ export function WordsTab({
       if (today) {
         tail = WORDS_WORDING.noticeInReviewTail;
       } else {
-        const serving = new ServingView(course, progress);
+        const serving = new ServingView(course, progress, phoneVoice);
         const story = !serving.canServe(shown) && serving.returnsInStory(shown);
         tail = WORDS_WORDING.noticeInWordsTail + (story ? WORDS_WORDING.noticeStoryTail : '');
       }
@@ -222,7 +227,7 @@ export function WordsTab({
         setNotice(null);
       }, WORDS_MOTION.noticeHoldMs);
     },
-    [course, progress, clock, stageMax],
+    [course, progress, clock, phoneVoice, stageMax],
   );
 
   const handleOpenAdd = useCallback(() => {
@@ -248,12 +253,27 @@ export function WordsTab({
     [haptics, nav],
   );
 
+  const handleOpenTab = useCallback(
+    (tab: 'speak' | 'library') => {
+      haptics.tick();
+      nav.go({ type: 'tabRoute', tab });
+    },
+    [haptics, nav],
+  );
+
   const changeSkill = useCallback((nextSkill: WordsSkill) => {
     if (nextSkill === skillRef.current) return;
     setFollow(skillFollowSide(skillRef.current, nextSkill));
     skillRef.current = nextSkill;
     setSkill(nextSkill);
   }, []);
+
+  useEffect(() => {
+    if (externalNotice === null || externalNotice.id === lastExternalNoticeIdRef.current) return;
+    lastExternalNoticeIdRef.current = externalNotice.id;
+    changeSkill('listening');
+    showNotice(externalNotice.word);
+  }, [externalNotice, changeSkill, showNotice]);
 
   const handleSelectSkill = useCallback(
     (nextSkill: WordsSkill) => {
@@ -282,8 +302,33 @@ export function WordsTab({
   const skillView = skillViewOf(view, effectiveSkill);
   const b = skillView.buckets;
   const dueLabel = WORDS_WORDING.dueTodayLabel(skillView.dueToday);
-  const canTapDueCard =
-    effectiveSkill === 'listening' && view.hasReviewDue && skillView.dueToday > 0;
+  const dueCardAction: { readonly onPress: () => void; readonly semanticLabel: string } | null =
+    effectiveSkill === 'listening'
+      ? view.hasReviewDue && skillView.dueToday > 0
+        ? {
+            onPress: () => {
+              handleReview(false);
+            },
+            semanticLabel: WORDS_WORDING.dueCardSemanticLabel(skillView.dueToday),
+          }
+        : null
+      : effectiveSkill === 'speaking'
+        ? view.speaking.dueToday > 0
+          ? {
+              onPress: () => {
+                handleOpenTab('speak');
+              },
+              semanticLabel: WORDS_WORDING.speakingDueCardSemanticLabel(skillView.dueToday),
+            }
+          : null
+        : view.reading.dueToday > 0
+          ? {
+              onPress: () => {
+                handleOpenTab('library');
+              },
+              semanticLabel: WORDS_WORDING.readingDueCardSemanticLabel(skillView.dueToday),
+            }
+          : null;
   const chartHeading = WORDS_WORDING.chartHeading(skillView.totalWords);
   const chartSemanticLabel = WORDS_WORDING.chartSemanticLabel(b);
 
@@ -293,8 +338,55 @@ export function WordsTab({
     ...(view.tracksReading ? [{ value: 'reading', label: WORDS_WORDING.reading } as const] : []),
   ];
 
-  const showCta =
-    view.hasReviewDue || (view.hasReviewWords && effectiveSkill !== 'speaking');
+  const showDoneLine =
+    effectiveSkill === 'listening'
+      ? !view.hasReviewDue
+      : effectiveSkill === 'speaking'
+        ? view.speaking.dueToday === 0
+        : view.reading.dueToday === 0;
+
+  const footerCta: {
+    readonly testId: string;
+    readonly label: string;
+    readonly onPress: () => void;
+  } | null =
+    effectiveSkill === 'listening'
+      ? view.hasReviewDue
+        ? {
+            testId: 'words-review-button',
+            label: WORDS_WORDING.startReview,
+            onPress: () => {
+              handleReview(false);
+            },
+          }
+        : view.hasReviewWords
+          ? {
+              testId: 'words-practice-button',
+              label: WORDS_WORDING.practiceNow,
+              onPress: () => {
+                handleReview(true);
+              },
+            }
+          : null
+      : effectiveSkill === 'speaking'
+        ? view.speaking.dueToday > 0 || view.speaking.rows.length > 0
+          ? {
+              testId: 'words-speaking-button',
+              label: WORDS_WORDING.practiceSpeaking,
+              onPress: () => {
+                handleOpenTab('speak');
+              },
+            }
+          : null
+        : view.reading.dueToday > 0 || view.reading.rows.length > 0
+          ? {
+              testId: 'words-reading-button',
+              label: WORDS_WORDING.practiceReading,
+              onPress: () => {
+                handleOpenTab('library');
+              },
+            }
+          : null;
 
   return (
     <NocheScreen className="words-screen">
@@ -310,16 +402,8 @@ export function WordsTab({
             <div className="words-section">
               <NocheCard
                 testId="words-due-card"
-                onPress={
-                  canTapDueCard
-                    ? () => {
-                        handleReview(false);
-                      }
-                    : undefined
-                }
-                semanticLabel={
-                  canTapDueCard ? WORDS_WORDING.dueCardSemanticLabel(skillView.dueToday) : undefined
-                }
+                onPress={dueCardAction?.onPress}
+                semanticLabel={dueCardAction?.semanticLabel}
               >
                 <div className="words-due-card__row">
                   <span
@@ -417,7 +501,7 @@ export function WordsTab({
         </div>
 
         <div className="words-footer">
-          {!view.hasReviewDue && (
+          {showDoneLine && (
             <p
               data-testid="words-review-done"
               className={`${typeClass('row')} words-done-line`}
@@ -425,18 +509,9 @@ export function WordsTab({
               {reviewDoneLineFor(view, effectiveSkill)}
             </p>
           )}
-          {showCta && (
-            <div
-              data-testid={view.hasReviewDue ? 'words-review-button' : 'words-practice-button'}
-            >
-              <NocheNextButton
-                label={
-                  view.hasReviewDue ? WORDS_WORDING.startReview : WORDS_WORDING.practiceNow
-                }
-                onPress={() => {
-                  handleReview(!view.hasReviewDue);
-                }}
-              />
+          {footerCta !== null && (
+            <div data-testid={footerCta.testId}>
+              <NocheNextButton label={footerCta.label} onPress={footerCta.onPress} />
             </div>
           )}
         </div>

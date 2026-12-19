@@ -669,10 +669,12 @@ export function addedRig(options: {
       : []),
   ];
   const pictures =
-    options.wordPictures ??
-    (options.zapatoInCourse === true
-      ? [makeWordPicture({ word: 'zapato', image: 'word_assets/zapato.png' })]
-      : []);
+    options.wordPictures ?? [
+      makeWordPicture({ word: 'casa', image: 'word_assets/casa.png' }),
+      ...(options.zapatoInCourse === true
+        ? [makeWordPicture({ word: 'zapato', image: 'word_assets/zapato.png' })]
+        : []),
+    ];
   const clips = new Map<string, ClipInfo>([
     ['solo-casa', makeClip('solo-casa', 'casa')],
     ['solo-pajaro', makeClip('solo-pajaro', 'pájaro')],

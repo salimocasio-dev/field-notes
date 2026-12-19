@@ -123,8 +123,8 @@ export function WordSheet({
   }, [progress]);
 
   const serving = useMemo(
-    () => new ServingView(course, progress),
-    [course, progress, progressTick],
+    () => new ServingView(course, progress, phoneVoice),
+    [course, progress, phoneVoice, progressTick],
   );
   const added = useMemo(() => {
     if (!supportsAddedWords(progress)) return null;
@@ -215,6 +215,11 @@ export function WordSheet({
 
   const validPicture =
     picturePath !== null && isValidWordAssetPath(picturePath.trim()) ? picturePath.trim() : null;
+  const [pictureFailed, setPictureFailed] = useState(false);
+  useEffect(() => {
+    setPictureFailed(false);
+  }, [validPicture, record.w]);
+  const showPicture = validPicture !== null && !pictureFailed;
   const nowMs = clock.nowMs();
   const earBack = earReturnLine({
     record,
@@ -272,21 +277,19 @@ export function WordSheet({
           </div>
         )}
 
-        {validPicture !== null ? (
-          <>
-            <div className="words-sheet-picture-wrap">
-              <WordPicture path={validPicture} alt={record.w} imageUrl={imageUrl} size="large" />
-              {speaker !== null && <div className="words-sheet-picture-speaker">{speaker}</div>}
-            </div>
-            <CourseText
-              course={courseLang}
-              as="h3"
-              type="placeTitle"
-              className="words-sheet-heading"
-            >
-              {record.w}
-            </CourseText>
-          </>
+        {showPicture ? (
+          <div className="words-sheet-picture-wrap">
+            <WordPicture
+              path={validPicture}
+              alt={record.w}
+              imageUrl={imageUrl}
+              size="large"
+              onError={() => {
+                setPictureFailed(true);
+              }}
+            />
+            {speaker !== null && <div className="words-sheet-picture-speaker">{speaker}</div>}
+          </div>
         ) : (
           <div data-testid="word-sheet-tile" className="words-sheet-tile">
             <span
@@ -439,18 +442,19 @@ export function WordSheet({
             ) : (
               <div className="words-remove-confirm">
                 <p
-                  lang={lang.code}
-                  translate="no"
+                  lang="en"
                   className={`${typeClass('bodyLarge')} words-remove-confirm__question`}
                 >
-                  {WORDS_WORDING.removeQuestion(record.w)}
+                  {WORDS_WORDING.removeQuestionPrefix}
+                  <CourseText course={courseLang}>{record.w}</CourseText>
+                  {WORDS_WORDING.removeQuestionSuffix}
                 </p>
                 <NoteText
                   text={editable ? WORDS_WORDING.removeBodyOwn : WORDS_WORDING.removeBodyCourse}
                   className="words-above-4"
                 />
                 <div data-testid="word-sheet-keep" className="words-remove-confirm__keep">
-                  <NocheOutlineButton
+                  <NocheTextButton
                     label={WORDS_WORDING.keepIt}
                     onPress={() => {
                       haptics.tick();
@@ -459,7 +463,7 @@ export function WordSheet({
                   />
                 </div>
                 <div data-testid="word-sheet-remove-confirm" className="words-remove-confirm__remove">
-                  <NocheTextButton label={WORDS_WORDING.remove} onPress={handleRemove} />
+                  <NocheOutlineButton label={WORDS_WORDING.remove} onPress={handleRemove} />
                 </div>
               </div>
             )}
