@@ -2,9 +2,8 @@ import { join } from 'node:path';
 import type { ExtendedQuestStep, ExtendedQuestTrigger, SpatialRoom, TownStageTarget } from '@coqui/contracts';
 import {
   buildActiveTownScenes, FAMILY_HOUSE_ROOM_IDS, getSceneInteractionAnchor, layoutPointToWorld,
-  type TownSceneDescriptor, type Vec3,
-} from '@coqui/town-scenes';
-import { RoomNavController } from '@coqui/town-stage';
+  RoomNavController, type TownSceneDescriptor, type Vec3,
+} from '@coqui/town-stage';
 import type { QuestAnchorLocation } from '@coqui/world';
 import type { HouseCandidate } from './family-house-content.ts';
 import { fail, GateFailure, type Finding } from './report.ts';

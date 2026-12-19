@@ -2,8 +2,7 @@ import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MOBILE_TOWN_STAGE_QUALITY, type TownStageSnapshot, type TownStageTarget } from '@coqui/contracts';
-import type { TownSceneDescriptor } from '@coqui/town-scenes';
-import { ThreeTownStage, type TownRoomCorner } from '@coqui/town-stage';
+import { ThreeTownStage, type TownRoomCorner, type TownSceneDescriptor } from '@coqui/town-stage';
 
 type Target = Extract<TownStageTarget, { id: string }>;
 const corners: readonly TownRoomCorner[] = ['se', 'sw', 'nw', 'ne'];

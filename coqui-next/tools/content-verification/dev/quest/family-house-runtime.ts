@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import fc from 'fast-check';
 import type { ExtendedQuestStep } from '@coqui/contracts';
-import type { Vec3 } from '@coqui/town-scenes';
+import type { Vec3 } from '@coqui/town-stage';
 import {
   compileQuest, solveQuest, type CompiledQuest, type QuestAction, type QuestSnapshot, type QuestTraceEvent,
 } from '@coqui/world';
