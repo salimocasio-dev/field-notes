@@ -1275,7 +1275,11 @@ export function updateNpcHeadLook(
     pitchAngle = Math.sin(char.talkBlend * Math.PI * 2) * 0.06;
   }
 
-  if (char.relaxedShift && char.spineBone && char.currentAnimation === 'idle') {
+  if (
+    char.relaxedShift &&
+    char.spineBone &&
+    (char.currentAnimation === 'idle' || char.currentAnimation === 'talk' || char.currentAnimation === 'wave')
+  ) {
     char.spineBone.quaternion.premultiply(_yawQuat.setFromAxisAngle(char.relaxedShift.yaw, char.headLookYaw * 0.22));
   }
   _yawQuat.setFromAxisAngle(char.headYawAxisInParent, char.headLookYaw);

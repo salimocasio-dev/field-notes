@@ -1458,8 +1458,14 @@ export function stepStageActorsSimulation(params: {
   const player = cast.find((actor) => actor.kind === 'player');
   const speaker = cast.find((actor) => actor.rig.currentAnimation === 'talk');
   for (const actor of cast) {
-    if (actor.rig.currentAnimation !== 'idle' || isActionControlled?.(actor.id)) continue;
-    const near = speaker && Math.hypot(speaker.position.x - actor.position.x, speaker.position.z - actor.position.z) < 4.5;
+    const anim = actor.rig.currentAnimation;
+    if ((anim !== 'idle' && anim !== 'talk' && anim !== 'wave') || isActionControlled?.(actor.id)) {
+      continue;
+    }
+    const near =
+      speaker &&
+      speaker !== actor &&
+      Math.hypot(speaker.position.x - actor.position.x, speaker.position.z - actor.position.z) < 4.5;
     const target = near ? speaker : player;
     const pos = target?.position ?? actor.position;
     updateNpcHeadLook(actor.rig, new THREE.Vector3(pos.x, pos.y, pos.z), simDt, reduced);
