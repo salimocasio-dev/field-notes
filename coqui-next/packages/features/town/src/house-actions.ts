@@ -106,6 +106,14 @@ export interface HouseActionPlan {
 }
 
 const EMPTY_PLAN: HouseActionPlan = { releaseSustainedKeys: [], start: [] };
+
+/**
+ * The key of the action that keeps a thing in the learner's hand. The stage keeps a full glass in
+ * the hand by itself; anything else (the empty glass) is there only while an action holds it, so
+ * the pick-up of such a thing does not end by itself: it holds, glass in hand, until the learner
+ * moves or puts it down.
+ */
+export const PLAYER_HAND_HOLD_KEY = 'playerHand';
 const PLAYER_ACTOR: TownActionActorRef = { kind: 'actor', id: 'player' };
 const WATER_IDS = ['ta_fh_front_water', 'front_water', 'porch_table_water'] as const;
 const JUICE_IDS = ['ta_fh_front_juice', 'front_juice', 'porch_table_juice'] as const;
@@ -224,16 +232,18 @@ function createPlanBuilder(
     });
   };
 
-  const pushPickUp = (itemId: string): void => {
+  /** `hold`: the stage will not keep this thing in the hand by itself, so the pick-up holds it. */
+  const pushPickUp = (itemId: string, hold = false): void => {
     const prop = itemRef(itemId);
     push({
       action: 'pickUp',
-      mode: 'oneShot',
+      mode: hold ? 'sustained' : 'oneShot',
       roomId,
       actor: PLAYER_ACTOR,
       target: prop,
       vessel: null,
       contacts: [{ id: 'grab', effect: 'grab', prop }],
+      sustainedKey: hold ? PLAYER_HAND_HOLD_KEY : null,
     });
   };
 
@@ -326,6 +336,22 @@ function createPlanBuilder(
 }
 
 /**
+ * The request as the stage is asked for it. The house plans a put-down as `place`; a stage that
+ * has no action of that name (the 3D one: its one reach is the pick-up) would turn it down, and
+ * the thing would jump from the hand to the table with nothing played. For such a stage the
+ * put-down is the reach it does know, with the thing let go of at its contact: the hand goes out
+ * to the table and sets the thing down there. The action keeps its id, so what the stage says of
+ * it is still about this put-down.
+ */
+export function houseActionForStage(
+  request: TownActionRequest,
+  support: { readonly actions: readonly string[] },
+): TownActionRequest {
+  if (request.action !== 'place' || support.actions.includes('place')) return request;
+  return support.actions.includes('pickUp') ? { ...request, action: 'pickUp' } : request;
+}
+
+/**
  * The things an action puts in the learner's hand at one of its contacts: what the learner grabs,
  * and what someone hands to them. Until that contact the thing is where it was; an action cut short
  * before it never moved it.
@@ -353,17 +379,21 @@ export function itemsTakenInPlayerHand(request: TownActionRequest): readonly str
  * the save does. It is not the pick-up over again: the glass is bound to the learner as the
  * action's vessel, so it is in the hand from the first frame, with no reach for the table and no
  * contact to grab at. Nothing in the story is asked or answered by it.
+ *
+ * `hold` is for a thing the stage does not keep in the hand by itself (the empty glass): the
+ * action then does not end by itself, and the thing is in the hand for as long as it lasts.
  */
 export function planCarriedDrinkRestore(
   roomId: string,
   tableItemId: string,
   actionId: string,
+  hold = false,
 ): HouseActionDirective | null {
   const request: TownActionRequest = {
     version: TOWN_ACTION_CONTRACT_VERSION,
     actionId,
     action: 'pickUp',
-    mode: 'oneShot',
+    mode: hold ? 'sustained' : 'oneShot',
     roomId,
     actor: PLAYER_ACTOR,
     target: null,
@@ -376,7 +406,7 @@ export function planCarriedDrinkRestore(
   return {
     request,
     gateFollowUp: false,
-    sustainedKey: null,
+    sustainedKey: hold ? PLAYER_HAND_HOLD_KEY : null,
     requiredItemIds: [tableItemId],
     transientItemIds: [],
   };
@@ -431,7 +461,8 @@ export function planFamilyHouseActions(
       return builder.build();
 
     case 'q7PickGlass':
-      if (after.heldItemId === 'item_drinking_glass') builder.pushPickUp(porchGlassId());
+      // The empty glass stays in the hand only while an action holds it: this one does.
+      if (after.heldItemId === 'item_drinking_glass') builder.pushPickUp(porchGlassId(), true);
       return builder.build();
 
     case 'q9TakeGuineo':
@@ -569,6 +600,8 @@ export function planFamilyHouseActions(
     case 'q7PutGlass':
       if (before.heldItemId === 'item_drinking_glass' && after.heldItemId === null) {
         const tableId = pickItemId(availableItemIds, PORCH_TABLE_IDS, 'ta_fh_front_table');
+        // The hand that still holds the glass lets go of its hold: the put-down takes it over.
+        builder.release(PLAYER_HAND_HOLD_KEY);
         builder.pushPlace(porchGlassId(before.heldPropId ?? 'item_drinking_glass'), tableId);
       }
       return builder.build();

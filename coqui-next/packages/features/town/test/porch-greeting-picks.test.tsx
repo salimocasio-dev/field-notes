@@ -6,13 +6,7 @@ import {
   type TownStageTarget,
 } from '@coqui/contracts';
 import type { FakeTownStage } from '@coqui/testing';
-import {
-  AVATAR_RADIUS,
-  getTownScene,
-  layoutPointToWorld,
-  pointBlocked,
-  worldPointToLayout,
-} from '@coqui/town-scenes';
+import { getTownScene } from '@coqui/town-scenes';
 import {
   createTownStageFactory,
   type ThreeTownStageController,
@@ -22,9 +16,14 @@ import { FAMILY_HOUSE_ROOMS, type FamilyHouseStep } from '@coqui/world';
 import { act, waitFor } from '@testing-library/react';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { familyHouseStandPoint } from '../src/family-house-targets.ts';
+import {
+  familyHouseStandApproach,
+  familyHouseStandPoint,
+  windowTapTarget,
+} from '../src/family-house-targets.ts';
 import { TownEntryScreen } from '../src/index.ts';
 import { PLAYER_ACTOR_ID } from '../src/stage-snapshot.ts';
+import { unclampedWorld } from '../src/target-approach.ts';
 import {
   createTownTestEnv,
   loadActiveSpanishTownPack,
@@ -35,13 +34,16 @@ import { seedHouseSave } from './house-bot.ts';
 
 /**
  * Quest 1 and Quest 8 each bring someone to the window (Abuela, then Papi) and ask the learner to
- * greet them: the step moves on only for a tap on the PERSON. The pack's own point for that spot is
- * inside the house wall, behind the shutters, so a finger on the person landed on the window.
+ * greet them: the step moves on only for a tap on the PERSON. They stand inside the house, in the
+ * window alcove, seen through the open shutters (issue #1890), so the person and the window are
+ * drawn in the same place and a finger there is answered by the stage with either one. The room
+ * reads it as the one the step asks for (`windowTapTarget`).
  *
  * These tests play up to the greeting on the real room screen, take the snapshot the screen gave
  * the stage (the learner standing where the step before left them: at the window in Quest 1, at
  * the door in Quest 8), and put it through the real town-stage camera and pick path at two phone
- * sizes. The person, the window and Mamá must each be picked by a tap on them.
+ * sizes. A finger on the person or on the window must reach the person, and a finger on Mamá
+ * must reach Mamá.
  */
 
 const FRONT = FAMILY_HOUSE_ROOMS.front;
@@ -140,7 +142,7 @@ function playerWorld(snapshot: TownStageSnapshot): { readonly x: number; readonl
   const scene = getTownScene(FRONT);
   const player = snapshot.actors.find((actor) => actor.id === PLAYER_ACTOR_ID);
   if (scene === null || player === undefined) throw new Error('no player on the porch');
-  return layoutPointToWorld(scene.floorSpace, player.position);
+  return unclampedWorld(scene.floorSpace, player.position);
 }
 
 const CASES = [
@@ -194,7 +196,8 @@ describe('The person at the window can be tapped, and so can the window', () => 
         expect(m.stage.snapshot.actors.some((actor) => actor.id === scenario.person)).toBe(true);
       });
 
-      // The learner is where the step before left them, and the person is on the porch floor.
+      // The learner is where the step before left them, and the person is in the window alcove:
+      // inside the house, where the scene itself puts whoever looks out of the window.
       const snapshot = m.stage.snapshot;
       const scene = getTownScene(FRONT);
       if (scene === null) throw new Error('no scene');
@@ -203,14 +206,17 @@ describe('The person at the window can be tapped, and so can the window', () => 
       expect(Math.hypot(player.x - stood.x, player.z - stood.z)).toBeLessThan(0.05);
       const personView = snapshot.actors.find((actor) => actor.id === scenario.person);
       if (personView === undefined) throw new Error('the person is not on the porch');
-      const person = layoutPointToWorld(scene.floorSpace, personView.position);
-      expect(
-        pointBlocked(person.x, person.z, scene.walkBounds, scene.obstacles, AVATAR_RADIUS),
-        `${scenario.person} stands on the walkable floor`,
-      ).toBe(false);
-      // Not on top of the learner, and not in front of the window's glass.
+      const person = unclampedWorld(scene.floorSpace, personView.position);
+      const alcove = scene.npcs.find((npc) => npc.npcId === 'abuela')?.position;
+      if (alcove === undefined) throw new Error('the scene has no window alcove');
+      expect(Math.hypot(person.x - alcove.x, person.z - alcove.z)).toBeLessThan(0.02);
+      expect(person.z, `${scenario.person} is behind the house wall`).toBeLessThan(scene.walkBounds.minZ);
       expect(Math.hypot(person.x - player.x, person.z - player.z)).toBeGreaterThanOrEqual(0.6);
       expect(snapshot.items.some((item) => item.id === WINDOW_ID && item.state !== 'hidden')).toBe(true);
+
+      /** What the room makes of what the stage picked. */
+      const read = (target: TownStageTarget | null): TownStageTarget | null =>
+        target === null ? null : (windowTapTarget(snapshot, target) ?? target);
 
       let picked: TownStageTarget | null = null;
       for (const viewport of VIEWPORTS) {
@@ -219,22 +225,23 @@ describe('The person at the window can be tapped, and so can the window', () => 
         const personAt = rig.centre({ kind: 'actor', id: scenario.person });
         const windowAt = rig.centre({ kind: 'item', id: WINDOW_ID });
         const mamaAt = rig.centre({ kind: 'actor', id: 'mama' });
-        for (const screen of fingerOn(personAt, 5, 14)) {
-          expect(rig.pick(screen), `${label}: a tap on ${scenario.person}`).toEqual({
+        for (const screen of [...fingerOn(personAt, 5, 14), ...fingerOn(windowAt, 10, 8)]) {
+          // The stage answers with the person or with the window they stand in.
+          const raw = rig.pick(screen);
+          expect(
+            [`actor:${scenario.person}`, `item:${WINDOW_ID}`],
+            `${label}: what the stage picks at the window`,
+          ).toContain(raw === null || raw.kind === 'point' ? 'nothing' : `${raw.kind}:${raw.id}`);
+          // The greeting asks for the person: that is who the tap reaches.
+          expect(read(raw), `${label}: a tap on ${scenario.person} in the window`).toEqual({
             kind: 'actor',
             id: scenario.person,
-          });
-        }
-        for (const screen of fingerOn(windowAt, 10, 8)) {
-          expect(rig.pick(screen), `${label}: a tap on the window`).toEqual({
-            kind: 'item',
-            id: WINDOW_ID,
           });
         }
         for (const screen of fingerOn(mamaAt, 5, 14)) {
           expect(rig.pick(screen), `${label}: a tap on Mamá`).toEqual({ kind: 'actor', id: 'mama' });
         }
-        picked = rig.pick(personAt);
+        picked = read(rig.pick(personAt));
         rig.stage.dispose();
       }
 
@@ -255,31 +262,75 @@ describe('The person at the window can be tapped, and so can the window', () => 
     }, 60_000);
   }
 
-  it('the window spot is a porch place of its own, apart from Mamá and from where the learner walks', () => {
+  it('the window place is the alcove inside the house, reached from the porch in front of the window', () => {
     const scene = getTownScene(FRONT);
     if (scene === null) throw new Error('no scene');
     const at = (key: string): { readonly x: number; readonly z: number } => {
       const layout = familyHouseStandPoint(FRONT, key);
       if (layout === null) throw new Error(`${key} has no standing place`);
-      return layoutPointToWorld(scene.floorSpace, layout);
+      return unclampedWorld(scene.floorSpace, layout);
     };
     const person = at('abuela_window_a1');
-    const mama = at('mama_window_mw');
-    const mamaAtDoor = at('mama_door_m1');
+    expect(person.x).toBeCloseTo(-2.11, 2);
+    expect(person.z).toBeCloseTo(-2.3, 2);
+    // Inside the house wall: the porch floor ends in front of it.
+    expect(person.z).toBeLessThan(scene.walkBounds.minZ);
+    // The learner greets them from where the scene sends them for the window.
+    const windowStand = scene.props.find((prop) => prop.touchAreaId === WINDOW_ID)?.walkTo;
+    if (windowStand == null) throw new Error('the window has no place to stand');
+    const from = familyHouseStandApproach(FRONT, person);
+    expect(from).not.toBeNull();
+    expect(Math.hypot((from?.x ?? 0) - windowStand.x, (from?.z ?? 0) - windowStand.z)).toBeLessThan(0.02);
+    expect(from?.x).toBeCloseTo(-2.11, 2);
+    expect(from?.z).toBeCloseTo(-1.12, 2);
+    // Abuela's place out on the porch keeps clear of every place of Mamá's.
     const abuelaAtDoor = at('abuela_door_a2');
-    // Outside the house wall (the pack's own point for this key is behind it).
-    expect(person.z).toBeGreaterThan(scene.walkBounds.minZ);
-    for (const other of [mama, mamaAtDoor]) {
-      expect(Math.hypot(person.x - other.x, person.z - other.z)).toBeGreaterThanOrEqual(0.6);
-    }
-    // Abuela's two places (at the window, then out on the porch) are both hers: she is never at
-    // both, so they may be close. Her place on the porch keeps clear of everyone else's.
-    for (const other of [mama, mamaAtDoor, at('mama_table_m2')]) {
+    for (const other of [at('mama_window_mw'), at('mama_door_m1'), at('mama_table_m2')]) {
       expect(
         Math.hypot(abuelaAtDoor.x - other.x, abuelaAtDoor.z - other.z),
       ).toBeGreaterThanOrEqual(0.6);
     }
-    // The pack's point for the key stays where it was: only the porch staging moved.
-    expect(worldPointToLayout(scene.floorSpace, person)).not.toEqual({ x: 54, y: 206 });
+  });
+
+  it('while the step asks for the window, a finger on the person standing in it reaches the window', async () => {
+    // Quest 7, "close the window": Abuela is in it, and the step moves on for the window.
+    const m = await mountHouse('q7CloseWindow');
+    const snapshot = m.stage.snapshot;
+    expect(snapshot.actors.some((actor) => actor.id === 'abuela')).toBe(true);
+    expect(snapshot.items.find((item) => item.id === WINDOW_ID)?.state).toBe('highlighted');
+    for (const viewport of VIEWPORTS) {
+      const rig = await realStage(snapshot, viewport.width, viewport.height);
+      const taps = [
+        ...fingerOn(rig.centre({ kind: 'actor', id: 'abuela' }), 5, 14),
+        ...fingerOn(rig.centre({ kind: 'item', id: WINDOW_ID }), 10, 8),
+      ];
+      for (const screen of taps) {
+        const raw = rig.pick(screen);
+        if (raw === null) throw new Error('nothing was picked at the window');
+        expect(windowTapTarget(snapshot, raw) ?? raw).toEqual({ kind: 'item', id: WINDOW_ID });
+      }
+      rig.stage.dispose();
+    }
+    // In the room itself: the tap the stage gives for Abuela closes the window.
+    act(() => {
+      m.stage.emitTap({ kind: 'actor', id: 'abuela' }, { x: 0.5, y: 0.5 });
+    });
+    await waitFor(() => {
+      expect(m.step()).not.toBe('q7CloseWindow');
+    });
+  }, 60_000);
+
+  it('leaves every other tap as the stage gave it', async () => {
+    const m = await mountHouse('q1MeetAbuela');
+    const snapshot = m.stage.snapshot;
+    expect(windowTapTarget(snapshot, { kind: 'actor', id: 'mama' })).toBeNull();
+    expect(windowTapTarget(snapshot, { kind: 'doorway', id: 'door_to_living' })).toBeNull();
+    expect(windowTapTarget(snapshot, { kind: 'item', id: 'ta_fh_front_table' })).toBeNull();
+    // The person the step asks for is already the person.
+    expect(windowTapTarget(snapshot, { kind: 'actor', id: 'abuela' })).toBeNull();
+    // In another room nothing is read as the porch window.
+    expect(
+      windowTapTarget({ ...snapshot, roomId: FAMILY_HOUSE_ROOMS.living }, { kind: 'item', id: WINDOW_ID }),
+    ).toBeNull();
   });
 });

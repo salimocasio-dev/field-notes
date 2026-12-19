@@ -73,6 +73,7 @@ import {
   familyHouseOpenRoomIds,
   familyHouseStageIdsForProp,
   guideActorNpcId,
+  porchShuttersOpen,
 } from './family-house-targets.ts';
 import { silentLineHoldMs } from './line-pacing.ts';
 import { RoomHud } from './room-hud.tsx';
@@ -265,6 +266,8 @@ export function TownRoomScreen({
     speechRevision: houseSpeechRevision,
   });
   const familyHouse = house.view;
+  // The unified runner plays the house (not an engine with a house of its own): its doors are open.
+  const unifiedHouse = house.walkTo !== null;
   const saved: TownSave = useMemo(
     () => readSaveAtRevision(engine, house.revision),
     [engine, snapshot, house.revision],
@@ -516,6 +519,12 @@ export function TownRoomScreen({
       activeActionItemIds,
       activeSpeakerId,
     ],
+  );
+
+  // The porch window: closed until the story opens it on Abuela, and closed on her again.
+  const shuttersOpen = useMemo(
+    () => porchShuttersOpen(activeRoomId, familyHouse, worldFlags),
+    [activeRoomId, familyHouse, worldFlags],
   );
 
   const isPlayerWalking = useCallback(
@@ -885,6 +894,7 @@ export function TownRoomScreen({
     [pack, snapshot.currentBuildingId],
   );
 
+  const storyHeldDoor = house.doorHeldByStory;
   const handleDoorwayArrive = useCallback(
     (doorwayId: string) => {
       const doorway = roomLayout?.doorways.find((d) => d.id === doorwayId);
@@ -899,17 +909,22 @@ export function TownRoomScreen({
           kind: 'door',
           id: doorwayId,
         });
-        // The runner decides before the house is touched: a door the story does not ask for (and
-        // no wrong-door hint answers) is not forwarded and stays shut, below.
+        // The story took the door (a knock, an opening, the way to the next room), or the learner
+        // simply walked through it: every door of the house lets them through while it plays.
         if (handled) {
           resetPlayerIfRoomChanged(activeRoomId);
           return;
         }
-        // While the story is on, a door it does not ask for stays shut, as the engine's own
-        // house keeps it.
-        if (familyHouse.step !== 'q15Done' && doorway.targetRoomId !== null) {
-          showRoomOpensLater(doorway.targetRoomId);
-          return;
+        if (familyHouse.step !== 'q15Done') {
+          // The door is the story's own to answer now and it has not yet (a line is still being
+          // said). Nothing is shut, so there is nothing to say: the learner taps it again.
+          if (storyHeldDoor()) return;
+          // The engine itself would not let the learner through (one that plays the house itself
+          // keeps its own doors shut): say so, never just nothing.
+          if (doorway.targetRoomId !== null) {
+            showRoomOpensLater(doorway.targetRoomId);
+            return;
+          }
         }
       }
       if (doorway.targetRoomId !== null) {
@@ -935,6 +950,7 @@ export function TownRoomScreen({
       roomLayout?.doorways,
       showRoomOpensLater,
       snapshot.currentBuildingId,
+      storyHeldDoor,
     ],
   );
 
@@ -951,19 +967,22 @@ export function TownRoomScreen({
     [handleDoorwayArrive, haptics],
   );
 
-  // The house map marks the rooms the story does not lead to yet, and a pick of one is turned down
-  // there and then. Once the quests are done (and anywhere that is not the Family House) every
-  // room is open to walk to.
+  // The whole house is open while the unified story plays: every room can be picked on the house
+  // map and walked to. Only an engine that plays the house itself still keeps rooms shut (it turns
+  // the travel down), so there the map marks the rooms its story does not lead to yet.
   const lockedRoomIds = useMemo((): ReadonlySet<string> | undefined => {
-    if (familyHouse === null || familyHouse.step === 'q15Done' || activeRoomId === null) {
+    if (
+      unifiedHouse ||
+      familyHouse === null ||
+      familyHouse.step === 'q15Done' ||
+      activeRoomId === null
+    ) {
       return undefined;
     }
     const open = familyHouseOpenRoomIds(
       pack,
       activeRoomId,
-      house.targets === null
-        ? FAMILY_HOUSE_GRAPH[familyHouse.step].room
-        : (house.targets.stepRoomId ?? activeRoomId),
+      FAMILY_HOUSE_GRAPH[familyHouse.step].room,
       familyHouse.doorTarget,
     );
     const building = snapshot.currentBuildingId;
@@ -972,8 +991,9 @@ export function TownRoomScreen({
         .filter((room) => room.buildingId === building && !open.has(room.id))
         .map((room) => room.id),
     );
-  }, [activeRoomId, familyHouse, house.targets, pack, snapshot.currentBuildingId]);
+  }, [activeRoomId, familyHouse, pack, snapshot.currentBuildingId, unifiedHouse]);
 
+  const walkHouseTo = house.walkTo;
   const handleSelectRoomFromSwitcher = useCallback(
     (roomId: string) => {
       if (roomId === activeRoomId) return;
@@ -985,6 +1005,17 @@ export function TownRoomScreen({
         return;
       }
       if (familyHouse !== null && familyHouse.step !== 'q15Done' && activeRoomId !== null) {
+        if (walkHouseTo !== null) {
+          // The unified house: the learner walks there door by door. The story comes along through
+          // a door it leads them through, and is never answered by a pick where a step asks
+          // something of a door (see the runner's `walkTo`).
+          const arrived = walkHouseTo(roomId);
+          resetPlayerIfRoomChanged(activeRoomId);
+          // Not there, and not because the story holds a door for a line to end: the engine
+          // itself turned the walk down, and the learner is told.
+          if (!arrived && !storyHeldDoor()) showRoomOpensLater(roomId);
+          return;
+        }
         const hops = shortestFamilyHouseDoorPath(pack, activeRoomId, roomId);
         let movedAny = false;
         for (const hop of hops) {
@@ -1022,6 +1053,8 @@ export function TownRoomScreen({
       resetPlayerIfRoomChanged,
       showRoomOpensLater,
       snapshot.currentBuildingId,
+      storyHeldDoor,
+      walkHouseTo,
     ],
   );
 
@@ -1265,6 +1298,7 @@ export function TownRoomScreen({
         onStageHands={carried.onStageHands}
         onPlayerWalkEnd={carried.onPlayerWalkEnd}
         transientItemIds={transientVesselIds}
+        shuttersOpen={shuttersOpen}
       />
 
       <RoomHud

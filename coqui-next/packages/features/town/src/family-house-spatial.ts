@@ -45,12 +45,18 @@ export function houseStepTargets(step: ExtendedQuestStep): readonly string[] {
   return [...new Set(ids)];
 }
 
-// The Town feature stands these scripted people on the porch beside the windows and door.
+// Where the Town feature stands these scripted people on the front porch. Abuela and Papi come
+// to the window alcove, inside the house (see `family-house-targets.ts`).
 const FRONT_PORCH_STANDS: Readonly<Record<string, Vec3>> = {
-  mama: { x: 0.85, y: 0.16, z: -0.8 },
-  abuela: { x: -1.45, y: 0.16, z: -1.22 },
-  papa: { x: -1.45, y: 0.16, z: -1.22 },
+  mama: { x: 0.48, y: 0.16, z: -0.68 },
+  abuela: { x: -2.11, y: 0.16, z: -2.3 },
+  papa: { x: -2.11, y: 0.16, z: -2.3 },
 };
+
+// Someone in the window alcove is behind the house wall: they are reached from the porch in front
+// of the window, never from a step short of where they stand (that is inside the wall).
+const FRONT_WINDOW_APPROACH: Vec3 = { x: -2.11, y: 0.16, z: -1.12 };
+const FRONT_WINDOW_PEOPLE: ReadonlySet<string> = new Set(['abuela', 'papa']);
 
 /** Where a person stands in a room: the scene's own entry, the pack's spot, or the porch stand. */
 function npcPosition(pack: TownPack, scene: TownSceneDescriptor, npcId: string): Vec3 {
@@ -64,6 +70,9 @@ function npcPosition(pack: TownPack, scene: TownSceneDescriptor, npcId: string):
 }
 
 function npcApproach(position: Vec3, scene: TownSceneDescriptor, npcId: string): Vec3 {
+  if (scene.id === 'family_house_front' && FRONT_WINDOW_PEOPLE.has(npcId)) {
+    return FRONT_WINDOW_APPROACH;
+  }
   const authored = scene.npcs.find((entry) => entry.npcId === npcId)?.walkTo;
   if (authored !== undefined && Math.hypot(authored.x - position.x, authored.z - position.z) <= 1) {
     return authored;

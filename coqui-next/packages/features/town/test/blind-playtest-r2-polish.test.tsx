@@ -266,31 +266,26 @@ describeHouseModes('(I) The house map marks the rooms that open later', () => {
     expect(FAMILY_HOUSE_GRAPH.q9EnterKitchen.room).toBe(ROOMS.kitchen);
     const m = await openMap('q9EnterKitchen', 9);
     if (!innerHouse()) {
-      // The story brings the learner to Quest 9 from the living room, not the porch: the way to the
-      // kitchen is open (here and the kitchen), every other room has a lock that says so, and a
-      // pick of one is turned down.
+      // The runner plays the house (the live app, issue #1890): the whole house is open while a
+      // quest is on. No room has a lock, and a pick of a room off the story's way is walked to
+      // while the story waits where it is.
       const here = m.room();
       const label = (roomId: string): string => resolveRoomLabel(m.pack, roomId, 'family_house');
-      const open = HOUSE_ORDER.filter((roomId) => roomId === here || roomId === ROOMS.kitchen);
       expect(m.tiles.map((tile) => tile.getAttribute('data-locked'))).toEqual(
-        HOUSE_ORDER.map((roomId) => (open.includes(roomId) ? 'false' : 'true')),
+        HOUSE_ORDER.map(() => 'false'),
       );
       expect(m.tiles.map((tile) => tile.getAttribute('aria-label'))).toEqual(
         HOUSE_ORDER.map((roomId) =>
-          roomId === here
-            ? `${label(roomId)}, current room`
-            : open.includes(roomId)
-              ? `Walk to ${label(roomId)}`
-              : `${label(roomId)}, opens later`,
+          roomId === here ? `${label(roomId)}, current room` : `Walk to ${label(roomId)}`,
         ),
       );
-      const shut = m.tiles.find((tile) => tile.getAttribute('data-locked') === 'true');
-      if (shut === undefined) throw new Error('no closed room');
-      fireEvent.click(shut);
-      await waitFor(() => {
-        expect(notices()).toHaveLength(1);
-      });
-      expect(m.room()).toBe(here);
+      const patio = m.tiles[3];
+      if (patio === undefined) throw new Error('no patio row');
+      fireEvent.click(patio);
+      await flush();
+      expect(notices()).toEqual([]);
+      expect(m.room()).toBe(ROOMS.patio);
+      expect(m.step()).toBe('q9EnterKitchen');
       return;
     }
     expect(m.tiles.map((tile) => tile.getAttribute('data-locked'))).toEqual([
@@ -359,6 +354,21 @@ describeHouseModes('(I) The house map marks the rooms that open later', () => {
   it('while the step is in the room the learner is in, every other room has a lock', async () => {
     expect(FAMILY_HOUSE_GRAPH.q1TapDoor.room).toBe(ROOMS.front);
     const m = await openMap('q1TapDoor', 1);
+    if (!innerHouse()) {
+      // The runner plays the house: no lock, and the pick is walked to. It still does not stand in
+      // for the knock on the door the step asks for: the step has not moved.
+      expect(m.tiles.map((tile) => tile.getAttribute('data-locked'))).toEqual(
+        HOUSE_ORDER.map(() => 'false'),
+      );
+      const living = m.tiles[1];
+      if (living === undefined) throw new Error('no living room row');
+      fireEvent.click(living);
+      await flush();
+      expect(notices()).toEqual([]);
+      expect(m.room()).toBe(ROOMS.living);
+      expect(m.step()).toBe('q1TapDoor');
+      return;
+    }
     expect(m.tiles.map((tile) => tile.getAttribute('data-locked'))).toEqual([
       'false',
       'true',

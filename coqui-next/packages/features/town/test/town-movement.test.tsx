@@ -20,6 +20,7 @@ import {
   FAMILY_HOUSE_FRONT_PORCH_BINDINGS,
   familyHouseStandPoint,
   FRONT_PORCH_STAND_SPOT_KEYS,
+  FRONT_WINDOW_SPOT_KEY,
   mamaFrontPorchSpot,
 } from '../src/family-house-targets.ts';
 import { TOWN_WORDING, TownEntryScreen } from '../src/index.ts';
@@ -531,6 +532,12 @@ describe('Mamá leads on the porch', () => {
       const layout = familyHouseStandPoint(FRONT, key);
       if (layout === null) throw new Error(`${key} has no standing place`);
       const world = layoutPointToWorld(scene.floorSpace, layout);
+      if (key === FRONT_WINDOW_SPOT_KEY) {
+        // The window place is not on the porch: it is the alcove inside the house, behind the
+        // wall, where nobody walks. The learner greets whoever is in it from the porch.
+        expect(world.z).toBeLessThan(scene.walkBounds.minZ);
+        continue;
+      }
       expect(
         pointBlocked(world.x, world.z, scene.walkBounds, scene.obstacles, AVATAR_RADIUS),
         `${key} is blocked`,

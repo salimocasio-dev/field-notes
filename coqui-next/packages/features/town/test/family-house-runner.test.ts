@@ -18,6 +18,7 @@ import {
   makeKidTownSave,
 } from './fixtures.ts';
 import type { FamilyHouseInput } from '@coqui/world';
+import { shortestFamilyHouseDoorPath } from '../src/family-house-targets.ts';
 import { buildTownStageSnapshot } from '../src/stage-snapshot.ts';
 import { nextHouseInput, seedHouseSave, YES_TO_ALL } from './house-bot.ts';
 
@@ -639,19 +640,46 @@ describe('A finished house from an older save', () => {
 });
 
 describe('A door the story does not ask for', () => {
-  it('stays shut and the house is not touched', async () => {
+  it('is walked through, and the story waits where it is', async () => {
     const pack = await loadActiveSpanishTownPack();
     const saved = await seedHouseSave({ pack, step: 'q3PickWater1' });
     const r = await rig(saved);
     const view = r.runner.view(r.deps);
     if (view === null) throw new Error('no house');
-    const room = r.env.townEngine.state.currentRoomId;
+    const porch = r.env.townEngine.state.currentRoomId;
     const before = JSON.stringify(r.flag());
-    expect(r.runner.apply(r.deps, view.cue, { kind: 'door', id: 'door_to_living' })).toBe(false);
+    expect(r.runner.isAway(r.deps)).toBe(false);
+    expect(r.runner.apply(r.deps, view.cue, { kind: 'door', id: 'door_to_living' })).toBe(true);
+    expect(r.runner.doorHeldByStory).toBe(false);
     r.runner.reconcile(r.deps);
     await r.flush();
-    expect(r.env.townEngine.state.currentRoomId).toBe(room);
-    expect(r.runner.view(r.deps)?.step).toBe('q3PickWater1');
+    // The learner is in the living room and is not pulled back to the story's room.
+    expect(r.env.townEngine.state.currentRoomId).toBe('family_house_living');
+    expect(r.runner.isAway(r.deps)).toBe(true);
+    // The story is kept as it was: the same step, nothing said, nothing asked, and the door back
+    // toward its room is the one to take.
+    const away = r.runner.view(r.deps);
+    expect(away).toMatchObject({
+      step: 'q3PickWater1',
+      quest: view.quest,
+      room: porch,
+      playback: null,
+      choices: [],
+      canSpeak: false,
+      doorTarget: 'door_to_front',
+    });
+    expect(JSON.stringify(r.flag())).toBe(before);
+    expect(r.runner.playingLine(r.deps)).toBeNull();
+    // Nothing of the story is answered from another room.
+    expect(r.runner.apply(r.deps, away?.cue ?? {}, { kind: 'prop', id: 'porch_table_water' })).toBe(false);
+    expect(JSON.stringify(r.flag())).toBe(before);
+
+    // Back through the door: the story goes on from where it was.
+    expect(r.runner.apply(r.deps, away?.cue ?? {}, { kind: 'door', id: 'door_to_front' })).toBe(true);
+    await r.flush();
+    expect(r.env.townEngine.state.currentRoomId).toBe(porch);
+    expect(r.runner.isAway(r.deps)).toBe(false);
+    expect(r.runner.view(r.deps)).toMatchObject({ step: 'q3PickWater1', doorTarget: view.doorTarget });
     expect(JSON.stringify(r.flag())).toBe(before);
   }, 60_000);
 
@@ -819,5 +847,149 @@ describe('The fields the rest of the room reads', () => {
     for (const key of ['abuelaAt', 'porchDoor', 'porchShutters']) {
       expect(script, key).toHaveProperty(key);
     }
+  }, 60_000);
+});
+
+// Issue #1890: the learner goes into the house and between its six rooms while a quest is on.
+describe('The whole house is open while a quest is on', () => {
+  const ROOMS = {
+    front: 'family_house_front',
+    living: 'family_house_living',
+    kitchen: 'family_house_kitchen',
+    patio: 'family_house_patio',
+    bathroom: 'family_house_bathroom',
+    bedroom: 'family_house_bedroom',
+  } as const;
+
+  /** One step of each of the first quests on the porch that does not ask anything of the door. */
+  const PORCH_STEPS = [
+    ['Quest 0', 'q0SayMami'],
+    ['Quest 1', 'q1TapWindow'],
+    ['Quest 1', 'q1MeetAbuela'],
+    ['Quest 3', 'q3PickWater1'],
+    ['Quest 4', 'q4PickJuice'],
+  ] as const;
+
+  for (const [quest, step] of PORCH_STEPS) {
+    it(`${quest} (${step}): into the living room, on to the kitchen and the patio, and back to go on`, async () => {
+      const pack = await loadActiveSpanishTownPack();
+      const r = await rig(await seedHouseSave({ pack, step }));
+      const first = r.runner.view(r.deps);
+      if (first === null) throw new Error('no house');
+      expect(first.step).toBe(step);
+      expect(r.env.townEngine.state.currentRoomId).toBe(ROOMS.front);
+      const quests = JSON.stringify(r.flag());
+      const room = (): string | null => r.env.townEngine.state.currentRoomId;
+      /** The first door of the shortest way from where the learner is to `to`. */
+      const doorToward = (to: string): string | undefined =>
+        shortestFamilyHouseDoorPath(pack, room() ?? '', to)[0]?.doorId;
+
+      // In through the front door, by the door itself.
+      expect(r.runner.apply(r.deps, first.cue, { kind: 'door', id: 'door_to_living' })).toBe(true);
+      expect(room()).toBe(ROOMS.living);
+      // On through the house, door by door and by the house map.
+      const toKitchen = doorToward(ROOMS.kitchen);
+      if (toKitchen === undefined) throw new Error('no door toward the kitchen');
+      expect(r.runner.apply(r.deps, {}, { kind: 'door', id: toKitchen })).toBe(true);
+      expect(room()).toBe(ROOMS.kitchen);
+      expect(r.runner.walkTo(r.deps, ROOMS.patio)).toBe(true);
+      expect(room()).toBe(ROOMS.patio);
+      for (const other of [ROOMS.bathroom, ROOMS.bedroom]) {
+        expect(r.runner.walkTo(r.deps, other)).toBe(true);
+        expect(room()).toBe(other);
+      }
+      expect(r.runner.walkTo(r.deps, ROOMS.patio)).toBe(true);
+
+      // The quest is alive and waits on the porch: the same step, nothing played or asked here,
+      // and the door that leads back toward it is the one shown.
+      r.runner.reconcile(r.deps);
+      await r.flush();
+      expect(room()).toBe(ROOMS.patio);
+      expect(r.runner.isAway(r.deps)).toBe(true);
+      expect(r.runner.view(r.deps)).toMatchObject({
+        step,
+        quest: first.quest,
+        room: ROOMS.front,
+        playback: null,
+        canSpeak: false,
+        needsSleep: false,
+        doorTarget: doorToward(ROOMS.front),
+      });
+      const asked = r.runner.targets(r.deps);
+      expect([asked.propIds.size, asked.npcIds.size, asked.doorIds.size]).toEqual([0, 0, 0]);
+      expect(JSON.stringify(r.flag())).toBe(quests);
+
+      // Back on the porch the quest goes on from where it was, to its end.
+      expect(r.runner.walkTo(r.deps, ROOMS.front)).toBe(true);
+      expect(room()).toBe(ROOMS.front);
+      expect(r.runner.isAway(r.deps)).toBe(false);
+      expect(r.runner.view(r.deps)).toMatchObject({ step, quest: first.quest });
+      expect(JSON.stringify(r.flag())).toBe(quests);
+      r.playUntil(() => (r.runner.view(r.deps)?.quest ?? first.quest) !== first.quest);
+      expect(r.runner.view(r.deps)?.quest).toBe(first.quest + 1);
+    }, 60_000);
+  }
+
+  for (const step of ['q1TapDoor', 'q2OpenDoor', 'q2CloseDoor'] as const) {
+    it(`${step}: a tap on the door is still the step, and a room picked on the map is not`, async () => {
+      const pack = await loadActiveSpanishTownPack();
+      const r = await rig(await seedHouseSave({ pack, step }));
+      const view = r.runner.view(r.deps);
+      if (view === null) throw new Error('no house');
+      // The door is the story's: it takes the tap, and the learner stays on the porch.
+      expect(r.runner.apply(r.deps, view.cue, { kind: 'door', id: 'door_to_living' })).toBe(true);
+      expect(r.env.townEngine.state.currentRoomId).toBe(ROOMS.front);
+      r.playUntil((now) => now !== step);
+      expect(r.runner.view(r.deps)?.step).not.toBe(step);
+      expect(r.env.townEngine.state.currentRoomId).toBe(ROOMS.front);
+
+      // A room picked on the house map walks there, and never stands in for the knock.
+      const again = await rig(await seedHouseSave({ pack, step }));
+      const before = JSON.stringify(again.flag());
+      expect(again.runner.walkTo(again.deps, ROOMS.kitchen)).toBe(true);
+      expect(again.env.townEngine.state.currentRoomId).toBe(ROOMS.kitchen);
+      expect(again.runner.view(again.deps)?.step).toBe(step);
+      expect(JSON.stringify(again.flag())).toBe(before);
+      expect(again.runner.walkTo(again.deps, ROOMS.front)).toBe(true);
+      expect(again.runner.view(again.deps)?.step).toBe(step);
+      const back = again.runner.view(again.deps);
+      expect(again.runner.apply(again.deps, back?.cue ?? {}, { kind: 'door', id: 'door_to_living' })).toBe(true);
+      again.playUntil((now) => now !== step);
+      expect(again.env.townEngine.state.currentRoomId).toBe(ROOMS.front);
+    }, 60_000);
+  }
+
+  it('a door the story holds while a line is said is not walked through behind its back', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    // Quest 7, "look at the window": the door has a line of its own here ("not the door").
+    const r = await rig(await seedHouseSave({ pack, step: 'q7CheckVentana' }));
+    const view = r.runner.view(r.deps);
+    if (view === null) throw new Error('no house');
+    expect(r.runner.apply(r.deps, view.cue, { kind: 'door', id: 'door_to_living' })).toBe(true);
+    expect(r.runner.doorHeldByStory).toBe(false);
+    const saying = r.runner.view(r.deps);
+    if (saying === null || saying.playback === null) throw new Error('nothing is being said');
+    // While that line is said the story takes nothing: the door is its own, and stays shut.
+    const before = JSON.stringify(r.flag());
+    expect(r.runner.apply(r.deps, saying.cue, { kind: 'door', id: 'door_to_living' })).toBe(false);
+    expect(r.runner.doorHeldByStory).toBe(true);
+    expect(r.env.townEngine.state.currentRoomId).toBe(ROOMS.front);
+    expect(JSON.stringify(r.flag())).toBe(before);
+    // A room picked on the map is another matter, and so is a door that is only a way through.
+    expect(r.runner.walkTo(r.deps, ROOMS.living)).toBe(true);
+    expect(r.runner.doorHeldByStory).toBe(false);
+    expect(r.env.townEngine.state.currentRoomId).toBe(ROOMS.living);
+  }, 60_000);
+
+  it('going to bed and sleeping wait for the learner to be in the story’s room', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const r = await rig(await seedHouseSave({ pack, step: 'q3PickWater1' }));
+    expect(r.runner.walkTo(r.deps, ROOMS.bedroom)).toBe(true);
+    const away = r.runner.view(r.deps);
+    const before = JSON.stringify(r.flag());
+    expect(r.runner.sleep(r.deps, away?.cue ?? {})).toBeNull();
+    expect(r.runner.apply(r.deps, away?.cue ?? {}, { kind: 'timeout' })).toBe(false);
+    expect(JSON.stringify(r.flag())).toBe(before);
+    expect(r.runner.view(r.deps)?.step).toBe('q3PickWater1');
   }, 60_000);
 });

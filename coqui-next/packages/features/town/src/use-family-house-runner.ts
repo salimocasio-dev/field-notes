@@ -43,6 +43,17 @@ export interface FamilyHouseHost {
   readonly dispatch: (cue: object, input: FamilyHouseInput) => boolean;
   readonly setSpeech: (available: boolean) => void;
   readonly sleep: (cue: object) => TownEvent | null;
+  /**
+   * Walks the learner to a room of the house picked on the house map, door by door, and answers
+   * whether they got there. Null when the engine plays the house itself (it guards its own doors).
+   */
+  readonly walkTo: ((roomId: string) => boolean) | null;
+  /**
+   * Whether the door that just did not open is the story's own and only waits for a line to end
+   * (so nothing is shut, and there is nothing to tell the learner). Always false when the engine
+   * plays the house itself.
+   */
+  readonly doorHeldByStory: () => boolean;
   /** What the unified quests accept now; null when the engine plays the house itself. */
   readonly targets: FamilyHouseTargets | null;
   /** The house's saved fields as they stand now; null when the engine plays the house itself. */
@@ -100,8 +111,8 @@ export function useFamilyHouseRunner(input: UseFamilyHouseInput): FamilyHouseHos
     [nativeEngine, runner, deps, view],
   );
 
-  // Back in the story's room after a save was read, a migrated save written down, and a quiet-mode
-  // switch applied: none of these is something the learner tapped.
+  // A migrated save is written down and a quiet-mode switch applied after a save was read: neither
+  // is something the learner tapped. The learner stays in the room they are in.
   const native = nativeEngine !== null;
   useEffect(() => {
     if (!native) runner.reconcile(deps);
@@ -142,6 +153,14 @@ export function useFamilyHouseRunner(input: UseFamilyHouseInput): FamilyHouseHos
     () => (nativeEngine !== null ? null : runner.scriptState(deps)),
     [nativeEngine, runner, deps],
   );
+  const walkTo = useMemo(
+    () => (native ? null : (roomId: string): boolean => runner.walkTo(deps, roomId)),
+    [native, runner, deps],
+  );
+  const doorHeldByStory = useCallback(
+    (): boolean => !native && runner.doorHeldByStory,
+    [native, runner],
+  );
   const speechAccepted = useCallback(
     (p: TownPack, step: FamilyHouseView['step'], before: TownSave, after: TownSave): boolean =>
       nativeEngine !== null
@@ -159,12 +178,28 @@ export function useFamilyHouseRunner(input: UseFamilyHouseInput): FamilyHouseHos
       dispatch,
       setSpeech,
       sleep,
+      walkTo,
+      doorHeldByStory,
       targets,
       script,
       playingLine,
       waitMilliseconds: wait,
       speechAccepted,
     }),
-    [view, revision, readView, dispatch, setSpeech, sleep, targets, script, playingLine, wait, speechAccepted],
+    [
+      view,
+      revision,
+      readView,
+      dispatch,
+      setSpeech,
+      sleep,
+      walkTo,
+      doorHeldByStory,
+      targets,
+      script,
+      playingLine,
+      wait,
+      speechAccepted,
+    ],
   );
 }

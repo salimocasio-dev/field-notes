@@ -188,7 +188,8 @@ export function buildTownStageSnapshot(input: BuildTownStageSnapshotInput): Town
       if (
         roomId === 'family_house_front' &&
         itemId === 'ta_fh_front_drinking_glass' &&
-        porchEmptyGlassAnchorId(houseScript) === 'porch_chair_empty_glass_on_chair'
+        porchEmptyGlassAnchorId(houseScript, familyHouse?.heldPropId ?? null) ===
+          'porch_chair_empty_glass_on_chair'
       ) {
         const anchor = getSceneInteractionAnchor(scene, 'porch_chair_empty_glass_on_chair');
         position = anchor !== null ? worldPointToLayout(scene.floorSpace, anchor.contact) : null;

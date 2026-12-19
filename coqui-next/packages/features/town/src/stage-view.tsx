@@ -17,7 +17,7 @@ import { getTownScene, worldPointToLayout } from '@coqui/town-scenes';
 import { CourseText, NocheIcon, typeClass, useReducedMotion } from '@coqui/ui';
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { boundPropAtPoint } from './bound-prop-tap.ts';
-import { guideActorNpcId } from './family-house-targets.ts';
+import { guideActorNpcId, windowTapTarget } from './family-house-targets.ts';
 import { resolveItemLabel, resolveRoomLabel } from './labels.ts';
 import { PLAYER_ACTOR_ID } from './stage-snapshot.ts';
 import {
@@ -89,6 +89,8 @@ export interface StageViewProps {
   /** A walk of the learner's is over: they got there, or the stage called it off. */
   readonly onPlayerWalkEnd?: (() => void) | undefined;
   readonly transientItemIds?: ReadonlySet<string> | undefined;
+  /** Whether the porch window's shutters are open; null leaves them to the stage. */
+  readonly shuttersOpen?: boolean | null | undefined;
 }
 
 /**
@@ -164,11 +166,21 @@ function withNpcPlaces(
 } {
   const moves: { npcId: string; to: TownPoint }[] = [];
   if (snapshot.reducedMotion) return { snapshot, moves };
+  const scene = snapshot.roomId !== null ? getTownScene(snapshot.roomId) : null;
+  // Someone off the floor people walk on (Abuela in the window alcove, inside the house) has no
+  // way across it: they are simply there, or gone from there, never walked through the wall.
+  const onFloor = (point: TownPoint): boolean => {
+    if (scene === null) return true;
+    const at = unclampedWorld(scene.floorSpace, point);
+    const { minX, maxX, minZ, maxZ } = scene.walkBounds;
+    return at.x >= minX && at.x <= maxX && at.z >= minZ && at.z <= maxZ;
+  };
   const actors = snapshot.actors.map((actor) => {
     if (actor.kind !== 'npc') return actor;
     const place = places.get(actor.id);
     if (place === undefined || place.roomId !== snapshot.roomId) return actor;
     if (samePoint(place.point, actor.position)) return actor;
+    if (!onFloor(place.point) || !onFloor(actor.position)) return actor;
     moves.push({ npcId: actor.id, to: actor.position });
     return { ...actor, position: place.point };
   });
@@ -234,6 +246,16 @@ function resolveGuideTap(target: TownStageTarget): TownStageTarget {
   if (target.kind !== 'item') return target;
   const npcId = guideActorNpcId(target.id);
   return npcId === null ? target : { kind: 'actor', id: npcId };
+}
+
+/**
+ * What a tap in the scene is a tap on: the person under a guide, and, at the porch window with
+ * someone standing in it, whichever of the person and the window the step asks for (they are
+ * drawn in the same place, see `windowTapTarget`).
+ */
+function resolveSceneTap(snapshot: TownStageSnapshot, target: TownStageTarget): TownStageTarget {
+  const tapped = resolveGuideTap(target);
+  return windowTapTarget(snapshot, tapped) ?? tapped;
 }
 
 /** Tap feedback and the turn toward what was tapped, then the tap itself. */
@@ -335,6 +357,7 @@ interface MountedStageProps {
   readonly onActionEvent?: ((event: TownActionEvent) => void) | undefined;
   readonly onStageHands?: ((change: StageHandsChange) => void) | undefined;
   readonly onPlayerWalkEnd?: (() => void) | undefined;
+  readonly shuttersOpen?: boolean | null | undefined;
   readonly onContextLostChange: (lost: boolean) => void;
   readonly onFatalError: () => void;
   readonly handleOutRef: React.RefObject<TownStageSessionHandle | null>;
@@ -355,6 +378,7 @@ function MountedStage({
   onActionEvent,
   onStageHands,
   onPlayerWalkEnd,
+  shuttersOpen,
   onContextLostChange,
   onFatalError,
   handleOutRef,
@@ -392,6 +416,7 @@ function MountedStage({
     mount,
     options,
     active,
+    shuttersOpen,
     onActionEvent,
     onAttached: (sceneId) => {
       // Walks asked of a stage that is gone are never answered: nobody is walking on this one.
@@ -416,7 +441,7 @@ function MountedStage({
         // This tap is now what the learner wants. An earlier walk may still end (the stage keeps
         // it going when it refuses a new one), but what it was for no longer happens.
         latestIntentRef.current = requestId;
-        const tapped = resolveGuideTap(event.target);
+        const tapped = resolveSceneTap(snapshot, event.target);
         if (tapped.kind === 'point') {
           const boundId = boundPropAtPoint(
             withPlayerPlace(snapshot, playerAtRef.current),
@@ -614,6 +639,7 @@ export function StageView({
   onStageHands,
   onPlayerWalkEnd,
   transientItemIds,
+  shuttersOpen,
 }: StageViewProps) {
   const [mount, setMount] = useState<HTMLElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -762,6 +788,7 @@ export function StageView({
           onActionEvent={onActionEvent}
           onStageHands={onStageHands}
           onPlayerWalkEnd={onPlayerWalkEnd}
+          shuttersOpen={shuttersOpen}
           onContextLostChange={setContextLost}
           onFatalError={() => {
             setFatalError(true);

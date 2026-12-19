@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { TownActionEvent, TownActionRequest } from '@coqui/contracts';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TOWN_WORDING } from '../src/index.ts';
 import { flush, GLASSES, mountHouse, WatchedStageFactory } from './watched-stage.tsx';
 
@@ -21,6 +21,9 @@ import { flush, GLASSES, mountHouse, WatchedStageFactory } from './watched-stage
  * Each test plays on the real stage, with no remount, and checks every moment the stage or the
  * room did something: the glass is in the hand or on the table, never neither.
  */
+
+// Each test plays the house up to its step first: seconds of work when the whole suite runs at once.
+vi.setConfig({ testTimeout: 60_000 });
 
 const WATER = GLASSES.water.id;
 const JUICE = GLASSES.juice.id;
