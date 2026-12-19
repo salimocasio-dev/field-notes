@@ -8,6 +8,7 @@ import { createRunController } from '../src/start/controller.ts';
 import { startCoqui, type CoquiRun } from '../src/start/start.ts';
 import { TOWN_SAVE_KEY, TOWN_UNREADABLE_SAVE_KEY } from '../src/start/town-engine.ts';
 import { townPackStorageSpace } from '../src/start/town-packs.ts';
+import { welcomeFinished, WELCOME_SETTING_KEY } from '../src/start/welcome-once.ts';
 import { device, DEVICES, startOptions } from './device.ts';
 import { fakeNavigator } from './fake-host.ts';
 import { encodeSave, makeSave } from './helpers.ts';
@@ -207,5 +208,65 @@ describe.each(DEVICES)('the backup on a %s', (kind) => {
     );
     expect(phone.stored()[languageProgressKey('fr')]).toBe(BROKEN);
     await run.dispose();
+  });
+});
+
+describe('welcome gate after start over, restore, and language switch', { timeout: 30_000 }, () => {
+  const readyRun = (controller: ReturnType<typeof createRunController>, runNumber: number) =>
+    vi.waitFor(
+      () => {
+        const state = controller.get();
+        if (state.phase !== 'ready' || state.number !== runNumber) throw new Error('not ready');
+        return state.run;
+      },
+      { timeout: 15_000 },
+    );
+
+  it.each(['es', 'ar'] as const)(
+    'does not rewrite bienvenida after erasing all from %s, while normal language switch keeps it',
+    async (startCode) => {
+      const phone = device('browser', {
+        [SHARED_PROGRESS_KEY]: JSON.stringify({ idioma: startCode }),
+      });
+      const controller = createRunController(phone.host, { navigator: fakeNavigator });
+      controller.start();
+      const first = await readyRun(controller, 1);
+      expect(first.services.language.code).toBe(startCode);
+      first.services.progressStore.setSetting(WELCOME_SETTING_KEY, 1);
+      await first.flush();
+
+      // Normal language switch carries bienvenida: 1 into the next language.
+      const nextCode = startCode === 'es' ? 'fr' : 'es';
+      first.extras.progressStores.currentLanguageCode = nextCode;
+      const switched = await readyRun(controller, 2);
+      expect(switched.services.language.code).toBe(nextCode);
+      expect(welcomeFinished(switched.services.progressStore)).toBe(true);
+
+      // Start over (eraseAll) resets welcome memory so the fresh Spanish run has no bienvenida: 1.
+      await switched.extras.progressBackup.eraseAll();
+      const erased = await readyRun(controller, 3);
+      expect(erased.services.language.code).toBe('es');
+      expect(welcomeFinished(erased.services.progressStore)).toBe(false);
+      await erased.flush();
+      expect(erased.services.progressStore.setting(WELCOME_SETTING_KEY)).toBe(0);
+      expect(phone.stored()[languageProgressKey('es')] ?? '').not.toContain('"bienvenida":1');
+      await erased.dispose();
+    },
+  );
+
+  it('preserves the backup file bienvenida setting when restoring', async () => {
+    const phone = device('browser', {});
+    const controller = createRunController(phone.host, { navigator: fakeNavigator });
+    controller.start();
+    const first = await readyRun(controller, 1);
+    const freshBackup = await first.extras.progressBackup.makeFile();
+
+    first.services.progressStore.setSetting(WELCOME_SETTING_KEY, 1);
+    await first.flush();
+    await first.extras.progressBackup.restore(freshBackup);
+
+    const restored = await readyRun(controller, 2);
+    expect(welcomeFinished(restored.services.progressStore)).toBe(false);
+    await restored.dispose();
   });
 });

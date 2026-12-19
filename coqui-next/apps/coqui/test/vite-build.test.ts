@@ -18,6 +18,7 @@ import {
   isCheckAudioPath,
   isCourseAudioPath,
   isContentPath,
+  isWordPicturePath,
 } from '../vite/content.ts';
 import {
   allowCallServer,
@@ -494,5 +495,96 @@ describe('the Family House quest pack', () => {
     expect([world.status, world.type]).toEqual([200, 'application/json; charset=utf-8']);
     const unlisted = await ask(`${FOLDER}/q16.json`);
     expect([unlisted.passed, unlisted.status]).toEqual([false, 404]);
+  });
+});
+
+describe('the word pictures in a build', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'coqui-word-pictures-'));
+  afterAll(() => {
+    rmSync(temp, { recursive: true, force: true });
+  });
+  type Generate = (this: { emitFile: (file: { fileName: string }) => void }) => void;
+  const emittedBy = (starterPack: string | null): string[] => {
+    const files: string[] = [];
+    const plugin = contentPlugin({ repoRoot, starterPack });
+    (plugin.generateBundle as unknown as Generate).call({ emitFile: (file) => files.push(file.fileName) });
+    return files;
+  };
+  const serve = async (starterPack: string | null, url: string) => {
+    const plugin = contentPlugin({ repoRoot, starterPack });
+    let middleware: ((request: unknown, response: unknown, next: () => void) => void) | undefined;
+    (plugin.configureServer as unknown as (server: unknown) => void)({
+      middlewares: { use: (fn: typeof middleware) => (middleware = fn) },
+    });
+    const chunks: Buffer[] = [];
+    let type = '';
+    const response = Object.assign(
+      new Writable({
+        write(chunk: Buffer, _encoding, done) {
+          chunks.push(chunk);
+          done();
+        },
+      }),
+      {
+        statusCode: 0,
+        setHeader: (name: string, value: string) => {
+          if (name === 'Content-Type') type = value;
+        },
+      },
+    );
+    return new Promise<{ passed: boolean; status: number; type: string; body: Buffer }>((done) => {
+      const finish = (passed: boolean): void => {
+        done({ passed, status: response.statusCode, type, body: Buffer.concat(chunks) });
+      };
+      response.on('finish', () => {
+        finish(false);
+      });
+      middleware?.({ url }, response, () => {
+        finish(true);
+      });
+    });
+  };
+
+  it('are the top-level pngs of historia/libros/word_assets only', () => {
+    expect(isWordPicturePath('historia/libros/word_assets/casa.png')).toBe(true);
+    expect(isWordPicturePath('historia/libros/word_assets/a1-word_2.png')).toBe(true);
+    for (const bad of [
+      'historia/libros/word_assets/../x.png',
+      'historia/libros/word_assets/sub/casa.png',
+      'historia/libros/word_assets/index.json',
+      'historia/libros/word_assets/casa.jpg',
+      'historia/datos/casa.png',
+    ]) {
+      expect(isWordPicturePath(bad), bad).toBe(false);
+    }
+  });
+
+  it('are emitted only when there is no starter pack', () => {
+    const pictures = emittedBy(null).filter(isWordPicturePath);
+    expect(pictures.length).toBeGreaterThan(50);
+    expect(pictures).toContain('historia/libros/word_assets/casa.png');
+    expect(emittedBy(temp).filter(isWordPicturePath)).toEqual([]);
+    expect(emittedBy(temp)).toEqual(contentFiles(repoRoot));
+  });
+
+  it('are served as image/png from the repository with no starter pack, and from the pack when set', async () => {
+    const sent = await serve(null, '/historia/libros/word_assets/casa.png?v=1');
+    expect(sent.passed).toBe(false);
+    expect(sent.status).toBe(200);
+    expect(sent.type).toBe('image/png');
+    expect(sent.body.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))).toBe(true);
+
+    const missing = await serve(temp, '/historia/libros/word_assets/casa.png');
+    expect([missing.passed, missing.status]).toEqual([false, 404]);
+
+    mkdirSync(join(temp, 'historia/libros/word_assets'), { recursive: true });
+    writeFileSync(join(temp, 'historia/libros/word_assets/pack_word.png'), 'pngbytes');
+    const packed = await serve(temp, '/historia/libros/word_assets/pack_word.png');
+    expect([packed.passed, packed.status, packed.type, packed.body.toString()]).toEqual([
+      false,
+      200,
+      'image/png',
+      'pngbytes',
+    ]);
   });
 });

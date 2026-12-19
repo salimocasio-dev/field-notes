@@ -129,17 +129,17 @@ describe('the parts of the app', () => {
     }
   });
 
-  it('ask the shell for room only where the part needs it: Biblioteca and the Town', () => {
+  it('ask the shell for room where the part needs it, and bleed on wide-designed parts', () => {
     const layouts = Object.fromEntries(APP_MODULES.map((module) => [module.id, module.layout]));
     expect(layouts).toEqual({
       library: { aboveBar: true, sideMargins: true },
       words: undefined,
-      speak: undefined,
-      me: undefined,
-      check: undefined,
-      review: undefined,
+      speak: { bleed: true },
+      me: { bleed: true },
+      check: { bleed: true },
+      review: { bleed: true },
       town: { bleed: true },
-      video: undefined,
+      video: { bleed: true },
     });
   });
 

@@ -65,8 +65,11 @@ function languageOf(code: string, value: unknown): Language | null {
 
 function namesOf(byCode: ReadonlyMap<string, Names>): ShellNames {
   const named = [...byCode.values()].flatMap(({ language }) => (language === null ? [] : [language]));
+  const languages = named.some((language) => language.code === SPANISH.code)
+    ? named
+    : [SPANISH, ...named];
   return {
-    languages: named.length === 0 ? [SPANISH] : named,
+    languages,
     language: (code) => byCode.get(baseOf(code))?.language ?? SPANISH,
     town: (language) =>
       byCode.get(baseOf(language.code))?.town ?? language.tabNames.map,
@@ -84,7 +87,8 @@ export function parseShellNames(source: string): ShellNames {
     const town = entry['town'];
     byCode.set(code, {
       town: typeof town === 'string' && town !== '' ? town : null,
-      language: languageOf(code, entry['language']),
+      language:
+        languageOf(code, entry['language']) ?? (code === SPANISH.code ? SPANISH : null),
     });
   }
   return namesOf(byCode);

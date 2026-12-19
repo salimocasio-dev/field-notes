@@ -5,6 +5,7 @@ import { isAppRoute, type AppModule } from '../types.ts';
 /** Me: the tab `me`, the languages and the plans. */
 export const meModule: AppModule = {
   id: 'me',
+  layout: { bleed: true },
   owns(route) {
     switch (route.type) {
       case 'tabRoute':

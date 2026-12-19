@@ -6,6 +6,7 @@ import type { AppModule } from '../types.ts';
 export const checkModule: AppModule = {
   id: 'check',
   chrome: 'full',
+  layout: { bleed: true },
   owns(route) {
     switch (route.type) {
       case 'levelCheckRoute':

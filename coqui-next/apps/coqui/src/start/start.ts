@@ -120,11 +120,16 @@ export interface CoquiRun {
   dispose(): Promise<void>;
 }
 
+export interface RestartOptions {
+  /** Clear the in-memory welcome memory when starting over or restoring a backup. */
+  readonly resetWelcome?: boolean;
+}
+
 export interface StartOptions {
   readonly navigator: AppNavigator;
   readonly intents: IntentInbox;
   /** What this run holds is no longer what is stored: start again from nothing. */
-  restart(): void;
+  restart(options?: RestartOptions): void;
 }
 
 async function readShellNames(host: Host): Promise<ShellNames> {
@@ -240,13 +245,13 @@ async function requireMigrated(stores: ProgressStores, storage: CoquiStorage): P
 type Undo = () => void | Promise<void>;
 
 /** One run's requests to be started again: one is passed on, and none once the run is ending. */
-function restartRequests(lifecycle: AppLifecycle, restart: () => void) {
+function restartRequests(lifecycle: AppLifecycle, restart: (options?: RestartOptions) => void) {
   let over = false;
   let wanted = false;
-  const now = (): void => {
+  const now = (options?: RestartOptions): void => {
     if (over) return;
     over = true;
-    restart();
+    restart(options);
   };
   const ifShown = (): void => {
     if (wanted && lifecycle.current() === 'active') now();
@@ -316,8 +321,9 @@ export async function startCoqui(host: Host, options: StartOptions): Promise<Coq
  * two live owners of the same storage.
  */
 async function startOnce(host: Host, options: StartOptions): Promise<CoquiRun> {
-  const restarts = restartRequests(host.lifecycle, () => {
-    options.restart();
+  const restarts = restartRequests(host.lifecycle, (restartOptions) => {
+    if (restartOptions === undefined) options.restart();
+    else options.restart(restartOptions);
   });
   const gate = createWriteGate({
     sharedWithOtherTabs: host.appInfo.isWeb,
@@ -608,9 +614,12 @@ async function assemble(
     try {
       await gate.replacing(() => presence.alone(work), keepsRun);
     } catch (error) {
-      if (!keepsRun(error)) restarts.now();
+      if (!keepsRun(error)) restarts.now({ resetWelcome: true });
       throw error;
     }
+  };
+  const resetRestart = (): void => {
+    restarts.now({ resetWelcome: true });
   };
   const progressBackup = new GuardedProgressBackup({
     keys: storage.progress,
@@ -629,8 +638,8 @@ async function assemble(
           ? null
           : { key: `${townSpace.prefix}${TOWN_SAVE_KEY}`, text: encode(engine.exportSave()) },
     },
-    onRestored: restarts.now,
-    onErased: restarts.now,
+    onRestored: resetRestart,
+    onErased: resetRestart,
     storage: {
       replaceAll: (next) => overProgress(() => progressStorage.replaceAll(next)),
       eraseAll: () => overProgress(() => progressStorage.eraseAll()),

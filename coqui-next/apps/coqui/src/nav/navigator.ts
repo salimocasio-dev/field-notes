@@ -128,6 +128,8 @@ export class ShellNavigator implements AppNavigator {
     if (!sameRoute(route, this.arrived)) {
       this.arrived = route;
       if (!sameRoute(route, this.current_)) this.take(route);
+    } else if (this.pending !== null) {
+      this.arriveLeaving(route, this.pending);
     } else if (route.type !== 'tabRoute' && sameRoute(route, this.current_) && !this.answers(route)) {
       this.unanswered(route);
     }
