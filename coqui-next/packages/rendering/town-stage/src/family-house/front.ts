@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { DisposableRegistry } from '../materials.ts';
 import type { CutawayWallSide } from '../occlusion.ts';
 import { prepareMeshForBvh } from '../bvh-raycast.ts';
-import { getUserData, HITBOX_LAYER, type StageSceneDescriptor, type StageSceneObstacle } from '../types.ts';
+import { getUserData, HITBOX_LAYER, type StageSceneDescriptor } from '../types.ts';
+import { resolveFrontGeometry, SHUTTER_OPEN_RAD, type FrontGeometry } from './front-geometry.ts';
 import { createSignPlaqueMaterial, srgbTone, type FamilyHouseMaterials } from './materials.ts';
 import {
   addBox,
@@ -15,32 +16,8 @@ import {
   setShadowFlags,
 } from './shared.ts';
 
-const PORCH_Y = 0.16;
-const FACADE_Z = -2.0;
-const PORCH_HALF_W = 3.6;
-const SHUTTER_OPEN_RAD = 1.88;
-export const FRONT_WINDOW_X = -2.11;
-
-const PORCH_COLUMNS = [-3.44, -0.92, 0.92, 3.44];
-
-// Physical extents only. The navmesh inflates these and the authored rails,
-// table, chairs and mailbox once by the same avatar radius. Reserve the open
-// leaves even while closed so a door toggle cannot invalidate an active path.
-export const PORCH_CLEARANCE: readonly StageSceneObstacle[] = [
-  ...PORCH_COLUMNS.map((x, index) => ({
-    id: `column_${String(index)}`, minX: x - 0.14, maxX: x + 0.14, minZ: -0.1, maxZ: 0.18,
-  })),
-  { id: 'door_leaf', minX: -0.55, maxX: -0.39, minZ: FACADE_Z, maxZ: -0.95 },
-  ...[-1, 1].map((sign) => {
-    const hinge = FRONT_WINDOW_X + sign * 0.68;
-    return {
-      id: `shutter_${String(sign)}`, minX: Math.min(hinge, hinge + sign * 0.22) - 0.03,
-      maxX: Math.max(hinge, hinge + sign * 0.22) + 0.03, minZ: FACADE_Z, maxZ: -1.21,
-    };
-  }),
-];
-
 export interface BespokeRoomBuildResult {
+  readonly frontGeometry?: FrontGeometry;
   readonly handledArchPropIds: ReadonlySet<string>;
   readonly cutawayWalls: readonly { readonly side: CutawayWallSide; readonly object: THREE.Object3D }[];
   readonly update?: (dt: number, elapsed: number, reducedMotion: boolean) => void;
@@ -68,6 +45,7 @@ function addPorchRoofTiles(
   parent: THREE.Group,
   mats: FamilyHouseMaterials,
   reg: DisposableRegistry,
+  front: FrontGeometry,
   neighborTileMatrices: readonly THREE.Matrix4[],
   shadowsEnabled: boolean,
 ): void {
@@ -77,6 +55,7 @@ function addPorchRoofTiles(
   tileGeo.rotateZ(Math.PI * 0.5);
   tileGeo.rotateY(Math.PI * 0.5);
 
+  const { porchHalfW, facadeZ, deckEdge, wallHeight } = front;
   const cols = 32;
   const rows = 5;
   const porchCount = cols * rows;
@@ -89,10 +68,10 @@ function addPorchRoofTiles(
   let idx = 0;
   for (let r = 0; r < rows; r += 1) {
     const t = r / (rows - 1);
-    const z = -1.82 + t * 1.94;
-    const y = 3.74 - t * 0.44 + 0.04;
+    const z = facadeZ + 0.18 + t * (deckEdge - facadeZ - 0.24);
+    const y = wallHeight + 0.1 - t * 0.44;
     for (let c = 0; c < cols; c += 1) {
-      const x = -3.48 + (c / (cols - 1)) * 6.96;
+      const x = (porchHalfW - 0.12) * (2 * c / (cols - 1) - 1);
       dummy.position.set(x, y, z);
       dummy.rotation.set(-0.22, 0, 0);
       dummy.updateMatrix();
@@ -127,31 +106,43 @@ function addPorchRoofTiles(
   }
 }
 
-function addPorchBalustrade(batcher: GeometryBatcher, mats: FamilyHouseMaterials): void {
+function addPorchBalustrade(batcher: GeometryBatcher, mats: FamilyHouseMaterials, front: FrontGeometry): void {
+  const { porchY, porchHalfW, deckEdge } = front;
+  const railZ = deckEdge - 0.14;
   const segments: readonly [number, number][] = [
-    [-3.48, -0.96],
-    [0.96, 3.48],
+    [-porchHalfW + 0.12, -0.96],
+    [0.96, porchHalfW - 0.12],
   ];
   for (const [minX, maxX] of segments) {
     const span = maxX - minX;
     const cx = (minX + maxX) * 0.5;
-    batcher.add(mats.whitePlaster, span, 0.14, 0.16, cx, PORCH_Y + 0.07, 0.04);
-    batcher.add(mats.creamTrim, span + 0.06, 0.08, 0.2, cx, PORCH_Y + 0.78, 0.04);
+    batcher.add(mats.whitePlaster, span, 0.14, 0.16, cx, porchY + 0.07, railZ);
+    batcher.add(mats.creamTrim, span + 0.06, 0.08, 0.2, cx, porchY + 0.78, railZ);
     const spindles = 9;
     for (let i = 0; i < spindles; i += 1) {
       const sx = minX + 0.14 + (i / (spindles - 1)) * (span - 0.28);
-      batcher.add(mats.whitePlaster, 0.07, 0.6, 0.07, sx, PORCH_Y + 0.44, 0.04);
+      batcher.add(mats.whitePlaster, 0.07, 0.6, 0.07, sx, porchY + 0.44, railZ);
     }
   }
 }
 
 export function buildFamilyHouseFront(
   root: THREE.Group,
-  _descriptor: StageSceneDescriptor,
+  descriptor: StageSceneDescriptor,
   mats: FamilyHouseMaterials,
   reg: DisposableRegistry,
   shadowsEnabled: boolean,
 ): BespokeRoomBuildResult {
+  const front = resolveFrontGeometry(descriptor);
+  const {
+    porchY, porchHalfW, facadeZ, wallHeight, deckEdge, doorX, opening,
+    winX, winW, winBottomY, winTopY, winCenterY, shutterW,
+  } = front;
+  const doorLeftX = doorX - opening.width * 0.5;
+  const doorRightX = doorX + opening.width * 0.5;
+  const doorTopY = porchY + opening.height;
+  const roofZ = (facadeZ + deckEdge) * 0.5 - 0.01;
+  const porchDepth = deckEdge - facadeZ;
   addCaribbeanSkyDome(root, reg);
 
   const staticGroup = new THREE.Group();
@@ -164,25 +155,24 @@ export function buildFamilyHouseFront(
   batcher.add(mats.sidewalkStone, 28, 0.08, 1.12, 0, -0.02, 0.74, { castShadow: false });
   batcher.add(mats.sidewalkStone, 34, 0.12, 9.2, 0, -0.06, -4.6, { castShadow: false });
 
-  // Main house stone plinth & porch tiled deck (PORCH_Y = 0.16)
-  batcher.add(mats.porchTile, PORCH_HALF_W * 2, 0.18, 2.25, 0, 0.07, -0.92);
-  batcher.add(mats.navyZocalo, PORCH_HALF_W * 2, 0.16, 0.12, 0, 0.08, 0.24);
+  // The deck surface and top of the stoop meet the walkable porch.
+  batcher.add(mats.porchTile, porchHalfW * 2, 0.18, porchDepth + 0.07, 0, porchY - 0.09, roofZ);
+  batcher.add(mats.navyZocalo, porchHalfW * 2, porchY, 0.12, 0, porchY * 0.5, deckEdge + 0.06);
+  batcher.add(mats.plinthStone, 1.96, porchY * 0.75, 0.18, 0, porchY * 0.375, deckEdge + 0.08);
+  batcher.add(mats.sidewalkStone, 2.04, porchY * 7 / 16, 0.22, 0, porchY * 7 / 32, deckEdge + 0.26);
 
-  // Two-step front stoop leading from porch (0.16m at z=0.18) down to sidewalk (z=0.58)
-  batcher.add(mats.plinthStone, 1.96, 0.12, 0.18, 0, 0.06, 0.26);
-  batcher.add(mats.sidewalkStone, 2.04, 0.07, 0.22, 0, 0.035, 0.44);
-
-  // Porch columns with plinth base & tiered capital meeting porch beam at y=3.23..3.39
-  for (const colX of PORCH_COLUMNS) {
-    batcher.add(mats.plinthStone, 0.28, 0.14, 0.28, colX, PORCH_Y + 0.07, 0.04);
-    batcher.add(mats.mahogany, 0.24, 0.1, 0.24, colX, PORCH_Y + 0.19, 0.04);
-    batcher.add(mats.whitePlaster, 0.18, 2.78, 0.18, colX, PORCH_Y + 1.63, 0.04);
-    batcher.add(mats.creamTrim, 0.28, 0.14, 0.28, colX, PORCH_Y + 3.09, 0.04);
+  for (const column of front.columns) {
+    const colX = (column.minX + column.maxX) * 0.5;
+    const colZ = (column.minZ + column.maxZ) * 0.5;
+    batcher.add(mats.plinthStone, column.maxX - column.minX, 0.14, column.maxZ - column.minZ, colX, porchY + 0.07, colZ);
+    batcher.add(mats.mahogany, 0.24, 0.1, 0.24, colX, porchY + 0.19, colZ);
+    batcher.add(mats.whitePlaster, 0.18, 2.78, 0.18, colX, porchY + 1.63, colZ);
+    batcher.add(mats.creamTrim, 0.28, 0.14, 0.28, colX, porchY + 3.09, colZ);
   }
-  addPorchBalustrade(batcher, mats);
+  addPorchBalustrade(batcher, mats, front);
 
   // Open cedar rafters & porch roof beam clear of Abuela window sightline
-  batcher.add(mats.creamTrim, PORCH_HALF_W * 2 + 0.16, 0.16, 0.22, 0, 3.31, 0.04);
+  batcher.add(mats.creamTrim, porchHalfW * 2 + 0.16, 0.16, 0.22, 0, wallHeight - 0.37, deckEdge - 0.14);
   for (let i = -5; i <= 5; i += 1) {
     const rx = i * 0.68;
     const rafter = addBox(
@@ -190,11 +180,11 @@ export function buildFamilyHouseFront(
       reg,
       0.08,
       0.11,
-      2.28,
+      porchDepth + 0.1,
       mats.cedarRafters,
       rx,
-      3.5,
-      -0.9,
+      wallHeight - 0.18,
+      roofZ + 0.02,
       true,
       true,
       shadowsEnabled,
@@ -204,13 +194,13 @@ export function buildFamilyHouseFront(
   const roofDeck = addBox(
     staticGroup,
     reg,
-    PORCH_HALF_W * 2 + 0.24,
+    porchHalfW * 2 + 0.24,
     0.08,
-    2.32,
+    porchDepth + 0.14,
     mats.terracottaRoof,
     0,
-    3.58,
-    -0.92,
+    wallHeight - 0.1,
+    roofZ,
     true,
     true,
     shadowsEnabled,
@@ -227,11 +217,12 @@ export function buildFamilyHouseFront(
   batcher.add(mats.brass, 0.28, 0.04, 0.34, 1.24, 1.24, 0.46);
 
   // Warm porch lantern beside front door
-  batcher.add(mats.wroughtIron, 0.12, 0.08, 0.18, 0.78, 2.26, FACADE_Z + 0.18);
-  batcher.add(mats.warmAmberGlass, 0.18, 0.24, 0.18, 0.78, 2.16, FACADE_Z + 0.26, {
+  const lanternX = doorRightX + 0.12;
+  batcher.add(mats.wroughtIron, 0.12, 0.08, 0.18, lanternX, doorTopY - 0.18, facadeZ + 0.18);
+  batcher.add(mats.warmAmberGlass, 0.18, 0.24, 0.18, lanternX, doorTopY - 0.28, facadeZ + 0.26, {
     castShadow: false,
   });
-  batcher.add(mats.wroughtIron, 0.24, 0.06, 0.24, 0.78, 2.32, FACADE_Z + 0.26);
+  batcher.add(mats.wroughtIron, 0.24, 0.06, 0.24, lanternX, doorTopY - 0.12, facadeZ + 0.26);
 
   // Flanking pastel Old San Juan neighbor colonial townhouses
   const neighborTiles: THREE.Matrix4[] = [];
@@ -267,9 +258,9 @@ export function buildFamilyHouseFront(
   );
 
   batcher.flush(staticGroup, reg, shadowsEnabled);
-  addPorchRoofTiles(staticGroup, mats, reg, neighborTiles, shadowsEnabled);
+  addPorchRoofTiles(staticGroup, mats, reg, front, neighborTiles, shadowsEnabled);
 
-  addFloorWallAoStrip(staticGroup, reg, mats, 7.1, 0.26, 0, PORCH_Y + 0.005, FACADE_Z + 0.22);
+  addFloorWallAoStrip(staticGroup, reg, mats, porchHalfW * 2 - 0.1, 0.26, 0, porchY + 0.005, facadeZ + 0.22);
   addFloorWallAoStrip(staticGroup, reg, mats, 14.0, 0.24, 0, 0.006, 1.38);
 
   root.add(staticGroup);
@@ -278,29 +269,21 @@ export function buildFamilyHouseFront(
   const northWall = new THREE.Group();
   northWall.name = 'wall_north';
 
-  const wallHeight = 3.68;
-  const doorLeftX = -0.66;
-  const doorRightX = 0.66;
-  const doorTopY = PORCH_Y + 2.28;
-  const winX = FRONT_WINDOW_X;
-  const winW = 1.38;
-  const winBottomY = 1.24;
-  const winTopY = 2.62;
   const winLeftX = winX - winW * 0.5;
   const winRightX = winX + winW * 0.5;
 
   // Separate solid ochre stucco pier meshes so visual-fidelity tests see distinct Mesh children
-  const leftPierW = winLeftX - -PORCH_HALF_W;
+  const leftPierW = winLeftX - -porchHalfW;
   addBox(
     northWall,
     reg,
     leftPierW,
-    wallHeight - PORCH_Y,
+    wallHeight - porchY,
     0.26,
     mats.ochreStucco,
-    (-PORCH_HALF_W + winLeftX) * 0.5,
-    PORCH_Y + (wallHeight - PORCH_Y) * 0.5,
-    FACADE_Z,
+    (-porchHalfW + winLeftX) * 0.5,
+    porchY + (wallHeight - porchY) * 0.5,
+    facadeZ,
     true,
     true,
     shadowsEnabled,
@@ -311,28 +294,28 @@ export function buildFamilyHouseFront(
     northWall,
     reg,
     midPierW,
-    wallHeight - PORCH_Y,
+    wallHeight - porchY,
     0.26,
     mats.ochreStucco,
     (winRightX + doorLeftX) * 0.5,
-    PORCH_Y + (wallHeight - PORCH_Y) * 0.5,
-    FACADE_Z,
+    porchY + (wallHeight - porchY) * 0.5,
+    facadeZ,
     true,
     true,
     shadowsEnabled,
   );
 
-  const rightPierW = PORCH_HALF_W - doorRightX;
+  const rightPierW = porchHalfW - doorRightX;
   addBox(
     northWall,
     reg,
     rightPierW,
-    wallHeight - PORCH_Y,
+    wallHeight - porchY,
     0.26,
     mats.ochreStucco,
-    (doorRightX + PORCH_HALF_W) * 0.5,
-    PORCH_Y + (wallHeight - PORCH_Y) * 0.5,
-    FACADE_Z,
+    (doorRightX + porchHalfW) * 0.5,
+    porchY + (wallHeight - porchY) * 0.5,
+    facadeZ,
     true,
     true,
     shadowsEnabled,
@@ -344,11 +327,11 @@ export function buildFamilyHouseFront(
   wallBatch.add(
     mats.ochreStucco,
     winW + 0.02,
-    winBottomY - PORCH_Y,
+    winBottomY - porchY,
     0.26,
     winX,
-    PORCH_Y + (winBottomY - PORCH_Y) * 0.5,
-    FACADE_Z,
+    porchY + (winBottomY - porchY) * 0.5,
+    facadeZ,
   );
   wallBatch.add(
     mats.ochreStucco,
@@ -357,79 +340,79 @@ export function buildFamilyHouseFront(
     0.26,
     winX,
     (winTopY + wallHeight) * 0.5,
-    FACADE_Z,
+    facadeZ,
   );
   wallBatch.add(
     mats.ochreStucco,
     doorRightX - doorLeftX + 0.02,
     wallHeight - doorTopY,
     0.26,
-    0,
+    doorX,
     (doorTopY + wallHeight) * 0.5,
-    FACADE_Z,
+    facadeZ,
   );
 
   // Navy zócalo wainscoting across bottom of facade
-  const zocaloTop = PORCH_Y + 0.76;
+  const zocaloTop = porchY + 0.76;
   wallBatch.add(
     mats.navyZocalo,
-    doorLeftX + PORCH_HALF_W,
+    doorLeftX + porchHalfW,
     0.76,
     0.26,
-    (doorLeftX - PORCH_HALF_W) * 0.5,
-    (PORCH_Y + zocaloTop) * 0.5,
-    FACADE_Z + 0.02,
+    (doorLeftX - porchHalfW) * 0.5,
+    (porchY + zocaloTop) * 0.5,
+    facadeZ + 0.02,
   );
   wallBatch.add(
     mats.navyZocalo,
-    PORCH_HALF_W - doorRightX,
+    porchHalfW - doorRightX,
     0.76,
     0.26,
-    (doorRightX + PORCH_HALF_W) * 0.5,
-    (PORCH_Y + zocaloTop) * 0.5,
-    FACADE_Z + 0.02,
+    (doorRightX + porchHalfW) * 0.5,
+    (porchY + zocaloTop) * 0.5,
+    facadeZ + 0.02,
   );
   wallBatch.add(
     mats.creamTrim,
-    doorLeftX + PORCH_HALF_W + 0.04,
+    doorLeftX + porchHalfW + 0.04,
     0.06,
     0.28,
-    (doorLeftX - PORCH_HALF_W) * 0.5,
+    (doorLeftX - porchHalfW) * 0.5,
     zocaloTop + 0.03,
-    FACADE_Z + 0.03,
+    facadeZ + 0.03,
   );
   wallBatch.add(
     mats.creamTrim,
-    PORCH_HALF_W - doorRightX + 0.04,
+    porchHalfW - doorRightX + 0.04,
     0.06,
     0.28,
-    (doorRightX + PORCH_HALF_W) * 0.5,
+    (doorRightX + porchHalfW) * 0.5,
     zocaloTop + 0.03,
-    FACADE_Z + 0.03,
+    facadeZ + 0.03,
   );
 
   // Classical pilasters & upper parapet cornice
-  for (const px of [-3.48, -0.78, 0.78, 3.48]) {
-    wallBatch.add(mats.creamTrim, 0.24, 3.5, 0.16, px, PORCH_Y + 1.75, FACADE_Z + 0.08);
+  for (const px of [-porchHalfW + 0.12, doorLeftX - 0.12, doorRightX + 0.12, porchHalfW - 0.12]) {
+    wallBatch.add(mats.creamTrim, 0.24, 3.5, 0.16, px, porchY + 1.75, facadeZ + 0.08);
   }
-  wallBatch.add(mats.creamTrim, PORCH_HALF_W * 2 + 0.2, 0.22, 0.34, 0, wallHeight + 0.12, FACADE_Z + 0.06);
-  wallBatch.add(mats.ochreStucco, PORCH_HALF_W * 2 + 0.08, 0.28, 0.26, 0, wallHeight + 0.36, FACADE_Z + 0.02);
-  wallBatch.add(mats.creamTrim, PORCH_HALF_W * 2 + 0.24, 0.08, 0.32, 0, wallHeight + 0.52, FACADE_Z + 0.06);
+  wallBatch.add(mats.creamTrim, porchHalfW * 2 + 0.2, 0.22, 0.34, 0, wallHeight + 0.12, facadeZ + 0.06);
+  wallBatch.add(mats.ochreStucco, porchHalfW * 2 + 0.08, 0.28, 0.26, 0, wallHeight + 0.36, facadeZ + 0.02);
+  wallBatch.add(mats.creamTrim, porchHalfW * 2 + 0.24, 0.08, 0.32, 0, wallHeight + 0.52, facadeZ + 0.06);
 
-  // Recessed front window alcove behind FACADE_Z so Abuela stands in a warm sunlit interior pocket flush at PORCH_Y
+  // Recessed front window alcove behind facadeZ so Abuela stands in a warm sunlit interior pocket flush at porchY
   const alcoveLight = reg.trackLight(new THREE.PointLight(srgbTone(255, 210, 137), 2.8, 4.8));
-  alcoveLight.position.set(winX, 2.32, -2.42);
+  alcoveLight.position.set(winX, front.alcoveLightY, facadeZ - 0.42);
   northWall.add(alcoveLight);
-  const alcoveCenterZ = FACADE_Z - 0.85;
-  wallBatch.add(mats.terracottaTile, 2.2, 0.08, 1.7, winX, PORCH_Y - 0.04, alcoveCenterZ);
-  wallBatch.add(mats.interiorPlaster, 0.14, 3.2, 1.72, winX - 1.12, PORCH_Y + 1.6, alcoveCenterZ);
-  wallBatch.add(mats.interiorPlaster, 0.14, 3.2, 1.72, winX + 1.12, PORCH_Y + 1.6, alcoveCenterZ);
-  wallBatch.add(mats.interiorPlaster, 2.38, 3.2, 0.14, winX, PORCH_Y + 1.6, FACADE_Z - 1.68);
-  wallBatch.add(mats.whitePlaster, 2.38, 0.12, 1.72, winX, PORCH_Y + 3.16, alcoveCenterZ);
+  const alcoveCenterZ = facadeZ - 0.85;
+  wallBatch.add(mats.terracottaTile, 2.2, 0.08, 1.7, winX, porchY - 0.04, alcoveCenterZ);
+  wallBatch.add(mats.interiorPlaster, 0.14, 3.2, 1.72, winX - 1.12, porchY + 1.6, alcoveCenterZ);
+  wallBatch.add(mats.interiorPlaster, 0.14, 3.2, 1.72, winX + 1.12, porchY + 1.6, alcoveCenterZ);
+  wallBatch.add(mats.interiorPlaster, 2.38, 3.2, 0.14, winX, porchY + 1.6, facadeZ - 1.68);
+  wallBatch.add(mats.whitePlaster, 2.38, 0.12, 1.72, winX, porchY + 3.16, alcoveCenterZ);
 
   // Window casing, projecting sill, and decorative corbels
-  wallBatch.add(mats.creamTrim, winW + 0.26, 0.08, 0.22, winX, winBottomY - 0.03, FACADE_Z + 0.12);
-  wallBatch.add(mats.creamTrim, winW + 0.24, 0.14, 0.18, winX, winTopY + 0.06, FACADE_Z + 0.1);
+  wallBatch.add(mats.creamTrim, winW + 0.26, 0.08, 0.22, winX, winBottomY - 0.03, facadeZ + 0.12);
+  wallBatch.add(mats.creamTrim, winW + 0.24, 0.14, 0.18, winX, winTopY + 0.06, facadeZ + 0.1);
   wallBatch.add(
     mats.creamTrim,
     0.12,
@@ -437,7 +420,7 @@ export function buildFamilyHouseFront(
     0.16,
     winLeftX - 0.06,
     (winBottomY + winTopY) * 0.5,
-    FACADE_Z + 0.08,
+    facadeZ + 0.08,
   );
   wallBatch.add(
     mats.creamTrim,
@@ -446,28 +429,26 @@ export function buildFamilyHouseFront(
     0.16,
     winRightX + 0.06,
     (winBottomY + winTopY) * 0.5,
-    FACADE_Z + 0.08,
+    facadeZ + 0.08,
   );
-  wallBatch.add(mats.creamTrim, 0.12, 0.14, 0.14, winLeftX + 0.12, winBottomY - 0.13, FACADE_Z + 0.14);
-  wallBatch.add(mats.creamTrim, 0.12, 0.14, 0.14, winRightX - 0.12, winBottomY - 0.13, FACADE_Z + 0.14);
+  wallBatch.add(mats.creamTrim, 0.12, 0.14, 0.14, winLeftX + 0.12, winBottomY - 0.13, facadeZ + 0.14);
+  wallBatch.add(mats.creamTrim, 0.12, 0.14, 0.14, winRightX - 0.12, winBottomY - 0.13, facadeZ + 0.14);
 
   // Front doorway classic colonial trim surround
-  wallBatch.add(mats.creamTrim, 0.14, 2.28, 0.2, doorLeftX - 0.06, PORCH_Y + 1.14, FACADE_Z + 0.08);
-  wallBatch.add(mats.creamTrim, 0.14, 2.28, 0.2, doorRightX + 0.06, PORCH_Y + 1.14, FACADE_Z + 0.08);
-  wallBatch.add(mats.creamTrim, 1.54, 0.18, 0.24, 0, doorTopY + 0.08, FACADE_Z + 0.1);
+  wallBatch.add(mats.creamTrim, 0.14, opening.height, 0.2, doorLeftX - 0.06, porchY + opening.height * 0.5, facadeZ + 0.08);
+  wallBatch.add(mats.creamTrim, 0.14, opening.height, 0.2, doorRightX + 0.06, porchY + opening.height * 0.5, facadeZ + 0.08);
+  wallBatch.add(mats.creamTrim, opening.width + 0.22, 0.18, 0.24, doorX, doorTopY + 0.08, facadeZ + 0.1);
   wallBatch.flush(northWall, reg, shadowsEnabled);
 
-  addFloorWallAoStrip(northWall, reg, mats, 1.85, 0.28, winX, PORCH_Y + 0.004, FACADE_Z - 1.52, 0);
+  addFloorWallAoStrip(northWall, reg, mats, 1.85, 0.28, winX, porchY + 0.004, facadeZ - 1.52, 0);
 
   // House sign plaque ("Casa de la Familia") centered on upper facade frieze above doorway plaque
   const plaqueMat = createSignPlaqueMaterial(reg, 'Casa de la Familia', srgbTone(244, 197, 91));
-  addBox(northWall, reg, 1.32, 0.28, 0.04, mats.brass, 0, 3.28, FACADE_Z + 0.14, true, true, shadowsEnabled);
-  addBox(northWall, reg, 1.26, 0.23, 0.015, plaqueMat, 0, 3.28, FACADE_Z + 0.162, false, true, false);
+  addBox(northWall, reg, 1.32, 0.28, 0.04, mats.brass, doorX, wallHeight - 0.4, facadeZ + 0.14, true, true, shadowsEnabled);
+  addBox(northWall, reg, 1.26, 0.23, 0.015, plaqueMat, doorX, wallHeight - 0.4, facadeZ + 0.162, false, true, false);
 
   // Hinged animated louvered mahogany window shutters for Abuela's greeting
-  const shutterW = winW * 0.5 - 0.01;
   const shutterH = winTopY - winBottomY - 0.04;
-  const winCenterY = (winBottomY + winTopY) * 0.5;
 
   let targetOpen = false;
   let currentAngle = 0.03;
@@ -479,7 +460,7 @@ export function buildFamilyHouseFront(
     proxy.layers.set(HITBOX_LAYER);
     prepareMeshForBvh(proxy, { registry: reg });
     Object.assign(getUserData(proxy), {
-      stageTarget: { kind: 'item', id: 'ta_fh_front_window' },
+      stageTarget: { kind: 'item', id: front.windowTarget },
       hitPriority: 1, isHitProxy: true, hitDisabled: true, shutterLeaf: true,
     });
     pivot.add(proxy);
@@ -488,7 +469,7 @@ export function buildFamilyHouseFront(
 
   const leftShutterPivot = new THREE.Group();
   leftShutterPivot.name = 'front_left_shutter_pivot';
-  leftShutterPivot.position.set(winLeftX + 0.01, winCenterY, FACADE_Z + 0.12);
+  leftShutterPivot.position.set(winX - shutterW, winCenterY, facadeZ + 0.12);
   const leftBatch = new GeometryBatcher();
   leftBatch.add(mats.mahoganyTrim, shutterW, shutterH, 0.045, shutterW * 0.5, 0, 0);
   addLouverSlats(
@@ -506,7 +487,7 @@ export function buildFamilyHouseFront(
 
   const rightShutterPivot = new THREE.Group();
   rightShutterPivot.name = 'front_right_shutter_pivot';
-  rightShutterPivot.position.set(winRightX - 0.01, winCenterY, FACADE_Z + 0.12);
+  rightShutterPivot.position.set(winX + shutterW, winCenterY, facadeZ + 0.12);
   const rightBatch = new GeometryBatcher();
   rightBatch.add(mats.mahoganyTrim, shutterW, shutterH, 0.045, -shutterW * 0.5, 0, 0);
   addLouverSlats(
@@ -527,6 +508,7 @@ export function buildFamilyHouseFront(
   const shutterProxies = [addShutterProxy(leftShutterPivot, 1), addShutterProxy(rightShutterPivot, -1)];
 
   return {
+    frontGeometry: front,
     handledArchPropIds: FRONT_HANDLED_ARCH_IDS,
     cutawayWalls: [{ side: 'north', object: northWall }],
     shutterProxies,

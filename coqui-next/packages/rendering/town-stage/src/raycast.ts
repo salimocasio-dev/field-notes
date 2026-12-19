@@ -10,6 +10,9 @@ import {
   type StageVec3,
   type StageWalkBounds,
 } from './types.ts';
+import { worldPointToLayout } from './scenes/helpers.ts';
+
+export { layoutPointToWorld, layoutPointToWorldUnclamped, worldPointToLayout } from './scenes/helpers.ts';
 
 export interface RaycastPickResult {
   readonly target: TownStageTarget;
@@ -24,50 +27,6 @@ const TARGET_PRIORITY: Readonly<Record<'actor' | 'item' | 'doorway', number>> = 
   item: 3,
   doorway: 2,
 };
-
-export function worldPointToLayout(
-  floorSpace: StageFloorSpaceMapping,
-  point: Pick<StageVec3, 'x' | 'z'>,
-): TownPoint {
-  const spanWx = Math.max(1e-6, floorSpace.maxWx - floorSpace.minWx);
-  const spanWz = Math.max(1e-6, floorSpace.maxWz - floorSpace.minWz);
-  const tx = (point.x - floorSpace.minWx) / spanWx;
-  const ty = (point.z - floorSpace.minWz) / spanWz;
-  return {
-    x: floorSpace.minLx + tx * (floorSpace.maxLx - floorSpace.minLx),
-    y: floorSpace.minLy + ty * (floorSpace.maxLy - floorSpace.minLy),
-  };
-}
-
-export function layoutPointToWorld(
-  floorSpace: StageFloorSpaceMapping,
-  point: TownPoint,
-  y = 0,
-): StageVec3 {
-  const world = layoutPointToWorldUnclamped(floorSpace, point, y);
-  return {
-    x: THREE.MathUtils.clamp(world.x, floorSpace.minWx, floorSpace.maxWx),
-    y,
-    z: THREE.MathUtils.clamp(world.z, floorSpace.minWz, floorSpace.maxWz),
-  };
-}
-
-// Walk requests need the original distance from the room before any clamping.
-export function layoutPointToWorldUnclamped(
-  floorSpace: StageFloorSpaceMapping,
-  point: TownPoint,
-  y = 0,
-): StageVec3 {
-  const spanLx = Math.max(1e-6, floorSpace.maxLx - floorSpace.minLx);
-  const spanLy = Math.max(1e-6, floorSpace.maxLy - floorSpace.minLy);
-  const tx = (point.x - floorSpace.minLx) / spanLx;
-  const tz = (point.y - floorSpace.minLy) / spanLy;
-  return {
-    x: floorSpace.minWx + tx * (floorSpace.maxWx - floorSpace.minWx),
-    y,
-    z: floorSpace.minWz + tz * (floorSpace.maxWz - floorSpace.minWz),
-  };
-}
 
 function isTargetRecord(value: unknown): value is TownStageTarget {
   if (typeof value !== 'object' || value === null) return false;

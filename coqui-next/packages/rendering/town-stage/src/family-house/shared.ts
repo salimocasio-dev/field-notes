@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { FrontGeometry } from './front-geometry.ts';
 import type { CutawayWallSide } from '../occlusion.ts';
 import type { DisposableRegistry } from '../materials.ts';
 import { mergeUniformParts } from '../sculpts.ts';
@@ -7,6 +8,8 @@ import {
   isInstancedMesh,
   isMesh,
   type StageSceneDoorway,
+  type StageSceneShell,
+  type StageSceneWindowSpec,
   type StageVec3,
 } from '../types.ts';
 import {
@@ -481,25 +484,35 @@ export function addColonialNeighborFacade(
   emitBox(0.82, 0.08, 0.18, mats.creamTrim, winX, 0.8, frontZ + 0.06);
 }
 
+// Some older descriptors omit the windows entirely. Keep their authored
+// treatments without baking a second copy of the room layout into the stage.
+export function houseWindow(
+  shell: StageSceneShell,
+  wall: StageSceneWindowSpec['wall'],
+  authored: () => { readonly shell: StageSceneShell },
+): StageSceneWindowSpec {
+  const match = (w: StageSceneWindowSpec) => w.wall === wall;
+  const window = shell.windows?.find(match) ?? authored().shell.windows?.find(match);
+  if (!window) throw new Error(`Missing authored ${wall} window`);
+  return window;
+}
+
 export function buildInteriorShell(
   group: THREE.Group,
   reg: DisposableRegistry,
   mats: FamilyHouseMaterials,
   opts: {
-    readonly width: number;
-    readonly depth: number;
-    readonly wallHeight: number;
+    readonly shell: StageSceneShell;
     readonly floorMat: THREE.Material;
     readonly wallMat: THREE.Material;
-    readonly hasBackWindow?: { readonly x: number };
-    readonly hasWestWall?: boolean;
-    readonly hasEastWall?: boolean;
+    readonly backWindow?: StageSceneWindowSpec;
   },
   shadowsEnabled = false,
 ): { readonly cutawayWalls: { readonly side: CutawayWallSide; readonly object: THREE.Object3D }[] } {
-  const { width, depth, wallHeight, floorMat, wallMat } = opts;
-  const hw = width * 0.5;
-  const hd = depth * 0.5;
+  const { shell, floorMat, wallMat } = opts;
+  const { halfW: hw, halfD: hd, wallHeight } = shell;
+  const width = hw * 2;
+  const depth = hd * 2;
   const wallT = 0.24;
   const VIGA_Y = Math.min(2.92, wallHeight - 0.13);
 
@@ -525,27 +538,27 @@ export function buildInteriorShell(
   northBatch.add(mats.creamTrim, width, 0.06, 0.06, 0, 0.96, -hd + 0.03);
   northBatch.add(mats.cedarRafters, width, 0.14, 0.18, 0, VIGA_Y, -hd + 0.09);
 
-  if (opts.hasBackWindow) {
-    const wx = opts.hasBackWindow.x;
-    const wz = -hd + 0.03;
-    northBatch.add(mats.mahogany, 1.32, 1.38, 0.08, wx, 1.82, wz);
-    northBatch.add(mats.windowGlow, 1.06, 1.12, 0.06, wx, 1.82, wz + 0.02, {
+  if (opts.backWindow) {
+    const { position: { x, y, z }, width: w, height: h } = opts.backWindow;
+    northBatch.add(mats.mahogany, w, h, 0.08, x, y, z);
+    northBatch.add(mats.windowGlow, w - 0.26, h - 0.26, 0.06, x, y, z + 0.02, {
       castShadow: false,
       receiveShadow: false,
     });
-    northBatch.add(mats.creamTrim, 0.06, 1.14, 0.08, wx, 1.82, wz + 0.04);
-    northBatch.add(mats.creamTrim, 1.08, 0.06, 0.08, wx, 1.82, wz + 0.04);
-    northBatch.add(mats.mahoganyShuttered, 0.34, 1.24, 0.06, wx - 0.78, 1.82, wz + 0.04);
-    northBatch.add(mats.mahoganyShuttered, 0.34, 1.24, 0.06, wx + 0.78, 1.82, wz + 0.04);
-    for (const sx of [wx - 0.78, wx + 0.78]) {
+    northBatch.add(mats.creamTrim, 0.06, h - 0.24, 0.08, x, y, z + 0.04);
+    northBatch.add(mats.creamTrim, w - 0.24, 0.06, 0.08, x, y, z + 0.04);
+    const offset = w * 0.5 + 0.12;
+    northBatch.add(mats.mahoganyShuttered, 0.34, h - 0.14, 0.06, x - offset, y, z + 0.04);
+    northBatch.add(mats.mahoganyShuttered, 0.34, h - 0.14, 0.06, x + offset, y, z + 0.04);
+    for (const sx of [x - offset, x + offset]) {
       addLouverSlats(
-        (w, h, d, x, y) => {
-          northBatch.add(mats.mahogany, w, h, d, x, y, wz + 0.04);
+        (sw, sh, sd, slatX, slatY) => {
+          northBatch.add(mats.mahogany, sw, sh, sd, slatX, slatY, z + 0.04);
         },
         sx,
-        1.82,
+        y,
         0.34,
-        1.24,
+        h - 0.14,
       );
     }
   }
@@ -554,7 +567,7 @@ export function buildInteriorShell(
   group.add(northGroup);
   cutawayWalls.push({ side: 'north', object: northGroup });
 
-  if (opts.hasWestWall !== false) {
+  if (shell.hasWestWall !== false) {
     const westGroup = new THREE.Group();
     westGroup.name = 'wall_west';
     const westBatch = new GeometryBatcher();
@@ -570,7 +583,7 @@ export function buildInteriorShell(
     cutawayWalls.push({ side: 'west', object: westGroup });
   }
 
-  if (opts.hasEastWall !== false) {
+  if (shell.hasEastWall !== false) {
     const eastGroup = new THREE.Group();
     eastGroup.name = 'wall_east';
     const eastBatch = new GeometryBatcher();
@@ -624,6 +637,7 @@ export function buildColonialPortalVisual(
   reg: DisposableRegistry,
   shadowsEnabled = false,
   doormatLabelOverride?: string,
+  opening?: FrontGeometry['opening'],
 ): {
   readonly visualGroup: THREE.Group;
   readonly panelPivot: THREE.Group;
@@ -667,39 +681,44 @@ export function buildColonialPortalVisual(
     addBox(floorDoormatGroup, reg, 1.24, 0.018, 0.56, matTex, 0, 0.01, -0.26, false, true, shadowsEnabled);
   } else {
     const batch = new GeometryBatcher();
+    // Other rooms use a standard leaf. The front leaf must fit its authored opening.
+    const w = opening?.leafWidth ?? 1;
+    const h = opening?.leafHeight ?? 2.12;
+    const halfW = w * 0.5;
+    const halfH = h * 0.5;
     // Recess the light beyond the hinged leaf, with dark returns at the sides.
     const sunlight = reg.trackMaterial(new THREE.MeshBasicMaterial({ color: srgbTone(255, 217, 150) }));
-    addBox(visualGroup, reg, 1.1, 2.2, 0.02, sunlight, 0, 1.1, -0.14, false, false, shadowsEnabled);
-    for (const x of [-0.55, 0.55]) {
-      batch.add(mats.mahogany, 0.08, 2.2, 0.14, x, 1.1, -0.09);
+    addBox(visualGroup, reg, w + 0.1, h + 0.08, 0.02, sunlight, 0, halfH + 0.04, -0.14, false, false, shadowsEnabled);
+    for (const x of [-halfW - 0.05, halfW + 0.05]) {
+      batch.add(mats.mahogany, 0.08, h + 0.08, 0.14, x, halfH + 0.04, -0.09);
     }
-    batch.add(mats.mahogany, 0.14, 2.26, 0.16, -0.58, 1.13, 0.03);
-    batch.add(mats.mahogany, 0.14, 2.26, 0.16, 0.58, 1.13, 0.03);
-    batch.add(mats.mahogany, 1.36, 0.16, 0.18, 0, 2.28, 0.03);
+    batch.add(mats.mahogany, 0.14, h + 0.14, 0.16, -halfW - 0.08, halfH + 0.07, 0.03);
+    batch.add(mats.mahogany, 0.14, h + 0.14, 0.16, halfW + 0.08, halfH + 0.07, 0.03);
+    batch.add(mats.mahogany, w + 0.36, 0.16, 0.18, 0, h + 0.16, 0.03);
     batch.flush(visualGroup, reg, shadowsEnabled);
 
     // Hinged mahogany door leaf
-    panelPivot.position.set(-0.5, 0, 0.04);
+    panelPivot.position.set(-halfW, 0, 0.04);
     const leafBatch = new GeometryBatcher();
-    leafBatch.add(mats.doorFieldWood, 1.0, 2.12, 0.05, 0.5, 1.06, 0);
-    leafBatch.add(mats.doorFrameWood, 0.12, 2.12, 0.08, 0.06, 1.06, 0);
-    leafBatch.add(mats.doorFrameWood, 0.12, 2.12, 0.08, 0.94, 1.06, 0);
-    leafBatch.add(mats.doorFrameWood, 0.76, 0.16, 0.08, 0.5, 0.14, 0);
-    leafBatch.add(mats.doorFrameWood, 0.76, 0.14, 0.08, 0.5, 1.04, 0);
-    leafBatch.add(mats.doorFrameWood, 0.76, 0.14, 0.08, 0.5, 2.02, 0);
+    leafBatch.add(mats.doorFieldWood, w, h, 0.05, halfW, halfH, 0);
+    leafBatch.add(mats.doorFrameWood, 0.12, h, 0.08, 0.06, halfH, 0);
+    leafBatch.add(mats.doorFrameWood, 0.12, h, 0.08, w - 0.06, halfH, 0);
+    leafBatch.add(mats.doorFrameWood, w - 0.24, 0.16, 0.08, halfW, 0.14, 0);
+    leafBatch.add(mats.doorFrameWood, w - 0.24, 0.14, 0.08, halfW, halfH - 0.02, 0);
+    leafBatch.add(mats.doorFrameWood, w - 0.24, 0.14, 0.08, halfW, h - 0.1, 0);
     leafBatch.flush(panelPivot, reg, shadowsEnabled);
 
     const knob = new THREE.Mesh(
       reg.trackGeometry(new THREE.SphereGeometry(0.04, 10, 10)),
       highlightMat,
     );
-    knob.position.set(0.86, 1.02, 0.06);
+    knob.position.set(w - 0.14, 1.02, 0.06);
     getUserData(knob)['hitDisabled'] = true;
     panelPivot.add(knob);
     visualGroup.add(panelPivot);
 
     const signMat = createSignPlaqueMaterial(reg, labelEs);
-    addBox(visualGroup, reg, 1.14, 0.28, 0.07, signMat, 0, 2.54, 0.08, true, true, shadowsEnabled);
+    addBox(visualGroup, reg, 1.14, 0.28, 0.07, signMat, 0, h + 0.42, 0.08, true, true, shadowsEnabled);
 
     const matTex = createThresholdMatMaterial(reg, doormatLabelEs);
     const matLocalZ = doorway.direction === 'south' ? -0.26 : 0.34;

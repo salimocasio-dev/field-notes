@@ -19,8 +19,8 @@ import {
   resolveCharacterBodyModelId,
   resolveCharacterHairModelId,
 } from './character-models.ts';
-import { PORCH_CLEARANCE } from './family-house/front.ts';
-import { FRONT_WINDOW_X, resolveFamilyHouseLighting, resolveFamilyHouseRoomKey } from './family-house/index.ts';
+import { porchObstacles } from './family-house/front-geometry.ts';
+import { resolveFamilyHouseLighting, resolveFamilyHouseRoomKey } from './family-house/index.ts';
 import type { GlbAssetLoader } from './glb-loader.ts';
 import {
   createBackdropTexture,
@@ -399,9 +399,10 @@ export function reconcileActorsState(
     // The host still sends the former greeting spot for these two visitors.
     // Match that exact spot only, never the adjacent doorstep or a passer-by.
     const greeting = (view.id === 'abuela' || view.id === 'papa') && Math.hypot(raw.x + 1.5, raw.z + 1) < 0.001;
-    const alcove = view.kind === 'npc' && builtScene.setShuttersOpen && (inWindowAlcove(raw) || greeting);
+    const alcove = view.kind === 'npc' && (inWindowAlcove(builtScene, raw) || greeting)
+      ? builtScene.frontGeometry?.alcove : undefined;
     const worldXZ = layoutPointToWorld(descriptor.floorSpace, view.position);
-    const worldPos = alcove ? { x: FRONT_WINDOW_X, y: 0.16, z: -2.3 }
+    const worldPos = alcove ? { ...alcove }
       : { ...worldXZ, y: builtScene.getFloorY(worldXZ.x, worldXZ.z) };
     const yaw = alcove ? 0 : headingToWorldYaw(view.heading);
 
@@ -928,7 +929,7 @@ export function configureStageNavAndSpatialIndex(
   } else {
     navController = RoomNavController.fromDescriptor(
       descriptor.walkBounds,
-      porch ? [...descriptor.obstacles, ...PORCH_CLEARANCE] : descriptor.obstacles,
+      porch ? porchObstacles(descriptor) : descriptor.obstacles,
       portals,
       lockedDoorIds,
     );
@@ -1303,7 +1304,7 @@ export function executeActorWalkCommand(params: {
     { ...requested, y: builtScene.getFloorY(requested.x, requested.z) },
     descriptor.walkBounds,
   );
-  if (!goalXZ || insideSolid || (actor.kind === 'npc' && builtScene.setShuttersOpen && inWindowAlcove(actor.position))) {
+  if (!goalXZ || insideSolid || (actor.kind === 'npc' && inWindowAlcove(builtScene, actor.position))) {
     onReject(requestId, 'unreachable');
     return { outcome: 'rejected' };
   }

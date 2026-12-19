@@ -1,11 +1,10 @@
 import { TOWN_ACTION_CONTRACT_VERSION, type TownActionRequest } from '@coqui/contracts';
-import { buildFamilyHouseLivingScene } from '@coqui/town-scenes';
 import { buildSceneFromDescriptor } from '../src/room-builder.ts';
 import { reconcileActorsState, type ActorState } from '../src/stage-helpers.ts';
 import { applyActionPoseFrame, resolveActionTargetInfo, measureRigDimensions,
   recordLegRestQuats, resolveLegBones } from '../src/town-action-poses.ts';
 import * as THREE from 'three';
-import { buildRiggedCharacter, DisposableRegistry, GlbAssetLoader, resolveHairColor } from '../src/index.ts';
+import { buildFamilyHouseLivingScene, buildRiggedCharacter, DisposableRegistry, GlbAssetLoader, resolveHairColor } from '../src/index.ts';
 import { DEFAULT_APPEARANCE, makeTestSnapshot } from './helpers.ts';
 
 const bodies = [

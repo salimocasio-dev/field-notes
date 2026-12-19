@@ -6,7 +6,9 @@ Decoupled Vanilla Three.js Town stage implementing the `TownStage` and `TownStag
 
 - **Zero React / R3F:** Pure Three.js + DOM `HTMLCanvasElement` mounted into the host `HTMLElement`.
 - **Contract-Driven:** All room state, actors, items, doorways, camera modes, and commands flow through `TownStageSnapshot`, `TownStageCommand`, and `TownStageEvent` (`@coqui/contracts`).
-- **Scene-Agnostic:** Accepts a structural `TownSceneResolver` (`(sceneId: string) => StageSceneDescriptor | null`) compatible with `@coqui/town-scenes` `getTownScene` without requiring a compile-time dependency.
+- **Scene descriptors** live in `src/scenes/`. The stage exports the room registry, builders, model catalog, spatial and asset validators, and legacy save helpers. Hosts can supply `getTownScene` or their own compatible `TownSceneResolver`.
+- **Room geometry** comes from the supplied shell, elevation zones, doorways, and window specs. The family house front uses the same opening measurements for wall cutouts, moving leaves, porch clearance, and the greeting alcove.
+- **Navigation and coordinates** are shared by the renderer and scene validators. `src/pathfinding.ts` uses the stage navigation mesh. `src/scenes/helpers.ts` maps layout points to world space and back.
 - **Noche Palette Compliance:** All material, lighting, sky/backdrop, and beacon colors derive exclusively from `@coqui/ui` `nocheColors` tokens (zero raw color literals, zero red hues).
 
 ## Mobile-GPU Hardening

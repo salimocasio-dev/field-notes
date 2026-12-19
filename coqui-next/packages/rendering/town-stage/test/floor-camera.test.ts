@@ -2,6 +2,8 @@
 import {
   MOBILE_TOWN_STAGE_QUALITY, TOWN_ACTION_CONTRACT_VERSION, type TownActionEvent, type TownStageEvent,
 } from '@coqui/contracts';
+import * as THREE from 'three';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import {
   buildFamilyHouseBathroomScene,
   buildFamilyHouseBedroomScene,
@@ -11,10 +13,6 @@ import {
   buildFamilyHousePatioScene,
   buildHomeKitchenScene,
   buildPlazaSquareScene,
-} from '@coqui/town-scenes';
-import * as THREE from 'three';
-import { describe, expect, it, onTestFinished } from 'vitest';
-import {
   AVATAR_RADIUS,
   buildSceneFromDescriptor,
   createTownStageFactory,

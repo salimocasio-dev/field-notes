@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { DisposableRegistry } from '../materials.ts';
+import { buildFamilyHouseBathroomScene } from '../scenes/rooms/family-house.ts';
 import type { StageSceneDescriptor } from '../types.ts';
 import type { BespokeRoomBuildResult } from './front.ts';
 import { srgbTone, type FamilyHouseMaterials } from './materials.ts';
@@ -7,6 +8,7 @@ import {
   addBox,
   addLouverSlats,
   buildInteriorShell,
+  houseWindow,
   GeometryBatcher,
   markHitDisabled,
 } from './shared.ts';
@@ -26,7 +28,7 @@ const BATHROOM_HANDLED_ARCH_IDS = new Set<string>([
 
 export function buildFamilyHouseBathroom(
   root: THREE.Group,
-  _descriptor: StageSceneDescriptor,
+  descriptor: StageSceneDescriptor,
   mats: FamilyHouseMaterials,
   reg: DisposableRegistry,
   shadowsEnabled: boolean,
@@ -36,9 +38,7 @@ export function buildFamilyHouseBathroom(
     reg,
     mats,
     {
-      width: 7.2,
-      depth: 6.4,
-      wallHeight: 3.0,
+      shell: descriptor.shell,
       floorMat: mats.bathMosaicFloor,
       wallMat: mats.bathWetWall,
     },
@@ -73,29 +73,27 @@ export function buildFamilyHouseBathroom(
 
   // High frosted sunlit west window with open louvered shutters
   const westBatch = new GeometryBatcher();
-  const wz = 0.35;
-  westBatch.add(mats.mahogany, 0.08, 1.06, 1.18, -3.56, 2.15, wz);
-  westBatch.add(mats.windowGlow, 0.06, 0.86, 0.96, -3.54, 2.15, wz, { castShadow: false });
-  westBatch.add(mats.mahoganyShuttered, 0.06, 0.96, 0.28, -3.53, 2.15, wz - 0.72);
-  westBatch.add(mats.mahoganyShuttered, 0.06, 0.96, 0.28, -3.53, 2.15, wz + 0.72);
-  addLouverSlats(
-    (w, h, d, _x, y) => {
-      westBatch.add(mats.mahogany, d, h, w, -3.52, y, wz - 0.72);
-    },
-    0,
-    2.15,
-    0.26,
-    0.88,
-  );
-  addLouverSlats(
-    (w, h, d, _x, y) => {
-      westBatch.add(mats.mahogany, d, h, w, -3.52, y, wz + 0.72);
-    },
-    0,
-    2.15,
-    0.26,
-    0.88,
-  );
+  const window = houseWindow(descriptor.shell, 'west', buildFamilyHouseBathroomScene);
+  // The frame sits above and forward of the frosted pane.
+  const wx = window.position.x;
+  const wy = window.position.y + 0.07;
+  const wz = window.position.z + 0.2;
+  const offset = window.width * 0.5 + 0.03;
+  westBatch.add(mats.mahogany, 0.08, window.height + 0.14, window.width - 0.2, wx, wy, wz);
+  westBatch.add(mats.windowGlow, 0.06, window.height - 0.06, window.width - 0.42, wx + 0.02, wy, wz, { castShadow: false });
+  westBatch.add(mats.mahoganyShuttered, 0.06, window.height + 0.04, 0.28, wx + 0.03, wy, wz - offset);
+  westBatch.add(mats.mahoganyShuttered, 0.06, window.height + 0.04, 0.28, wx + 0.03, wy, wz + offset);
+  for (const z of [wz - offset, wz + offset]) {
+    addLouverSlats(
+      (w, h, d, _x, y) => {
+        westBatch.add(mats.mahogany, d, h, w, wx + 0.04, y, z);
+      },
+      0,
+      wy,
+      0.26,
+      window.height - 0.04,
+    );
+  }
   westBatch.flush(westWall, reg, shadowsEnabled);
 
   // Walk-in wet shower enclosure (x in [-3.24..-1.46], z in [-2.96..-1.14])
@@ -193,7 +191,7 @@ export function buildFamilyHouseBathroom(
   const patchGeo = reg.trackGeometry(new THREE.PlaneGeometry(1.5, 1.3));
   patchGeo.rotateX(-Math.PI / 2);
   const patchMesh = new THREE.Mesh(patchGeo, mats.sunPatch);
-  patchMesh.position.set(-2.3, 0.012, 0.35);
+  patchMesh.position.set(wx + 1.26, 0.012, wz);
   markHitDisabled(patchMesh);
   root.add(patchMesh);
 

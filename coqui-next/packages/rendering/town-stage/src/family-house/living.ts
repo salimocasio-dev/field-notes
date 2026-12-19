@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { DisposableRegistry } from '../materials.ts';
+import { buildFamilyHouseLivingScene } from '../scenes/rooms/family-house.ts';
 import type { StageSceneDescriptor } from '../types.ts';
 import type { BespokeRoomBuildResult } from './front.ts';
 import { srgbTone, type FamilyHouseMaterials } from './materials.ts';
@@ -8,6 +9,7 @@ import {
   addFramedPainting,
   addLightQuads,
   buildInteriorShell,
+  houseWindow,
   GeometryBatcher,
   markHitDisabled,
 } from './shared.ts';
@@ -22,22 +24,22 @@ const LIVING_HANDLED_ARCH_IDS = new Set<string>([
 
 export function buildFamilyHouseLiving(
   root: THREE.Group,
-  _descriptor: StageSceneDescriptor,
+  descriptor: StageSceneDescriptor,
   mats: FamilyHouseMaterials,
   reg: DisposableRegistry,
   shadowsEnabled: boolean,
 ): BespokeRoomBuildResult {
+  const backWindow = houseWindow(descriptor.shell, 'north', buildFamilyHouseLivingScene);
+  const winX = backWindow.position.x;
   const { cutawayWalls } = buildInteriorShell(
     root,
     reg,
     mats,
     {
-      width: 8.4,
-      depth: 7.2,
-      wallHeight: 3.05,
+      shell: descriptor.shell,
       floorMat: mats.terracottaTile,
       wallMat: mats.interiorPlaster,
-      hasBackWindow: { x: -2.25 },
+      backWindow,
     },
     shadowsEnabled,
   );
@@ -46,8 +48,7 @@ export function buildFamilyHouseLiving(
   const eastWall = cutawayWalls.find((w) => w.side === 'east')?.object ?? root;
 
   // Sunlit window linen curtains, brass rod, warm sunbeams & floor patch
-  const winX = -2.25;
-  const winZ = -3.48;
+  const winZ = backWindow.position.z + 0.09;
   const batch = new GeometryBatcher();
   batch.add(mats.brass, 2.28, 0.04, 0.04, winX, 2.58, winZ + 0.06);
   batch.add(mats.linenCurtain, 0.34, 1.98, 0.08, winX - 0.88, 1.62, winZ + 0.08);
@@ -100,8 +101,8 @@ export function buildFamilyHouseLiving(
   // Diagonal golden sunbeam shaft & warm floor patch from north window
   addLightQuads(root, reg, mats.sunbeamMat, [
     [
-      { x: winX - 0.54, y: 2.34, z: -3.5 },
-      { x: winX + 0.54, y: 2.34, z: -3.5 },
+      { x: winX - 0.54, y: backWindow.position.y + 0.52, z: backWindow.position.z + 0.07 },
+      { x: winX + 0.54, y: backWindow.position.y + 0.52, z: backWindow.position.z + 0.07 },
       { x: winX + 0.72, y: 0.01, z: -1.1 },
       { x: winX - 0.42, y: 0.01, z: -1.1 },
     ],

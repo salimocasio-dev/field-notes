@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { DisposableRegistry } from '../materials.ts';
+import { buildFamilyHouseKitchenScene } from '../scenes/rooms/family-house.ts';
 import type { StageSceneDescriptor } from '../types.ts';
 import type { BespokeRoomBuildResult } from './front.ts';
 import { srgbTone, type FamilyHouseMaterials } from './materials.ts';
@@ -7,6 +8,7 @@ import {
   addFramedPainting,
   addLightQuads,
   buildInteriorShell,
+  houseWindow,
   GeometryBatcher,
   markHitDisabled,
 } from './shared.ts';
@@ -22,22 +24,22 @@ const KITCHEN_HANDLED_ARCH_IDS = new Set<string>([
 
 export function buildFamilyHouseKitchen(
   root: THREE.Group,
-  _descriptor: StageSceneDescriptor,
+  descriptor: StageSceneDescriptor,
   mats: FamilyHouseMaterials,
   reg: DisposableRegistry,
   shadowsEnabled: boolean,
 ): BespokeRoomBuildResult {
+  const backWindow = houseWindow(descriptor.shell, 'north', buildFamilyHouseKitchenScene);
+  const winX = backWindow.position.x;
   const { cutawayWalls } = buildInteriorShell(
     root,
     reg,
     mats,
     {
-      width: 8.0,
-      depth: 7.0,
-      wallHeight: 3.05,
+      shell: descriptor.shell,
       floorMat: mats.terracottaTile,
       wallMat: mats.interiorPlaster,
-      hasBackWindow: { x: 1.85 },
+      backWindow,
     },
     shadowsEnabled,
   );
@@ -89,12 +91,12 @@ export function buildFamilyHouseKitchen(
     batch.add(mats.brass, 0.035, 0.09, 0.035, cx + 0.2, 0.54, backZ + 0.455);
   }
 
-  // Porcelain sink basin & brass swan faucet beneath north window (x = 1.85)
-  batch.add(porcelainMat, 0.86, 0.05, 0.56, 1.85, counterY + 0.005, backZ);
-  batch.add(sinkWellMat, 0.72, 0.04, 0.42, 1.85, counterY + 0.015, backZ);
-  batch.add(mats.brass, 0.045, 0.26, 0.045, 1.85, counterY + 0.14, backZ - 0.24);
-  batch.add(mats.brass, 0.04, 0.04, 0.16, 1.85, counterY + 0.27, backZ - 0.16);
-  batch.add(mats.brass, 0.04, 0.06, 0.04, 1.85, counterY + 0.24, backZ - 0.08);
+  // Porcelain sink basin & brass swan faucet beneath north window
+  batch.add(porcelainMat, 0.86, 0.05, 0.56, winX, counterY + 0.005, backZ);
+  batch.add(sinkWellMat, 0.72, 0.04, 0.42, winX, counterY + 0.015, backZ);
+  batch.add(mats.brass, 0.045, 0.26, 0.045, winX, counterY + 0.14, backZ - 0.24);
+  batch.add(mats.brass, 0.04, 0.04, 0.16, winX, counterY + 0.27, backZ - 0.16);
+  batch.add(mats.brass, 0.04, 0.06, 0.04, winX, counterY + 0.24, backZ - 0.08);
 
   // Upper wall mahogany cabinets & under-cabinet lighting
   batch.add(mats.mahogany, 1.38, 0.86, 0.36, 0.24, 2.1, -3.3);
@@ -114,11 +116,10 @@ export function buildFamilyHouseKitchen(
   batch.flush(root, reg, shadowsEnabled);
 
   // Diagonal golden sunbeam & warm floor patch from kitchen window
-  const winX = 1.85;
   addLightQuads(root, reg, mats.sunbeamMat, [
     [
-      { x: winX - 0.52, y: 2.34, z: -3.45 },
-      { x: winX + 0.52, y: 2.34, z: -3.45 },
+      { x: winX - 0.52, y: backWindow.position.y + 0.52, z: backWindow.position.z + 0.02 },
+      { x: winX + 0.52, y: backWindow.position.y + 0.52, z: backWindow.position.z + 0.02 },
       { x: winX + 0.65, y: 0.01, z: -1.1 },
       { x: winX - 0.45, y: 0.01, z: -1.1 },
     ],

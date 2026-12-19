@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { DisposableRegistry } from '../materials.ts';
+import { buildFamilyHouseBedroomScene } from '../scenes/rooms/family-house.ts';
 import type { StageSceneDescriptor } from '../types.ts';
 import { createFeatheredRadialCanvas } from './artwork-materials.ts';
 import type { BespokeRoomBuildResult } from './front.ts';
@@ -10,6 +11,7 @@ import {
   addFramedPainting,
   addLightQuads,
   buildInteriorShell,
+  houseWindow,
   GeometryBatcher,
   markHitDisabled,
 } from './shared.ts';
@@ -27,30 +29,29 @@ const BEDROOM_HANDLED_ARCH_IDS = new Set<string>([
 
 export function buildFamilyHouseBedroom(
   root: THREE.Group,
-  _descriptor: StageSceneDescriptor,
+  descriptor: StageSceneDescriptor,
   mats: FamilyHouseMaterials,
   reg: DisposableRegistry,
   shadowsEnabled: boolean,
 ): BespokeRoomBuildResult {
+  const backWindow = houseWindow(descriptor.shell, 'north', buildFamilyHouseBedroomScene);
+  const winX = backWindow.position.x;
   const { cutawayWalls } = buildInteriorShell(
     root,
     reg,
     mats,
     {
-      width: 7.6,
-      depth: 6.6,
-      wallHeight: 3.0,
+      shell: descriptor.shell,
       floorMat: mats.terracottaTile,
       wallMat: mats.bedroomPlaster,
-      hasBackWindow: { x: 1.65 },
+      backWindow,
     },
     shadowsEnabled,
   );
 
   const northWall = cutawayWalls.find((w) => w.side === 'north')?.object ?? root;
   const westWall = cutawayWalls.find((w) => w.side === 'west')?.object ?? root;
-  const winX = 1.65;
-  const winZ = -3.18;
+  const winZ = backWindow.position.z + 0.09;
 
   const bookCoralMat = reg.trackMaterial(
     new THREE.MeshStandardMaterial({ color: srgbTone(212, 128, 86), roughness: 0.72 }),
@@ -124,8 +125,8 @@ export function buildFamilyHouseBedroom(
   // Warm diagonal afternoon sunbeam & floor patch from north window
   addLightQuads(root, reg, mats.sunbeamMat, [
     [
-      { x: winX - 0.5, y: 2.3, z: -3.22 },
-      { x: winX + 0.5, y: 2.3, z: -3.22 },
+      { x: winX - 0.5, y: backWindow.position.y + 0.48, z: backWindow.position.z + 0.05 },
+      { x: winX + 0.5, y: backWindow.position.y + 0.48, z: backWindow.position.z + 0.05 },
       { x: winX + 0.68, y: 0.01, z: -0.95 },
       { x: winX - 0.42, y: 0.01, z: -0.95 },
     ],
