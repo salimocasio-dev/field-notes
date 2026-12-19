@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { makeLanguage, SPANISH } from '@coqui/contracts';
+import { makeLanguage, SPANISH, WordPictureIndex } from '@coqui/contracts';
 import { NocheRoot } from '@coqui/ui';
 import { CoquiProvider } from '@coqui/wiring';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -9,11 +9,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AudioDiagnosticsPanel,
   CALL_TEXTS,
+  CallMicStage,
   CallScreen,
   CallStartError,
   createSpeakingModule,
   HablarTab,
   requestCallLaunch,
+  SPEAK_WORDING,
   SpeakingProvider,
   VoiceTestScreen,
   type VoiceTestContent,
@@ -207,7 +209,7 @@ describe('Speaking UI components & module', () => {
     );
     expect(mobileCtx.callSession.startCalls).toHaveLength(0);
     fireEvent.click(within(screen.getByTestId('call-error-back')).getByRole('button'));
-    expect(mobileCtx.navigator.backs).toBe(1);
+    expect(mobileCtx.navigator.routes).toContainEqual({ type: 'tabRoute', tab: 'speak' });
     unmountMobile();
 
     // 2. Live call flow in CallScreen
@@ -250,7 +252,7 @@ describe('Speaking UI components & module', () => {
     expect(screen.getByText('Coming back soon')).toBeInTheDocument();
     expect(screen.getAllByText('agua')).toHaveLength(2);
     fireEvent.click(within(screen.getByTestId('call-end-back')).getByRole('button'));
-    expect(liveCtx.navigator.backs).toBe(1);
+    expect(liveCtx.navigator.routes).toContainEqual({ type: 'tabRoute', tab: 'speak' });
     unmountLive();
 
     // 3. Server refusal error state shows calm back button
@@ -369,7 +371,7 @@ describe('Speaking UI components & module', () => {
     });
     expect(manualCtx.callSession.startCalls).toHaveLength(1);
     fireEvent.click(within(screen.getByTestId('call-close')).getByRole('button'));
-    expect(manualCtx.navigator.backs).toBe(1);
+    expect(manualCtx.navigator.routes).toContainEqual({ type: 'tabRoute', tab: 'speak' });
     unmountManual();
 
     // 2. CallScreen + requestCallLaunch auto-starts session.start exactly once under StrictMode
@@ -557,8 +559,19 @@ describe('Speak and call visual parity (#1789)', () => {
     );
   });
 
-  it('renders the live call without a timer, picture chip or help note, with Help held back until connected', async () => {
+  it('renders the live call without a timer, picture chip or help note initially, then shows show_picture and Help note', async () => {
     const ctx = createTestContext({ callsAllowed: true });
+    Object.assign(ctx.courseCatalog, {
+      wordPictureIndex: new WordPictureIndex([
+        {
+          word: 'agua',
+          place: 'casa',
+          picturable: true,
+          image: 'word_assets/agua.png',
+          espera: null,
+        },
+      ]),
+    });
     ctx.progressStore.seedUnlockedWords(20);
     ctx.progressStore.seedWord('agua', { openForSpeaking: true, dueEar: true });
     const { container } = mountCall(ctx);
@@ -566,6 +579,8 @@ describe('Speak and call visual parity (#1789)', () => {
     const help = screen.getByTestId('call-help');
     expect(help).toHaveAttribute('data-visible', 'false');
     expect(within(help).getByRole('button', { hidden: true })).toBeDisabled();
+    expect(screen.queryByTestId('call-picture')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('call-note')).not.toBeInTheDocument();
 
     await act(async () => {
       fireEvent.click(within(screen.getByTestId('call-mic-stage')).getByRole('button'));
@@ -582,10 +597,22 @@ describe('Speak and call visual parity (#1789)', () => {
     expect(screen.getByTestId('call-help')).toHaveAttribute('data-visible', 'true');
     expect(within(screen.getByTestId('call-help')).getByRole('button')).toBeEnabled();
     expect(screen.queryByTestId('call-picture')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('call-note')).not.toBeInTheDocument();
     expect(container.querySelector('.coqui-call-timer')).toBeNull();
     expect(container.querySelector('.coqui-call-note')).toBeNull();
     expect(container.querySelector('.coqui-call-picture')).toBeNull();
     expect(screen.getByTestId('call-close')).toBeInTheDocument();
+
+    act(() => {
+      ctx.callSession.emit({ type: 'tool', name: 'show_picture', args: { picture: 'agua' } });
+    });
+    const picture = screen.getByTestId('call-picture');
+    expect(picture).toHaveTextContent('el agua');
+    const img = within(picture).getByRole('img', { name: 'el agua' });
+    expect(img.getAttribute('src')).toContain('historia/libros/word_assets/agua.png');
+
+    fireEvent.click(within(screen.getByTestId('call-help')).getByRole('button'));
+    expect(screen.getByTestId('call-note')).toHaveTextContent('Juan will say it again, slowly.');
   });
 
   it('keeps the heard line in place and restarts the rise when a new line arrives', async () => {
@@ -889,5 +916,206 @@ describe('Speak and call follow-ups (#1798)', () => {
     expect(css).toMatch(/\.coqui-call-screen\s*\{[^}]*block-size:\s*100dvh;[^}]*overflow:\s*hidden;/s);
     expect(css).not.toMatch(/\.coqui-call-shell\s*\{[^}]*min-block-size:\s*100dvh;/s);
     expect(css).toMatch(/\.coqui-call-error\s*\{[^}]*justify-content:\s*flex-start;/s);
+  });
+});
+
+describe('QA P1/P2 speaking fixes (#1920)', () => {
+  it('renders CallScreen unavailable state for invalid placeId, invalid callId, and missing calls entitlement', () => {
+    // 1. Invalid placeId
+    const badPlaceCtx = createTestContext({ callsAllowed: true });
+    badPlaceCtx.progressStore.seedUnlockedWords(20);
+    const { unmount: unmountPlace } = render(
+      <NocheRoot>
+        <CoquiProvider services={badPlaceCtx.services}>
+          <SpeakingProvider options={badPlaceCtx.speakingOptions}>
+            <CallScreen placeId="nonexistent_place" />
+          </SpeakingProvider>
+        </CoquiProvider>
+      </NocheRoot>,
+    );
+    expect(screen.getByTestId('speak-coming-soon')).toHaveTextContent(
+      `Calls with ${SPANISH.partnerName} open later.`,
+    );
+    expect(screen.queryByTestId('call-mic-stage')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: CALL_TEXTS.startCall })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Hablar' }));
+    expect(badPlaceCtx.navigator.routes).toContainEqual({ type: 'tabRoute', tab: 'speak' });
+    unmountPlace();
+
+    // 2. Invalid callId
+    const badCallCtx = createTestContext({ callsAllowed: true });
+    badCallCtx.progressStore.seedUnlockedWords(20);
+    const { unmount: unmountCallId } = render(
+      <NocheRoot>
+        <CoquiProvider services={badCallCtx.services}>
+          <SpeakingProvider options={badCallCtx.speakingOptions}>
+            <CallScreen placeId="casa" callId="nonexistent_call" />
+          </SpeakingProvider>
+        </CoquiProvider>
+      </NocheRoot>,
+    );
+    expect(screen.getByTestId('speak-coming-soon')).toHaveTextContent(
+      `Calls with ${SPANISH.partnerName} open later.`,
+    );
+    expect(screen.queryByTestId('call-mic-stage')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: CALL_TEXTS.startCall })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Hablar' }));
+    expect(badCallCtx.navigator.routes).toContainEqual({ type: 'tabRoute', tab: 'speak' });
+    unmountCallId();
+
+    // 3. Missing 'calls' entitlement
+    const unentitledCtx = createTestContext({ callsAllowed: true });
+    unentitledCtx.progressStore.seedUnlockedWords(20);
+    unentitledCtx.entitlements.setFeatures([]);
+    render(
+      <NocheRoot>
+        <CoquiProvider services={unentitledCtx.services}>
+          <SpeakingProvider options={unentitledCtx.speakingOptions}>
+            <CallScreen placeId="casa" />
+          </SpeakingProvider>
+        </CoquiProvider>
+      </NocheRoot>,
+    );
+    expect(screen.getByText(SPEAK_WORDING.callsNotOpenForYou(SPANISH.partnerName))).toBeInTheDocument();
+    expect(screen.queryByTestId('call-mic-stage')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: CALL_TEXTS.startCall })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Hablar' }));
+    expect(unentitledCtx.navigator.routes).toContainEqual({ type: 'tabRoute', tab: 'speak' });
+  });
+
+  it('shows call-error-back on CallScreen when mic permission is denied', async () => {
+    const ctx = createTestContext({ callsAllowed: true });
+    ctx.progressStore.seedUnlockedWords(20);
+    ctx.callSession.startError = new CallStartError('microphone', 'NotAllowedError');
+    mountCall(ctx);
+
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('call-mic-stage')).getByRole('button'));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText(CALL_TEXTS.micOff)).toBeInTheDocument();
+    expect(screen.getByTestId('call-error-back')).toBeInTheDocument();
+    fireEvent.click(within(screen.getByTestId('call-error-back')).getByRole('button'));
+    expect(ctx.navigator.routes).toContainEqual({ type: 'tabRoute', tab: 'speak' });
+  });
+
+  it('fixes VoiceTestScreen close label, 24px mic label gap, reserved feedback slot, and CSS height/green match', async () => {
+    const ctx = createTestContext();
+    ctx.host.speechListener.outcomes.push(
+      { alternatives: ['hola'], error: null, msToSound: 100, confidence: 0.9 },
+      { alternatives: ['gracias'], error: null, msToSound: 100, confidence: 0.9 },
+    );
+
+    const { container } = render(
+      <NocheRoot>
+        <CoquiProvider services={ctx.services}>
+          <SpeakingProvider options={ctx.speakingOptions}>
+            <VoiceTestScreen content={VOICE_CONTENT} />
+          </SpeakingProvider>
+        </CoquiProvider>
+      </NocheRoot>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('1 / 2')).toBeInTheDocument();
+    });
+
+    // Active close button label & no "Close story"
+    expect(screen.getByRole('button', { name: 'Close voice test' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close story' })).not.toBeInTheDocument();
+
+    // Mic labelGap = 24px & reserved feedback slot before done
+    expect(container.querySelector('.noche-mic')).toHaveStyle({ '--mic-label-gap': '24px' });
+    const feedbackBefore = container.querySelector('.coqui-voice-feedback');
+    expect(feedbackBefore).not.toBeNull();
+    expect(feedbackBefore).toHaveAttribute('data-visible', 'false');
+
+    // Complete first line -> feedback visible
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('voice-test-mic')).getByRole('button'));
+      await Promise.resolve();
+    });
+    expect(container.querySelector('.coqui-voice-feedback')).toHaveAttribute('data-visible', 'true');
+
+    // Move to line 2 and finish -> end view also uses "Close voice test"
+    fireEvent.click(within(screen.getByTestId('voice-test-next')).getByRole('button'));
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId('voice-test-mic')).getByRole('button'));
+      await Promise.resolve();
+    });
+    fireEvent.click(within(screen.getByTestId('voice-test-next')).getByRole('button'));
+    expect(screen.getByRole('button', { name: 'Close voice test' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close story' })).not.toBeInTheDocument();
+
+    // CSS assertions
+    const css = readSpeakingCss();
+    expect(css).toMatch(/\.coqui-voice-shell\s*\{[^}]*min-block-size:\s*100dvh;/s);
+    expect(css).toMatch(/\.coqui-voice-heard\s+\[data-ok="true"\]\s*\{/);
+  });
+
+  it('hides minutes-pill when unentitled, localizes empty-minutes CTA by course, and styles low minutes with halo', () => {
+    // 1. Unentitled -> no minutes-pill
+    const unentitled = createTestContext({ callsAllowed: true });
+    unentitled.progressStore.seedUnlockedWords(20);
+    unentitled.entitlements.setFeatures([]);
+    const { unmount: unmountUnentitled } = mountHablar(unentitled);
+    expect(screen.queryByTestId('minutes-pill')).not.toBeInTheDocument();
+    unmountUnentitled();
+
+    // 2. Empty minutes on non-Spanish course (Arabic) -> "Go to Review", NOT "Go to Repaso"
+    const arEmpty = createTestContext({
+      callsAllowed: true,
+      courseCatalog: new FakeCourseCatalog({ language: ARABIC }),
+    });
+    arEmpty.progressStore.seedUnlockedWords(20);
+    arEmpty.entitlements.minutesAllowance = 0;
+    const { unmount: unmountAr } = mountHablar(arEmpty);
+    expect(screen.getByRole('button', { name: 'Go to Review' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Go to Repaso' })).not.toBeInTheDocument();
+    unmountAr();
+
+    // 3. Empty minutes on Spanish course -> "Go to Repaso"
+    const esEmpty = createTestContext({ callsAllowed: true });
+    esEmpty.progressStore.seedUnlockedWords(20);
+    esEmpty.entitlements.minutesAllowance = 0;
+    mountHablar(esEmpty);
+    expect(screen.getByRole('button', { name: 'Go to Repaso' })).toBeInTheDocument();
+
+    // 4. CSS low-minutes halo + sepia styling
+    const css = readSpeakingCss();
+    expect(css).toMatch(
+      /\.coqui-minutes-pill\[data-low="true"\]\s*\{[^}]*background:\s*var\(--noche-call-halo\);[^}]*box-shadow:\s*0 0 0 3px var\(--noche-call-halo\);/s,
+    );
+  });
+
+  it('tags CallMicStage English "Your turn" as lang="en" for Spanish while keeping Spanish and Arabic course tags', () => {
+    const { container, rerender } = render(
+      <NocheRoot>
+        <CallMicStage state="you" language={SPANISH} onTap={() => {}} />
+      </NocheRoot>,
+    );
+    const wordEl = container.querySelector('.noche-mic__word');
+    expect(wordEl).toHaveTextContent(CALL_TEXTS.yourTurn);
+    expect(wordEl).toHaveAttribute('lang', 'en');
+    expect(wordEl).not.toHaveAttribute('lang', 'es');
+
+    rerender(
+      <NocheRoot>
+        <CallMicStage state="danny" language={SPANISH} onTap={() => {}} />
+      </NocheRoot>,
+    );
+    const esWordEl = container.querySelector('.noche-mic__word');
+    expect(esWordEl).toHaveTextContent(SPANISH.micWords.theySpeak);
+    expect(esWordEl).toHaveAttribute('lang', 'es');
+
+    rerender(
+      <NocheRoot>
+        <CallMicStage state="you" language={ARABIC} onTap={() => {}} />
+      </NocheRoot>,
+    );
+    const arWordEl = container.querySelector('.noche-mic__word');
+    expect(arWordEl).toHaveTextContent(ARABIC.micWords.listening);
+    expect(arWordEl).toHaveAttribute('lang', 'ar');
   });
 });

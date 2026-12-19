@@ -44,12 +44,14 @@ export const SPEAK_WORDING = Object.freeze({
   callsNotOpenForYou: (partnerName: string): string =>
     `Calls with ${partnerName} aren't open for you right now.`,
   backToSpeak: (speakTabName: string): string => `Back to ${speakTabName}`,
+  closeVoiceTest: 'Close voice test',
   voiceTestInstruction: (languageName: string): string =>
     `Tap the mic and say each ${languageName} line.`,
   voiceTestResult: (right: number, total: number): string =>
     `Heard right: ${String(right)} of ${String(total)}`,
   emptyHeard: '—',
   reviewTabLabel: 'Repaso',
+  reviewFallbackLabel: 'Review',
   speakTabFallback: 'Hablar',
   diagnosticsTitle: 'Audio & call readiness',
   diagnosticsRun: 'Check audio',

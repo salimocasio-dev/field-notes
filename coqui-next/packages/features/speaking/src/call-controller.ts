@@ -65,6 +65,7 @@ export interface CallSnapshot {
   readonly wave: number;
   readonly pictureWord: string | null;
   readonly pictureShown: boolean;
+  readonly pictureFromTool: boolean;
   readonly picturePair: ReviewPair | null;
   readonly errorLine: string;
   readonly errorBack: boolean;
@@ -129,6 +130,7 @@ export class CallController {
   #wave = 1.5;
   #pictureWord: string | null = null;
   #pictureShown = false;
+  #pictureFromTool = false;
   #errorLine = '';
   #errorBack = false;
   #summaryLine = '';
@@ -223,6 +225,9 @@ export class CallController {
   get pictureShown(): boolean {
     return this.#pictureShown;
   }
+  get pictureFromTool(): boolean {
+    return this.#pictureFromTool;
+  }
   get picturePair(): ReviewPair | null {
     return this.#pictureWord === null ? null : this.course.pairFor(this.#pictureWord);
   }
@@ -297,6 +302,7 @@ export class CallController {
       wave: this.#wave,
       pictureWord: this.#pictureWord,
       pictureShown: this.#pictureShown,
+      pictureFromTool: this.#pictureFromTool,
       picturePair: this.picturePair,
       errorLine: this.#errorLine,
       errorBack: this.#errorBack,
@@ -369,7 +375,15 @@ export class CallController {
 
   /** Opens the screen on the call's picture and place name and starts preloading words + SDK. */
   open(): void {
-    if (this.place === null || this.brief === null || !this.entitlements.has('calls')) return;
+    const language = courseLanguage(this.course);
+    if (!this.entitlements.has('calls')) {
+      this.#fallo(SPEAK_WORDING.callsNotOpenForYou(language.partnerName), true);
+      return;
+    }
+    if (this.place === null || this.brief === null) {
+      this.#fallo(SPEAK_WORDING.callsLaterFor(language.partnerName), true);
+      return;
+    }
     const plan = readCallPlan(this.progress, { remember: true });
     if (!plan.open) {
       this.#fallo(SPEAK_WORDING.opensAt(CALL_PLAN_MINIMUM), true);
@@ -382,6 +396,7 @@ export class CallController {
     const photo = this.brief.photo;
     this.#pictureWord = photo;
     this.#pictureShown = photo !== null && this.course.pairFor(photo) !== null;
+    this.#pictureFromTool = false;
     this.#dannyLine = this.place.name;
     this.#lineMuted = true;
     this.#libraryReadyAtOpen = this.session.available;
@@ -418,6 +433,7 @@ export class CallController {
     this.#connectDeadline = this.#now() + CALL_HANDSHAKE_TIMEOUT_MS;
     this.#dannyLine = '';
     this.#lineMuted = false;
+    this.#pictureFromTool = false;
     this.#est('connecting');
 
     let loaded: { readonly words: readonly string[]; readonly readFailed: boolean };
@@ -483,7 +499,10 @@ export class CallController {
       if (my !== this.#run) return;
       if (this.#ownedSessionRun === my) this.#ownedSessionRun = null;
       const reason = callStartReason(error);
-      this.#fallo(callStartLine(reason, language.partnerName), isServerRefusal(reason));
+      this.#fallo(
+        callStartLine(reason, language.partnerName),
+        isServerRefusal(reason) || reason === 'microphone',
+      );
       return;
     }
 
@@ -544,7 +563,8 @@ export class CallController {
     if (this.#ownedSessionRun === my) this.#ownedSessionRun = null;
     this.#disconnectReason = reason === '' ? null : reason;
     if (this.#t0 === null) {
-      this.#fallo(callDroppedLine(this.#err));
+      const dropped = callDroppedLine(this.#err);
+      this.#fallo(dropped, dropped === CALL_TEXTS.micOff);
       return;
     }
     this.finish('disc');
@@ -660,6 +680,7 @@ export class CallController {
     if (this.course.pairFor(match) !== null) {
       this.#pictureWord = match;
       this.#pictureShown = true;
+      this.#pictureFromTool = true;
       this.#changed();
     }
   }

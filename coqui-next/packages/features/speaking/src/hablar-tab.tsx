@@ -1,5 +1,6 @@
 import {
   courseLanguage,
+  SPANISH,
   type AppRoute,
   type CourseCatalog,
 } from '@coqui/contracts';
@@ -247,7 +248,11 @@ export function HablarTab(props: HablarTabProps) {
       return {
         message: SPEAK_WORDING.noMinutes(meter.now),
         action: {
-          text: SPEAK_WORDING.goTo(SPEAK_WORDING.reviewTabLabel),
+          text: SPEAK_WORDING.goTo(
+            language.code === SPANISH.code
+              ? SPEAK_WORDING.reviewTabLabel
+              : SPEAK_WORDING.reviewFallbackLabel,
+          ),
           call: false,
           onPress: () => {
             go({ type: 'reviewRoute', practice: false });
@@ -296,9 +301,11 @@ export function HablarTab(props: HablarTabProps) {
           >
             {title}
           </CourseText>
-          {plan.open && appInfo.callsAllowed && remainingMinutes !== null && !empty && (
-            <MinutesPill minutes={remainingMinutes} variant="dashboard" />
-          )}
+          {plan.open &&
+            appInfo.callsAllowed &&
+            entitlements.has('calls') &&
+            remainingMinutes !== null &&
+            !empty && <MinutesPill minutes={remainingMinutes} variant="dashboard" />}
         </header>
 
         {plan.open && (

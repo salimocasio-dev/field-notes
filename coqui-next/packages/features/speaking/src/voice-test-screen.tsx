@@ -1,6 +1,5 @@
 import { courseLanguage, type Language } from '@coqui/contracts';
 import {
-  a11yLabel,
   CourseText,
   NocheIcon,
   NocheIconButton,
@@ -72,7 +71,7 @@ function VoiceTestEndView({
     <div className="coqui-voice-shell" dir={language.direction}>
       <div className="coqui-voice-topbar">
         <div data-testid="voice-test-close" className="coqui-call-close">
-          <NocheIconButton icon="close" label={a11yLabel('close')} onPress={onClose} />
+          <NocheIconButton icon="close" label={SPEAK_WORDING.closeVoiceTest} onPress={onClose} />
         </div>
       </div>
       <h1 className={typeClass('pageTitle')} role="status" aria-live="polite" dir="ltr">
@@ -208,6 +207,7 @@ export function VoiceTestScreen({ content }: VoiceTestScreenProps) {
   const currentLine = snapshot.currentLine;
   const currentRun = snapshot.currentRun;
   const done = snapshot.state === 'done';
+  const showFeedback = done && currentRun !== null;
   const showMic =
     snapshot.state === 'ready' ||
     snapshot.state === 'listen' ||
@@ -225,7 +225,11 @@ export function VoiceTestScreen({ content }: VoiceTestScreenProps) {
       >
         <div className="coqui-voice-topbar">
           <div data-testid="voice-test-close" className="coqui-call-close">
-            <NocheIconButton icon="close" label={a11yLabel('close')} onPress={handleClose} />
+            <NocheIconButton
+              icon="close"
+              label={SPEAK_WORDING.closeVoiceTest}
+              onPress={handleClose}
+            />
           </div>
           <div
             className="coqui-voice-dashes"
@@ -266,25 +270,31 @@ export function VoiceTestScreen({ content }: VoiceTestScreenProps) {
               {currentLine.hint}
             </CourseText>
           )}
-          {done && currentRun !== null && (
-            <div className="coqui-voice-feedback">
-              <StatusMark ok={currentRun.ok} />
-              {currentRun.alts.length > 0 ? (
-                <CourseText
-                  course={uiCourse}
-                  as="span"
-                  type="bodyLarge"
-                  className="coqui-voice-heard"
-                >
-                  <span data-ok={currentRun.ok ? 'true' : 'false'}>{bestHeard}</span>
-                </CourseText>
-              ) : (
-                <span className={`${typeClass('bodyLarge')} coqui-voice-heard`}>
-                  {bestHeard}
-                </span>
-              )}
-            </div>
-          )}
+          <div
+            className="coqui-voice-feedback"
+            data-visible={showFeedback ? 'true' : 'false'}
+            aria-hidden={!showFeedback || undefined}
+          >
+            {showFeedback && (
+              <>
+                <StatusMark ok={currentRun.ok} />
+                {currentRun.alts.length > 0 ? (
+                  <CourseText
+                    course={uiCourse}
+                    as="span"
+                    type="bodyLarge"
+                    className="coqui-voice-heard"
+                  >
+                    <span data-ok={currentRun.ok ? 'true' : 'false'}>{bestHeard}</span>
+                  </CourseText>
+                ) : (
+                  <span className={`${typeClass('bodyLarge')} coqui-voice-heard`}>
+                    {bestHeard}
+                  </span>
+                )}
+              </>
+            )}
+          </div>
         </div>
 
         <div className="coqui-voice-footer">
@@ -296,22 +306,24 @@ export function VoiceTestScreen({ content }: VoiceTestScreenProps) {
             {snapshot.status}
           </span>
 
-          {showMic && (
-            <div data-testid="voice-test-mic">
-              <NocheMic
-                state={nocheMicStateForVoiceTest(snapshot.state, {
-                  ok: currentRun?.ok ?? false,
-                })}
-                words={language.micWords}
-                course={uiCourse}
-                level={snapshot.state === 'listen' ? 0.6 : 0}
-                compactLabel
-                labelGap={8}
-                ariaLabel={content.labels.mic}
-                onPress={snapshot.state === 'ready' ? () => void controller.onMic() : undefined}
-              />
-            </div>
-          )}
+          <div className="coqui-voice-mic-slot">
+            {showMic && (
+              <div data-testid="voice-test-mic">
+                <NocheMic
+                  state={nocheMicStateForVoiceTest(snapshot.state, {
+                    ok: currentRun?.ok ?? false,
+                  })}
+                  words={language.micWords}
+                  course={uiCourse}
+                  level={snapshot.state === 'listen' ? 0.6 : 0}
+                  compactLabel
+                  labelGap={24}
+                  ariaLabel={content.labels.mic}
+                  onPress={snapshot.state === 'ready' ? () => void controller.onMic() : undefined}
+                />
+              </div>
+            )}
+          </div>
 
           <div data-testid="voice-test-next" className="coqui-speak-action">
             <NocheNextButton

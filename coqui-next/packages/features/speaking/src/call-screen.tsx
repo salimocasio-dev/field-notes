@@ -1,4 +1,11 @@
-import { courseLanguage, type Language, type ProgressStore } from '@coqui/contracts';
+import {
+  courseLanguage,
+  wordPicturePath,
+  type CourseCatalog,
+  type Language,
+  type ProgressStore,
+  type ReviewPair,
+} from '@coqui/contracts';
 import {
   CourseText,
   NocheIconButton,
@@ -27,6 +34,7 @@ import { getCallMinutesMeter } from './call-minutes.ts';
 import { takeCallLaunch } from './call-plan.ts';
 import { CALL_TEXTS } from './call-text.ts';
 import { CallMicStage } from './call-widgets.tsx';
+import { resolveCallBrief } from './hablar-route.ts';
 import { CallWord, MinutesPill, toCourseLanguage } from './hablar-widgets.tsx';
 import {
   useSpeakingCallSession,
@@ -39,6 +47,49 @@ import './speaking.css';
 export interface CallScreenProps {
   readonly placeId: string;
   readonly callId?: string | null;
+}
+
+function callWordPictureUrl(relPath: string): string | null {
+  if (typeof document === 'undefined') return null;
+  return new URL(relPath, new URL('./historia/libros/', document.baseURI)).href;
+}
+
+function CallWordPicture({
+  course,
+  pair,
+  language,
+}: {
+  readonly course: CourseCatalog;
+  readonly pair: ReviewPair;
+  readonly language: Language;
+}) {
+  const relPath = wordPicturePath(course, pair.word);
+  const imgUrl = relPath === null ? null : callWordPictureUrl(relPath);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showImg = imgUrl !== null && failedUrl !== imgUrl;
+  const label = pair.say !== '' ? pair.say : pair.word;
+
+  return (
+    <div data-testid="call-picture" className="coqui-call-picture">
+      {showImg && (
+        <img
+          src={imgUrl}
+          alt={label}
+          className="coqui-call-picture__img"
+          onError={() => {
+            setFailedUrl(imgUrl);
+          }}
+        />
+      )}
+      <CourseText
+        course={toCourseLanguage(language)}
+        type="rowTitle"
+        className="coqui-call-picture__label"
+      >
+        {label}
+      </CourseText>
+    </div>
+  );
 }
 
 function CallTopBar({
@@ -65,7 +116,7 @@ function CallArrival({
   onBack,
 }: {
   readonly line: string;
-  readonly lineTestId?: string;
+  readonly lineTestId?: string | undefined;
   readonly backLabel: string | null;
   readonly onBack: () => void;
 }) {
@@ -90,12 +141,14 @@ function CallArrival({
 function CallUnavailableView({
   language,
   message,
+  lineTestId,
   backLabel,
   reduceMotion,
   onBack,
 }: {
   readonly language: Language;
   readonly message: string;
+  readonly lineTestId?: string | undefined;
   readonly backLabel: string;
   readonly reduceMotion: boolean;
   readonly onBack: () => void;
@@ -113,7 +166,7 @@ function CallUnavailableView({
         <div className="coqui-call-error" role="status" aria-live="polite">
           <CallArrival
             line={message}
-            lineTestId="speak-coming-soon"
+            lineTestId={lineTestId}
             backLabel={backLabel}
             onBack={onBack}
           />
@@ -254,7 +307,7 @@ function CallLiveScreen({ placeId, callId = null }: CallScreenProps) {
         }
       },
       onClose: () => {
-        navigator.back();
+        navigator.go({ type: 'tabRoute', tab: 'speak' });
       },
     });
     setController(ctrl);
@@ -407,6 +460,40 @@ function CallLiveScreen({ placeId, callId = null }: CallScreenProps) {
                   </CourseText>
                 </div>
               </div>
+
+              {snapshot.pictureFromTool && snapshot.pictureShown && snapshot.picturePair !== null && (
+                <div className="coqui-call-picture-slot" role="status" aria-live="polite">
+                  <div
+                    key={snapshot.picturePair.word}
+                    className="coqui-call-rise"
+                    data-rise="true"
+                  >
+                    <CallWordPicture
+                      course={course}
+                      pair={snapshot.picturePair}
+                      language={language}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {snapshot.note !== '' && (
+                <div className="coqui-call-note-slot" role="status" aria-live="polite">
+                  <div
+                    key={snapshot.note}
+                    className="coqui-call-rise"
+                    data-rise="true"
+                  >
+                    <p
+                      data-testid="call-note"
+                      dir="ltr"
+                      className={`${typeClass('body')} coqui-call-note`}
+                    >
+                      {snapshot.note}
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="coqui-call-controls">
@@ -451,24 +538,61 @@ export function CallScreen({ placeId, callId = null }: CallScreenProps) {
   const options = useSpeakingOptions();
   const appInfo = useAppInfo();
   const course = useCourseCatalog();
+  const entitlements = useEntitlements();
   const navigator = useAppNavigator();
+
+  const [, setEntitlementTick] = useState(0);
+  useEffect(() => {
+    return entitlements.changes.subscribe(() => {
+      setEntitlementTick((value) => value + 1);
+    });
+  }, [entitlements]);
 
   const language = courseLanguage(course);
   const speakTabName = language.tabNames.speak;
   const backLabel = SPEAK_WORDING.backToSpeak(speakTabName);
   const unavailableLine =
     options.callsLater ?? SPEAK_WORDING.callsLaterFor(language.partnerName);
+  const goToSpeak = () => {
+    navigator.go({ type: 'tabRoute', tab: 'speak' });
+  };
 
   if (!appInfo.callsAllowed) {
     return (
       <CallUnavailableView
         language={language}
         message={unavailableLine}
+        lineTestId="speak-coming-soon"
         backLabel={backLabel}
         reduceMotion={options.reduceMotion ?? false}
-        onBack={() => {
-          navigator.back();
-        }}
+        onBack={goToSpeak}
+      />
+    );
+  }
+
+  if (!entitlements.has('calls')) {
+    return (
+      <CallUnavailableView
+        language={language}
+        message={SPEAK_WORDING.callsNotOpenForYou(language.partnerName)}
+        backLabel={backLabel}
+        reduceMotion={options.reduceMotion ?? false}
+        onBack={goToSpeak}
+      />
+    );
+  }
+
+  const place = course.places.find((candidate) => candidate.id === placeId) ?? null;
+  const brief = resolveCallBrief(course, placeId, callId);
+  if (place === null || brief === null) {
+    return (
+      <CallUnavailableView
+        language={language}
+        message={unavailableLine}
+        lineTestId="speak-coming-soon"
+        backLabel={backLabel}
+        reduceMotion={options.reduceMotion ?? false}
+        onBack={goToSpeak}
       />
     );
   }
