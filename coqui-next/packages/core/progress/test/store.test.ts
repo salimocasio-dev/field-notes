@@ -6,6 +6,7 @@ import {
   languageProgressKey,
   makeAddedWord,
   makeStoryResult,
+  parseSkillRecord,
   supportsAddedWords,
   supportsCallProgress,
   supportsFlush,
@@ -23,7 +24,96 @@ import {
   recordStreakDayIfMet,
   type TownStreakState,
 } from '../src/index';
+import { increment, own } from '../src/stored-json';
 import { DAY, FakeClock, Keys, fixtureLanguage } from './fakes';
+
+test('answers and saves a partial skill record with no success streak', () => {
+  const clock = new FakeClock();
+  const key = PalabrasStore.storageKey;
+  const keys = new Keys({
+    [key]: '{"palabras":{"pan":{"w":"pan","ear":{"n":2,"bien":1,"fallos":1,"aciertos":[]}}}}',
+  });
+  const store = new PalabrasStore(keys, clock, { utcOffset: 0 });
+  const rawEar = (source: PalabrasStore) => own(own(source.raw['palabras'], 'pan'), 'ear');
+  expect(rawEar(store)).not.toHaveProperty('seguidas');
+
+  const result = store.answer('pan', 'ear', { ok: true });
+  const expected = { n: 3, bien: 2, fallos: 0, seguidas: 1, aciertos: [clock.now] };
+  expect(result).toMatchObject(expected);
+  expect(rawEar(store)).toMatchObject(expected);
+  expect(parseSkillRecord(rawEar(store))).toEqual(result);
+
+  const reloaded = new PalabrasStore(keys, clock, { utcOffset: 0 });
+  expect(rawEar(reloaded)).toMatchObject(expected);
+  expect(parseSkillRecord(rawEar(reloaded))).toEqual(result);
+});
+
+test.each([
+  [Number.NaN, 1],
+  [Number.POSITIVE_INFINITY, 1],
+  [Number.NEGATIVE_INFINITY, 1],
+  ['invalid', 1],
+  [5, 6],
+  [' 2.5 ', 3.5],
+  [true, 2],
+] as const)('increments %s to %s', (previous, expected) => {
+  const record = { n: previous };
+  increment(record, 'n');
+  expect(record.n).toBe(expected);
+});
+
+test('a slow correct answer fills missing counts and advances an absent step', () => {
+  const clock = new FakeClock();
+  const keys = new Keys({
+    [PalabrasStore.storageKey]: '{"palabras":{"pan":{"w":"pan","ear":{"seguidas":1,"aciertos":[]}}}}',
+  });
+  const store = new PalabrasStore(keys, clock, { utcOffset: 0 });
+  expect(store.answer('pan', 'ear', { ok: true, ms: 2001 })).toMatchObject({
+    n: 1,
+    bien: 1,
+    paso: 2,
+    seguidas: 0,
+    gap: 0,
+    due: clock.now,
+  });
+});
+
+test('an omitted step advances like the default first step on the second success', () => {
+  const clock = new FakeClock();
+  const ear = { etapa: 2, seguidas: 1, aciertos: [] };
+  const palabras = {
+    pan: { w: 'pan', ear },
+    sol: { w: 'sol', ear: { ...ear, paso: 1 } },
+  };
+  const keys = new Keys({ [PalabrasStore.storageKey]: JSON.stringify({ palabras }) });
+  const store = new PalabrasStore(keys, clock, { utcOffset: 0 });
+  const promoted = store.answer('pan', 'ear', { ok: true });
+  expect(promoted).toEqual(store.answer('sol', 'ear', { ok: true }));
+  expect(promoted).toMatchObject({ paso: 2, seguidas: 0 });
+});
+
+test('counts a missing miss counter and caps an absent stage on the third miss', () => {
+  const clock = new FakeClock();
+  const keys = new Keys({
+    [PalabrasStore.storageKey]: '{"palabras":{"pan":{"w":"pan","ear":{"paso":3,"aciertos":[]}}}}',
+  });
+  const store = new PalabrasStore(keys, clock, { utcOffset: 0 });
+  expect(store.answer('pan', 'ear', { ok: false })).toMatchObject({ n: 1, fallos: 1, paso: 2 });
+  expect(store.answer('pan', 'ear', { ok: false })).toMatchObject({ n: 2, fallos: 2, paso: 1 });
+  const result = store.answer('pan', 'ear', { ok: false });
+  expect(result).toMatchObject({ n: 3, fallos: 0, etapa: 0, paso: 1, marca: 1 });
+  expect(store.raw['palabras']).toMatchObject({ pan: { ear: { etapa: 0 } } });
+});
+
+test('presuming a partial ear skill sets the minimum placement step', () => {
+  const clock = new FakeClock();
+  const keys = new Keys({
+    [PalabrasStore.storageKey]: '{"palabras":{"pan":{"w":"pan","ear":{"etapa":1,"aciertos":[]}}}}',
+  });
+  const store = new PalabrasStore(keys, clock, { utcOffset: 0 });
+  store.presume(['pan'], [], []);
+  expect(store.word('pan')?.ear).toMatchObject({ etapa: 3, paso: 2, gap: 1, presunta: 1 });
+});
 
 test('enforces intro, same-day and early spacing across independent skills', () => {
   const clock = new FakeClock();
