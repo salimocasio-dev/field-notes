@@ -253,3 +253,46 @@ test("aliased three dependencies are rejected in shipped src and allowed in test
   fails("boundaries", aliased(featureFile), featureFile, "three");
   passes("boundaries", aliased(root.words + "/test/stage.test.ts"));
 });
+
+test("ratchet helper allowance applies only to named import specifiers (never namespace re-exports)", () => {
+  const snapshot = town + "/src/stage-snapshot.ts";
+  const sibling = town + "/src/sibling.ts";
+  for (const [code, line] of [
+    ['import * as scenes from "@coqui/town-scenes";\nexport const worldPointToLayout = scenes.worldPointToLayout;', 2],
+    ['import * as scenes from "@coqui/town-scenes";\nexport const project = scenes["worldPointToLayout"];', 2],
+    ['const { worldPointToLayout } = await import("@coqui/town-scenes");\nexport { worldPointToLayout };', 1],
+  ]) {
+    fails("boundaries", inputs([snapshot, code], [sibling, 'import { worldPointToLayout } from "./stage-snapshot.ts";']),
+      snapshot, "spatial", line, withTown);
+  }
+});
+
+test("destructuring assignments, awaited import variables, suffixed #imports and scoped callbacks", () => {
+  for (const file of [featureFile, coreFile]) {
+    for (const code of [
+      'import * as scenes from "@coqui/town-scenes"; let w; ({ worldPointToLayout: w } = scenes);',
+      'import * as scenes from "@coqui/town-scenes"; let worldPointToLayout; ({ worldPointToLayout } = scenes);',
+      'const pending = import("@coqui/town-scenes"); const { worldPointToLayout: w } = await pending;',
+      'const pending = import("@coqui/town-scenes"); pending.then(({ worldPointToLayout: w }) => w);',
+    ]) fails("boundaries", inputs([file, code]), file, "spatial");
+  }
+  // Suffixed #imports mappings (TypeScript literal keys with ?suffix)
+  const pkg = root.words + "/package.json";
+  const entry = [root.words + "/src/index.ts", "export {};"];
+  const withManifest = (fields, file, code) =>
+    inputs(entry, [pkg, manifest({ exports: "./src/index.ts", ...fields })], [file, code]);
+  fails("boundaries", withManifest({ imports: { "#scene?alt": "@coqui/town-scenes" } }, featureFile,
+    'export { worldPointToLayout } from "#scene?alt";'), featureFile, "spatial");
+  fails("boundaries", withManifest({
+    devDependencies: { renderer: "npm:three@0.187.0" },
+    imports: { "#render?alt": "renderer" },
+  }, featureFile, 'import "#render?alt";'), featureFile, "three");
+  // Symbolic destructuring export and unrelated sibling variables with same name as .then param pass
+  passes("boundaries", inputs([featureFile,
+    'import * as scenes from "@coqui/town-scenes";\nexport const { getTownScene } = scenes;\n' +
+    'import("@coqui/town-scenes").then((m) => m.getTownScene("porch"));\n' +
+    'export function pick(m: Record<string, string>, id: string) { return m[id]; }']));
+  fails("boundaries", inputs([featureFile,
+    'import * as scenes from "@coqui/town-scenes";\nexport const { worldPointToLayout } = scenes;']),
+    featureFile, "spatial", 2);
+});

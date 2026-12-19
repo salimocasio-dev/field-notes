@@ -116,14 +116,19 @@ function moduleTargets(spec, from, workspace) {
   const dir = from ?? ".";
   const specs = [spec];
   if (spec.startsWith("#")) {
-    for (const target of packageImportTargets(workspace.manifests.get(dir)?.imports, withoutResourceSuffix(spec)) ?? [])
-      if (typeof target === "string") specs.push(withoutResourceSuffix(target));
+    const clean = withoutResourceSuffix(spec);
+    const spellings = clean === spec ? [spec] : [clean, spec];
+    const imports = workspace.manifests.get(dir)?.imports;
+    for (const spelling of spellings) {
+      for (const target of packageImportTargets(imports, spelling) ?? [])
+        if (typeof target === "string") specs.push(withoutResourceSuffix(target));
+    }
   }
   const targets = [];
   for (const target of specs) {
-    targets.push(target);
-    if (target.startsWith(".") || target.startsWith("#")) continue;
-    const bare = target.split(/[?#]/, 1)[0];
+    const bare = withoutResourceSuffix(target);
+    targets.push(bare);
+    if (bare.startsWith(".") || bare.startsWith("#")) continue;
     const name = packageName(bare);
     for (const owner of new Set([dir, "."])) {
       const manifest = workspace.manifests.get(owner);
@@ -269,7 +274,7 @@ export function boundaries(workspace, emit) {
       const spec = glob ? value.text.replace(/^!/, "") : withoutResourceSuffix(value.text);
       // TypeScript and Node can match the literal alias while Vite strips a resource suffix.
       const spellings = spec === value.text ? [spec] : [spec, value.text];
-      if (!glob) borders.specifier(node, spec);
+      if (!glob) borders.specifier(node, value.text);
       const resolutions = !glob && !spec.startsWith(".")
         ? spellings.map((name) => resolveAliases(name, file, from, aliases, workspace)) : [];
       if (resolutions.some(({ escapes }) => escapes))
