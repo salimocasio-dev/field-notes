@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { newKineticState } from '../src/actor-kinetics.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { MOBILE_TOWN_STAGE_QUALITY } from '@coqui/contracts';
@@ -153,6 +154,7 @@ describe('Raycast picking, A* pathfinding, rigging, and zero-React check', () =>
         footstepTimer: 0,
         poseKind: 'idle',
         phaseOffset: 0,
+        ...newKineticState({ id, kind }),
       };
     };
 

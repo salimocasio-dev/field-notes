@@ -94,6 +94,8 @@ export {
   TOWN_AUTHORED_ROOM_IDS,
 } from './rooms/town-authored.ts';
 export {
+  AMBIENT_VERBS,
+  type AmbientVerb,
   type AssetBudgetCode,
   type AssetBudgetIssue,
   type AssetBudgetModelUsage,
@@ -119,6 +121,7 @@ export {
   type SceneShell,
   type SceneShellKind,
   type SceneSignAnchor,
+  type SceneSmartSpot,
   type SceneSourceKind,
   type SceneSpot,
   type SceneStandSpot,

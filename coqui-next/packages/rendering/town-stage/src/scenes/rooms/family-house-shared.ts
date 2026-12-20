@@ -21,6 +21,7 @@ import type {
   SceneObstacle,
   ScenePropPlacement,
   SceneShell,
+  SceneSmartSpot,
   SceneSpot,
   SceneStandSpot,
   TownSceneDescriptor,
@@ -113,6 +114,7 @@ export interface FamilyHouseRoomConfig {
   readonly elevationZones?: readonly ElevationZone[];
   readonly extraSpots?: Readonly<Record<string, Vec3>>;
   readonly standSpots?: Readonly<Record<string, SceneStandSpot>>;
+  readonly smartSpots?: Readonly<Record<string, SceneSmartSpot>>;
   readonly shutterApertureIds?: readonly string[];
   readonly obstacles: readonly SceneObstacle[];
   readonly doorways: readonly SceneDoorway[];
@@ -355,6 +357,7 @@ export function buildFamilyHouseScene(
     elevationZones: config.elevationZones ?? [],
     spots,
     ...(config.standSpots !== undefined ? { standSpots: config.standSpots } : {}),
+    ...(config.smartSpots !== undefined ? { smartSpots: config.smartSpots } : {}),
     ...(config.shutterApertureIds !== undefined
       ? { shutterApertureIds: config.shutterApertureIds }
       : {}),

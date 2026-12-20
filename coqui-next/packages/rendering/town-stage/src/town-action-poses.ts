@@ -11,7 +11,14 @@ import { computeParentSpaceAxis } from './rigging-clips.ts';
 import type { BuiltPropEntry, BuiltScene } from './room-builder.ts';
 import type { ActorState } from './stage-helpers.ts';
 import { type DynamicItemEntry, resolveStagePropEntry } from './stage-items.ts';
-import type { BoundActionClip, HouseActionKind } from './town-action-catalog.ts';
+import { resolveHouseActionKind, type BoundActionClip, type HouseActionKind } from './town-action-catalog.ts';
+import {
+  ambientEnvelope,
+  ambientTargetInfo,
+  applyAmbientFallbackPose,
+  applyAmbientVerbPose,
+  isAmbientKind,
+} from './town-ambient-verb-poses.ts';
 import { getUserData, isMesh, type StageSceneDescriptor, type StageVec3 } from './types.ts';
 
 export interface ActorDimensions {
@@ -68,6 +75,8 @@ export interface ActionPoseFrameInput {
   readonly mixerAction: THREE.AnimationAction | null;
   readonly builtScene: BuiltScene | null;
   readonly extraRestQuats: WeakMap<THREE.Bone, THREE.Quaternion>;
+  /** Seconds the action has run (0 under reduced motion): the time base of looping ambient verbs. */
+  readonly cycleSec?: number;
 }
 
 const _vecA = new THREE.Vector3();
@@ -248,6 +257,11 @@ export function resolveActionTargetInfo(params: {
   const { request, descriptor, builtScene, actors, dynamicItems, actorState, partnerState } = params;
   const target = request.target;
   const anchorForId = (id: string) => descriptor?.interactionAnchors?.[id] ?? null;
+  const smartSpot = target?.kind === 'spot' ? descriptor?.smartSpots?.[target.id] : undefined;
+  if (smartSpot) {
+    const dims = actorState ? measureRigDimensions(actorState.rig) : null;
+    return ambientTargetInfo(smartSpot, resolveHouseActionKind(request.action), dims?.headY ?? 1.5);
+  }
 
   if (target?.kind === 'spot' || target?.kind === 'item') {
     const anchor = anchorForId(target.id);
@@ -488,6 +502,10 @@ function applyFallbackPose(input: ActionPoseFrameInput, t: number, bell: number,
   const { kind, actor, partner, actorSeated, partnerSeated, targetInfo, actorDims } = input;
   const limbs = actor.rig.fallbackLimbs;
   if (!limbs) return;
+  if (isAmbientKind(kind)) {
+    applyAmbientFallbackPose(kind, actor.rig, ambientEnvelope(input.request.mode === 'sustained', t, bell), input.cycleSec ?? 0);
+    return;
+  }
 
   if (actorSeated && kind !== 'sit' && kind !== 'bedtime' && kind !== 'stand') {
     if (actorSeated.seatKind === 'sit') {
@@ -718,6 +736,12 @@ export function applyActionPoseFrame(input: ActionPoseFrameInput, progress: numb
 
   if (actorSeated) {
     applySeatedRigPosture(actor, actorSeated, extraRestQuats, false);
+  }
+
+  if (isAmbientKind(kind)) {
+    const env = ambientEnvelope(input.request.mode === 'sustained', t, bell);
+    applyAmbientVerbPose(kind, actor, targetInfo, actorDims, env, input.cycleSec ?? 0);
+    return;
   }
 
   if (kind === 'drink' || kind === 'eatGuineo') {

@@ -16,6 +16,7 @@ import type {
   Vec3,
 } from '../types.ts';
 import { archProp, glbProp } from './family-house-shared.ts';
+import { colmadoSmartSpots, plazaSmartSpots } from './smart-spots-pilot.ts';
 
 const COLMADO_FLOOR_SPACE: FloorSpaceMapping = {
   minLx: 24,
@@ -156,6 +157,7 @@ export function buildColmadoInteriorScene(layout?: TownRoomLayout): TownSceneDes
     walkBounds: { minX: -3.25, maxX: 3.25, minZ: -2.8, maxZ: 2.8 },
     elevationZones: [],
     spots,
+    smartSpots: colmadoSmartSpots(COLMADO_FLOOR_SPACE),
     obstacles: [
       { id: 'north_shelves', minX: -2.6, maxX: 1.76, minZ: -2.8, maxZ: -2.22 },
       { id: 'north_shelves_west_nook', minX: -3.25, maxX: -2.6, minZ: -2.8, maxZ: -2.22 },
@@ -429,6 +431,7 @@ export function buildPlazaSquareScene(layout?: TownRoomLayout): TownSceneDescrip
     walkBounds: { minX: -3.2, maxX: 3.2, minZ: -2.8, maxZ: 2.8 },
     elevationZones: [],
     spots,
+    smartSpots: plazaSmartSpots(PLAZA_FLOOR_SPACE),
     obstacles: [
       { id: 'plaza_fountain', minX: -0.74, maxX: 0.74, minZ: -1.62, maxZ: -0.22 },
       { id: 'plaza_tree', minX: -3.05, maxX: -1.95, minZ: -2.65, maxZ: -1.55 },

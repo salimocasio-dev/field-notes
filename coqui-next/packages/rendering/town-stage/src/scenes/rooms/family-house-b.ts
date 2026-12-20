@@ -695,7 +695,7 @@ export function buildFamilyHousePatioScene(layout?: TownRoomLayout): TownSceneDe
           minX: smallBallCenter.x - 0.18, maxX: smallBallCenter.x + 0.18,
           minZ: smallBallCenter.z - 0.18, maxZ: smallBallCenter.z + 0.18,
         },
-        { id: 'patio_sofia', minX: 1.21, maxX: 1.89, minZ: 0.11, maxZ: 0.79 },
+        { id: 'patio_sofia', minX: 1.21, maxX: 1.89, minZ: 0.11, maxZ: 0.79, dynamicActorId: 'hermana' },
         { id: 'patio_dog', minX: -2.6, maxX: -1.9, minZ: 0.58, maxZ: 1.26 },
         { id: 'patio_cat', minX: 2.02, maxX: 2.62, minZ: 1.15, maxZ: 1.75 },
       ],

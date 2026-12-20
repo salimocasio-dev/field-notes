@@ -7,7 +7,6 @@ import {
   type TownPoint,
   type TownStageCommand,
   type TownStageEvent,
-  type TownStageFactory,
   type TownStageOptions,
   type TownStageQuality,
   type TownStageSnapshot,
@@ -37,6 +36,7 @@ import {
 } from './room-builder.ts';
 import { frameCameraInSafeArea, resolveSafeInsets } from './safe-frame.ts';
 import { SfxEngine } from './sfx-engine.ts';
+import { LivingTown } from './living-town.ts';
 import { resolveSnapshotSymbols, resolveWalkDestination, shutterApertureOpen } from './snapshot-symbols.ts';
 import {
   FloorPartitionedSpatialIndex,
@@ -50,6 +50,7 @@ import {
   cancelActorWalkById,
   clearStageSceneObjects,
   collectSceneAssetIds,
+  collectSceneNavPortals,
   configureStageNavAndSpatialIndex,
   createDefaultWebgl2Renderer,
   createStageBudgetStats,
@@ -136,6 +137,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   private builtScene: BuiltScene | null = null;
   private currentDescriptor: StageSceneDescriptor | null = null;
   private navController: RoomNavController | null = null;
+  private readonly living: LivingTown;
   private readonly spatialIndex = new FloorPartitionedSpatialIndex();
   private readonly lockedDoorIds = new Set<string>();
   private readonly actors = new Map<string, ActorState>();
@@ -200,6 +202,23 @@ export class ThreeTownStage implements ThreeTownStageController {
     });
     this.sfxEngine = config.sfxEnabled ? new SfxEngine() : null;
     for (const id of config.lockedDoorIds ?? []) this.lockedDoorIds.add(id);
+    this.living = new LivingTown({
+      actors: this.actors,
+      emit: (event) => { this.emit(event); },
+      resolveTarget: (target) => this.resolveTargetWorldPos(target),
+      isReducedMotion: () => this.isReducedMotion(),
+      elapsedSec: () => this.elapsedSec,
+      isActionControlled: (actorId) => this.actionRunner.isActorControlled(actorId),
+      renderNow: () => { this.renderNow(); },
+      descriptor: () => this.currentDescriptor,
+      builtScene: () => this.builtScene,
+      nav: () => this.navController,
+      setNav: (controller) => { this.navController = controller; },
+      navInputs: () => ({
+        portals: this.currentDescriptor ? collectSceneNavPortals(this.currentDescriptor, this.config.navPortals) : [],
+        lockedDoorIds: this.lockedDoorIds,
+      }),
+    });
     this.actionRunner = new TownActionRunner({
       getSnapshot: () => this.snapshot,
       getDescriptor: () => this.currentDescriptor,
@@ -643,7 +662,9 @@ export class ThreeTownStage implements ThreeTownStageController {
       (detail) => {
         this.emitLoadEvent(isInitial, { type: 'error', code: 'assetLoadFailed', detail });
       },
+      this.living.initialObstacles(descriptor),
     );
+    this.living.onRoomBuilt(descriptor, resolvedNavMesh);
 
     this.occlusionManager.configureRoom(
       {
@@ -705,6 +726,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   private clearSceneObjects(): void {
     this.rejectAllActiveWalks('unreachable');
+    this.living.onRoomCleared();
     this.actionRunner.clearAllHeldProps();
     this.occlusionManager.reset();
     clearStageSceneObjects({
@@ -764,6 +786,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     );
     if (reduced) this.builtScene.update?.(0, this.elapsedSec, true);
     this.syncItems(snapshot);
+    this.living.reconcile(snapshot, reduced);
     return { missingAssetIds };
   }
 
@@ -849,6 +872,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
     this.cameraModeOverride = null;
     this.focusTargetOverride = null;
+    this.living.kinetics.onApply(new Set(next.actors.map((a) => a.id)));
     const { missingAssetIds } = this.reconcileAll(next, reentering);
     if (missingAssetIds.length > 0 && this.shouldPreloadGlbs()) {
       void this.preloadMissingActorAssets(missingAssetIds, this.sceneLoadGen, next.sceneId);
@@ -872,6 +896,7 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   private settleActiveWalksForReducedMotion(): void {
     resetBuiltAnimalsToRest(this.builtScene);
+    this.living.kinetics.settleAll();
     const { completedIds, playerGoalPos } = settleActiveWalksState(this.actors, this.builtScene);
     if (playerGoalPos && this.currentDescriptor) {
       this.cameraController.evaluateAutoCorner(
@@ -895,30 +920,14 @@ export class ThreeTownStage implements ThreeTownStageController {
     switch (command.type) {
       case 'walkTo': {
         this.actionRunner.onCommandForActor('walkTo', command.actorId);
+        this.living.kinetics.settleById(command.actorId);
         this.handleWalkTo(command.requestId, command.actorId, resolveWalkDestination(this.currentDescriptor, command.to, command.spotId));
         return;
       }
       case 'turnTo': {
         this.actionRunner.onCommandForActor('turnTo', command.actorId);
-        const actor = this.actors.get(command.actorId);
-        if (!actor) {
-          this.emit({ type: 'rejected', requestId, reason: 'unknownActor' });
-          return;
-        }
-        const targetPos = this.resolveTargetWorldPos(command.target);
-        if (!targetPos) {
-          this.emit({ type: 'rejected', requestId, reason: 'unknownTarget' });
-          return;
-        }
-        const dx = targetPos.x - actor.position.x;
-        const dz = targetPos.z - actor.position.z;
-        if (Math.hypot(dx, dz) > 0.02) {
-          actor.yaw = Math.atan2(dx, dz);
-          actor.targetYaw = null;
-          actor.rig.root.rotation.y = actor.yaw;
-        }
-        this.renderNow();
-        this.emit({ type: 'completed', requestId });
+        this.living.kinetics.turnTo(command);
+        this.scheduleLoopIfNeeded();
         return;
       }
       case 'focusCamera': {
@@ -961,6 +970,7 @@ export class ThreeTownStage implements ThreeTownStageController {
           this.emit({ type: 'rejected', requestId, reason: 'unknownTarget' });
           return;
         }
+        this.living.kinetics.recordPulse(targetPos);
         this.pulseRing?.trigger(targetPos, this.isReducedMotion());
         this.renderNow();
         this.emit({ type: 'completed', requestId });
@@ -990,7 +1000,9 @@ export class ThreeTownStage implements ThreeTownStageController {
       return;
     }
 
+    const obstacles = this.living.prepareWalk(actorId);
     const result = executeActorWalkCommand({
+      ...(obstacles ? { obstacles } : {}),
       requestId,
       actor,
       to,
@@ -1019,6 +1031,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (result.outcome === 'queued') {
       this.scheduleLoopIfNeeded();
     }
+    this.living.syncNav();
   }
 
   private rejectAllActiveWalks(reason: 'unreachable' | 'disposed'): void {
@@ -1159,6 +1172,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (this.active) {
       this.actionRunner.step(simDt);
     }
+    this.living.kinetics.step(simDt);
     const built = this.builtScene;
     const { completedWalks, rejectedWalks } = stepStageActorsSimulation({
       actors: this.actors,
@@ -1171,7 +1185,10 @@ export class ThreeTownStage implements ThreeTownStageController {
         this.sfxEngine?.playFootstep();
       },
       isActionControlled: (actorId) => this.actionRunner.isActorControlled(actorId),
+      isActionActive: (actorId) => this.actionRunner.isActorInActiveAction(actorId),
+      kinetics: this.living.kinetics,
     });
+    this.living.frame(simDt, this.elapsedSec, reduced);
 
     updateBuiltAnimals(this.builtScene, simDt, reduced);
     syncFamilyHouseAutoShutters(built, this.currentDescriptor, this.actors, this.shutterOverride(), this.elapsedSec);
@@ -1402,6 +1419,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   }
 
   startAction(request: TownActionRequest): void {
+    this.living.kinetics.settleById(request.actor.id);
     this.actionRunner.startAction(request);
   }
 
@@ -1431,6 +1449,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     this.active = false;
     this.stopLoop();
     this.rejectAllActiveWalks('disposed');
+    this.living.onDispose();
     this.actionRunner.onDispose();
     this.unbindEvents();
 
@@ -1458,24 +1477,4 @@ export class ThreeTownStage implements ThreeTownStageController {
     this.camera = null;
     this.pendingStartupEvents.length = 0;
   }
-}
-
-export class ThreeTownStageFactory implements TownStageFactory<HTMLElement> {
-  private readonly config: ThreeTownStageFactoryConfig;
-
-  constructor(config: ThreeTownStageFactoryConfig = {}) {
-    this.config = config;
-  }
-
-  async create(mount: HTMLElement, options: TownStageOptions): Promise<ThreeTownStage> {
-    const stage = new ThreeTownStage(mount, options, this.config);
-    await stage.initialize();
-    return stage;
-  }
-}
-
-export function createTownStageFactory(
-  config: ThreeTownStageFactoryConfig = {},
-): ThreeTownStageFactory {
-  return new ThreeTownStageFactory(config);
 }

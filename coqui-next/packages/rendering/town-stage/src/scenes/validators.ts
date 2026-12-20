@@ -1,3 +1,5 @@
+import { SPOT_RESOURCE_MAX_CAPACITY, validateSpotResourceCatalog } from '@coqui/contracts';
+import { sceneSmartSpotCatalog } from '../scene-layout.ts';
 import {
   HELD_PROP_MAX_TRIANGLES,
   MOBILE_SCENE_GUARDRAILS,
@@ -11,18 +13,19 @@ import {
   pointBlocked,
   runDisconnectedBarrierCheck,
 } from '../pathfinding.ts';
-import type {
-  AssetBudgetIssue,
-  AssetBudgetModelUsage,
-  AssetBudgetReport,
-  AssetBudgetValidationResult,
-  ModelAssetEntry,
-  SceneValidationResult,
-  SpatialValidationIssue,
-  SpatialValidationResult,
-  TownSceneDescriptor,
-  Vec3,
-  WorldBox3,
+import {
+  AMBIENT_VERBS,
+  type AssetBudgetIssue,
+  type AssetBudgetModelUsage,
+  type AssetBudgetReport,
+  type AssetBudgetValidationResult,
+  type ModelAssetEntry,
+  type SceneValidationResult,
+  type SpatialValidationIssue,
+  type SpatialValidationResult,
+  type TownSceneDescriptor,
+  type Vec3,
+  type WorldBox3,
 } from './types.ts';
 
 function isFiniteVec3(v: Vec3): boolean {
@@ -123,6 +126,86 @@ function checkReachableTarget(
       return;
     }
     prev = segPt;
+  }
+}
+
+/** Why `pt` is not inside walkBounds, clear of every static obstacle and reachable from spawn; null when it is. */
+function staticSpotProblem(scene: TownSceneDescriptor, pt: Vec3): string | null {
+  const staticObstacles = scene.obstacles.filter((ob) => ob.dynamicActorId === undefined);
+  if (!isFiniteVec3(pt) || !isFiniteVec3(scene.spawn)) return 'has non-finite coordinates';
+  if (pointBlocked(pt.x, pt.z, scene.walkBounds, staticObstacles, AVATAR_RADIUS)) {
+    return `(${pt.x.toFixed(2)}, ${pt.z.toFixed(2)}) is outside walkBounds or within ${String(AVATAR_RADIUS)}m of a static obstacle`;
+  }
+  const path = findPath(scene.spawn, pt, scene.walkBounds, staticObstacles);
+  const last = path.points[path.points.length - 1];
+  if (!path.reachable || last === undefined || Math.hypot(last.x - pt.x, last.z - pt.z) > 0.05) {
+    return `(${pt.x.toFixed(2)}, ${pt.z.toFixed(2)}) is unreachable from spawn`;
+  }
+  return null;
+}
+
+/** Living Town layout rules: dynamic obstacle links, Smart Spots and stand-spot reach places. */
+function checkLivingTownLayout(scene: TownSceneDescriptor, issues: SpatialValidationIssue[]): void {
+  const add = (
+    code: SpatialValidationIssue['code'],
+    targetId: string,
+    message: string,
+  ): void => {
+    issues.push({ code, sceneId: scene.id, targetId, message });
+  };
+
+  for (const ob of scene.obstacles) {
+    if (ob.dynamicActorId === undefined) continue;
+    const linked = scene.npcs.some((n) => n.npcId === ob.dynamicActorId && n.obstacleId === ob.id);
+    if (!linked) {
+      add('E_DYNAMIC_OBSTACLE_UNLINKED', ob.id, `Obstacle "${ob.id}" names npc "${ob.dynamicActorId}" but no npc anchor with that npcId points at it.`);
+    }
+  }
+  for (const npc of scene.npcs) {
+    if (npc.obstacleId === undefined) continue;
+    const box = scene.obstacles.find((ob) => ob.id === npc.obstacleId);
+    if (box === undefined || box.dynamicActorId !== npc.npcId) {
+      add('E_DYNAMIC_OBSTACLE_UNLINKED', npc.id, `Npc "${npc.id}" points at obstacle "${npc.obstacleId}" which is missing or lacks dynamicActorId "${npc.npcId}".`);
+    }
+  }
+
+  const smartSpots = Object.values(scene.smartSpots ?? {});
+  const standIds = Object.keys(scene.standSpots ?? {});
+  const seen = new Set<string>([...Object.keys(scene.spots), ...standIds]);
+  const capacities = new Map<string, number>();
+  for (const spot of smartSpots) {
+    if (seen.has(spot.id)) {
+      add('E_DUPLICATE_ID', spot.id, `Smart spot id "${spot.id}" is already a spot or stand spot id in scene "${scene.id}".`);
+    }
+    seen.add(spot.id);
+    if (!Number.isSafeInteger(spot.capacity) || spot.capacity < 1 || spot.capacity > SPOT_RESOURCE_MAX_CAPACITY) {
+      add('E_SMART_SPOT_INVALID', spot.id, `Smart spot "${spot.id}" capacity must be a safe integer in [1, ${String(SPOT_RESOURCE_MAX_CAPACITY)}].`);
+    }
+    for (const verb of spot.verbs) {
+      if (!AMBIENT_VERBS.some((known) => known === verb)) {
+        add('E_SMART_SPOT_INVALID', spot.id, `Smart spot "${spot.id}" has unknown verb "${verb}".`);
+      }
+    }
+    const known = capacities.get(spot.resourceId);
+    if (known !== undefined && known !== spot.capacity) {
+      add('E_SMART_SPOT_INVALID', spot.id, `Smart spot "${spot.id}" capacity ${String(spot.capacity)} differs from another alias of resource "${spot.resourceId}" (${String(known)}).`);
+    }
+    capacities.set(spot.resourceId, spot.capacity);
+    const problem = staticSpotProblem(scene, spot.position);
+    if (problem !== null) add('E_SMART_SPOT_BLOCKED', spot.id, `Smart spot "${spot.id}" ${problem}.`);
+  }
+  for (const stand of Object.values(scene.standSpots ?? {})) {
+    if (stand.reachSpotId === undefined) continue;
+    const reach = scene.standSpots?.[stand.reachSpotId];
+    if (reach === undefined) {
+      add('E_REACH_SPOT_BLOCKED', stand.id, `Stand spot "${stand.id}" names reach spot "${stand.reachSpotId}", which does not exist.`);
+      continue;
+    }
+    const problem = staticSpotProblem(scene, reach.position);
+    if (problem !== null) add('E_REACH_SPOT_BLOCKED', reach.id, `Reach spot "${reach.id}" of "${stand.id}" ${problem}.`);
+  }
+  for (const problem of validateSpotResourceCatalog(sceneSmartSpotCatalog(scene))) {
+    add('E_SMART_SPOT_INVALID', scene.id, `Smart spot catalog of "${scene.id}": ${problem}.`);
   }
 }
 
@@ -317,6 +400,7 @@ export function validateSceneSpatialLayout(
       checkReachableTarget(scene, n.id, n.walkTo, issues);
     }
   }
+  checkLivingTownLayout(scene, issues);
 
   return {
     ok: issues.length === 0,
