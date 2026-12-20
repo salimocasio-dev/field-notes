@@ -1,20 +1,24 @@
 import { constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { archiveFormat, compress, verifyPack } from "./archive.ts";
+import { archiveFormat, checkBudget, compress, verifyPack } from "./archive.ts";
 import { releaseAudio } from "./content.ts";
 import type { Asset } from "./content.ts";
-import { encode, encodeManifest, expect, integer, json, object, read, repo, string, write } from "./io.ts";
+import { encode, encodeManifest, expect, integer, json, object, parseFingerprint, read, repo, string, write } from "./io.ts";
 import { identify, meshyNotice, spdx } from "./licenses.ts";
 import { checkModel, modelLedgerPath, parseLedger } from "./models.ts";
 
 export const packIds = ["town_extended", "town_audio"] as const;
-export type PackId = typeof packIds[number];
+export const townPackId = "town_workshop";
+export const townPackPinPath = "coqui-next/assets/packs/town-workshop.json";
+type LegacyPackId = typeof packIds[number];
+export type PackId = LegacyPackId | typeof townPackId;
 export const releasePackPath = "packs/optional-media.json";
 const metadataPath = "coqui-next/assets/" + releasePackPath;
 
 export function mediaId(value: string | undefined): PackId {
+  if (value === townPackId) return townPackId;
   const id = packIds.find((id) => value === id);
-  expect(id, "Expected --id town_extended or town_audio");
+  expect(id, "Expected --id town_extended, town_audio or town_workshop");
   return id;
 }
 
@@ -22,7 +26,7 @@ function archiveName(id: PackId) {
   return id + ".tar.gz";
 }
 
-function packContents(id: PackId, media: Asset[]) {
+function packContents(id: LegacyPackId, media: Asset[]) {
   const notice: Asset = id === "town_extended" ? meshyNotice() : {
     path: "notices/town-audio.md", component: "day-one-audio",
     bytes: Buffer.from("# Coquí Town recordings\n\nRecorded Spanish Town audio from the canonical Coquí Town catalog.\n"),
@@ -71,6 +75,23 @@ export async function generatePacks(models: string, destination: string) {
 export interface PackPin {
   compressedBytes: number;
   sha256: string;
+}
+
+export function parseTownPackPin(bytes: Buffer) {
+  const row = object(json(bytes), "Town workshop pin");
+  expect(row["schemaVersion"] === 1 && row["format"] === archiveFormat && row["id"] === townPackId &&
+    row["filename"] === archiveName(townPackId), "Invalid Town workshop archive identity");
+  const compressedBytes = integer(row["compressedBytes"], "Town workshop archive bytes", 1);
+  checkBudget(compressedBytes);
+  const sha256 = string(row["sha256"], "Town workshop archive SHA-256");
+  expect(/^[a-f0-9]{64}$/.test(sha256), "Invalid Town workshop archive SHA-256");
+  const catalog = object(row["catalog"], "Town workshop catalog");
+  expect(catalog["path"] === "town-catalog.json", "Invalid Town workshop catalog path");
+  return { id: townPackId, compressedBytes, sha256, catalog: parseFingerprint(catalog, "Town workshop catalog") };
+}
+
+export function trustedTownPack() {
+  return parseTownPackPin(read(repo, townPackPinPath));
 }
 
 export function trustedPacks() {

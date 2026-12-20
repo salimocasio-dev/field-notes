@@ -82,14 +82,15 @@ function samples(channel: AnimationChannel, name: string) {
   return { name: name + "." + property, type, times, values, ...(morphs.length ? { morphs } : {}) };
 }
 
-export async function extractMotion(bytes: Buffer, key: string, clipName: string, roles: ReadonlyMap<string, BodyRig[]>) {
+export async function extractMotion(bytes: Buffer, key: string, clipName: string,
+  roles: ReadonlyMap<string, BodyRig[]>, townId?: string) {
   inspectWorkshopRig(bytes, true);
   const root = (await new NodeIO().readBinary(bytes)).getRoot();
   const animations = root.listAnimations();
   const clip = at(animations, 0, "workshop animation");
   expect(animations.length === 1 && clip.getName() === clipName, "Unexpected workshop animation");
   const scene = key.startsWith("scenes/");
-  const cast = scene ? list(clip.getExtras()["cast"], "scene cast") : ["kid"];
+  const cast = scene ? list(clip.getExtras()["cast"], "scene cast") : [townId === undefined ? "kid" : "action"];
   const actors = root.listSkins().map((skin, i) => {
     const prefix = scene ? `cast${String(i)}_` : "";
     const role = string(at(cast, i, "role"), "actor role");
@@ -97,7 +98,10 @@ export async function extractMotion(bytes: Buffer, key: string, clipName: string
       expect(node.getName().startsWith(prefix), "Wrong cast skeleton");
       return node.getName().slice(prefix.length);
     });
-    return { role, prefix, joints, bodies: compatibleBodies(joints, roles.get(role) ?? []),
+    const candidates = roles.get(role) ?? [];
+    return { role, prefix, joints, bodies: townId === undefined ? compatibleBodies(joints, candidates) :
+      candidates.filter((rig) => rig.joints.length === joints.length &&
+        rig.joints.every((joint, index) => joint === joints[index])).map((rig) => rig.id),
       tracks: new Array<ReturnType<typeof samples>>(), morphs: new Array<ReturnType<typeof samples>>() };
   });
   expect(actors.length === cast.length, "Unbound workshop cast");
@@ -113,11 +117,11 @@ export async function extractMotion(bytes: Buffer, key: string, clipName: string
       expect(actor, "Unbound workshop morph");
       actor.morphs.push(track);
     } else if (actor?.joints.includes(name)) actor.tracks.push(track);
-    else props.push(track);
+    else props.push(townId === undefined ? track : { ...track, name: raw + track.name.slice(name.length) });
   }
   expect(duration > 0 && actors.every((actor) => actor.tracks.length > 0), "Empty actor motion");
   const contacts = Object.entries(landmarks[key] ?? {}).map(([event, fraction]) => ({ event, seconds: fraction * duration }));
-  return { id: motionId(key), name: clipName, duration, contacts, actors, props };
+  return { id: townId ?? motionId(key), name: clipName, duration, contacts, actors, props };
 }
 
 function isMesh(node: Object3D): node is Mesh {
