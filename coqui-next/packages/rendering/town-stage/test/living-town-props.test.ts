@@ -126,6 +126,13 @@ describe('PropStateVisuals (LT06)', () => {
     expect(hexes(before)).toEqual(snapshots);
     const now = propMaterials(h, 'decor_living_plant');
     expect(now.some((m) => !before.includes(m))).toBe(true);
+    const lifted = now.filter((m) => m instanceof THREE.MeshStandardMaterial && !before.includes(m));
+    expect(lifted.length).toBeGreaterThan(0);
+    for (const m of lifted) {
+      if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+      expect(m.emissive.getHex()).not.toBe(0);
+      expect(m.emissiveIntensity).toBe(0.12);
+    }
     const roughness = (list: readonly THREE.Material[]): number =>
       list.reduce((sum, m) => sum + (m instanceof THREE.MeshStandardMaterial ? m.roughness : 0), 0);
     expect(roughness(now)).toBeLessThan(roughness(before));

@@ -23,6 +23,8 @@ const NOTE_COUNT = 3;
 const NOTE_RISE = 0.45;
 const NOTE_RATE = 0.35;
 const GLOW_RADIUS = 0.6;
+/** Emissive strength of the green lift on a watered plant. */
+const PLANT_LIFT = 0.12;
 
 interface LookTarget {
   readonly key: string;
@@ -225,6 +227,7 @@ export class PropStateVisuals {
 
   /** Clones the prop's materials with the look applied; the returned function puts the originals back. */
   private swapMaterials(prop: BuiltPropEntry, kind: 'lamp' | 'plant'): () => void {
+    const lift = new THREE.Color(nocheColors.right);
     const warm = blendToken(nocheColors.sepiaLit, nocheColors.dayPage, 0.35);
     const clones = new Map<THREE.Material, THREE.Material>();
     const swapped: { readonly mesh: THREE.Mesh; readonly original: THREE.Material | THREE.Material[] }[] = [];
@@ -239,6 +242,10 @@ export class PropStateVisuals {
         if (kind === 'plant') {
           if ('color' in clone && clone.color instanceof THREE.Color) clone.color.offsetHSL(0, 0.08, 0.03);
           if ('roughness' in clone && typeof clone.roughness === 'number') clone.roughness *= 0.85;
+          if ('emissive' in clone && clone.emissive instanceof THREE.Color) {
+            clone.emissive.copy(lift);
+            if ('emissiveIntensity' in clone) clone.emissiveIntensity = PLANT_LIFT;
+          }
         }
         clones.set(original, clone);
       }
