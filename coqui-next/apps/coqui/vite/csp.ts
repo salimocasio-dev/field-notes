@@ -12,7 +12,7 @@ export const DEV_CSP = [
   "media-src 'self' blob:",
   "connect-src 'self' blob: data: ws: wss:",
   "worker-src 'self' blob:",
-  "frame-src 'none'",
+  "frame-src https://www.youtube-nocookie.com",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",

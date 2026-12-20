@@ -265,9 +265,9 @@ describe('the image policy', () => {
     expect(directive(DEV_CSP, 'img-src')).toBe(IMG);
   });
 
-  it('still blocks every frame, in both', () => {
-    expect(directive(pagePolicy, 'frame-src')).toBe("frame-src 'none'");
-    expect(directive(DEV_CSP, 'frame-src')).toBe("frame-src 'none'");
+  it('frames only the YouTube no-cookie player, in both', () => {
+    expect(directive(pagePolicy, 'frame-src')).toBe('frame-src https://www.youtube-nocookie.com');
+    expect(directive(DEV_CSP, 'frame-src')).toBe('frame-src https://www.youtube-nocookie.com');
   });
 
   it('has no wildcard host in either', () => {
