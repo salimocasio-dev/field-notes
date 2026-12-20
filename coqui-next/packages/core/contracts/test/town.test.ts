@@ -431,6 +431,81 @@ describe('the Town save', () => {
   test.each([0, 2])('refuses schemaVersion %i', (schemaVersion) => {
     expect(() => parseTownSave({ ...save, schemaVersion })).toThrow(TypeError);
   });
+
+  describe('the Living-World fields', () => {
+    // The writer's key order, so a byte-for-byte comparison is meaningful.
+    const ordered = {
+      ...save,
+      appearance: {
+        sex: 'female',
+        bodyId: 'body_b',
+        skinToneId: 'tone_4',
+        hairId: 'hair_bun',
+        hairColorId: 'brown',
+        primaryColorId: 'shirt_teal',
+        accentColorId: 'amber',
+        gearIds: ['apron'],
+      },
+    };
+    const life = {
+      v: 1,
+      s: ['mama', 'bread.location', 'colmado'],
+      a: [[0, [[1, 2, 4, 1]], []]],
+    };
+    const ownership = { v: 1, t: [['bread_1', 'bread', 'player']] };
+    const envTraces = { v: 1, r: [{ id: 'home_kitchen', ps: [['lamp', 'on']] }] };
+    const living = { ...ordered, life, ownership, envTraces };
+    const text = (value: unknown) => JSON.stringify(value);
+    const through = (value: unknown) =>
+      text(townSaveToJson(parseTownSave(JSON.parse(text(value)))));
+
+    test.each([
+      ['with a room', ordered],
+      ['without a room', Object.fromEntries(Object.entries(ordered).filter(([key]) => key !== 'currentRoomId'))],
+    ])('a legacy save is byte-identical %s', (_name, legacy) => {
+      expect(through(legacy)).toBe(text(legacy));
+      const parsed = parseTownSave(JSON.parse(text(legacy)));
+      for (const key of ['life', 'ownership', 'envTraces']) expect(key in parsed).toBe(false);
+    });
+
+    test('a save with all three fields is byte-identical and they follow lastRealDayUtc', () => {
+      expect(through(living)).toBe(text(living));
+      const keys = Object.keys(townSaveToJson(parseTownSave(living)));
+      expect(keys.slice(-4)).toEqual(['lastRealDayUtc', 'life', 'ownership', 'envTraces']);
+    });
+
+    test('the new fields never appear inside worldFlags', () => {
+      const parsed = parseTownSave(living);
+      expect(parsed.worldFlags).toEqual(ordered.worldFlags);
+      const written = townSaveToJson(parsed);
+      expect(Object.keys(written['worldFlags'] as object)).toEqual(Object.keys(ordered.worldFlags));
+    });
+
+    test('null reads like absent', () => {
+      const parsed = parseTownSave({ ...ordered, life: null, ownership: null, envTraces: null });
+      for (const key of ['life', 'ownership', 'envTraces']) expect(key in parsed).toBe(false);
+      expect(text(townSaveToJson(parsed))).toBe(text(ordered));
+    });
+
+    test('empty in-memory fields are omitted, so the save stays byte-identical', () => {
+      const parsed = parseTownSave(JSON.parse(text(ordered)));
+      const empty = {
+        ...parsed,
+        life: { version: 1, actors: [] },
+        ownership: { version: 1, tokens: [] },
+        envTraces: { version: 1, rooms: [] },
+      } as const;
+      expect(text(townSaveToJson(empty))).toBe(text(ordered));
+    });
+
+    test.each([
+      ['life', { ...life, v: 2 }],
+      ['ownership', { v: 1, t: [['a', 'b', 'box', 'x']] }],
+      ['envTraces', { v: 1, r: [{ id: 'r' }] }],
+    ])('an invalid %s makes the save refuse', (key, value) => {
+      expect(() => parseTownSave({ ...save, [key]: value })).toThrow(TypeError);
+    });
+  });
 });
 
 test('command builders carry the Dart defaults', () => {

@@ -26,7 +26,8 @@ clock, the time zone or a random source. `src/index.ts` is the only public surfa
 | Calls | `call.ts` |
 | Videos | `video-link.ts`, `video-shelf.ts` |
 | Town | `town/` |
-| Town renderer seam | `town-stage.ts` |
+| Town renderer seam | `town-stage.ts` (also the optional actor mood, gaze and prop-state fields) |
+| Town Living World (optional) | `town-resources.ts`, `town/life.ts`, `town/life-save.ts`, `town/ownership.ts`, `town/env-traces.ts` |
 | Town actions (optional stage capability) | `town-actions.ts`, `town-action-ledger.ts` |
 | Random | `mulberry32.ts` |
 | Quest Factory | `quest/`: `ids.ts` (id format, issue lines), `world-manifest.ts` (manifest and id enum factory), `spatial-room.ts`, `declarative-quest.ts`, `extended-quest.ts` (strict superset for authored packs; not a wire schema), `wire-schema.ts` (strict cross-provider JSON Schema) |
@@ -36,6 +37,20 @@ stage that supports them also implements `TownStageActions`, detected with
 `supportsTownStageActions`. `TownStage`, its commands, events and snapshot (still version 1) are
 unchanged. `createTownActionLedger` is the shared rule that gives every action exactly one terminal
 outcome and drops late or duplicate events.
+
+Living-World contracts (#1949) are additive and optional; existing data and behaviour are unchanged:
+
+- Stage: an actor may carry a `mood` and a `lookTarget`, a snapshot may carry `propStates`, and
+  `turnTo` takes a `style` (`immediate` or `reactive`). A snapshot without them is still valid.
+- `town-resources.ts`: coordinate-free Smart Spot resources (capacity, postures, verbs) that
+  several stage spot ids may alias, with `validateSpotResourceCatalog` and `resolveSpotResourceId`.
+- `town/life.ts`: a per-locale fact dictionary and isolated authored storylets, with structural
+  validators (caption, chain and duration caps, the no-leak rule).
+- `TownSave.life`, `TownSave.ownership` and `TownSave.envTraces` are optional and omitted when empty,
+  each with a bounded, versioned codec (`life` is a compact symbol table). A save without them
+  reads and writes byte for byte as before.
+- `town-action-ledger.ts`: `checkpoint()`, `restoreTownActionLedger` and a JSON codec, so a ledger
+  can be saved and resumed.
 
 `word-keys.ts` also holds the pure merge and alias-folding rules from
 `coqui_progress/lib/src/palabras_word_records.dart`.

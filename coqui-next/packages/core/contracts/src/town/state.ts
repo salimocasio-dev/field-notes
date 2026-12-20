@@ -22,6 +22,13 @@ import {
   type TownPromptKind,
   type TownTimeBlock,
 } from './enums';
+import { parseTownEnvTraces, type TownEnvTracesV1, townEnvTracesToJson } from './env-traces';
+import { parseTownLifeSave, type TownLifeSaveV1, townLifeSaveToJson } from './life-save';
+import {
+  parseTownOwnershipSave,
+  type TownOwnershipSaveV1,
+  townOwnershipSaveToJson,
+} from './ownership';
 
 // town_state.dart: TownPlan
 export interface TownPlan {
@@ -67,6 +74,12 @@ export interface TownSave {
   readonly normalDailyNeedTarget: number;
   /** The last real UTC day, as written by the engine. */
   readonly lastRealDayUtc: string;
+  /** Optional; omitted when empty. Never inside `worldFlags`. Per-NPC epistemic memory. */
+  readonly life?: TownLifeSaveV1;
+  /** Optional; omitted when empty. Never inside `worldFlags`. Unique-item owners that differ from authored. */
+  readonly ownership?: TownOwnershipSaveV1;
+  /** Optional; omitted when empty. Never inside `worldFlags`. Physical traces left in rooms. */
+  readonly envTraces?: TownEnvTracesV1;
 }
 
 // town_state.dart: TownSave.fromJson
@@ -77,6 +90,9 @@ export function parseTownSave(json: unknown): TownSave {
   if (schemaVersion !== TOWN_SAVE_SCHEMA_VERSION) {
     throw new TypeError(`Unsupported TownSave schemaVersion: ${String(schemaVersion)}`);
   }
+  const life = parseTownLifeSave(record['life']);
+  const ownership = parseTownOwnershipSave(record['ownership']);
+  const envTraces = parseTownEnvTraces(record['envTraces']);
   return {
     schemaVersion,
     townDay: jsonInt(record['townDay']),
@@ -96,6 +112,9 @@ export function parseTownSave(json: unknown): TownSave {
     worldFlags: freezeRecord(jsonMap(record['worldFlags'])),
     normalDailyNeedTarget: jsonInt(record['normalDailyNeedTarget']),
     lastRealDayUtc: requireString(record['lastRealDayUtc'], 'TownSave.lastRealDayUtc'),
+    ...(life === undefined ? {} : { life }),
+    ...(ownership === undefined ? {} : { ownership }),
+    ...(envTraces === undefined ? {} : { envTraces }),
   };
 }
 
@@ -116,6 +135,16 @@ export function townSaveToJson(save: TownSave): Record<string, unknown> {
     worldFlags: { ...save.worldFlags },
     normalDailyNeedTarget: save.normalDailyNeedTarget,
     lastRealDayUtc: save.lastRealDayUtc,
+    // Omitted when absent or empty, so a save that never used them stays byte-identical.
+    ...(save.life === undefined || save.life.actors.length === 0
+      ? {}
+      : { life: townLifeSaveToJson(save.life) }),
+    ...(save.ownership === undefined || save.ownership.tokens.length === 0
+      ? {}
+      : { ownership: townOwnershipSaveToJson(save.ownership) }),
+    ...(save.envTraces === undefined || save.envTraces.rooms.length === 0
+      ? {}
+      : { envTraces: townEnvTracesToJson(save.envTraces) }),
   };
 }
 

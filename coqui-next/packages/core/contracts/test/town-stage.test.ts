@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import {
   MOBILE_TOWN_STAGE_QUALITY,
+  isTownPropStateName,
+  TOWN_STAGE_ACTOR_MOODS,
   TOWN_STAGE_ANIMATIONS,
+  TOWN_STAGE_TURN_STYLES,
   TOWN_STAGE_CONTRACT_VERSION,
   TOWN_STAGE_ERROR_CODES,
   TOWN_STAGE_REJECT_REASONS,
@@ -12,6 +15,7 @@ import {
   townStagePixelRatio,
   type TownStageSafeInsets,
   type TownStageSnapshot,
+  type TownStageTarget,
   type TownStageViewport,
   validateTownStageSafeInsets,
   validateTownStageSnapshot,
@@ -325,5 +329,96 @@ describe('symbolic placement, apertures and safe insets', () => {
       'safeInsets right is not a finite number of at least 0',
       'safeInsets bottom is not a finite number of at least 0',
     ]);
+  });
+});
+
+describe('Living-World stage fields', () => {
+  const withActors = (...actors: TownStageActorView[]): TownStageSnapshot => ({
+    ...valid,
+    actors,
+  });
+
+  test('constants', () => {
+    expect(TOWN_STAGE_ACTOR_MOODS).toEqual(['calm', 'cheerful', 'busy', 'tired', 'worried']);
+    expect(TOWN_STAGE_TURN_STYLES).toEqual(['immediate', 'reactive']);
+  });
+
+  test('a snapshot without any new field still validates', () => {
+    expect(validateTownStageSnapshot(valid)).toEqual([]);
+  });
+
+  test('turnTo takes a style', () => {
+    const command: TownStageCommand = {
+      type: 'turnTo',
+      requestId: 'r1',
+      actorId: 'mama',
+      target: { kind: 'actor', id: 'me' },
+      style: 'reactive',
+    };
+    expect(command.type).toBe('turnTo');
+  });
+
+  test('moods', () => {
+    for (const mood of TOWN_STAGE_ACTOR_MOODS) {
+      expect(validateTownStageSnapshot(withActors(player, { ...npc, mood }))).toEqual([]);
+    }
+    const bad = { ...npc, mood: 'angry' } as unknown as TownStageActorView;
+    expect(validateTownStageSnapshot(withActors(player, bad))).toEqual([
+      'actor "mama" has unknown mood "angry"',
+    ]);
+  });
+
+  test('look targets', () => {
+    const look = (lookTarget: TownStageActorView['lookTarget']) =>
+      validateTownStageSnapshot(
+        withActors(player, { ...npc, ...(lookTarget === undefined ? {} : { lookTarget }) }),
+      );
+    expect(look({ kind: 'actor', id: 'me' })).toEqual([]);
+    expect(look({ kind: 'item', id: 'cup' })).toEqual([]);
+    expect(look({ kind: 'doorway', id: 'door' })).toEqual([]);
+    expect(look({ kind: 'point', point: { x: 1, y: 2 } })).toEqual([]);
+    expect(look({ kind: 'point', point: { x: Number.NaN, y: 2 } })).toEqual([
+      'actor "mama" looks at a point that is not finite',
+    ]);
+    expect(look({ kind: 'actor', id: 'ghost' })).toEqual([
+      'actor "mama" looks at missing actor "ghost"',
+    ]);
+    expect(look({ kind: 'item', id: 'ghost' })).toEqual([
+      'actor "mama" looks at missing item "ghost"',
+    ]);
+    expect(look({ kind: 'doorway', id: 'ghost' })).toEqual([
+      'actor "mama" looks at missing doorway "ghost"',
+    ]);
+    expect(look({ kind: 'actor', id: 'mama' })).toEqual(['actor "mama" looks at itself']);
+    expect(look({ kind: 'spot', id: 'x' } as unknown as TownStageTarget)).toEqual([
+      'actor "mama" looks at unknown target kind "spot"',
+    ]);
+  });
+
+  test('prop states', () => {
+    const props = (propStates: TownStageSnapshot['propStates']) =>
+      validateTownStageSnapshot({ ...valid, ...(propStates === undefined ? {} : { propStates }) });
+    expect(props([{ id: 'lamp', state: 'on' }, { id: 'radio', state: 'playing2' }])).toEqual([]);
+    expect(props([])).toEqual([]);
+    expect(
+      props([
+        { id: 'lamp', state: 'on' },
+        { id: 'lamp', state: 'off' },
+      ]),
+    ).toEqual(['duplicate prop state id "lamp"']);
+    expect(props([{ id: '', state: 'on' }])).toEqual(['prop state with an empty id']);
+    expect(props([{ id: 'lamp', state: 'On' }])).toEqual([
+      'prop state "lamp" has invalid state "On"',
+    ]);
+  });
+
+  test('isTownPropStateName', () => {
+    expect(isTownPropStateName('on')).toBe(true);
+    expect(isTownPropStateName('halfOpen2')).toBe(true);
+    expect(isTownPropStateName('a'.repeat(32))).toBe(true);
+    expect(isTownPropStateName('a'.repeat(33))).toBe(false);
+    for (const value of ['', 'On', '1a', 'a-b', 'a b', 3, null, undefined]) {
+      expect(isTownPropStateName(value)).toBe(false);
+    }
   });
 });

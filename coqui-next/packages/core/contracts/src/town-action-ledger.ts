@@ -10,6 +10,8 @@ import {
   type TownActionEvent,
   type TownActionInterruptReason,
   type TownActionRequest,
+  parseTownActionRequest,
+  townActionRequestToJson,
   validateTownActionRequest,
 } from './town-actions';
 
@@ -84,6 +86,33 @@ export interface TownActionLedger {
   ): readonly TownActionEvent[];
 }
 
+/** A ledger that can also be saved as plain data. */
+export interface CheckpointableTownActionLedger extends TownActionLedger {
+  /** A deep copy of every tracked action, in open order. */
+  checkpoint(): TownActionLedgerCheckpoint;
+}
+
+/** The version of `TownActionLedgerCheckpoint`. */
+export const TOWN_ACTION_LEDGER_CHECKPOINT_VERSION = 1 as const;
+
+/** One tracked action as saved: its request, status and the contacts fired so far. */
+export interface TownActionLedgerCheckpointEntry {
+  /** The request as opened. */
+  readonly request: TownActionRequest;
+  /** Where the action is in its life. */
+  readonly status: Exclude<TownActionStatus, 'unknown'>;
+  /** Contact ids fired so far, in order. */
+  readonly fired: readonly string[];
+}
+
+/** The whole ledger, in open order. Plain data: JSON-safe through the two functions below. */
+export interface TownActionLedgerCheckpoint {
+  /** Always `TOWN_ACTION_LEDGER_CHECKPOINT_VERSION`. */
+  readonly version: typeof TOWN_ACTION_LEDGER_CHECKPOINT_VERSION;
+  /** Every tracked action, in open order. */
+  readonly entries: readonly TownActionLedgerCheckpointEntry[];
+}
+
 interface Entry {
   readonly request: TownActionRequest;
   status: Exclude<TownActionStatus, 'unknown'>;
@@ -140,8 +169,12 @@ function admitEnded(
 }
 
 /** Creates an empty ledger. */
-export function createTownActionLedger(): TownActionLedger {
-  const entries = new Map<string, Entry>();
+export function createTownActionLedger(): CheckpointableTownActionLedger {
+  return buildLedger([]);
+}
+
+function buildLedger(initial: readonly Entry[]): CheckpointableTownActionLedger {
+  const entries = new Map<string, Entry>(initial.map((entry) => [entry.request.actionId, entry]));
 
   const open = (request: TownActionRequest): TownActionOpenResult => {
     if (entries.has(request.actionId)) return 'duplicate';
@@ -216,5 +249,138 @@ export function createTownActionLedger(): TownActionLedger {
       }
       return events;
     },
+    checkpoint: () => ({
+      version: TOWN_ACTION_LEDGER_CHECKPOINT_VERSION,
+      entries: [...entries.values()].map((entry) => ({
+        request: cloneRequest(entry.request),
+        status: entry.status,
+        fired: [...entry.fired],
+      })),
+    }),
   };
+}
+
+function cloneRequest(request: TownActionRequest): TownActionRequest {
+  return parseTownActionRequest(townActionRequestToJson(request));
+}
+
+const CHECKPOINT_STATUSES: readonly string[] = [
+  'requested',
+  'running',
+  'holding',
+  'ended',
+  'rejected',
+];
+
+function checkpointEntryProblems(entry: TownActionLedgerCheckpointEntry): string[] {
+  const { request, status, fired } = entry;
+  const what = `action "${request.actionId}"`;
+  const problems = validateTownActionRequest(request).map((problem) => `${what}: ${problem}`);
+  if (!CHECKPOINT_STATUSES.includes(status)) {
+    problems.push(`${what} has unknown status "${status}"`);
+  }
+  const inOrder =
+    fired.length <= request.contacts.length &&
+    fired.every((id, index) => request.contacts[index]?.id === id);
+  if (!inOrder) problems.push(`${what} fired contacts that are not the first contacts in order`);
+  if ((status === 'requested' || status === 'rejected') && fired.length > 0) {
+    problems.push(`${what} is ${status} but has fired contacts`);
+  }
+  if (status === 'holding') {
+    if (request.mode === 'oneShot') problems.push(`${what} is holding but is oneShot`);
+    if (fired.length !== request.contacts.length) {
+      problems.push(`${what} is holding before all contacts fired`);
+    }
+  }
+  return problems;
+}
+
+/** Every problem with a checkpoint; empty when it can be restored. */
+export function validateTownActionLedgerCheckpoint(
+  checkpoint: TownActionLedgerCheckpoint,
+): readonly string[] {
+  const problems: string[] = [];
+  const version: number = checkpoint.version;
+  if (version !== TOWN_ACTION_LEDGER_CHECKPOINT_VERSION) {
+    problems.push(`unsupported version ${String(version)}`);
+  }
+  const ids = new Set<string>();
+  for (const entry of checkpoint.entries) {
+    const { actionId } = entry.request;
+    if (ids.has(actionId)) problems.push(`duplicate actionId "${actionId}"`);
+    ids.add(actionId);
+    problems.push(...checkpointEntryProblems(entry));
+  }
+  return problems;
+}
+
+/**
+ * A ledger that behaves exactly like the checkpointed one from that point. Throws `TypeError`
+ * listing problems when the checkpoint is invalid.
+ */
+export function restoreTownActionLedger(
+  checkpoint: TownActionLedgerCheckpoint,
+): CheckpointableTownActionLedger {
+  const problems = validateTownActionLedgerCheckpoint(checkpoint);
+  if (problems.length > 0) {
+    throw new TypeError(`Invalid ledger checkpoint: ${problems.join('; ')}`);
+  }
+  return buildLedger(
+    checkpoint.entries.map((entry) => ({
+      request: cloneRequest(entry.request),
+      status: entry.status,
+      fired: [...entry.fired],
+    })),
+  );
+}
+
+/** The JSON of a checkpoint. */
+export function townActionLedgerCheckpointToJson(
+  checkpoint: TownActionLedgerCheckpoint,
+): Record<string, unknown> {
+  return {
+    version: checkpoint.version,
+    entries: checkpoint.entries.map((entry) => ({
+      request: townActionRequestToJson(entry.request),
+      status: entry.status,
+      fired: [...entry.fired],
+    })),
+  };
+}
+
+/** Reads a checkpoint. Throws `TypeError` on a bad shape or any validation problem. */
+export function parseTownActionLedgerCheckpoint(json: unknown): TownActionLedgerCheckpoint {
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) {
+    throw new TypeError('Ledger checkpoint must be a JSON object.');
+  }
+  const record = json as Readonly<Record<string, unknown>>;
+  const rawEntries = record['entries'];
+  if (!Array.isArray(rawEntries)) throw new TypeError('Ledger checkpoint entries must be a list.');
+  const entries = (rawEntries as readonly unknown[]).map((raw): TownActionLedgerCheckpointEntry => {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      throw new TypeError('Ledger checkpoint entry must be a JSON object.');
+    }
+    const entry = raw as Readonly<Record<string, unknown>>;
+    const { status, fired } = entry;
+    if (typeof status !== 'string' || !CHECKPOINT_STATUSES.includes(status)) {
+      throw new TypeError(`Ledger checkpoint has unknown status "${String(status)}".`);
+    }
+    if (!Array.isArray(fired) || !(fired as unknown[]).every((id) => typeof id === 'string')) {
+      throw new TypeError('Ledger checkpoint fired must be a list of strings.');
+    }
+    return {
+      request: parseTownActionRequest(entry['request']),
+      status: status as TownActionLedgerCheckpointEntry['status'],
+      fired: [...(fired as readonly string[])],
+    };
+  });
+  const checkpoint = {
+    version: record['version'] as typeof TOWN_ACTION_LEDGER_CHECKPOINT_VERSION,
+    entries,
+  };
+  const problems = validateTownActionLedgerCheckpoint(checkpoint);
+  if (problems.length > 0) {
+    throw new TypeError(`Invalid ledger checkpoint: ${problems.join('; ')}`);
+  }
+  return checkpoint;
 }
