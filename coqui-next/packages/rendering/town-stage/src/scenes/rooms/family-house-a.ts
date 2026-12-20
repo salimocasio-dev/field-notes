@@ -21,6 +21,7 @@ import {
   seatAnchor,
 } from './family-house-shared.ts';
 import { buildFrontPorchStandSpots, FRONT_WINDOW_APERTURE_ID } from './family-house-front-stands.ts';
+import { frontSmartSpots, kitchenSmartSpots, livingSmartSpots } from './smart-spots-pilot.ts';
 
 export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDescriptor {
   const PORCH_Y = 0.16;
@@ -389,6 +390,7 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
         mama_window_mw: vec3(windowX, PORCH_Y, -1.12),
       },
       standSpots: buildFrontPorchStandSpots(floorSpace, PORCH_Y),
+      smartSpots: frontSmartSpots(floorSpace, PORCH_Y),
       shutterApertureIds: [FRONT_WINDOW_APERTURE_ID],
       obstacles: [
         // At 0.42π the open 1 m leaf extends from (-0.5, -1.96) to (-0.25, -0.99).
@@ -409,7 +411,7 @@ export function buildFamilyHouseFrontScene(layout?: TownRoomLayout): TownSceneDe
         footprint('street_planter_r', 'decor_street_planter_r'),
         { id: 'front_street_lamp', minX: -4.34, maxX: -4.02, minZ: 0.76, maxZ: 1.08 },
         { id: 'front_mailbox', minX: 1.1, maxX: 1.38, minZ: 0.29, maxZ: 0.63 },
-        { id: 'npc_mama_front', minX: -1.42, maxX: -0.74, minZ: 1.34, maxZ: 2.02 },
+        { id: 'npc_mama_front', minX: -1.42, maxX: -0.74, minZ: 1.34, maxZ: 2.02, dynamicActorId: 'mama' },
         { id: 'front_dog', minX: 1.25, maxX: 1.9, minZ: 1.3, maxZ: 1.95 },
       ],
       doorways,
@@ -846,6 +848,7 @@ export function buildFamilyHouseLivingScene(layout?: TownRoomLayout): TownSceneD
       shell: interiorShell(8.4, 7.2, 3.05, 'terracotta_tile', 'interior_plaster', 'warm_interior_day', -2.25),
       spawn: vec3(0, 0, 2.15),
       walkBounds: { minX: -3.7, maxX: 3.7, minZ: -3.05, maxZ: 3.05 },
+      smartSpots: livingSmartSpots(floorSpace),
       extraSpots: {
         mama_spot: vec3(-1.75, 0, 1.55),
         papa: vec3(1.15, 0, -0.95),
@@ -860,8 +863,8 @@ export function buildFamilyHouseLivingScene(layout?: TownRoomLayout): TownSceneD
         { id: 'living_fan', minX: 3.38, maxX: 3.98, minZ: -0.18, maxZ: 0.42 },
         { id: 'living_chair', minX: 1.24, maxX: 1.86, minZ: 0.04, maxZ: 0.66 },
         { id: 'living_cat', minX: 0.16, maxX: 0.74, minZ: 0.44, maxZ: 1.0 },
-        { id: 'living_mama', minX: -2.79, maxX: -2.11, minZ: 1.01, maxZ: 1.69 },
-        { id: 'living_papa', minX: 0.91, maxX: 1.59, minZ: -2.09, maxZ: -1.41 },
+        { id: 'living_mama', minX: -2.79, maxX: -2.11, minZ: 1.01, maxZ: 1.69, dynamicActorId: 'mama' },
+        { id: 'living_papa', minX: 0.91, maxX: 1.59, minZ: -2.09, maxZ: -1.41, dynamicActorId: 'papa' },
       ],
       doorways,
       props,
@@ -1360,6 +1363,7 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
       shell: interiorShell(8.0, 7.0, 3.05, 'terracotta_tile', 'interior_plaster', 'warm_interior_day', 1.85),
       spawn: vec3(0, 0, 2.2),
       walkBounds: { minX: -3.5, maxX: 3.5, minZ: -3.0, maxZ: 2.95 },
+      smartSpots: kitchenSmartSpots(floorSpace),
       extraSpots: {
         mama_spot: vec3(-1.45, 0, 1.65),
         abuela: vec3(-0.92, 0, -1.02),
@@ -1375,8 +1379,8 @@ export function buildFamilyHouseKitchenScene(layout?: TownRoomLayout): TownScene
         { id: 'kitchen_table', minX: dtX - 0.68, maxX: dtX + 0.68, minZ: dtZ - 0.68, maxZ: dtZ + 0.68 },
         { id: 'kitchen_chair_1', minX: dtX - 1.3, maxX: dtX - 0.72, minZ: dtZ - 0.3, maxZ: dtZ + 0.3 },
         { id: 'kitchen_chair_2', minX: dtX + 0.72, maxX: dtX + 1.3, minZ: dtZ - 0.3, maxZ: dtZ + 0.3 },
-        { id: 'kitchen_abuela', minX: -1.26, maxX: -0.58, minZ: -2.12, maxZ: -1.44 },
-        { id: 'kitchen_papa', minX: -2.29, maxX: -1.61, minZ: 0.61, maxZ: 1.29 },
+        { id: 'kitchen_abuela', minX: -1.26, maxX: -0.58, minZ: -2.12, maxZ: -1.44, dynamicActorId: 'abuela' },
+        { id: 'kitchen_papa', minX: -2.29, maxX: -1.61, minZ: 0.61, maxZ: 1.29, dynamicActorId: 'papa' },
       ],
       doorways,
       props,

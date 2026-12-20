@@ -22,6 +22,7 @@ import { DisposableRegistry } from './materials.ts';
 import { attachHandProp, clearHandProp, resetCharacterToIdle, poseCarriedVessel } from './rigging.ts';
 import type { BuiltPropEntry, BuiltScene } from './room-builder.ts';
 import { buildProceduralPropVisual } from './sculpts.ts';
+import { isAmbientKind } from './town-ambient-verb-poses.ts';
 import type { ActorState } from './stage-helpers.ts';
 import {
   type DynamicItemEntry,
@@ -205,7 +206,7 @@ export class TownActionRunner {
     }
   }
 
-  private isActorInActiveAction(actorId: string): boolean {
+  isActorInActiveAction(actorId: string): boolean {
     for (const act of this.activeActions.values()) {
       const a = act.request.actor;
       const p = act.request.partner;
@@ -295,7 +296,7 @@ export class TownActionRunner {
     }
     if (request.target?.kind === 'spot') {
       const hasAnchor = Boolean(descriptor?.interactionAnchors?.[request.target.id]);
-      const hasSpot = Boolean(descriptor?.spots[request.target.id]);
+      const hasSpot = Boolean(descriptor?.spots[request.target.id] ?? descriptor?.smartSpots?.[request.target.id]);
       if (!hasAnchor && !hasSpot) return 'unknownTarget';
     }
     return null;
@@ -415,7 +416,10 @@ export class TownActionRunner {
     if (actorState && (kind === 'pickup' || kind === 'handOff')) {
       this.clearPorchContact(actorState, partnerState);
     }
-    const { boundClip, clipMissing } = this.resolveClip(request, actorState);
+    // Ambient verbs are procedural poses: they never bind an authored clip.
+    const { boundClip, clipMissing } = isAmbientKind(kind)
+      ? { boundClip: null, clipMissing: false }
+      : this.resolveClip(request, actorState);
     const propAssetMissing = this.checkPropAssetsMissing(request);
     const gearRegistry = new DisposableRegistry();
     const attachedGearNodes: THREE.Object3D[] = [];
@@ -967,6 +971,7 @@ export class TownActionRunner {
         mixerAction: act.mixerAction,
         builtScene: this.ctx.getBuiltScene(),
         extraRestQuats: this.extraRestQuats,
+        cycleSec: this.ctx.isReducedMotion() ? 0 : act.elapsedSec,
       },
       progress,
     );
@@ -991,7 +996,10 @@ export class TownActionRunner {
       if (this.isActorInActiveAction(actorId)) continue;
       const actor = this.ctx.getActors().get(actorId);
       if (!actor) continue;
+      // The reset below zeroes the head look; keep it so a seated actor can still glance around.
+      const look = actor.rig.headLookYaw;
       applyIdleSeatedPose(actor, seated, this.extraRestQuats);
+      actor.rig.headLookYaw = look;
     }
   }
 
@@ -1156,6 +1164,8 @@ export class TownActionRunner {
       if (!this.activeActions.has(act.request.actionId)) continue;
 
       if (act.status === 'holding') {
+        // A sustained ambient verb keeps looping while it holds.
+        if (isAmbientKind(act.kind)) act.elapsedSec += simDt;
         this.poseActiveRecord(act, 1);
         continue;
       }

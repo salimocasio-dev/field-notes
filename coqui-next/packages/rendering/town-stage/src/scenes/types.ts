@@ -3,6 +3,7 @@ import type {
   TownDoorwayDirection,
   TownDoorwayTargetKind,
   TownPoint,
+  TownSpotPosture,
 } from '@coqui/contracts';
 
 export const TOWN_SCENE_SCHEMA_VERSION = 1 as const;
@@ -163,6 +164,38 @@ export interface SceneStandSpot {
   readonly reachSpotId?: string;
 }
 
+/** The ambient verbs a Smart Spot can afford: small things people do at a place, never quests. */
+export const AMBIENT_VERBS = [
+  'cook',
+  'wipeCounter',
+  'listenRadio',
+  'browseShelf',
+  'tendCart',
+  'tendPlant',
+  'converse',
+] as const;
+/** One of `AMBIENT_VERBS`. */
+export type AmbientVerb = (typeof AMBIENT_VERBS)[number];
+
+/**
+ * A place people use, published as a Smart Spot. Its `resourceId` is the canonical coordinate-free
+ * resource; several smart spots may alias one resource (every alias repeats its `capacity`). The
+ * stage walks a person to `position` and faces them to `facing`.
+ */
+export interface SceneSmartSpot {
+  /** Spot id, unique across `spots`, `standSpots` and `smartSpots`. */
+  readonly id: string;
+  readonly resourceId: string;
+  readonly position: Vec3;
+  readonly layoutPoint: TownPoint;
+  /** Where the user faces: the stove, the radio, the shelf. */
+  readonly facing: Vec3;
+  readonly posture: TownSpotPosture;
+  /** Capacity of the resource; every alias of a resource repeats the same value. */
+  readonly capacity: number;
+  readonly verbs: readonly AmbientVerb[];
+}
+
 export interface SceneObstacle {
   readonly id: string;
   readonly minX: number;
@@ -171,6 +204,11 @@ export interface SceneObstacle {
   readonly maxZ: number;
   readonly surfaceGroup?: string;
   readonly height?: number;
+  /**
+   * Set on a box that stands for an npc: it blocks the nav mesh only while that npc is on stage,
+   * not walking and still standing in it. Must match an npc anchor's `npcId` and `obstacleId`.
+   */
+  readonly dynamicActorId?: string;
 }
 
 export interface SceneDoorway {
@@ -287,6 +325,8 @@ export interface TownSceneDescriptor {
   readonly spots: Readonly<Record<string, SceneSpot>>;
   /** Stand spots by id; absent means the scene publishes none beyond `spots`. */
   readonly standSpots?: Readonly<Record<string, SceneStandSpot>>;
+  /** Smart Spots by id; absent means the scene publishes none. */
+  readonly smartSpots?: Readonly<Record<string, SceneSmartSpot>>;
   /** Shuttered windows that open and close as apertures, by aperture id. */
   readonly shutterApertureIds?: readonly string[];
   readonly obstacles: readonly SceneObstacle[];
@@ -329,7 +369,11 @@ export type SpatialValidationCode =
   | 'E_INVALID_BOUNDS'
   | 'E_INVALID_HITBOX'
   | 'E_DUPLICATE_ID'
-  | 'E_BARRIER_CHECK_FAILED';
+  | 'E_BARRIER_CHECK_FAILED'
+  | 'E_SMART_SPOT_INVALID'
+  | 'E_SMART_SPOT_BLOCKED'
+  | 'E_REACH_SPOT_BLOCKED'
+  | 'E_DYNAMIC_OBSTACLE_UNLINKED';
 
 export interface SpatialValidationIssue {
   readonly code: SpatialValidationCode;

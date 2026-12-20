@@ -76,6 +76,10 @@ export interface RiggedCharacter {
   readonly headPitchAxisInParent: THREE.Vector3 | null;
   readonly fallbackLimbs: FallbackLimbRefs | null;
   heldPropGroup: THREE.Group | null;
+  /** Multiplies the procedural idle sway; mood sets it (default 1). */
+  idleSwayWeight?: number;
+  /** Walk playback rate against the authored pace; scales the fallback stride (default 1). */
+  walkRate?: number;
   headLookYaw: number;
   waveBlend: number;
   talkBlend: number;
@@ -1242,11 +1246,12 @@ export function updateCharacterAnimation(
       ? Math.min(1, char.walkWeight + dt / WALK_CROSSFADE_IN_SEC)
       : Math.max(0, char.walkWeight - dt / WALK_CROSSFADE_OUT_SEC);
 
-    const stride = Math.sin(elapsedSec * 9.0 + idlePhaseOffset) * 0.55 * char.walkWeight;
+    const strideRate = 9.0 * (char.walkRate ?? 1);
+    const stride = Math.sin(elapsedSec * strideRate + idlePhaseOffset) * 0.55 * char.walkWeight;
     leftLegPivot.rotation.x = stride;
     rightLegPivot.rotation.x = -stride;
     leftArmPivot.rotation.x = -stride * 0.7;
-    torso.position.y = 0.56 + Math.abs(Math.sin(elapsedSec * 9.0)) * 0.025 * char.walkWeight;
+    torso.position.y = 0.56 + Math.abs(Math.sin(elapsedSec * strideRate)) * 0.025 * char.walkWeight;
 
     if (animation === 'wave') {
       char.waveBlend = Math.min(1, char.waveBlend + dt / 0.18);
@@ -1308,7 +1313,7 @@ export function updateCharacterAnimation(
     if (char.headBone) shift.headPose.copy(char.headBone.quaternion);
     shift.applied = true;
     if (animation === 'idle') {
-      const angle = Math.sin(elapsedSec * 1.15 + idlePhaseOffset) * 0.036 * (1 - char.walkWeight);
+      const angle = Math.sin(elapsedSec * 1.15 + idlePhaseOffset) * 0.036 * (1 - char.walkWeight) * (char.idleSwayWeight ?? 1);
       char.spineBone.quaternion.premultiply(_yawQuat.setFromAxisAngle(shift.lateral, angle));
     }
   }
@@ -1348,7 +1353,7 @@ export function updateCharacterAnimation(
 
   const idleInfluence = 1 - char.walkWeight;
   if (char.talkBlend > 0.001 && idleInfluence > 0.01) {
-    const sway = Math.sin(elapsedSec * 4.6);
+    const sway = Math.sin(elapsedSec * 4.6) * (char.idleSwayWeight ?? 1);
     const lift = Math.cos(elapsedSec * 3.4);
     solveArmToTarget(
       char.root,

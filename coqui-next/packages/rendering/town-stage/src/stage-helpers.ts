@@ -1,6 +1,7 @@
 import {
   type SpatialRoom,
   type TownPoint,
+  type TownStageActorMood,
   type TownStageAnimation,
   type TownStageQuality,
   type TownStageSnapshot,
@@ -13,6 +14,15 @@ import type { NavMesh, NodeRef } from 'navcat';
 import * as THREE from 'three';
 import type { GuideBeacon, TapPulseRing } from './beacon.ts';
 import { prepareMeshForBvh } from './bvh-raycast.ts';
+import {
+  type ActorKinetics,
+  footstepIntervalSec,
+  type GazeSource,
+  newKineticState,
+  type PendingGaze,
+  type PendingTurn,
+  refreshActorKinetics,
+} from './actor-kinetics.ts';
 import { shortestAngleDiff, type TownCameraController } from './camera.ts';
 import {
   actorRigSignature,
@@ -24,7 +34,6 @@ import {
   resolveCharacterBodyModelId,
   resolveCharacterHairModelId,
 } from './character-models.ts';
-import { porchObstacles } from './family-house/front-geometry.ts';
 import { resolveFamilyHouseLighting, resolveFamilyHouseRoomKey } from './family-house/index.ts';
 import type { GlbAssetLoader } from './glb-loader.ts';
 import {
@@ -38,6 +47,7 @@ import {
   RoomNavController,
   type StageNavPortal,
 } from './nav-locomotion.ts';
+import { descriptorNavController, isBakedNav } from './nav-obstacles.ts';
 import { resolveAtmosphereLighting, resolveHairColor } from './palette.ts';
 import { auditRoomLayout, AVATAR_RADIUS } from './pathfinding.ts';
 import { layoutPointToWorld, layoutPointToWorldUnclamped } from './raycast.ts';
@@ -66,6 +76,7 @@ import {
   syncFamilyHouseAutoShutters,
   syncStageFadeVisuals,
 } from './stage-items.ts';
+export { measureStageRigDiagnostics } from './stage-rig-diagnostics.ts';
 export {
   createStageBudgetStats,
   type DynamicItemEntry,
@@ -76,14 +87,13 @@ export {
   syncStageFadeVisuals,
 };
 import {
-  type CharacterPoseDiagnostics,
   getUserData,
   HITBOX_LAYER,
   isMesh,
   MOBILE_STAGE_LIMITS,
   type StageLayoutAuditResult,
-  type StageRigDiagnostics,
   type StageSceneDescriptor,
+  type StageSceneObstacle,
   type StageVec3,
   type ThreeTownStageFactoryConfig,
   type ThreeTownStageRendererAdapter,
@@ -236,6 +246,21 @@ export interface ActorState {
   activeWalkRequestId: string | null;
   footstepTimer: number;
   readonly phaseOffset: number;
+  /** Where the snapshot asks the head to look; null means ahead. */
+  lookTarget: TownStageTarget | null;
+  /** A reactive `turnTo` waiting out its reaction delay or turning. */
+  pendingTurn: PendingTurn | null;
+  /** The world goal of the active walk; null when no walk was queued. */
+  walkGoal: StageVec3 | null;
+  /** A nav rebuild hit this actor mid off-mesh crossing: replan its walk once it lands. */
+  replanPending: boolean;
+  /** The gaze in effect (empty until the first frame), what it looks at, and a switch waiting its delay. */
+  gazeKey: string;
+  gazeSource: GazeSource | null;
+  pendingGaze: PendingGaze | null;
+  /** Walk pace in m/s from role and mood; refreshed on every `apply`. */
+  walkSpeed: number;
+  mood: TownStageActorMood;
 }
 
 function cancelActorWalk(actor: ActorState): string | null {
@@ -335,6 +360,8 @@ export function reconcileActorsState(
   shadowsEnabled = false,
   isActionControlled?: (actorId: string) => boolean,
   reentryNav: RoomNavController | null = null,
+  /** Actors whose pending turn this apply settled: a changed snapshot heading is honoured exactly. */
+  settledTurns?: ReadonlySet<string>,
 ): { readonly missingAssetIds: readonly string[] } {
   const keepIds = new Set(snapshot.actors.map((a) => a.id));
   const missingAssets = new Set<string>();
@@ -418,6 +445,7 @@ export function reconcileActorsState(
         activeWalkRequestId: null,
         footstepTimer: 0,
         phaseOffset: idx * 0.75,
+        ...newKineticState(view),
       };
       actors.set(view.id, actor);
     } else {
@@ -446,7 +474,11 @@ export function reconcileActorsState(
           actor.navOffMeshCrossing = null;
         }
         const prevYaw = actor.snapshotYaw;
-        if (alcove || reset || prevYaw === undefined || Math.abs(shortestAngleDiff(prevYaw, yaw)) > 0.01) {
+        // A settled turn took the rig to its target: any changed snapshot heading, however small, wins.
+        const headingChanged = settledTurns?.has(view.id) === true
+          ? prevYaw !== yaw
+          : prevYaw !== undefined && Math.abs(shortestAngleDiff(prevYaw, yaw)) > 0.01;
+        if (alcove || reset || prevYaw === undefined || headingChanged) {
           actor.yaw = yaw;
         }
       }
@@ -482,6 +514,7 @@ export function reconcileActorsState(
       }
     }
 
+    refreshActorKinetics(actor, view);
     if (!controlled) {
       updateCharacterAnimation(
         actor.rig,
@@ -495,84 +528,6 @@ export function reconcileActorsState(
   }
 
   return { missingAssetIds: Array.from(missingAssets) };
-}
-
-export function measureStageRigDiagnostics(
-  sceneId: string,
-  actors: ReadonlyMap<string, ActorState>,
-): StageRigDiagnostics {
-  const headPos = new THREE.Vector3();
-  const handPos = new THREE.Vector3();
-  const socketPos = new THREE.Vector3();
-  const leftFootPos = new THREE.Vector3();
-  const rightFootPos = new THREE.Vector3();
-  const localLeftFoot = new THREE.Vector3();
-  const localRightFoot = new THREE.Vector3();
-  const hipsPos = new THREE.Vector3();
-  const round3 = (v: number): number => Math.round(v * 1000) / 1000;
-
-  const measure = (actor: ActorState): CharacterPoseDiagnostics => {
-    const { rig } = actor;
-    rig.root.updateMatrixWorld(true);
-    if (rig.headBone) {
-      rig.headBone.getWorldPosition(headPos);
-    } else {
-      rig.root.getWorldPosition(headPos);
-    }
-    if (rig.rightHandBone) {
-      rig.rightHandBone.getWorldPosition(handPos);
-    } else {
-      rig.handSocket.getWorldPosition(handPos);
-    }
-    rig.handSocket.getWorldPosition(socketPos);
-    if (rig.leftFootBone) {
-      rig.leftFootBone.getWorldPosition(leftFootPos);
-    } else {
-      rig.root.getWorldPosition(leftFootPos);
-    }
-    if (rig.rightFootBone) {
-      rig.rightFootBone.getWorldPosition(rightFootPos);
-    } else {
-      rig.root.getWorldPosition(rightFootPos);
-    }
-
-    localLeftFoot.copy(leftFootPos);
-    localRightFoot.copy(rightFootPos);
-    rig.root.worldToLocal(localLeftFoot);
-    rig.root.worldToLocal(localRightFoot);
-
-    if (rig.hipsBone) {
-      rig.hipsBone.getWorldPosition(hipsPos);
-    } else {
-      rig.root.getWorldPosition(hipsPos);
-    }
-
-    return {
-      id: actor.id,
-      headY: round3(headPos.y),
-      handY: round3(handPos.y),
-      handSocketY: round3(socketPos.y),
-      handToHeadDy: round3(handPos.y - headPos.y),
-      handToHeadDist: round3(handPos.distanceTo(headPos)),
-      hasHeldProp: rig.heldPropGroup !== null,
-      leftFootY: round3(leftFootPos.y),
-      rightFootY: round3(rightFootPos.y),
-      footDeltaY: round3(Math.abs(leftFootPos.y - rightFootPos.y)),
-      footDeltaZ: round3(Math.abs(localLeftFoot.z - localRightFoot.z)),
-      hipsY: round3(hipsPos.y),
-      shoulderY: round3(hipsPos.y + 0.35),
-      animState: actor.activeWalkRequestId ? 'walk' : actor.poseKind,
-    };
-  };
-
-  const all = Array.from(actors.values());
-  const player = all.find((a) => a.kind === 'player') ?? null;
-  const npcs = all.filter((a) => a.kind === 'npc');
-  return {
-    sceneId,
-    player: player ? measure(player) : null,
-    npcs: npcs.map(measure),
-  };
 }
 
 export function collectSceneAssetIds(
@@ -764,7 +719,7 @@ export function disposeBuiltAnimals(builtScene: BuiltScene | null): void {
   }
 }
 
-function collectSceneNavPortals(
+export function collectSceneNavPortals(
   descriptor: StageSceneDescriptor,
   configNavPortals?: readonly StageNavPortal[],
 ): readonly StageNavPortal[] {
@@ -848,6 +803,7 @@ export function configureStageNavAndSpatialIndex(
   spatialIndex: FloorPartitionedSpatialIndex,
   configNavPortals?: readonly StageNavPortal[],
   onAssetError?: (detail: string) => void,
+  navObstacles: readonly StageSceneObstacle[] = descriptor.obstacles,
 ): RoomNavController {
   const portals = collectSceneNavPortals(descriptor, configNavPortals);
   for (const dw of descriptor.doorways) {
@@ -862,8 +818,7 @@ export function configureStageNavAndSpatialIndex(
   }
 
   // The published front mesh predates the moving leaves and column plinths.
-  const porch = resolveFamilyHouseRoomKey(descriptor.id) === 'front';
-  const baked = porch ? null : resolvedNavMesh ?? descriptor.navMesh;
+  const baked = isBakedNav(descriptor, resolvedNavMesh) ? resolvedNavMesh ?? descriptor.navMesh : null;
   let navController: RoomNavController;
   if (baked) {
     try {
@@ -873,18 +828,13 @@ export function configureStageNavAndSpatialIndex(
       onAssetError?.(`Failed to parse baked navMesh for "${descriptor.id}": ${message}`);
       navController = RoomNavController.fromDescriptor(
         descriptor.walkBounds,
-        descriptor.obstacles,
+        navObstacles,
         portals,
         lockedDoorIds,
       );
     }
   } else {
-    navController = RoomNavController.fromDescriptor(
-      descriptor.walkBounds,
-      porch ? porchObstacles(descriptor) : descriptor.obstacles,
-      portals,
-      lockedDoorIds,
-    );
+    navController = descriptorNavController(descriptor, navObstacles, portals, lockedDoorIds);
   }
 
   spatialIndex.clear();
@@ -970,7 +920,7 @@ export function advanceActorWalkOnNavMesh(
     const dx = nextPt.x - actor.position.x;
     const dz = nextPt.z - actor.position.z;
     const dist = Math.hypot(dx, dz);
-    const stepDist = 2.65 * subDt;
+    const stepDist = actor.walkSpeed * subDt;
     const reachedTarget = dist <= stepDist + 0.03;
 
     const desiredPos: StageVec3 = reachedTarget
@@ -1040,8 +990,9 @@ export function advanceActorWalkOnNavMesh(
 
     isWalking = true;
     actor.footstepTimer += subDt;
-    if (actor.footstepTimer >= 0.34) {
-      actor.footstepTimer -= 0.34;
+    const stepEvery = footstepIntervalSec(actor.walkSpeed);
+    if (actor.footstepTimer >= stepEvery) {
+      actor.footstepTimer -= stepEvery;
       onFootstep?.();
     }
   }
@@ -1237,6 +1188,8 @@ export function executeActorWalkCommand(params: {
   readonly builtScene: BuiltScene;
   readonly navController: RoomNavController;
   readonly reducedMotion: boolean;
+  /** The obstacles in force for this walk (the active set); default: every descriptor obstacle. */
+  readonly obstacles?: readonly StageSceneObstacle[];
   readonly onReject: (requestId: string, reason: 'unreachable') => void;
 }): { readonly outcome: 'queued' | 'completed_reduced' | 'rejected'; readonly goalWorld?: StageVec3 } {
   const { requestId, actor, to, descriptor, builtScene, navController, reducedMotion, onReject } =
@@ -1244,7 +1197,7 @@ export function executeActorWalkCommand(params: {
   const requested = layoutPointToWorldUnclamped(descriptor.floorSpace, to);
   // A floor tap can land inside furniture. Direct commands targeting the
   // interior of a solid prop are still invalid.
-  const insideSolid = !params.fromFloorTap && descriptor.obstacles.some(
+  const insideSolid = !params.fromFloorTap && (params.obstacles ?? descriptor.obstacles).some(
     (ob) =>
       !ob.surfaceGroup &&
       requested.x > ob.minX + AVATAR_RADIUS &&
@@ -1316,6 +1269,8 @@ export function executeActorWalkCommand(params: {
   actor.navNodeRef = navController.findNearestWalkable(start, 0.35)?.nodeRef ?? null;
   actor.activeWalkRequestId = requestId;
   actor.footstepTimer = 0.2;
+  actor.walkGoal = goalWorld;
+  actor.replanPending = false;
   return { outcome: 'queued', goalWorld };
 }
 
@@ -1348,6 +1303,8 @@ export function clearStageSceneObjects(params: {
   beacon?.setTarget(null);
 }
 
+const _lookAt = new THREE.Vector3();
+
 export function stepStageActorsSimulation(params: {
   readonly actors: ReadonlyMap<string, ActorState>;
   readonly builtScene: BuiltScene;
@@ -1357,11 +1314,17 @@ export function stepStageActorsSimulation(params: {
   readonly reduced: boolean;
   readonly onFootstep: () => void;
   readonly isActionControlled?: (actorId: string) => boolean;
+  /** True while the actor is in an active action; idle seated actors still look around. Default: `isActionControlled`. */
+  readonly isActionActive?: (actorId: string) => boolean;
+  /** Where each actor looks; absent means today's rule with no reaction delay. */
+  readonly kinetics?: ActorKinetics;
 }): {
   readonly completedWalks: readonly { readonly actor: ActorState; readonly requestId: string }[];
   readonly rejectedWalks: readonly string[];
 } {
-  const { actors, builtScene, navController, simDt, elapsedSec, reduced, onFootstep, isActionControlled } = params;
+  const { actors, builtScene, navController, simDt, elapsedSec, reduced, onFootstep, isActionControlled, kinetics } =
+    params;
+  const isActionActive = params.isActionActive ?? isActionControlled;
   const completedWalks: { actor: ActorState; requestId: string }[] = [];
   const rejectedWalks: string[] = [];
 
@@ -1411,13 +1374,13 @@ export function stepStageActorsSimulation(params: {
   const player = cast.find((actor) => actor.kind === 'player');
   const speaker = cast.find((actor) => actor.rig.currentAnimation === 'talk');
   for (const actor of cast) {
-    if (isActionControlled?.(actor.id)) continue;
+    if (isActionActive?.(actor.id)) continue;
     const walking = actor.rig.currentAnimation === 'walk';
     const near = !walking && speaker && speaker !== actor &&
       Math.hypot(speaker.position.x - actor.position.x, speaker.position.z - actor.position.z) < 4.5;
-    const target = walking ? actor : near ? speaker : player;
-    const pos = target?.position ?? actor.position;
-    updateNpcHeadLook(actor.rig, new THREE.Vector3(pos.x, pos.y, pos.z), simDt, reduced);
+    const pos = kinetics?.gazePointFor(actor, speaker ?? null, player ?? null) ??
+      (walking ? actor : near ? speaker : player)?.position ?? actor.position;
+    updateNpcHeadLook(actor.rig, _lookAt.set(pos.x, pos.y, pos.z), simDt, reduced);
   }
 
   return { completedWalks, rejectedWalks };

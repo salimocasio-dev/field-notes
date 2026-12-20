@@ -1,6 +1,19 @@
-import type { TownPoint } from '@coqui/contracts';
+import {
+  SPOT_RESOURCE_CATALOG_VERSION,
+  TOWN_SPOT_POSTURES,
+  type SpotResource,
+  type SpotResourceCatalog,
+  type TownPoint,
+  type TownSpotPosture,
+} from '@coqui/contracts';
 import { layoutPointToWorldUnclamped, worldPointToLayout } from './scenes/helpers.ts';
-import type { SceneStandSpot, TownSceneDescriptor } from './scenes/types.ts';
+import {
+  AMBIENT_VERBS,
+  type AmbientVerb,
+  type SceneSmartSpot,
+  type SceneStandSpot,
+  type TownSceneDescriptor,
+} from './scenes/types.ts';
 
 /**
  * The stage's places, by symbol, in layout units. The Town feature names places only by the ids
@@ -128,4 +141,54 @@ export function layoutOnWalkFloor(room: TownSceneDescriptor | null, point: TownP
   const at = layoutPointToWorldUnclamped(room.floorSpace, point);
   const { minX, maxX, minZ, maxZ } = room.walkBounds;
   return at.x >= minX && at.x <= maxX && at.z >= minZ && at.z <= maxZ;
+}
+
+/** A Smart Spot as the feature sees it: what it is and what it affords, with no scene metres. */
+export interface SceneSmartSpotView {
+  readonly id: string;
+  readonly resourceId: string;
+  readonly point: TownPoint;
+  readonly posture: TownSpotPosture;
+  readonly capacity: number;
+  readonly verbs: readonly AmbientVerb[];
+}
+
+function smartSpotsOf(room: TownSceneDescriptor | null): readonly SceneSmartSpot[] {
+  const spots = room?.smartSpots;
+  return spots === undefined ? [] : Object.values(spots);
+}
+
+/** The ids of the Smart Spots a room publishes, sorted. */
+export function sceneSmartSpotIds(room: TownSceneDescriptor | null): readonly string[] {
+  return smartSpotsOf(room).map((spot) => spot.id).sort();
+}
+
+/** A published Smart Spot of the room; null when the room has none by that id. */
+export function sceneSmartSpot(room: TownSceneDescriptor | null, spotId: string): SceneSmartSpotView | null {
+  const spots = room?.smartSpots;
+  const spot = spots !== undefined && Object.hasOwn(spots, spotId) ? spots[spotId] : undefined;
+  if (spot === undefined) return null;
+  const { id, resourceId, layoutPoint, posture, capacity, verbs } = spot;
+  return { id, resourceId, point: layoutPoint, posture, capacity, verbs };
+}
+
+/**
+ * The room's Smart Spot resources, coordinate-free: one resource per `resourceId` (sorted), its
+ * `spotIds` sorted, its postures and verbs unique and in the contract's order.
+ */
+export function sceneSmartSpotCatalog(room: TownSceneDescriptor): SpotResourceCatalog {
+  const byResource = new Map<string, SceneSmartSpot[]>();
+  for (const spot of smartSpotsOf(room)) {
+    byResource.set(spot.resourceId, [...(byResource.get(spot.resourceId) ?? []), spot]);
+  }
+  const resources: SpotResource[] = [...byResource.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([resourceId, spots]) => ({
+      resourceId,
+      spotIds: spots.map((spot) => spot.id).sort(),
+      capacity: spots[0]?.capacity ?? 1,
+      postures: TOWN_SPOT_POSTURES.filter((posture) => spots.some((spot) => spot.posture === posture)),
+      verbs: AMBIENT_VERBS.filter((verb) => spots.some((spot) => spot.verbs.includes(verb))),
+    }));
+  return { version: SPOT_RESOURCE_CATALOG_VERSION, roomId: room.id, resources };
 }

@@ -150,6 +150,10 @@ export {
   sceneAnchorPoint,
   sceneNpcPoint,
   scenePropPoint,
+  sceneSmartSpot,
+  sceneSmartSpotCatalog,
+  sceneSmartSpotIds,
+  type SceneSmartSpotView,
   sceneSpawnPoint,
   sceneStandSpot,
   sceneStandSpotAt,
@@ -182,11 +186,8 @@ export {
   mergeColoredParts,
   mergeUniformParts,
 } from './sculpts.ts';
-export {
-  createTownStageFactory,
-  ThreeTownStage,
-  ThreeTownStageFactory,
-} from './stage.ts';
+export { ThreeTownStage } from './stage.ts';
+export { createTownStageFactory, ThreeTownStageFactory } from './stage-factory.ts';
 export {
   type CharacterPoseDiagnostics,
   HITBOX_LAYER,

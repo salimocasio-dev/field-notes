@@ -15,15 +15,18 @@ import type { StageSceneDescriptor, StageVec3 } from './types.ts';
  * not know leaves the view's `position` as it is: that is the fallback the contract asks for.
  */
 
-/** The layout point of a published spot of the scene, stand spots first. */
+/** The layout point of a published spot of the scene: stand spots, then Smart Spots, then layout spots. */
 export function sceneSpotLayoutPoint(
   descriptor: StageSceneDescriptor | null,
   spotId: string | undefined,
 ): TownPoint | null {
   if (descriptor === null || spotId === undefined) return null;
-  const { standSpots, spots } = descriptor;
+  const { standSpots, smartSpots, spots } = descriptor;
   if (standSpots !== undefined && Object.hasOwn(standSpots, spotId)) {
     return standSpots[spotId]?.layoutPoint ?? null;
+  }
+  if (smartSpots !== undefined && Object.hasOwn(smartSpots, spotId)) {
+    return smartSpots[spotId]?.layoutPoint ?? null;
   }
   return Object.hasOwn(spots, spotId) ? (spots[spotId]?.layoutPoint ?? null) : null;
 }
@@ -106,8 +109,9 @@ function sceneSpotWorldPosition(
   getFloorY: (x: number, z: number) => number,
 ): StageVec3 | null {
   if (spotId === undefined) return null;
-  const { standSpots, spots } = descriptor;
+  const { standSpots, smartSpots, spots } = descriptor;
   const spot = (standSpots !== undefined && Object.hasOwn(standSpots, spotId) ? standSpots[spotId] : undefined) ??
+    (smartSpots !== undefined && Object.hasOwn(smartSpots, spotId) ? smartSpots[spotId] : undefined) ??
     (Object.hasOwn(spots, spotId) ? spots[spotId] : undefined);
   if (spot === undefined) return null;
   const { x, y, z } = spot.position;

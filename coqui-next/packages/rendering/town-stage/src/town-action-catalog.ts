@@ -13,7 +13,14 @@ export type HouseActionKind =
   | 'washHands'
   | 'sit'
   | 'stand'
-  | 'bedtime';
+  | 'bedtime'
+  | 'cook'
+  | 'wipeCounter'
+  | 'listenRadio'
+  | 'browseShelf'
+  | 'tendCart'
+  | 'tendPlant'
+  | 'converse';
 
 export const TOWN_HOUSE_ACTION_NAMES = [
   'pickup',
@@ -39,6 +46,13 @@ export const TOWN_HOUSE_ACTION_NAMES = [
   'sleep',
   'goToBed',
   'lieDown',
+  'cook',
+  'wipeCounter',
+  'listenRadio',
+  'browseShelf',
+  'tendCart',
+  'tendPlant',
+  'converse',
 ] as const;
 
 export const TOWN_STAGE_ACTION_SUPPORT: TownActionSupport = Object.freeze({
@@ -72,6 +86,13 @@ const ACTION_KIND_BY_NAME: Readonly<Record<string, HouseActionKind>> = {
   sleep: 'bedtime',
   goToBed: 'bedtime',
   lieDown: 'bedtime',
+  cook: 'cook',
+  wipeCounter: 'wipeCounter',
+  listenRadio: 'listenRadio',
+  browseShelf: 'browseShelf',
+  tendCart: 'tendCart',
+  tendPlant: 'tendPlant',
+  converse: 'converse',
 };
 
 export function resolveHouseActionKind(action: string): HouseActionKind | null {
@@ -133,6 +154,14 @@ export const HOUSE_ACTION_SPECS: Readonly<Record<HouseActionKind, HouseActionSpe
     durationSec: 0.75,
     contactFractions: [0.85],
   },
+  // Ambient verbs (Living Town): procedural poses only, so no candidate assets.
+  cook: { kind: 'cook', durationSec: 1.5, contactFractions: [0.5] },
+  wipeCounter: { kind: 'wipeCounter', durationSec: 1.4, contactFractions: [0.5] },
+  listenRadio: { kind: 'listenRadio', durationSec: 1.6, contactFractions: [0.5] },
+  browseShelf: { kind: 'browseShelf', durationSec: 1.4, contactFractions: [0.5] },
+  tendCart: { kind: 'tendCart', durationSec: 1.4, contactFractions: [0.5] },
+  tendPlant: { kind: 'tendPlant', durationSec: 1.2, contactFractions: [0.5] },
+  converse: { kind: 'converse', durationSec: 1.6, contactFractions: [0.5] },
 };
 
 const ACTION_CANDIDATE_ASSETS: Readonly<Record<string, readonly string[]>> = {
@@ -194,6 +223,13 @@ const ACTION_ALIAS_TOKEN_SETS: Readonly<Record<HouseActionKind, readonly (readon
   sit: [['sit', 'down'], ['sit'], ['seated']],
   stand: [['stand', 'up'], ['stand']],
   bedtime: [['bedtime'], ['sleep'], ['go', 'to', 'bed'], ['lie', 'down'], ['bed']],
+  cook: [],
+  wipeCounter: [],
+  listenRadio: [],
+  browseShelf: [],
+  tendCart: [],
+  tendPlant: [],
+  converse: [],
 };
 
 const CLIP_NOISE_TOKENS = new Set(['anim', 'animation', 'clip', 'action', 'cycle', 'loop', 'pose']);
