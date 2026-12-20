@@ -5,6 +5,7 @@ import {
   buildFallbackCharacter,
   DisposableRegistry,
   resolveGarmentColor,
+  resolveHairColor,
 } from '../src/index.ts';
 import { isMesh } from '../src/types.ts';
 import { DEFAULT_APPEARANCE } from './helpers.ts';
@@ -143,5 +144,20 @@ describe('Garment colour palette for creator swatches', () => {
       ),
     );
     expect(bottomSignatures.size).toBe(CREATOR_BOTTOM_COLOR_IDS.length);
+  });
+});
+
+describe('Hair colour palette', () => {
+  it('keeps hair_gray a neutral mid gray, clearly darker than hair_silver', () => {
+    const gray = { h: 0, s: 0, l: 0 };
+    const silver = { h: 0, s: 0, l: 0 };
+    resolveHairColor('hair_gray').getHSL(gray);
+    resolveHairColor('hair_silver').getHSL(silver);
+    expect(gray.s).toBeLessThan(0.15);
+    expect(gray.l).toBeGreaterThanOrEqual(0.4);
+    expect(gray.l).toBeLessThanOrEqual(0.6);
+    expect(silver.l - gray.l).toBeGreaterThanOrEqual(0.08);
+    // It must not fall back to the unknown-ID brown.
+    expect(resolveHairColor('hair_gray').getHex()).not.toBe(resolveHairColor('unknown_hair').getHex());
   });
 });

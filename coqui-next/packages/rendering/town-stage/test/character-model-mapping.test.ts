@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { MOBILE_TOWN_STAGE_QUALITY } from '@coqui/contracts';
 import * as THREE from 'three';
-import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
 import {
   buildFamilyHouseBathroomScene, buildFamilyHouseBedroomScene, buildFamilyHouseFrontScene,
@@ -32,57 +31,7 @@ import {
   makeTestSceneDescriptor,
   makeTestSnapshot,
 } from './helpers.ts';
-
-function makeRigGltf(skullRadiusX: number, skullHeight: number): GLTF {
-  const root = new THREE.Group();
-  const hips = new THREE.Bone();
-  hips.name = 'Hips';
-  hips.position.set(0, 0.72, 0);
-
-  const spine = new THREE.Bone();
-  spine.name = 'Spine';
-  spine.position.set(0, 0.24, 0);
-  hips.add(spine);
-
-  const head = new THREE.Bone();
-  head.name = 'Head';
-  head.position.set(0, 0.28, 0);
-  spine.add(head);
-
-  const torsoGeo = new THREE.BoxGeometry(0.3, 1.24, 0.2);
-  torsoGeo.translate(0, 0.62, 0);
-  const torsoMesh = new THREE.Mesh(torsoGeo, new THREE.MeshStandardMaterial());
-
-  // Skull mesh sitting strictly above Head bone (world y = 1.24)
-  const skullGeo = new THREE.BoxGeometry(skullRadiusX * 2, skullHeight, skullRadiusX * 1.8);
-  skullGeo.translate(0, 1.24 + skullHeight * 0.5, 0);
-  const skullMesh = new THREE.Mesh(skullGeo, new THREE.MeshStandardMaterial());
-
-  root.add(hips, torsoMesh, skullMesh);
-  return {
-    scene: root,
-    scenes: [root],
-    animations: [],
-    cameras: [],
-    asset: { version: '2.0' },
-    userData: {},
-  } as unknown as GLTF;
-}
-
-function makeHairGltf(): GLTF {
-  const root = new THREE.Group();
-  const geo = new THREE.BoxGeometry(0.28, 0.22, 0.28);
-  geo.translate(0, 0.11, 0);
-  root.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial()));
-  return {
-    scene: root,
-    scenes: [root],
-    animations: [],
-    cameras: [],
-    asset: { version: '2.0' },
-    userData: {},
-  } as unknown as GLTF;
-}
+import { makeHairGltf, makeRigGltf } from './rig-fixtures.ts';
 
 describe('Character model ID resolution, skull-fitted hair, and grounding AO (#1794)', () => {
   it('maps saved appearance body IDs to shipped *_walking GLBs in collectSceneAssetIds and reconcileActorsState with 0 raw /models/body_child.glb requests', async () => {

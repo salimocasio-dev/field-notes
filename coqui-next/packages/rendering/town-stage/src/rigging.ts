@@ -2,9 +2,11 @@ import type { CharacterAppearance, TownStageAnimation } from '@coqui/contracts';
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { type ArmPose, captureArmPose, createArmPose, restoreArmPose } from './arm-pose.ts';
 import { attachGear, buildVisitorPlaceholder, fitFrog } from './character-accessories.ts';
 import { tintGarment } from './character-tints.ts';
-import { resolveCharacterBodyModelId } from './character-models.ts';
+import { normalizeGearIds, resolveCharacterBodyModelId } from './character-models.ts';
+import { findAuthoredParts } from './face-gear.ts';
 import { createContactShadowMaterial, type DisposableRegistry } from './materials.ts';
 import { resolveGarmentColor, resolveHairColor, resolveSkinToneColor } from './palette.ts';
 import {
@@ -144,6 +146,7 @@ export interface RiggedCharacter {
     readonly headPose: THREE.Quaternion;
     applied: boolean;
   };
+  readonly armPose?: ArmPose;
   readonly leftArmBone: THREE.Bone | null;
   readonly leftForeArmBone: THREE.Bone | null;
   readonly leftHandBone: THREE.Bone | null;
@@ -611,6 +614,7 @@ export function buildRiggedCharacter(
   shadowsEnabled = false,
   appearance?: CharacterAppearance | null,
   bodyId = resolveCharacterBodyModelId(appearance?.bodyId),
+  gearIds: readonly string[] = appearance?.gearIds ?? [],
 ): RiggedCharacter {
   const root = new THREE.Group();
   const frog = bodyId === 'ani_coqui';
@@ -704,9 +708,15 @@ export function buildRiggedCharacter(
 
   // Solve natural standing-idle relaxed-arm pose for BOTH left and right arms before building idleClip.
   const hipHalfWidth = measureRestHipHalfWidth(cloned, hipsBone, headBone);
-  if (!frog && appearance?.gearIds.length) {
+  // Dressed workshop bodies already carry hair and gear meshes; add neither twice.
+  const authored = findAuthoredParts(cloned);
+  const gear = normalizeGearIds(gearIds);
+  if (!frog && gear.length) {
     attachGear(cloned, headBone, findBone(cloned, ['Spine', 'Spine02', 'Spine01']),
-      rightArmBone, appearance.gearIds, pants ?? shirt, registry, bodyId);
+      rightArmBone, gear, pants ?? shirt, registry, bodyId, {
+        hairId, authored,
+        mustacheColor: hairColor ?? resolveHairColor(appearance?.hairColorId ?? 'hair_black'),
+      });
   }
 
   const solveRelaxedArm = (
@@ -850,7 +860,7 @@ export function buildRiggedCharacter(
     root.add(handSocket);
   }
 
-  if (bodyGltf && !frog && hairGltf) {
+  if (bodyGltf && !frog && hairGltf && !authored.hasHair) {
     attachHairToHead(
       cloned,
       headBone,
@@ -873,6 +883,7 @@ export function buildRiggedCharacter(
     hipsBone,
     headBone,
     spineBone,
+    ...(!bodyGltf ? {} : { armPose: createArmPose([leftArmBone, leftForeArmBone, rightArmBone, rightForeArmBone]) }),
     ...(lateral && yaw ? { relaxedShift: {
       lateral, yaw, spinePose: new THREE.Quaternion(), headPose: new THREE.Quaternion(), applied: false,
     } } : {}),
@@ -1078,6 +1089,7 @@ export function resetCharacterToIdle(char: RiggedCharacter): void {
   char.walkWeight = 0;
   char.wasWalking = false;
   if (char.relaxedShift) char.relaxedShift.applied = false;
+  if (char.armPose) char.armPose.applied = false;
   char.headLookYaw = 0;
   char.waveBlend = 0;
   char.talkBlend = 0;
@@ -1375,7 +1387,9 @@ export function updateCharacterAnimation(
     char.headBone?.quaternion.copy(shift.headPose);
     shift.applied = false;
   }
+  restoreArmPose(char.armPose);
   char.mixer?.update(dt);
+  captureArmPose(char.armPose);
   if (shift && char.spineBone) {
     shift.spinePose.copy(char.spineBone.quaternion);
     if (char.headBone) shift.headPose.copy(char.headBone.quaternion);
