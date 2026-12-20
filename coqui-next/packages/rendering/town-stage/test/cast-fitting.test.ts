@@ -25,7 +25,7 @@ import { isMesh } from '../src/types.ts';
 import { collectSceneAssetIds, reconcileActorsState, type ActorState } from '../src/stage-helpers.ts';
 import { DEFAULT_APPEARANCE, makeTestSceneDescriptor, makeTestSnapshot } from './helpers.ts';
 import {
-  makeDressedRigGltf, makeFaceRigGltf, makeHairGltf, makePonytailHairGltf, makeRigWithAuthoredParts,
+  makeDomeHairGltf, makeDressedRigGltf, makeFaceRigGltf, makeHairGltf, makePonytailHairGltf, makeRigWithAuthoredParts,
 } from './rig-fixtures.ts';
 
 type ActorView = TownStageSnapshot['actors'][number];
@@ -403,10 +403,11 @@ describe('fallback, rebuild and release', () => {
 });
 
 describe('capped hair and authored gear kinds', () => {
-  const build = (body: ReturnType<typeof makeFaceRigGltf>, hairId: string, gear: string[]) => {
+  const build = (body: ReturnType<typeof makeFaceRigGltf>, hairId: string, gear: string[], dome = false) => {
     const registry = new DisposableRegistry();
     disposers.push(() => { registry.disposeAll(); });
-    const hair = hairId === 'hair_ponytail' ? makePonytailHairGltf() : makeHairGltf();
+    const hair = dome ? makeDomeHairGltf()
+      : hairId === 'hair_ponytail' ? makePonytailHairGltf() : makeHairGltf();
     return buildRiggedCharacter(body, hair, hairId, null, registry, false, null, 'body_child_walking', gear);
   };
 
@@ -424,22 +425,84 @@ describe('capped hair and authored gear kinds', () => {
     }
   });
 
-  it('never drops the fringe below the cap brim in front of the face', () => {
-    const rig = build(makeFaceRigGltf(), 'hair_side_part', ['acc_cap']);
+  /** Vertices of `mesh` in the hair group's frame (metres, Head bone orientation). */
+  const inGroupFrame = (group: THREE.Object3D, mesh: THREE.Mesh): THREE.Vector3[] => {
+    group.updateWorldMatrix(true, false);
+    mesh.updateWorldMatrix(true, false);
+    const toGroup = group.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
+    const position = mesh.geometry.getAttribute('position');
+    return Array.from({ length: position.count },
+      (_, i) => new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(toGroup));
+  };
+  const hairVerticesAndBrim = (rig: ReturnType<typeof build>, hairName: string) => {
     const cap = rig.root.getObjectByName('gear:acc_cap');
-    const group = rig.root.getObjectByName('hair_hair_side_part');
-    if (!cap || !group) throw new Error('Missing cap or hair');
+    const group = rig.root.getObjectByName(hairName);
+    if (!cap || !group || !isMesh(cap)) throw new Error('Missing cap or hair');
     rig.root.updateMatrixWorld(true);
-    const brim = new THREE.Box3().setFromObject(cap).min.y;
-    const v = new THREE.Vector3();
-    group.traverse((obj) => {
-      if (!isMesh(obj)) return;
-      const position = obj.geometry.getAttribute('position');
-      for (let i = 0; i < position.count; i += 1) {
-        v.fromBufferAttribute(position, i).applyMatrix4(obj.matrixWorld);
-        if (v.z > 0 && Math.abs(v.x) < 0.1) expect(v.y).toBeGreaterThanOrEqual(brim - 0.006);
-      }
-    });
+    const brim = Math.min(...inGroupFrame(group, cap).map((v) => v.y));
+    const vertices: THREE.Vector3[] = [];
+    group.traverse((obj) => { if (isMesh(obj)) vertices.push(...inGroupFrame(group, obj)); });
+    return { brim, vertices };
+  };
+  const pitchedHead = (radians: number) => {
+    const gltf = makeFaceRigGltf();
+    const head = gltf.scene.getObjectByName('Head');
+    if (!head) throw new Error('Missing Head bone');
+    head.rotation.x = radians;
+    return gltf;
+  };
+
+  it.each([0, 0.2])('never drops the fringe below the cap brim in front of the face (head pitch %s rad)', (pitch) => {
+    const capped = hairVerticesAndBrim(build(pitchedHead(pitch), 'hair_dome', ['acc_cap'], true), 'hair_hair_dome');
+    const frontCenter = (v: THREE.Vector3) => v.z > 0 && Math.abs(v.x) < 0.1;
+    const samples = capped.vertices.filter(frontCenter);
+    expect(samples.length).toBeGreaterThan(20);
+    for (const v of samples) expect(v.y).toBeGreaterThanOrEqual(capped.brim + 0.004 - 1e-6);
+    // The same predicate would catch hair below the brim without the tuck:
+    // a plain dome with no cap reaches well below that height at the front.
+    const bare = build(pitchedHead(pitch), 'hair_dome', [], true).root.getObjectByName('hair_hair_dome');
+    if (!bare) throw new Error('No hair');
+    bare.updateWorldMatrix(true, true);
+    const low = [] as THREE.Vector3[];
+    bare.traverse((obj) => { if (isMesh(obj)) low.push(...inGroupFrame(bare, obj)); });
+    expect(low.filter(frontCenter).some((v) => v.y < capped.brim)).toBe(true);
+  });
+
+  it('gives the tucked fringe its own geometry and leaves the shared hair untouched', () => {
+    const hair = makeDomeHairGltf();
+    const source = (hair.scene.children[0] as THREE.Mesh).geometry;
+    source.userData['isSharedGlbAsset'] = true;
+    let sourceDisposals = 0;
+    source.addEventListener('dispose', () => { sourceDisposals += 1; });
+    const buildWith = (gear: string[]) => {
+      const registry = new DisposableRegistry();
+      const rig = buildRiggedCharacter(makeFaceRigGltf(), hair, 'hair_dome', null, registry, false, null,
+        'body_child_walking', gear);
+      return { registry, rig };
+    };
+    const capped = buildWith(['acc_cap']);
+    const bare = buildWith([]);
+    const fitted = (rig: ReturnType<typeof build>): THREE.BufferGeometry => {
+      const group = rig.root.getObjectByName('hair_hair_dome');
+      let found: THREE.BufferGeometry | undefined;
+      group?.traverse((obj) => { if (isMesh(obj)) found = obj.geometry; });
+      if (!found) throw new Error('No hair geometry');
+      return found;
+    };
+    const clone = fitted(capped.rig);
+    expect(clone).not.toBe(source);
+    expect(fitted(bare.rig)).toBe(source);
+    expect(source.userData['isSharedGlbAsset']).toBe(true);
+    expect(clone.userData['isSharedGlbAsset']).toBe(false);
+    let cloneDisposals = 0;
+    clone.addEventListener('dispose', () => { cloneDisposals += 1; });
+    bare.registry.disposeAll();
+    expect(sourceDisposals).toBe(0);
+    expect(cloneDisposals).toBe(0);
+    capped.registry.disposeAll();
+    expect(sourceDisposals).toBe(0);
+    expect(cloneDisposals).toBe(1);
+    expect(source.userData['isSharedGlbAsset']).toBe(true);
   });
 
   it('does not add a cap over an authored sunhat, or glasses over sunglasses', () => {

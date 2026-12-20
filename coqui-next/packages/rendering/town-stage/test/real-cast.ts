@@ -48,6 +48,7 @@ const CAST_ROOMS: Readonly<Record<string, () => StageSceneDescriptor>> = {
 };
 
 const toActor = new THREE.Matrix4();
+const restFrames = new WeakMap<object, { eyes: THREE.Vector3[]; chin: THREE.Vector3; brow: THREE.Vector3 }>();
 const point = new THREE.Vector3();
 
 interface Subject {
@@ -164,6 +165,21 @@ function probe(subject: Subject, actor: ActorState, pose: 'rest' | 'walk'): Cast
   const mustache = find('gear:acc_mustache');
   const cap = find('gear:acc_cap');
   const pack = find('gear:acc_backpack');
+  // Every requested piece and the expected hair must exist before any fit is judged.
+  const spec = resolveActorModelSpec(subject.view, subject.descriptor);
+  const meshName = (id: string): string => (id.startsWith('acc_glasses') ? 'gear:acc_glasses' : 'gear:' + id);
+  for (const id of spec.gearIds) {
+    if (!find(meshName(id))) fail(`requested ${id} is missing (no ${meshName(id)} mesh)`);
+  }
+  if (spec.hairModelId) {
+    const hairRoot = rig.root.getObjectByName('hair_' + spec.hairModelId);
+    let hairVertexCount = 0;
+    hairRoot?.traverse((child) => {
+      if (isMesh(child)) hairVertexCount += child.geometry.getAttribute('position').count;
+    });
+    gear['hairVertices'] = hairVertexCount;
+    if (hairVertexCount === 0) fail(`hair ${spec.hairModelId} is missing or has no vertices`);
+  }
   const glassesBox = glasses ? bounds(actorVertices(rig, glasses)) : null;
   const mustacheBox = mustache ? bounds(actorVertices(rig, mustache)) : null;
 
@@ -209,10 +225,24 @@ function probe(subject: Subject, actor: ActorState, pose: 'rest' | 'walk'): Cast
       if (!obj.name.startsWith('hair_')) return;
       obj.traverse((child) => { if (isMesh(child)) hairVertices.push(...actorVertices(rig, child)); });
     });
-    const [eye, , pupil] = faceLandmarks(resolveActorModelSpec(subject.view, subject.descriptor).bodyModelId);
+    const [eye, , pupil] = faceLandmarks(spec.bodyModelId);
     const centerZ = new THREE.Vector3(0, 0, metrics.z).applyMatrix4(toActor).z;
-    const chinY = origin.y + metrics.height * 0.05;
-    const browY = origin.y + metrics.height * (eye + 0.06);
+    // Face landmarks are measured once at rest and carried in the Head bone's frame,
+    // so a head that pitches mid-stride moves its eyes and brow with it.
+    const headToActor = toActor.clone().multiply(head.matrixWorld);
+    let local = restFrames.get(rig);
+    if (!local) {
+      const toHead = headToActor.clone().invert();
+      const at = (x: number, y: number) => new THREE.Vector3(x, y, centerZ).applyMatrix4(toHead);
+      local = {
+        eyes: [-1, 1].map((side) => at(cx + side * metrics.width * pupil, origin.y + metrics.height * eye)),
+        chin: at(cx, origin.y + metrics.height * 0.05),
+        brow: at(cx, origin.y + metrics.height * (eye + 0.06)),
+      };
+      restFrames.set(rig, local);
+    }
+    const chinY = local.chin.clone().applyMatrix4(headToActor).y;
+    const browY = local.brow.clone().applyMatrix4(headToActor).y;
     let inFace = 0;
     for (const v of hairVertices) {
       if (Math.abs(v.x - cx) >= 0.3 * metrics.width || v.y < chinY || v.y > browY || v.z <= centerZ) continue;
@@ -222,12 +252,12 @@ function probe(subject: Subject, actor: ActorState, pose: 'rest' | 'walk'): Cast
     gear['hairInFaceBox'] = inFace;
     if (inFace > 0) fail(`${inFace.toString()} hair vertices in the face box under the cap`);
     let coveredEyes = 0;
-    for (const side of [-1, 1]) {
-      const ex = cx + side * metrics.width * pupil;
-      const ey = origin.y + metrics.height * eye;
+    // An eye is about 2 cm wide and 2 cm tall: cover means within 2 cm sideways, 1 cm up or down.
+    for (const eyePoint of local.eyes) {
+      const { x: ex, y: ey } = eyePoint.clone().applyMatrix4(headToActor);
       const ez = surfaceZ(rig, meshes, ex, ey);
       if (ez === null) continue;
-      coveredEyes += hairVertices.filter((v) => Math.abs(v.x - ex) < 0.02 && Math.abs(v.y - ey) < 0.02 && v.z > ez).length;
+      coveredEyes += hairVertices.filter((v) => Math.abs(v.x - ex) < 0.02 && Math.abs(v.y - ey) < 0.01 && v.z > ez).length;
     }
     gear['hairOverEyes'] = coveredEyes;
     if (coveredEyes > 0) fail(`${coveredEyes.toString()} hair vertices cover the eyes`);

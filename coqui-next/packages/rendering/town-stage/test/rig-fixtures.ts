@@ -193,3 +193,11 @@ export function makePonytailHairGltf(): GLTF {
   if (mesh instanceof THREE.Mesh) mesh.geometry = new THREE.BoxGeometry(0.28, 0.3, 0.6).translate(0, 0.15, -0.1);
   return gltf;
 }
+
+/** A subdivided dome of hair, so there are vertices low at the front, back and sides. */
+export function makeDomeHairGltf(): GLTF {
+  const gltf = makeHairGltf();
+  const mesh = gltf.scene.children[0];
+  if (mesh instanceof THREE.Mesh) mesh.geometry = new THREE.SphereGeometry(0.15, 24, 16).translate(0, 0.05, 0);
+  return gltf;
+}

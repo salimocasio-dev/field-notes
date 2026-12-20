@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { DisposableRegistry } from './materials.ts';
-import { getUserData, isMesh } from './types.ts';
+import { isMesh } from './types.ts';
 
 export interface HairFit {
   readonly widthRatio: number;
@@ -127,21 +127,31 @@ const smooth = (lo: number, hi: number, x: number): number => {
 
 /**
  * Lift hair that hangs in front of the face (the fringe) up to the cap brim, so
- * it never drops below the brim. `brimY`, `centerX`, `centerZ` and `skullWidth`
- * are in the hair group's frame (metres, Head bone orientation). Meshes are
+ * it never drops below the brim. The brim is the lowest cap vertex, measured in
+ * the hair group's frame, so a pitched head is handled. `centerX`, `centerZ` and
+ * `skullWidth` are in that frame too (metres, Head bone orientation). Meshes are
  * cloned before editing: the source GLB geometry is shared.
  */
 export function tuckFringeUnderBrim(
   hairGroup: THREE.Group,
-  brimY: number,
+  cap: THREE.Mesh,
   centerX: number,
   centerZ: number,
   skullWidth: number,
   registry: DisposableRegistry,
 ): void {
   hairGroup.updateWorldMatrix(true, true);
+  cap.updateWorldMatrix(true, false);
   const groupInverse = hairGroup.matrixWorld.clone().invert();
   const v = new THREE.Vector3();
+  const capToGroup = groupInverse.clone().multiply(cap.matrixWorld);
+  const capPosition = cap.geometry.getAttribute('position');
+  let brimY = Infinity;
+  for (let i = 0; i < capPosition.count; i += 1) {
+    brimY = Math.min(brimY, v.fromBufferAttribute(capPosition, i).applyMatrix4(capToGroup).y);
+  }
+  if (!Number.isFinite(brimY)) return;
+  brimY += 0.004;
   hairGroup.traverse((obj) => {
     if (!isMesh(obj)) return;
     const toGroup = groupInverse.clone().multiply(obj.matrixWorld);
@@ -162,7 +172,9 @@ export function tuckFringeUnderBrim(
     }
     if (!changed) return;
     const geometry = obj.geometry.clone();
-    getUserData(geometry)['isSharedGlbAsset'] = false;
+    // clone() shares userData by reference; give the copy its own object so the
+    // cached GLB geometry keeps its shared flag.
+    geometry.userData = { ...obj.geometry.userData, isSharedGlbAsset: false };
     geometry.setAttribute('position', new THREE.BufferAttribute(next, 3));
     geometry.computeVertexNormals();
     geometry.computeBoundingBox();

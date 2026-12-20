@@ -499,9 +499,8 @@ function attachHairToHead(
     );
     headBone.add(hairGroup);
     const cap = headBone.getObjectByName('gear:acc_cap');
-    if (cap) {
-      const brimY = new THREE.Box3().setFromObject(cap).min.y - headWorldPos.y + 0.004;
-      tuckFringeUnderBrim(hairGroup, brimY, skullCenterX, skullCenterZ, actualSkullWidth, reg);
+    if (cap && isMesh(cap)) {
+      tuckFringeUnderBrim(hairGroup, cap, skullCenterX, skullCenterZ, actualSkullWidth, reg);
     }
   } else {
     const box = new THREE.Box3().setFromObject(bodyClone, true);
