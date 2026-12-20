@@ -177,9 +177,8 @@ function execute(command: QuestFuzzCommand, model: Model, real: Real): void {
     case 'LeaveRoomMidQuest': {
       const door = choose(frame.doors);
       const event = { type: 'useDoor', doorId: door.doorId } as const;
-      const waiting = session.snapshot().context.wait !== null;
       session.walkTo(door.position, door.doorId);
-      if (waiting && !session.enabledActions().some((action) => sameQuestEvent(action.event, event))) break;
+      if (!session.enabledActions().some((action) => sameQuestEvent(action.event, event))) break;
       session.send(event);
       const { roomId, spawnId, position, facingYawRadians } = session.pose;
       const arrival = door.arrival;
@@ -240,10 +239,15 @@ function execute(command: QuestFuzzCommand, model: Model, real: Real): void {
     case 'AbortDialogueMidLine': {
       const before = session.snapshot();
       const event = { type: 'abortDialogue' } as const;
-      const { wait } = real.harness.world.step(before, event).context;
+      const resumed = real.harness.world.step(before, event).context;
+      const { feedback, wait } = resumed;
+      if (feedback !== null && feedback.kind !== 'prompt') throw new Error('Dialogue abort started unexpected feedback');
+      // Re-engagement can mark a step as prompted without advancing it or committing effects.
+      const quests = before.context.quests.map((quest, index) =>
+        resumed.quests[index]?.prompted === true ? { ...quest, prompted: true } : quest);
       session.send(event);
       equal(questProofKey(session.snapshot().context),
-        questProofKey({ ...before.context, dialogue: null, feedback: null, wait }),
+        questProofKey({ ...before.context, dialogue: null, feedback, wait, quests }),
         'Dialogue abort committed or lost quest progress');
       model.pending = undefined;
       break;

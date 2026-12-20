@@ -277,6 +277,33 @@ it('aborts dialogue without committing it and re-engages another quest’s wait'
   });
 });
 
+it('aborts an interruptible response and opens the next deferred prompt without advancing either quest', () => {
+  const harness = createQuestHarness(fixture({
+    resolveKnot: () => [line],
+    quests: [
+      ...chapterWith({ ...takeKey, inkKnot: 'first', interruptibleAudio: true, lines: [line] }),
+      { questId: 'shelf-quest', startRoomId: 'hall', prerequisites: [], steps: [{
+        ...takeKey, stepId: 'check-shelf', targetEntityId: 'shelf', trigger: { kind: 'tap', entityId: 'shelf' },
+        inkKnot: 'second', interruptibleAudio: true, lines: [line],
+      }] },
+    ],
+  }));
+  const initial = harness.createSession().view();
+  expect(initial.playback).toMatchObject({ kind: 'prompt', questId: 'timed-quest', lineIndex: 0 });
+  const tap = command('TapActiveTarget');
+  const response = replayQuestFuzz(harness, [tap]);
+  expect(response.session.view().playback).toMatchObject({ kind: 'response', questId: 'timed-quest', lineIndex: 0 });
+
+  const trace = [tap, command('AbortDialogueMidLine')];
+  const aborted = replayQuestFuzz(harness, trace);
+  expect(aborted.trace).toEqual(trace);
+  expect(aborted.session.view().playback).toMatchObject({ kind: 'prompt', questId: 'shelf-quest', lineIndex: 0 });
+  expect(aborted.session.view().quests).toEqual(initial.quests);
+  expect(aborted.session.snapshot().context).toMatchObject({
+    dialogue: null, heldPropIds: [], quests: [{ prompted: true }, { prompted: true }],
+  });
+});
+
 it('replays a sleep tap, the same evening, and next-day completion', () => {
   const harness = createQuestHarness(fixture({ quests: chapterWith({
     ...takeKey, trigger: { kind: 'sleep', entityId: 'key' },
@@ -307,6 +334,28 @@ it('keeps sleep pending when night crosses its day boundary away from the bed', 
   expect(replay.session.nowMs).toBe(day + night);
   expect(replay.session.view()).toMatchObject({ roomId: 'side', outcome: 'active' });
   expect(replay.session.snapshot().context.sleep).toEqual({ questIndex: 0, roomId: 'hall', fromDay: 0 });
+});
+
+it('stops at the door when next-day sleep locks it during the walk', () => {
+  const harness = createQuestHarness(fixture({ quests: chapterWith({
+    ...takeKey, trigger: { kind: 'sleep', entityId: 'key' }, effects: [{ kind: 'lockDoor', doorId: 'hall-side' }],
+  }) }));
+  const walk = command('WalkThroughDoor');
+  const toNight = command('AdvanceClockToNight');
+  const returnTrace = [command('TapActiveTarget'), walk, toNight, toNight, command('WalkThroughDoor', 1)];
+  const returned = replayQuestFuzz(harness, returnTrace);
+  expect(returned.trace).toEqual(returnTrace);
+  expect(returned.session.view()).toMatchObject({ roomId: 'hall', outcome: 'active' });
+  expect(returned.session.snapshot().context).toMatchObject({ sleep: { fromDay: 0 }, wait: null });
+  expect(returned.session.snapshot().context.lockedDoorIds).not.toContain('hall-side');
+
+  const trace = [...returnTrace, walk];
+  const replay = replayQuestFuzz(harness, trace);
+  expect(replay.trace).toEqual(trace);
+  expect(replay.session.pose).toMatchObject({ roomId: 'hall', position: { x: 10, z: 6.5 } });
+  expect(replay.session.snapshot().context.lockedDoorIds).toContain('hall-side');
+  expect(replay.session.snapshot().context.sleep).toBeNull();
+  expect(replay.session.view().outcome).toBe('completed');
 });
 
 it.each<[QuestEvent, QuestEvent]>([
