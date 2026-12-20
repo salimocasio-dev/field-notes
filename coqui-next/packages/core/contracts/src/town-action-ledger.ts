@@ -84,10 +84,11 @@ export interface TownActionLedger {
     outcome: 'interrupted' | 'disposed',
     reason: TownActionInterruptReason | null,
   ): readonly TownActionEvent[];
-  /**
-   * A deep copy of the whole ledger, entries in open order. Later ledger changes never change a
-   * taken checkpoint.
-   */
+}
+
+/** A ledger that can also be saved as plain data. */
+export interface CheckpointableTownActionLedger extends TownActionLedger {
+  /** A deep copy of every tracked action, in open order. */
   checkpoint(): TownActionLedgerCheckpoint;
 }
 
@@ -168,11 +169,11 @@ function admitEnded(
 }
 
 /** Creates an empty ledger. */
-export function createTownActionLedger(): TownActionLedger {
+export function createTownActionLedger(): CheckpointableTownActionLedger {
   return buildLedger([]);
 }
 
-function buildLedger(initial: readonly Entry[]): TownActionLedger {
+function buildLedger(initial: readonly Entry[]): CheckpointableTownActionLedger {
   const entries = new Map<string, Entry>(initial.map((entry) => [entry.request.actionId, entry]));
 
   const open = (request: TownActionRequest): TownActionOpenResult => {
@@ -317,7 +318,9 @@ export function validateTownActionLedgerCheckpoint(
  * A ledger that behaves exactly like the checkpointed one from that point. Throws `TypeError`
  * listing problems when the checkpoint is invalid.
  */
-export function restoreTownActionLedger(checkpoint: TownActionLedgerCheckpoint): TownActionLedger {
+export function restoreTownActionLedger(
+  checkpoint: TownActionLedgerCheckpoint,
+): CheckpointableTownActionLedger {
   const problems = validateTownActionLedgerCheckpoint(checkpoint);
   if (problems.length > 0) {
     throw new TypeError(`Invalid ledger checkpoint: ${problems.join('; ')}`);
@@ -368,7 +371,7 @@ export function parseTownActionLedgerCheckpoint(json: unknown): TownActionLedger
     return {
       request: parseTownActionRequest(entry['request']),
       status: status as TownActionLedgerCheckpointEntry['status'],
-      fired: fired as readonly string[],
+      fired: [...(fired as readonly string[])],
     };
   });
   const checkpoint = {

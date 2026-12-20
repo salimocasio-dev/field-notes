@@ -6,6 +6,7 @@
  *
  * @module
  */
+import { isTownLifeSymbol } from './life-save';
 
 /** The version of the fact dictionary and the storylet catalog. */
 export const TOWN_LIFE_CATALOG_VERSION = 1 as const;
@@ -128,6 +129,10 @@ export interface AuthorizedStoryView {
   beliefValues(actorId: string, factId: string): readonly string[];
 }
 
+function notSymbol(what: string, value: string): string {
+  return `${what} "${value}" is not a save symbol (ASCII [A-Za-z0-9_.:-], at most 24 chars)`;
+}
+
 /** Every problem with a fact dictionary; empty when valid. */
 export function validateFactDictionary(dictionary: FactDictionary): readonly string[] {
   const problems: string[] = [];
@@ -140,12 +145,14 @@ export function validateFactDictionary(dictionary: FactDictionary): readonly str
   for (const fact of dictionary.facts) {
     const what = `fact "${fact.id}"`;
     if (fact.id === '') problems.push('fact with an empty id');
+    else if (!isTownLifeSymbol(fact.id)) problems.push(notSymbol('fact id', fact.id));
     else if (ids.has(fact.id)) problems.push(`duplicate fact id "${fact.id}"`);
     ids.add(fact.id);
     if (fact.values.length === 0) problems.push(`${what} has no values`);
     const values = new Set<string>();
     for (const value of fact.values) {
       if (value === '') problems.push(`${what} has an empty value`);
+      else if (!isTownLifeSymbol(value)) problems.push(notSymbol('fact value', value));
       else if (values.has(value)) problems.push(`${what} repeats value "${value}"`);
       values.add(value);
     }
@@ -161,6 +168,7 @@ export function validateFactDictionary(dictionary: FactDictionary): readonly str
       const inPrior = new Set<string>();
       for (const actorId of prior.actorIds) {
         if (actorId === '') problems.push(`${what} has a prior with an empty actorId`);
+        else if (!isTownLifeSymbol(actorId)) problems.push(notSymbol('actor id', actorId));
         else if (inPrior.has(actorId)) {
           problems.push(`${what} has a prior that repeats actorId "${actorId}"`);
         }
@@ -326,6 +334,12 @@ function validateStorylet(
   uniqueNonEmpty('roomIds', storylet.roomIds, found);
   uniqueNonEmpty('actorIds', storylet.actorIds, found);
   if (storylet.actorIds.includes('player')) found.push('actorIds contains "player"');
+  if (storylet.id !== '' && !isTownLifeSymbol(storylet.id)) {
+    found.push(notSymbol('storylet id', storylet.id));
+  }
+  for (const actorId of storylet.actorIds) {
+    if (actorId !== '' && !isTownLifeSymbol(actorId)) found.push(notSymbol('actor id', actorId));
+  }
   if (!Number.isSafeInteger(storylet.saliency) || storylet.saliency < 0 || storylet.saliency > 100) {
     found.push('saliency must be a safe integer in [0, 100]');
   }

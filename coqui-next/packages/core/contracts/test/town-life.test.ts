@@ -57,7 +57,7 @@ const infoGap: Storylet = {
       utterance: { act: 'tell', factId: 'bread.location', value: 'colmado' },
       onReply: 'l3',
     }),
-    line('l3', { caption: 'Gracias, mi amor' }),
+    line('l3', { caption: 'Gracias.' }),
   ],
 };
 function banter0(): Storylet {
@@ -137,6 +137,21 @@ describe('validateFactDictionary', () => {
     ]);
   });
 
+  test('authoring ids must be storable save symbols', () => {
+    const msg = (what: string, value: string) =>
+      `${what} "${value}" is not a save symbol (ASCII [A-Za-z0-9_.:-], at most 24 chars)`;
+    expect(validateFactDictionary(withFact({ values: ['panadería'], priors: [] }))).toEqual([
+      msg('fact value', 'panadería'),
+    ]);
+    expect(validateFactDictionary(withFact({ id: 'x'.repeat(25) }))).toEqual([
+      msg('fact id', 'x'.repeat(25)),
+    ]);
+    expect(validateFactDictionary(withFact({ id: 'x'.repeat(24) }))).toEqual([]);
+    expect(
+      validateFactDictionary(withFact({ priors: [{ actorIds: ['abu ela'], value: 'colmado' }] })),
+    ).toEqual([msg('actor id', 'abu ela')]);
+  });
+
   test('values and ttl', () => {
     expect(validateFactDictionary(withFact({ values: [], priors: [] }))).toEqual([
       'fact "bread.location" has no values',
@@ -200,6 +215,16 @@ describe('validateTownLifeCatalog', () => {
     expect(validateTownLifeCatalog(catalogOf({ ...banter, id: '' }), dictionary)[0]).toBe(
       'storylet with an empty id',
     );
+  });
+
+  test('storylet and cast ids must be storable save symbols', () => {
+    expect(check({ ...banter, id: 'has space' })).toEqual([
+      'storylet id "has space" is not a save symbol (ASCII [A-Za-z0-9_.:-], at most 24 chars)',
+    ]);
+    const odd = { ...banter, actorIds: ['abuéla'], lines: [line('b1', { speakerId: 'abuéla' })] };
+    expect(check(odd)).toEqual([
+      'actor id "abuéla" is not a save symbol (ASCII [A-Za-z0-9_.:-], at most 24 chars)',
+    ]);
   });
 
   test('kind, bucket, rooms, cast', () => {

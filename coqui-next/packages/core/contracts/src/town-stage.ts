@@ -459,6 +459,8 @@ export function validateTownStageSnapshot(snapshot: TownStageSnapshot): readonly
       if (!finitePoint(look.point)) {
         problems.push(`actor "${actor.id}" looks at a point that is not finite`);
       }
+    } else if (!['actor', 'item', 'doorway'].includes(look.kind)) {
+      problems.push(`actor "${actor.id}" looks at unknown target kind "${look.kind as string}"`);
     } else if (look.kind === 'actor' && look.id === actor.id) {
       problems.push(`actor "${actor.id}" looks at itself`);
     } else if (!{ actor: actors, item: items, doorway: doorways }[look.kind].has(look.id)) {

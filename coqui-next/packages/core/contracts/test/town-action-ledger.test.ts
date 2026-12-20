@@ -5,6 +5,7 @@ import {
   restoreTownActionLedger,
   TOWN_ACTION_LEDGER_CHECKPOINT_VERSION,
   townActionLedgerCheckpointToJson,
+  type TownActionLedger,
   type TownActionLedgerCheckpoint,
   townActionRequestToJson,
   validateTownActionLedgerCheckpoint,
@@ -436,6 +437,39 @@ describe('exactly one terminal event', () => {
 });
 
 describe('checkpoints', () => {
+  test('a ledger with only the original members is still a TownActionLedger', () => {
+    const legacy: TownActionLedger = {
+      open: () => 'opened',
+      admit: () => ({ admitted: true }),
+      status: () => 'unknown',
+      firedContacts: () => [],
+      active: () => [],
+      activeFor: () => [],
+      endAll: () => [],
+    };
+    expect(legacy.open(sit)).toBe('opened');
+  });
+
+  test('parse and restore copy the fired lists', () => {
+    const raw = {
+      version: 1,
+      entries: [{ request: townActionRequestToJson(sit), status: 'running', fired: ['s1'] }],
+    };
+    const parsed = parseTownActionLedgerCheckpoint(raw);
+    raw.entries[0]?.fired.splice(0);
+    const ledger = restoreTownActionLedger(parsed);
+    expect(ledger.firedContacts('sit1')).toEqual(['s1']);
+    expect(ledger.admit(touch('sit1'))).toEqual(no('duplicateContact'));
+
+    const object: TownActionLedgerCheckpoint = {
+      version: 1,
+      entries: [{ request: sit, status: 'running', fired: ['s1'] }],
+    };
+    const restored = restoreTownActionLedger(object);
+    (object.entries[0]?.fired as string[]).splice(0);
+    expect(restored.firedContacts('sit1')).toEqual(['s1']);
+  });
+
   const rejectedAction: TownActionRequest = { ...sit, actionId: 'rej1' };
   const second: TownActionRequest = { ...drink, actionId: 'drink2' };
   const third: TownActionRequest = { ...sit, actionId: 'sit2' };

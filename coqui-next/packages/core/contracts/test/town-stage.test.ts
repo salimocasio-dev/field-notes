@@ -15,6 +15,7 @@ import {
   townStagePixelRatio,
   type TownStageSafeInsets,
   type TownStageSnapshot,
+  type TownStageTarget,
   type TownStageViewport,
   validateTownStageSafeInsets,
   validateTownStageSnapshot,
@@ -389,6 +390,9 @@ describe('Living-World stage fields', () => {
       'actor "mama" looks at missing doorway "ghost"',
     ]);
     expect(look({ kind: 'actor', id: 'mama' })).toEqual(['actor "mama" looks at itself']);
+    expect(look({ kind: 'spot', id: 'x' } as unknown as TownStageTarget)).toEqual([
+      'actor "mama" looks at unknown target kind "spot"',
+    ]);
   });
 
   test('prop states', () => {
