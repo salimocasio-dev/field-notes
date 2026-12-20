@@ -1,0 +1,531 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": "es-town-calls-v1",
+  "language": "es-PR",
+  "packCode": "es",
+  "partnerName": "Juan",
+  "glueWords": [
+    "sí",
+    "no",
+    "y",
+    "el",
+    "la",
+    "un",
+    "una",
+    "es",
+    "está",
+    "de",
+    "eso",
+    "o",
+    "quieres",
+    "¿y tú?",
+    "gracias",
+    "por favor",
+    "toma",
+    "¿qué es esto?"
+  ],
+  "calls": [
+    {
+      "id": "call_a1_1",
+      "stage": "a1_1",
+      "level": "a1",
+      "buildingId": "family_house",
+      "roomId": "family_house_living",
+      "title": "¿Quién está en casa?",
+      "job": "Tell Juan who is home and how you are.",
+      "opening": "¡Hola! Soy Juan. ¿Cómo estás?",
+      "minutes": 5,
+      "minOpenWords": 6,
+      "keyWords": [
+        "phrase_hello",
+        "item_mom",
+        "adv_well"
+      ],
+      "words": [
+        "phrase_hello",
+        "item_mom",
+        "adv_well",
+        "item_grandparent",
+        "item_sister",
+        "item_family",
+        "item_house",
+        "adv_here",
+        "phrase_how_are_you",
+        "phrase_see_you_tomorrow"
+      ],
+      "goodbyeItemIds": [
+        "phrase_see_you_tomorrow"
+      ],
+      "excludedFromReviewItemIds": [
+        "phrase_see_you_tomorrow"
+      ],
+      "verifiedPictures": {
+        "item_mom": {
+          "word": "mamá",
+          "assetPath": "word_assets/mama.png"
+        },
+        "item_grandparent": {
+          "word": "abuelo",
+          "assetPath": "word_assets/abuelo.png"
+        },
+        "item_family": {
+          "word": "familia",
+          "assetPath": "word_assets/familia.png"
+        },
+        "item_house": {
+          "word": "casa",
+          "assetPath": "word_assets/casa.png"
+        }
+      },
+      "reviewedLines": {
+        "positiveAcks": [
+          "Sí.",
+          "Eso.",
+          "Bien, gracias."
+        ],
+        "negativeLines": [
+          "¿Cómo estás?",
+          "¿Y mamá?",
+          "¿Y abuelo?",
+          "¿Y la hermana?",
+          "¿Mamá está aquí?",
+          "¿Y la familia?",
+          "¿Y la casa?",
+          "¿Hola, mamá?",
+          "¿Cómo estás, abuelo?"
+        ],
+        "silenceFallbackPolicy": "use_active_variant_silence_lines",
+        "goodbyeLines": [
+          "Hasta mañana."
+        ],
+        "englishFallbackPolicy": {
+          "steps": [
+            "repeat_active_variant_help_line",
+            "speak_active_variant_model_answer",
+            "acknowledge_eso_and_advance"
+          ],
+          "useNonVisualAlternativeWhenPictureUnavailable": true,
+          "step3Ack": "Eso."
+        }
+      },
+      "graph": {
+        "entryNodeId": "q_greeting",
+        "goodbyeNodeId": "q_goodbye",
+        "afterJobBehavior": "walk_review_order_with_wraparound",
+        "negativeResponseMode": "use_destination_negative_entry",
+        "reviewOrder": [
+          "q_mom",
+          "q_grandparent",
+          "q_sister",
+          "q_here",
+          "q_family",
+          "q_house",
+          "q_hello",
+          "q_how_are_you",
+          "q_greeting"
+        ],
+        "nodes": [
+          {
+            "id": "q_greeting",
+            "phase": "opening",
+            "mode": "non_visual",
+            "targetItemId": "adv_well",
+            "acceptedItemIds": [
+              "adv_well",
+              "phrase_hello"
+            ],
+            "question": "¿Cómo estás?",
+            "firstWordHint": "Bien",
+            "helpLine": "¿Cómo estás? Bien.",
+            "silenceLines": [
+              "¿Cómo estás?",
+              "Bien.",
+              "Bien."
+            ],
+            "modelAnswer": "Bien.",
+            "negativeEntry": {
+              "question": "¿Cómo estás?",
+              "firstWordHint": "Bien",
+              "helpLine": "¿Cómo estás? Bien.",
+              "silenceLines": [
+                "¿Cómo estás?",
+                "Bien.",
+                "Bien."
+              ],
+              "modelAnswer": "Bien."
+            },
+            "positiveAck": "Eso.",
+            "transitions": {
+              "positive": "q_mom",
+              "negative": "q_mom",
+              "silenceExhausted": "q_mom",
+              "goodbye": "q_goodbye"
+            }
+          },
+          {
+            "id": "q_mom",
+            "phase": "job",
+            "mode": "visual",
+            "pictureItemId": "item_mom",
+            "targetItemId": "item_mom",
+            "acceptedItemIds": [
+              "item_mom"
+            ],
+            "question": "¿Quién es?",
+            "firstWordHint": "Mamá",
+            "helpLine": "¿Quién es? Mamá.",
+            "silenceLines": [
+              "¿Quién es?",
+              "Mamá.",
+              "Mamá."
+            ],
+            "modelAnswer": "Mamá.",
+            "nonVisualAlternative": {
+              "question": "¿Quién está en casa?",
+              "firstWordHint": "Mamá",
+              "helpLine": "¿Quién está en casa? Mamá.",
+              "silenceLines": [
+                "¿Quién está en casa?",
+                "Mamá.",
+                "Mamá está en casa."
+              ],
+              "modelAnswer": "Mamá está en casa."
+            },
+            "negativeEntry": {
+              "question": "¿Y mamá?",
+              "firstWordHint": "Mamá",
+              "helpLine": "¿Y mamá? Mamá.",
+              "silenceLines": [
+                "¿Y mamá?",
+                "Mamá.",
+                "Mamá está en casa."
+              ],
+              "modelAnswer": "Mamá está en casa."
+            },
+            "positiveAck": "Sí.",
+            "transitions": {
+              "positive": "q_grandparent",
+              "negative": "q_grandparent",
+              "silenceExhausted": "q_grandparent",
+              "goodbye": "q_goodbye"
+            }
+          },
+          {
+            "id": "q_grandparent",
+            "phase": "job",
+            "mode": "visual",
+            "pictureItemId": "item_grandparent",
+            "targetItemId": "item_grandparent",
+            "acceptedItemIds": [
+              "item_grandparent"
+            ],
+            "question": "¿Quién es?",
+            "firstWordHint": "Abuelo",
+            "helpLine": "¿Quién es? Abuelo.",
+            "silenceLines": [
+              "¿Quién es?",
+              "Abuelo.",
+              "Abuelo."
+            ],
+            "modelAnswer": "Abuelo.",
+            "nonVisualAlternative": {
+              "question": "¿Abuelo está en casa?",
+              "firstWordHint": "Abuelo",
+              "helpLine": "¿Abuelo está en casa? Abuelo.",
+              "silenceLines": [
+                "¿Abuelo está en casa?",
+                "Abuelo.",
+                "Abuelo está en casa."
+              ],
+              "modelAnswer": "Abuelo está en casa."
+            },
+            "negativeEntry": {
+              "question": "¿Y abuelo?",
+              "firstWordHint": "Abuelo",
+              "helpLine": "¿Y abuelo? Abuelo.",
+              "silenceLines": [
+                "¿Y abuelo?",
+                "Abuelo.",
+                "Abuelo está en casa."
+              ],
+              "modelAnswer": "Abuelo está en casa."
+            },
+            "positiveAck": "Eso.",
+            "transitions": {
+              "positive": "q_sister",
+              "negative": "q_sister",
+              "silenceExhausted": "q_sister",
+              "goodbye": "q_goodbye"
+            }
+          },
+          {
+            "id": "q_sister",
+            "phase": "job",
+            "mode": "non_visual",
+            "targetItemId": "item_sister",
+            "acceptedItemIds": [
+              "item_sister"
+            ],
+            "question": "¿La hermana está en casa?",
+            "firstWordHint": "Hermana",
+            "helpLine": "¿La hermana está en casa? Hermana.",
+            "silenceLines": [
+              "¿La hermana está en casa?",
+              "Hermana.",
+              "Hermana."
+            ],
+            "modelAnswer": "Hermana.",
+            "negativeEntry": {
+              "question": "¿Y la hermana?",
+              "firstWordHint": "Hermana",
+              "helpLine": "¿Y la hermana? Hermana.",
+              "silenceLines": [
+                "¿Y la hermana?",
+                "Hermana.",
+                "Hermana."
+              ],
+              "modelAnswer": "Hermana."
+            },
+            "positiveAck": "Sí.",
+            "transitions": {
+              "positive": "q_here",
+              "negative": "q_here",
+              "silenceExhausted": "q_here",
+              "goodbye": "q_goodbye"
+            }
+          },
+          {
+            "id": "q_here",
+            "phase": "job",
+            "mode": "non_visual",
+            "targetItemId": "adv_here",
+            "acceptedItemIds": [
+              "adv_here",
+              "item_mom"
+            ],
+            "leadIn": "La familia está en casa.",
+            "question": "¿Mamá está aquí?",
+            "firstWordHint": "Aquí",
+            "helpLine": "¿Mamá está aquí? Aquí.",
+            "silenceLines": [
+              "¿Mamá está aquí?",
+              "Aquí.",
+              "Aquí está mamá."
+            ],
+            "modelAnswer": "Aquí está mamá.",
+            "negativeEntry": {
+              "question": "¿Mamá está aquí?",
+              "firstWordHint": "Aquí",
+              "helpLine": "¿Mamá está aquí? Aquí.",
+              "silenceLines": [
+                "¿Mamá está aquí?",
+                "Aquí.",
+                "Aquí está mamá."
+              ],
+              "modelAnswer": "Aquí está mamá."
+            },
+            "positiveAck": "Eso.",
+            "transitions": {
+              "positive": "q_family",
+              "negative": "q_family",
+              "silenceExhausted": "q_family",
+              "goodbye": "q_goodbye"
+            }
+          },
+          {
+            "id": "q_family",
+            "phase": "job",
+            "mode": "visual",
+            "pictureItemId": "item_family",
+            "targetItemId": "item_family",
+            "acceptedItemIds": [
+              "item_family"
+            ],
+            "question": "¿Qué es esto?",
+            "firstWordHint": "Familia",
+            "helpLine": "¿Qué es esto? Familia.",
+            "silenceLines": [
+              "¿Qué es esto?",
+              "Familia.",
+              "Familia."
+            ],
+            "modelAnswer": "Familia.",
+            "nonVisualAlternative": {
+              "question": "¿La familia está aquí?",
+              "firstWordHint": "Familia",
+              "helpLine": "¿La familia está aquí? Familia.",
+              "silenceLines": [
+                "¿La familia está aquí?",
+                "Familia.",
+                "Familia."
+              ],
+              "modelAnswer": "Familia."
+            },
+            "negativeEntry": {
+              "question": "¿Y la familia?",
+              "firstWordHint": "Familia",
+              "helpLine": "¿Y la familia? Familia.",
+              "silenceLines": [
+                "¿Y la familia?",
+                "Familia.",
+                "Familia."
+              ],
+              "modelAnswer": "Familia."
+            },
+            "positiveAck": "Sí.",
+            "transitions": {
+              "positive": "q_house",
+              "negative": "q_house",
+              "silenceExhausted": "q_house",
+              "goodbye": "q_goodbye"
+            }
+          },
+          {
+            "id": "q_house",
+            "phase": "job",
+            "mode": "visual",
+            "pictureItemId": "item_house",
+            "targetItemId": "item_house",
+            "acceptedItemIds": [
+              "item_house"
+            ],
+            "question": "¿Qué es esto?",
+            "firstWordHint": "Casa",
+            "helpLine": "¿Qué es esto? Casa.",
+            "silenceLines": [
+              "¿Qué es esto?",
+              "Casa.",
+              "Casa."
+            ],
+            "modelAnswer": "Casa.",
+            "nonVisualAlternative": {
+              "question": "¿Estás en casa?",
+              "firstWordHint": "Casa",
+              "helpLine": "¿Estás en casa? Casa.",
+              "silenceLines": [
+                "¿Estás en casa?",
+                "Casa.",
+                "Casa."
+              ],
+              "modelAnswer": "Casa."
+            },
+            "negativeEntry": {
+              "question": "¿Y la casa?",
+              "firstWordHint": "Casa",
+              "helpLine": "¿Y la casa? Casa.",
+              "silenceLines": [
+                "¿Y la casa?",
+                "Casa.",
+                "Casa."
+              ],
+              "modelAnswer": "Casa."
+            },
+            "positiveAck": "Eso.",
+            "transitions": {
+              "positive": "q_hello",
+              "negative": "q_hello",
+              "silenceExhausted": "q_hello",
+              "goodbye": "q_goodbye"
+            }
+          },
+          {
+            "id": "q_hello",
+            "phase": "job",
+            "mode": "non_visual",
+            "targetItemId": "phrase_hello",
+            "acceptedItemIds": [
+              "phrase_hello",
+              "item_mom"
+            ],
+            "leadIn": "Mamá está aquí.",
+            "question": "¿Hola, mamá?",
+            "firstWordHint": "Hola",
+            "helpLine": "¿Hola, mamá? Hola.",
+            "silenceLines": [
+              "¿Hola, mamá?",
+              "Hola.",
+              "Hola, mamá."
+            ],
+            "modelAnswer": "Hola, mamá.",
+            "negativeEntry": {
+              "question": "¿Hola, mamá?",
+              "firstWordHint": "Hola",
+              "helpLine": "¿Hola, mamá? Hola.",
+              "silenceLines": [
+                "¿Hola, mamá?",
+                "Hola.",
+                "Hola, mamá."
+              ],
+              "modelAnswer": "Hola, mamá."
+            },
+            "positiveAck": "Sí.",
+            "transitions": {
+              "positive": "q_how_are_you",
+              "negative": "q_how_are_you",
+              "silenceExhausted": "q_how_are_you",
+              "goodbye": "q_goodbye"
+            }
+          },
+          {
+            "id": "q_how_are_you",
+            "phase": "job",
+            "mode": "non_visual",
+            "endOfJob": true,
+            "targetItemId": "phrase_how_are_you",
+            "acceptedItemIds": [
+              "phrase_how_are_you"
+            ],
+            "leadIn": "Abuelo está aquí.",
+            "question": "¿Cómo estás, abuelo?",
+            "firstWordHint": "Cómo",
+            "helpLine": "¿Cómo estás, abuelo? Cómo.",
+            "silenceLines": [
+              "¿Cómo estás, abuelo?",
+              "¿Cómo estás?",
+              "¿Cómo estás?"
+            ],
+            "modelAnswer": "¿Cómo estás?",
+            "negativeEntry": {
+              "question": "¿Cómo estás, abuelo?",
+              "firstWordHint": "Cómo",
+              "helpLine": "¿Cómo estás, abuelo? Cómo.",
+              "silenceLines": [
+                "¿Cómo estás, abuelo?",
+                "¿Cómo estás?",
+                "¿Cómo estás?"
+              ],
+              "modelAnswer": "¿Cómo estás?"
+            },
+            "positiveAck": "Bien, gracias.",
+            "transitions": {
+              "positive": null,
+              "negative": null,
+              "silenceExhausted": null,
+              "goodbye": "q_goodbye"
+            }
+          },
+          {
+            "id": "q_goodbye",
+            "phase": "goodbye",
+            "mode": "non_visual",
+            "targetItemId": "phrase_see_you_tomorrow",
+            "acceptedItemIds": [
+              "phrase_see_you_tomorrow"
+            ],
+            "excludeFromReview": true,
+            "juanInitiatesGoodbye": false,
+            "triggers": [
+              "learner_goodbye",
+              "server_time_limit"
+            ],
+            "question": null,
+            "closingLine": "Hasta mañana.",
+            "firstWordHint": "Hasta",
+            "modelAnswer": "Hasta mañana.",
+            "transitions": {}
+          }
+        ]
+      }
+    }
+  ]
+}

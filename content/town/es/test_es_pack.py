@@ -3435,6 +3435,669 @@ class SpanishTownPackTest(unittest.TestCase):
     with self.assertRaises(AssertionError):
       self._validate_cast_voices_config("es", bad_custom, self.npcs, self.audio["clips"])
 
+  def _validate_town_calls_data(self, data: dict) -> None:
+    approved_v3_glue_words = [
+      "sí",
+      "no",
+      "y",
+      "el",
+      "la",
+      "un",
+      "una",
+      "es",
+      "está",
+      "de",
+      "eso",
+      "o",
+      "quieres",
+      "¿y tú?",
+      "gracias",
+      "por favor",
+      "toma",
+      "¿qué es esto?",
+    ]
+    non_spoken_keys = {
+      "catalogVersion",
+      "language",
+      "packCode",
+      "partnerName",
+      "id",
+      "stage",
+      "level",
+      "buildingId",
+      "roomId",
+      "job",
+      "keyWords",
+      "words",
+      "goodbyeItemIds",
+      "excludedFromReviewItemIds",
+      "assetPath",
+      "entryNodeId",
+      "goodbyeNodeId",
+      "afterJobBehavior",
+      "negativeResponseMode",
+      "reviewOrder",
+      "phase",
+      "mode",
+      "pictureItemId",
+      "targetItemId",
+      "acceptedItemIds",
+      "positive",
+      "negative",
+      "silenceExhausted",
+      "goodbye",
+      "triggers",
+      "silenceFallbackPolicy",
+      "steps",
+      "useNonVisualAlternativeWhenPictureUnavailable",
+    }
+    visual_only_prompts = ("¿qué es esto?", "¿quién es?")
+    affirmative_tokens = {"sí", "eso", "bien", "gracias"}
+    token_rx = re.compile(r"[a-záéíóúüñ]+", re.I)
+
+    def extract_token_list(text: str) -> list[str]:
+      return [t.lower() for t in token_rx.findall(unicodedata.normalize("NFC", text))]
+
+    def extract_tokens(text: str) -> set[str]:
+      return set(extract_token_list(text))
+
+    def first_token(text: str, label: str) -> str:
+      toks = extract_token_list(text)
+      self.assertGreaterEqual(len(toks), 1, f"{label} has no word token: {text!r}")
+      return toks[0]
+
+    def norm_phrase(text: str) -> str:
+      return " ".join(extract_token_list(text))
+
+    def assert_no_visual_prompt(text: str, label: str) -> None:
+      low = unicodedata.normalize("NFC", text).lower()
+      for vp in visual_only_prompts:
+        self.assertNotIn(vp, low, f"{label} contains visual-only prompt {vp!r}: {text!r}")
+
+    def assert_balanced_line(line: str, label: str, allowed: set[str]) -> None:
+      self.assertLessEqual(len(line), 120, f"{label} exceeds 120 chars: {line!r}")
+      self.assertEqual(line.count("¿"), line.count("?"), f"{label} unbalanced ¿/?: {line!r}")
+      self.assertEqual(line.count("¡"), line.count("!"), f"{label} unbalanced ¡/!: {line!r}")
+      self.assertLessEqual(line.count("?"), 1, f"{label} has >1 '?': {line!r}")
+      unknown = extract_tokens(line) - allowed
+      self.assertEqual(unknown, set(), f"{label} uses out-of-vocab tokens {sorted(unknown)}: {line!r}")
+
+    def assert_sentence_bounds(line: str, label: str, min_words: int, max_words: int = 5) -> None:
+      segs = [token_rx.findall(seg) for seg in re.split(r"[.!?¿¡]+", line)]
+      non_empty = [s for s in segs if s]
+      self.assertGreaterEqual(len(non_empty), 1, f"{label} has no words: {line!r}")
+      for sent_words in non_empty:
+        self.assertLessEqual(len(sent_words), max_words, f"{label} sentence >{max_words} words ({sent_words}): {line!r}")
+        self.assertGreaterEqual(len(sent_words), min_words, f"{label} sentence <{min_words} words ({sent_words}): {line!r}")
+
+    # 1. Top-level fields & pinned glueWords
+    self.assertEqual(data["schemaVersion"], 1)
+    self.assertEqual(data["language"], "es-PR")
+    self.assertEqual(data["packCode"], "es")
+    self.assertEqual(data["partnerName"], "Juan")
+    self.assertIsInstance(data.get("catalogVersion"), str)
+    self.assertTrue(data["catalogVersion"].strip())
+    self.assertEqual(data.get("glueWords"), approved_v3_glue_words, "glueWords must match pinned v3 allowlist")
+
+    # 2. call_a1_1 metadata
+    calls_by_id = {c["id"]: c for c in data["calls"]}
+    self.assertIn("call_a1_1", calls_by_id)
+    call = calls_by_id["call_a1_1"]
+    self.assertEqual(call["stage"], "a1_1")
+    self.assertEqual(call["level"], "a1")
+    buildings_by_id = {b["id"]: b for b in self.layout["buildings"]}
+    self.assertEqual(call["buildingId"], "family_house")
+    self.assertIn(call["buildingId"], buildings_by_id)
+    self.assertEqual(call["roomId"], "family_house_living")
+    self.assertIn(call["roomId"], self.rooms)
+    self.assertEqual(self.rooms[call["roomId"]]["buildingId"], "family_house")
+    self.assertEqual(call["title"], "¿Quién está en casa?")
+    self.assertEqual(call["opening"], "¡Hola! Soy Juan. ¿Cómo estás?")
+    self.assertEqual(call["minutes"], 5)
+    self.assertEqual(call["minOpenWords"], 6)
+
+    # 3. Exact 10 words and 3 keyWords
+    words = call["words"]
+    key_words = call["keyWords"]
+    self.assertEqual(len(words), 10)
+    self.assertEqual(len(set(words)), 10)
+    self.assertEqual(key_words, ["phrase_hello", "item_mom", "adv_well"])
+    for kw in key_words:
+      self.assertIn(kw, words)
+    for wid in words:
+      self.assertIn(wid, self.items_by_id, f"unknown item id {wid}")
+      item = self.items_by_id[wid]
+      self.assertEqual(item["level"], "a1", wid)
+      self.assertIn("stage:a1_1", item.get("tags", []), wid)
+
+    # Build strict allowed vocabulary from the 10 lemmas + title + opening + pinned glueWords
+    allowed_tokens: set[str] = set()
+    for wid in words:
+      allowed_tokens |= extract_tokens(self.items_by_id[wid]["lemma"])
+    allowed_tokens |= extract_tokens(call["title"])
+    allowed_tokens |= extract_tokens(call["opening"])
+    for gw in approved_v3_glue_words:
+      allowed_tokens |= extract_tokens(gw)
+
+    # 4. Forbidden patterns + recursive scan of EVERY string in data
+    extra_forbidden = [
+      (re.compile(r"\bpapi\b", re.I), "pet name 'papi'"),
+      (re.compile(r"\bmij[oa]\b", re.I), "pet name 'mijo/a'"),
+      (re.compile(r"\bamig[oa]\b", re.I), "pet/casual address 'amigo/a'"),
+      (re.compile(r"\bdanny\b", re.I), "legacy partner name 'Danny'"),
+    ]
+    all_forbidden = list(FORBIDDEN_CONTENT_PATTERNS) + extra_forbidden
+
+    def walk_and_check(obj: object, path: str, key: str | None) -> None:
+      if isinstance(obj, str):
+        for pat, desc in all_forbidden:
+          self.assertIsNone(pat.search(obj), f"{desc} at {path}: {obj!r}")
+        if key not in non_spoken_keys:
+          assert_balanced_line(obj, path, allowed_tokens)
+      elif isinstance(obj, list):
+        for idx, elem in enumerate(obj):
+          walk_and_check(elem, f"{path}[{idx}]", key)
+      elif isinstance(obj, dict):
+        for k, val in obj.items():
+          walk_and_check(val, f"{path}.{k}" if path else k, k)
+
+    walk_and_check(data, "$", None)
+
+    # 5. Read-only validation against historia/libros/word_assets/index.json
+    libros_dir = REPO_ROOT / "historia" / "libros"
+    wa_index = json.loads((libros_dir / "word_assets" / "index.json").read_text(encoding="utf-8"))["palabras"]
+    wa_by_w: dict[str, list[dict]] = {}
+    for entry in wa_index:
+      wa_by_w.setdefault(entry["w"], []).append(entry)
+
+    verified_visual_ids = {"item_mom", "item_grandparent", "item_family", "item_house"}
+    non_visual_ids = {
+      "phrase_hello",
+      "adv_well",
+      "item_sister",
+      "adv_here",
+      "phrase_how_are_you",
+      "phrase_see_you_tomorrow",
+    }
+    self.assertEqual(verified_visual_ids | non_visual_ids, set(words))
+
+    verified_pics = call["verifiedPictures"]
+    self.assertEqual(set(verified_pics.keys()), verified_visual_ids)
+    for vid in sorted(verified_visual_ids):
+      item = self.items_by_id[vid]
+      pic = verified_pics[vid]
+      self.assertEqual(pic["word"], item["lemma"], vid)
+      matches = [e for e in wa_by_w.get(item["lemma"], []) if e.get("img") == pic["assetPath"]]
+      self.assertEqual(len(matches), 1, f"{vid} expected unique word_assets match for {item['lemma']!r}")
+      entry = matches[0]
+      self.assertEqual(entry["w"], item["lemma"], vid)
+      self.assertIs(entry["picturable"], True, vid)
+      self.assertIsNone(entry.get("espera"), vid)
+      self.assertEqual(entry["img"], pic["assetPath"], vid)
+      self.assertTrue((libros_dir / entry["img"]).is_file(), f"missing PNG {entry['img']}")
+
+    for nvid in sorted(non_visual_ids):
+      item = self.items_by_id[nvid]
+      self.assertNotIn(nvid, verified_pics)
+      entries = wa_by_w.get(item["lemma"], [])
+      self.assertGreaterEqual(len(entries), 1, f"{nvid} missing from word_assets/index.json")
+      for entry in entries:
+        self.assertIsNone(entry.get("img"), f"{nvid} unexpectedly has img={entry.get('img')!r}")
+        self.assertTrue(
+          entry.get("picturable") is False or entry.get("espera") == "pose",
+          f"{nvid} non-visual entry must have picturable=False or espera='pose'",
+        )
+
+    # 6. reviewedLines policy checks
+    reviewed_lines = call["reviewedLines"]
+    self.assertEqual(reviewed_lines.get("silenceFallbackPolicy"), "use_active_variant_silence_lines")
+    self.assertNotIn("silenceFallbackLines", reviewed_lines)
+    self.assertNotIn("englishFallbackLine", reviewed_lines)
+    efp = reviewed_lines.get("englishFallbackPolicy")
+    self.assertIsInstance(efp, dict)
+    self.assertEqual(
+      efp.get("steps"),
+      [
+        "repeat_active_variant_help_line",
+        "speak_active_variant_model_answer",
+        "acknowledge_eso_and_advance",
+      ],
+    )
+    self.assertIs(efp.get("useNonVisualAlternativeWhenPictureUnavailable"), True)
+    self.assertEqual(efp.get("step3Ack"), "Eso.")
+    self.assertIn(efp["step3Ack"], reviewed_lines["positiveAcks"])
+
+    for group_name in ("positiveAcks", "negativeLines", "goodbyeLines"):
+      self.assertIsInstance(reviewed_lines.get(group_name), list, group_name)
+      self.assertGreater(len(reviewed_lines[group_name]), 0, group_name)
+      for idx, line in enumerate(reviewed_lines[group_name]):
+        assert_no_visual_prompt(line, f"reviewedLines.{group_name}[{idx}]")
+
+    # 7. Bounded graph invariants & unified variant validator
+    def validate_active_variant(
+      variant: dict,
+      label: str,
+      target_item_id: str,
+      forbid_visual_prompts: bool,
+    ) -> None:
+      for req_key in ("question", "firstWordHint", "helpLine", "silenceLines", "modelAnswer"):
+        self.assertIn(req_key, variant, f"{label} missing {req_key}")
+      question = variant["question"]
+      hint = variant["firstWordHint"]
+      help_line = variant["helpLine"]
+      silence_lines = variant["silenceLines"]
+      model_answer = variant["modelAnswer"]
+      lemma = self.items_by_id[target_item_id]["lemma"]
+      lemma_tokens = extract_token_list(lemma)
+
+      self.assertEqual(question.count("?"), 1, f"{label}.question must have exactly 1 '?'")
+      self.assertEqual(question.count("¿"), 1, f"{label}.question must have exactly 1 '¿'")
+      assert_sentence_bounds(question, f"{label}.question", min_words=2)
+      assert_sentence_bounds(hint, f"{label}.firstWordHint", min_words=1)
+      assert_sentence_bounds(model_answer, f"{label}.modelAnswer", min_words=1)
+
+      hint_tokens = extract_token_list(hint)
+      self.assertEqual(len(hint_tokens), 1, f"{label}.firstWordHint must be strictly 1 word, got {hint!r}")
+      hint_first = hint_tokens[0]
+      model_first = first_token(model_answer, f"{label}.modelAnswer")
+      lemma_first = lemma_tokens[0]
+      self.assertEqual(hint_first, model_first, f"{label} hint vs modelAnswer mismatch")
+      self.assertEqual(hint_first, lemma_first, f"{label} hint vs lemma mismatch")
+
+      self.assertEqual(help_line, f"{question} {hint}.", f"{label}.helpLine mismatch")
+      q_part, _, hint_part = help_line.partition("?")
+      assert_sentence_bounds(q_part, f"{label}.helpLine.question", min_words=2)
+      assert_sentence_bounds(hint_part, f"{label}.helpLine.hint", min_words=1)
+
+      self.assertIsInstance(silence_lines, list, f"{label}.silenceLines")
+      self.assertEqual(len(silence_lines), 3, f"{label}.silenceLines must have 3 entries")
+      self.assertEqual(silence_lines[0], question, f"{label}.silenceLines[0] must match question")
+      self.assertEqual(silence_lines[2], model_answer, f"{label}.silenceLines[2] must match modelAnswer")
+      if len(lemma_tokens) == 1:
+        self.assertEqual(
+          silence_lines[1],
+          f"{hint}.",
+          f"{label}.silenceLines[1] must equal '{hint}.' for single-word lemma {lemma!r}",
+        )
+      else:
+        self.assertEqual(
+          norm_phrase(silence_lines[1]),
+          norm_phrase(lemma),
+          f"{label}.silenceLines[1] must match multi-word lemma {lemma!r}",
+        )
+      assert_sentence_bounds(silence_lines[0], f"{label}.silenceLines[0]", min_words=2)
+      assert_sentence_bounds(silence_lines[1], f"{label}.silenceLines[1]", min_words=1)
+      assert_sentence_bounds(
+        silence_lines[2],
+        f"{label}.silenceLines[2]",
+        min_words=1 if silence_lines[2] == model_answer else 2,
+      )
+
+      if forbid_visual_prompts:
+        for line in [question, help_line, model_answer] + list(silence_lines):
+          assert_no_visual_prompt(line, label)
+
+    graph = call["graph"]
+    self.assertEqual(graph.get("afterJobBehavior"), "walk_review_order_with_wraparound")
+    self.assertEqual(graph.get("negativeResponseMode"), "use_destination_negative_entry")
+    nodes = graph["nodes"]
+    nodes_by_id = {n["id"]: n for n in nodes}
+    self.assertEqual(len(nodes_by_id), len(nodes), "duplicate node ids")
+    entry_id = graph["entryNodeId"]
+    goodbye_id = graph["goodbyeNodeId"]
+    self.assertIn(entry_id, nodes_by_id)
+    self.assertIn(goodbye_id, nodes_by_id)
+
+    review_order = graph["reviewOrder"]
+    non_goodbye_ids = {n["id"] for n in nodes if n["id"] != goodbye_id}
+    self.assertEqual(len(non_goodbye_ids), 9)
+    self.assertEqual(len(review_order), len(set(review_order)), "duplicate reviewOrder entries")
+    self.assertEqual(set(review_order), non_goodbye_ids)
+    self.assertNotIn(goodbye_id, review_order)
+    for rid in review_order:
+      self.assertNotEqual(nodes_by_id[rid]["targetItemId"], "phrase_see_you_tomorrow")
+
+    words_set = set(words)
+    targeted_ids: set[str] = set()
+    node_pic_ids: set[str] = set()
+    end_of_job_nodes: list[str] = []
+    active_nodes: list[dict] = []
+    variant_count = 0
+
+    for node in nodes:
+      nid = node["id"]
+      tid = node["targetItemId"]
+      self.assertIn(tid, words_set, f"{nid}.targetItemId={tid}")
+      targeted_ids.add(tid)
+      for aid in node["acceptedItemIds"]:
+        self.assertIn(aid, words_set, f"{nid}.acceptedItemIds contains {aid}")
+      self.assertIn(tid, node["acceptedItemIds"], f"{nid}.targetItemId must be in acceptedItemIds")
+      self.assertNotIn("negativeResponse", node, f"{nid} must not carry source-side negativeResponse")
+      lemma_first = first_token(self.items_by_id[tid]["lemma"], f"{tid}.lemma")
+
+      # Exact visual / non-visual ownership
+      if tid in verified_visual_ids:
+        self.assertEqual(node["mode"], "visual", f"{nid} visual target must have mode='visual'")
+        self.assertEqual(node.get("pictureItemId"), tid, f"{nid}.pictureItemId must equal targetItemId={tid}")
+        node_pic_ids.add(tid)
+        alt = node.get("nonVisualAlternative")
+        self.assertIsInstance(alt, dict, f"{nid} missing nonVisualAlternative")
+        validate_active_variant(alt, f"{nid}.nonVisualAlternative", tid, forbid_visual_prompts=True)
+        variant_count += 1
+      else:
+        self.assertIn(tid, non_visual_ids, nid)
+        self.assertEqual(node["mode"], "non_visual", f"{nid} non-visual target must have mode='non_visual'")
+        self.assertNotIn("pictureItemId", node, f"{nid} non-visual node must not have pictureItemId")
+        self.assertNotIn("nonVisualAlternative", node, f"{nid} non-visual node must not have nonVisualAlternative")
+        for field in ("leadIn", "closingLine"):
+          val = node.get(field)
+          if isinstance(val, str):
+            assert_no_visual_prompt(val, f"{nid}.{field}")
+
+      if nid == goodbye_id:
+        self.assertIs(node.get("excludeFromReview"), True)
+        self.assertIs(node.get("juanInitiatesGoodbye"), False)
+        self.assertEqual(node.get("triggers"), ["learner_goodbye", "server_time_limit"])
+        self.assertIsNone(node.get("question"))
+        self.assertNotIn("negativeEntry", node)
+        self.assertEqual(node.get("transitions"), {})
+        self.assertEqual(node["closingLine"], node["modelAnswer"])
+        gb_hint_tokens = extract_token_list(node["firstWordHint"])
+        self.assertEqual(len(gb_hint_tokens), 1, f"{nid}.firstWordHint must be 1 word")
+        gb_model_first = first_token(node["modelAnswer"], f"{nid}.modelAnswer")
+        self.assertEqual(gb_hint_tokens[0], gb_model_first, f"{nid} hint vs modelAnswer mismatch")
+        self.assertEqual(gb_hint_tokens[0], lemma_first, f"{nid} hint vs lemma mismatch")
+        continue
+
+      active_nodes.append(node)
+      if node.get("endOfJob") is True:
+        end_of_job_nodes.append(nid)
+
+      # Primary variant
+      validate_active_variant(
+        node,
+        nid,
+        tid,
+        forbid_visual_prompts=(node["mode"] == "non_visual"),
+      )
+      variant_count += 1
+
+      # Destination negativeEntry variant
+      neg_entry = node.get("negativeEntry")
+      self.assertIsInstance(neg_entry, dict, f"{nid} missing negativeEntry")
+      validate_active_variant(neg_entry, f"{nid}.negativeEntry", tid, forbid_visual_prompts=True)
+      variant_count += 1
+
+      neg_q = neg_entry["question"]
+      self.assertNotIn(neg_q, reviewed_lines["positiveAcks"], f"{nid}.negativeEntry.question in positiveAcks")
+      self.assertEqual(
+        extract_tokens(neg_q) & affirmative_tokens,
+        set(),
+        f"{nid}.negativeEntry.question contains affirmative token: {neg_q!r}",
+      )
+      if tid != "adv_well":
+        lemma_toks = extract_tokens(self.items_by_id[tid]["lemma"])
+        self.assertTrue(
+          bool(extract_tokens(neg_q) & lemma_toks),
+          f"{nid}.negativeEntry.question {neg_q!r} does not reference target lemma {self.items_by_id[tid]['lemma']!r}",
+        )
+
+    self.assertEqual(variant_count, 22, "expected 9 primary + 4 nonVisualAlternative + 9 negativeEntry = 22 variants")
+    self.assertEqual(targeted_ids, words_set, "graph must target all 10 call words")
+    self.assertEqual(node_pic_ids, verified_visual_ids, "all 4 visual items must appear as pictureItemId")
+    self.assertEqual(end_of_job_nodes, ["q_how_are_you"], "exactly q_how_are_you must have endOfJob=True")
+    self.assertEqual(call.get("goodbyeItemIds"), ["phrase_see_you_tomorrow"])
+    self.assertEqual(call.get("excludedFromReviewItemIds"), ["phrase_see_you_tomorrow"])
+
+    # reviewedLines set alignment
+    self.assertEqual(
+      {n["positiveAck"] for n in active_nodes},
+      set(reviewed_lines["positiveAcks"]),
+      "reviewedLines.positiveAcks must match active nodes' positiveAck set",
+    )
+    self.assertEqual(
+      {n["negativeEntry"]["question"] for n in active_nodes},
+      set(reviewed_lines["negativeLines"]),
+      "reviewedLines.negativeLines must match active nodes' negativeEntry.question set",
+    )
+    self.assertEqual(
+      {nodes_by_id[goodbye_id]["closingLine"]},
+      set(reviewed_lines["goodbyeLines"]),
+      "reviewedLines.goodbyeLines must match q_goodbye.closingLine",
+    )
+
+    # Transitions check
+    for node in active_nodes:
+      nid = node["id"]
+      tr = node["transitions"]
+      for key in ("positive", "negative", "silenceExhausted"):
+        self.assertIn(key, tr, f"{nid} missing transition {key}")
+        if node.get("endOfJob") is True:
+          self.assertIsNone(tr[key], f"{nid}.{key} on endOfJob node must be None")
+        else:
+          self.assertIsInstance(tr[key], str, f"{nid}.{key} must be a node id")
+          self.assertIn(tr[key], nodes_by_id, f"{nid}.{key} unknown target {tr[key]}")
+          self.assertNotEqual(tr[key], goodbye_id, f"{nid}.{key} must not initiate {goodbye_id}")
+      self.assertEqual(tr.get("goodbye"), goodbye_id, f"{nid}.goodbye must point to {goodbye_id}")
+
+    # BFS reachability: full (all 10 nodes) and active-only (all 9 active nodes, never q_goodbye)
+    def bfs(include_goodbye: bool) -> set[str]:
+      seen: set[str] = set()
+      queue = [entry_id]
+      while queue:
+        cur = queue.pop(0)
+        if cur in seen:
+          continue
+        seen.add(cur)
+        cur_node = nodes_by_id[cur]
+        for key, nxt in cur_node["transitions"].items():
+          if key == "goodbye" and not include_goodbye:
+            continue
+          if nxt is None:
+            if cur_node.get("endOfJob") is True:
+              nxt = review_order[0]
+            else:
+              continue
+          self.assertIn(nxt, nodes_by_id, f"{cur}.{key} unknown target {nxt}")
+          if nxt not in seen:
+            queue.append(nxt)
+      return seen
+
+    self.assertEqual(bfs(include_goodbye=True), set(nodes_by_id.keys()), "all 10 nodes must be reachable")
+    active_reachable = bfs(include_goodbye=False)
+    self.assertEqual(active_reachable, non_goodbye_ids, "active BFS must reach all 9 active nodes")
+    self.assertNotIn(goodbye_id, active_reachable, "active BFS must never reach q_goodbye")
+
+    # 8. Full job + two-pass review simulation with wraparound
+    def assert_negative_step(src_id: str, dest_id: str) -> dict:
+      self.assertNotEqual(dest_id, goodbye_id, f"negative step from {src_id} entered {goodbye_id}")
+      dest = nodes_by_id[dest_id]
+      active = dest["negativeEntry"]
+      # Help, English step 1, and 1st silence all repeat active["question"] verbatim
+      self.assertTrue(active["helpLine"].startswith(f"{active['question']} "), f"{src_id}->{dest_id} Help prefix")
+      self.assertEqual(active["silenceLines"][0], active["question"], f"{src_id}->{dest_id} 1st silence")
+      self.assertIn(dest["targetItemId"], dest["acceptedItemIds"], f"{dest_id} target not accepted")
+      return dest
+
+    # Walk job phase from entryNodeId through endOfJob using negative transitions
+    cur_id = entry_id
+    job_visited: list[str] = [cur_id]
+    for _ in range(len(non_goodbye_ids) + 1):
+      cur_node = nodes_by_id[cur_id]
+      nxt_id = cur_node["transitions"]["negative"]
+      if nxt_id is None:
+        self.assertIs(cur_node.get("endOfJob"), True)
+        break
+      assert_negative_step(cur_id, nxt_id)
+      job_visited.append(nxt_id)
+      cur_id = nxt_id
+    else:
+      self.fail("job simulation did not reach endOfJob")
+    self.assertEqual(cur_id, "q_how_are_you")
+    self.assertEqual(set(job_visited), non_goodbye_ids)
+
+    # Walk two full passes of reviewOrder + wraparound to index 0 (indices 0..8, 0..8, 0)
+    review_seq = review_order + review_order + [review_order[0]]
+    saw_how_to_greeting = False
+    saw_greeting_to_mom = False
+    for idx in range(len(review_seq) - 1):
+      src_id = review_seq[idx]
+      dest_id = review_seq[idx + 1]
+      dest = assert_negative_step(src_id, dest_id)
+      if src_id == "q_how_are_you" and dest_id == "q_greeting":
+        saw_how_to_greeting = True
+        active = dest["negativeEntry"]
+        self.assertEqual(active["question"], "¿Cómo estás?")
+        self.assertEqual(active["helpLine"], "¿Cómo estás? Bien.")
+        self.assertEqual(active["silenceLines"][0], "¿Cómo estás?")
+        self.assertIn("adv_well", dest["acceptedItemIds"])
+      if src_id == "q_greeting" and dest_id == "q_mom":
+        saw_greeting_to_mom = True
+    self.assertTrue(saw_how_to_greeting, "review simulation must cover q_how_are_you -> q_greeting")
+    self.assertTrue(saw_greeting_to_mom, "review simulation must cover q_greeting -> q_mom")
+
+    # 9. A1 sentence-length bounds (2-5 words; narrow single-word exceptions only)
+    assert_sentence_bounds(call["title"], "title", min_words=2)
+    opening_segs = [token_rx.findall(seg) for seg in re.split(r"[.!?¿¡]+", call["opening"]) if token_rx.findall(seg)]
+    self.assertGreaterEqual(len(opening_segs), 2, "opening must have greeting + question")
+    for idx, sent_words in enumerate(opening_segs):
+      min_w = 1 if idx == 0 and sent_words == ["Hola"] else 2
+      self.assertLessEqual(len(sent_words), 5, f"opening[{idx}] >5 words: {sent_words}")
+      self.assertGreaterEqual(len(sent_words), min_w, f"opening[{idx}] <{min_w} words: {sent_words}")
+
+    for gw in data["glueWords"]:
+      assert_sentence_bounds(gw, "glueWords", min_words=1)
+    for wid, pic in verified_pics.items():
+      assert_sentence_bounds(pic["word"], f"verifiedPictures.{wid}.word", min_words=1)
+    for idx, line in enumerate(reviewed_lines["positiveAcks"]):
+      assert_sentence_bounds(line, f"reviewedLines.positiveAcks[{idx}]", min_words=1)
+    for idx, line in enumerate(reviewed_lines["negativeLines"]):
+      assert_sentence_bounds(line, f"reviewedLines.negativeLines[{idx}]", min_words=2)
+    for idx, line in enumerate(reviewed_lines["goodbyeLines"]):
+      assert_sentence_bounds(line, f"reviewedLines.goodbyeLines[{idx}]", min_words=2)
+
+    for node in nodes:
+      nid = node["id"]
+      if isinstance(node.get("leadIn"), str):
+        assert_sentence_bounds(node["leadIn"], f"{nid}.leadIn", min_words=2)
+      if isinstance(node.get("closingLine"), str):
+        assert_sentence_bounds(node["closingLine"], f"{nid}.closingLine", min_words=2)
+      if nid != goodbye_id:
+        assert_sentence_bounds(node["positiveAck"], f"{nid}.positiveAck", min_words=1)
+
+  def test_town_calls_a1_1_graph_and_assets(self) -> None:
+    calls_path = PACK_DIR / "calls.json"
+    self.assertTrue(calls_path.is_file(), f"missing {calls_path}")
+    raw = calls_path.read_text(encoding="utf-8")
+    self.assertEqual(raw, unicodedata.normalize("NFC", raw), "calls.json must be UTF-8 NFC")
+    data = json.loads(raw)
+    self._validate_town_calls_data(data)
+
+  def test_town_calls_a1_1_negative_regressions(self) -> None:
+    base = json.loads((PACK_DIR / "calls.json").read_text(encoding="utf-8"))
+
+    def node_by_id(d: dict, nid: str) -> dict:
+      return next(n for n in d["calls"][0]["graph"]["nodes"] if n["id"] == nid)
+
+    def sync_negative_lines(d: dict) -> None:
+      d["calls"][0]["reviewedLines"]["negativeLines"] = [
+        n["negativeEntry"]["question"]
+        for n in d["calls"][0]["graph"]["nodes"]
+        if n["id"] != "q_goodbye"
+      ]
+
+    # 1. Hint / modelAnswer / lemma mismatch on q_mom
+    m1 = copy.deepcopy(base)
+    q_mom = node_by_id(m1, "q_mom")
+    q_mom["firstWordHint"] = "Casa"
+    q_mom["helpLine"] = f"{q_mom['question']} Casa."
+    with self.assertRaisesRegex(AssertionError, "hint vs modelAnswer mismatch"):
+      self._validate_town_calls_data(m1)
+
+    # 2. negativeEntry question does not reference target lemma
+    m2 = copy.deepcopy(base)
+    ne2 = node_by_id(m2, "q_hello")["negativeEntry"]
+    ne2["question"] = "¿Y mamá?"
+    ne2["helpLine"] = f"¿Y mamá? {ne2['firstWordHint']}."
+    ne2["silenceLines"][0] = "¿Y mamá?"
+    sync_negative_lines(m2)
+    with self.assertRaisesRegex(AssertionError, "does not reference target lemma"):
+      self._validate_town_calls_data(m2)
+
+    # 3. Picture moved to non-visual target
+    m3 = copy.deepcopy(base)
+    q_hello = node_by_id(m3, "q_hello")
+    q_hello["mode"] = "visual"
+    q_hello["pictureItemId"] = "item_mom"
+    q_hello["nonVisualAlternative"] = copy.deepcopy(node_by_id(base, "q_mom")["nonVisualAlternative"])
+    with self.assertRaisesRegex(AssertionError, "non-visual target must have mode='non_visual'"):
+      self._validate_town_calls_data(m3)
+
+    # 4. Visual-only prompt on non-visual node q_sister
+    m4 = copy.deepcopy(base)
+    q_sister = node_by_id(m4, "q_sister")
+    q_sister["question"] = "¿Qué es esto?"
+    q_sister["helpLine"] = "¿Qué es esto? Hermana."
+    q_sister["silenceLines"][0] = "¿Qué es esto?"
+    with self.assertRaisesRegex(AssertionError, "contains visual-only prompt"):
+      self._validate_town_calls_data(m4)
+
+    # 5. Visual-only prompt on q_mom.negativeEntry
+    m5 = copy.deepcopy(base)
+    ne5 = node_by_id(m5, "q_mom")["negativeEntry"]
+    ne5["question"] = "¿Qué es esto?"
+    ne5["helpLine"] = "¿Qué es esto? Mamá."
+    ne5["silenceLines"][0] = "¿Qué es esto?"
+    sync_negative_lines(m5)
+    with self.assertRaisesRegex(AssertionError, "contains visual-only prompt"):
+      self._validate_town_calls_data(m5)
+
+    # 6. Unauthorized glue word added (isolated from unknown spoken field)
+    m6 = copy.deepcopy(base)
+    m6["glueWords"].append("hello")
+    with self.assertRaisesRegex(AssertionError, "pinned v3 allowlist"):
+      self._validate_town_calls_data(m6)
+
+    # 7. Unknown spoken field on q_mom without modifying glueWords
+    m7 = copy.deepcopy(base)
+    node_by_id(m7, "q_mom")["safeLine"] = "Hello."
+    with self.assertRaisesRegex(AssertionError, "out-of-vocab tokens"):
+      self._validate_town_calls_data(m7)
+
+    # 8. One-word negative question violates A1 2-word lower bound
+    m8 = copy.deepcopy(base)
+    ne8 = node_by_id(m8, "q_grandparent")["negativeEntry"]
+    ne8["question"] = "¿Abuelo?"
+    ne8["helpLine"] = f"¿Abuelo? {ne8['firstWordHint']}."
+    ne8["silenceLines"][0] = "¿Abuelo?"
+    sync_negative_lines(m8)
+    with self.assertRaisesRegex(AssertionError, "sentence <2 words"):
+      self._validate_town_calls_data(m8)
+
+    # 9. Affirmative reply on negativeEntry
+    m9 = copy.deepcopy(base)
+    ne9 = node_by_id(m9, "q_mom")["negativeEntry"]
+    ne9["question"] = "Bien."
+    ne9["helpLine"] = f"Bien. {ne9['firstWordHint']}."
+    ne9["silenceLines"][0] = "Bien."
+    sync_negative_lines(m9)
+    with self.assertRaisesRegex(AssertionError, "question must have exactly 1 '\\?'|affirmative token|sentence <2 words"):
+      self._validate_town_calls_data(m9)
+
+    # 10. Multi-word firstWordHint on q_mom.nonVisualAlternative
+    m10 = copy.deepcopy(base)
+    alt10 = node_by_id(m10, "q_mom")["nonVisualAlternative"]
+    alt10["firstWordHint"] = "Mamá está en casa"
+    alt10["helpLine"] = f"{alt10['question']} Mamá está en casa."
+    with self.assertRaisesRegex(AssertionError, "firstWordHint must be strictly 1 word"):
+      self._validate_town_calls_data(m10)
+
+    # 11. Wrong silenceLines[1] on q_sister
+    m11 = copy.deepcopy(base)
+    node_by_id(m11, "q_sister")["silenceLines"][1] = "Casa."
+    with self.assertRaisesRegex(AssertionError, "silenceLines\\[1\\] must equal"):
+      self._validate_town_calls_data(m11)
+
   def test_dart_loader_verifier(self) -> None:
     res = subprocess.run(["dart", "run", "--packages=coqui/.dart_tool/package_config.json", "content/town/es/verify_with_loader.dart"], cwd=REPO_ROOT, capture_output=True, text=True, check=False)
     self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
