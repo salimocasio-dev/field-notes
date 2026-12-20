@@ -95,7 +95,7 @@ describe('Town call metadata', () => {
       meta({ keyWords: ['phrase_hello', 'item_mom', 'not_in_words'] }),
       meta({ words: words(5) }),
       meta({ words: words(13) }),
-      meta({ words: [...words(6).slice(0, 5), 'w1'] }),
+      meta({ words: [...words(6).slice(0, 5), 'w3'] }),
       meta({ callId: '  ' }),
       meta({ stage: '' }),
       meta({ catalogVersion: ' ' }),
