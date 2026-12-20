@@ -8,8 +8,8 @@ Already done for you by `tools/launch.py`:
 - Its branch is `{branch}`.
 
 Operating split (strict):
-- You ({planner}) own the plan, every architecture and product-behaviour decision, and PR review triage.
-- Delegate all file edits, local checks, and git/PR mechanics to a Sonnet executor subagent (`model: sonnet`) working in its own isolated Git worktree on branch `{branch}`, branched from newest `origin/main`. Never let Sonnet make product or architecture decisions.
+- You ({planner}) own the plan, every architecture and product-behaviour decision, surgical codebase-invariant fixes, and PR review triage. Reserve Claude Fable 5.2 (`high`) for ambiguous RFCs, high-stakes existing-repo refactors, or deadlocks after Opus 5.5 fails twice.
+- Delegate routine file edits, local checks, and git/PR mechanics to a Sonnet executor subagent (`model: sonnet`, effort `low` or `medium`—never `max`, which costs more per task than Opus 5.5) working in its own isolated Git worktree on branch `{branch}`, branched from newest `origin/main`. Never let Sonnet make product or architecture decisions.
 
 Task (#{n}):
 1. Read the story, its comments, any `coqui/requests/` files it names, and the code it touches on `origin/main`. If the story depends on something not yet merged, stop and say so (step 7).
