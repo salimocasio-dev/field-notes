@@ -11,19 +11,28 @@ export interface VideoInfoSectionProps {
 }
 
 export function VideoInfoSection({ title, author, totalMinutes }: VideoInfoSectionProps) {
-  const bylineParts = [
-    ...(author !== '' ? [author] : []),
+  const cleanTitle = title.trim();
+  const cleanAuthor = author.trim();
+  const metaParts = [
+    ...(cleanAuthor !== '' ? [cleanAuthor] : []),
     ...(totalMinutes !== null ? [`${String(totalMinutes)} min`] : []),
-    VIDEO_WORDING.onYouTube,
   ];
+  if (cleanTitle === '' && metaParts.length === 0) {
+    return null;
+  }
+  const bylineParts = metaParts.length > 0 ? [...metaParts, VIDEO_WORDING.onYouTube] : [];
   return (
-    <section className="coqui-video-info">
-      {title !== '' && (
-        <div className={`coqui-video-info-title ${typeClass('row')} coqui-video-text`}>{title}</div>
+    <section data-testid="video-info" className="coqui-video-info">
+      {cleanTitle !== '' && (
+        <div className={`coqui-video-info-title ${typeClass('row')} coqui-video-text`}>
+          {cleanTitle}
+        </div>
       )}
-      <div className={`${typeClass('bodySmall')} coqui-video-label`}>
-        {bylineParts.join(' · ')}
-      </div>
+      {bylineParts.length > 0 && (
+        <div className={`${typeClass('bodySmall')} coqui-video-label`}>
+          {bylineParts.join(' · ')}
+        </div>
+      )}
     </section>
   );
 }
@@ -140,11 +149,32 @@ export function VideoQueueSection({
   );
 }
 
-export function VideoLegalFooter({ testId }: { readonly testId?: string | undefined }) {
+export const YOUTUBE_TERMS_URL = 'https://www.youtube.com/t/terms';
+export const GOOGLE_PRIVACY_URL = 'https://policies.google.com/privacy';
+
+export interface VideoLegalFooterProps {
+  readonly testId?: string | undefined;
+}
+
+export function VideoLegalFooter({ testId }: VideoLegalFooterProps) {
   return (
     <footer data-testid={testId} className="coqui-video-legal">
-      <div className={typeClass('bodySmall')}>{VIDEO_WORDING.youTubeTerms}</div>
-      <div className={typeClass('bodySmall')}>{VIDEO_WORDING.googlePrivacy}</div>
+      <a
+        href={YOUTUBE_TERMS_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`coqui-video-legal-link ${typeClass('bodySmall')}`}
+      >
+        {VIDEO_WORDING.youTubeTerms}
+      </a>
+      <a
+        href={GOOGLE_PRIVACY_URL}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`coqui-video-legal-link ${typeClass('bodySmall')}`}
+      >
+        {VIDEO_WORDING.googlePrivacy}
+      </a>
     </footer>
   );
 }

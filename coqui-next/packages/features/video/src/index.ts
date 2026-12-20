@@ -47,7 +47,13 @@ export {
   type VideoPlayerPort,
   type VideoPlayerViewProps,
 } from './player/types.ts';
-export { WebYouTubePort, type WebYouTubePortOptions } from './player/web-iframe-port.ts';
+export {
+  DEFAULT_HANDSHAKE_RETRY_MS,
+  DEFAULT_HANDSHAKE_TIMEOUT_MS,
+  DEFAULT_MOUNT_LOAD_TIMEOUT_MS,
+  WebYouTubePort,
+  type WebYouTubePortOptions,
+} from './player/web-iframe-port.ts';
 export {
   createYouTubePlayerPort,
   isIsolatedYouTubeWebViewBridge,
@@ -221,10 +227,13 @@ export {
   type VideoScreenHeaderProps,
 } from './ui/VideoPlaybackControls.tsx';
 export {
+  GOOGLE_PRIVACY_URL,
+  YOUTUBE_TERMS_URL,
   VideoInfoSection,
   VideoLegalFooter,
   VideoQueueSection,
   type VideoInfoSectionProps,
+  type VideoLegalFooterProps,
   type VideoQueueSectionProps,
 } from './ui/VideoQueueSection.tsx';
 export {

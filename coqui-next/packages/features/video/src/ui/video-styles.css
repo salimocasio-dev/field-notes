@@ -404,8 +404,30 @@ textarea.coqui-video-field-control {
   margin-block-start: 24px;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 0;
   color: var(--noche-label);
+}
+
+.coqui-video-legal-link {
+  display: inline-flex;
+  align-items: center;
+  max-inline-size: 100%;
+  min-block-size: var(--noche-size-touch);
+  color: var(--noche-label);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  border-radius: 6px;
+}
+
+.coqui-video-legal-link:hover {
+  color: var(--noche-text);
+}
+
+.coqui-video-legal-link:focus-visible {
+  outline: 2px solid var(--noche-text);
+  outline-offset: 2px;
+  color: var(--noche-text);
 }
 
 .coqui-video-content-column--portrait .coqui-video-legal {
@@ -863,9 +885,9 @@ textarea.coqui-video-field-control {
 
 .coqui-video-remove-overlay {
   position: fixed;
-  inset-inline: 0;
-  inset-block-end: 0;
+  inset: 0;
   z-index: 3;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;

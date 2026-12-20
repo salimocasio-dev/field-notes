@@ -1,10 +1,15 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { Fragment, createElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_APP_IDENTITY_ORIGIN,
+  DEFAULT_HANDSHAKE_RETRY_MS,
+  DEFAULT_HANDSHAKE_TIMEOUT_MS,
+  DEFAULT_MOUNT_LOAD_TIMEOUT_MS,
   IsolatedNativeYouTubePort,
   UnavailableNativeYouTubePort,
+  VIDEO_WORDING,
+  VideoScreen,
   YOUTUBE_NOCOOKIE_HOST,
   YOUTUBE_STANDARD_HOST,
   WebYouTubePort,
@@ -15,7 +20,7 @@ import {
   validateAppIdentityOrigin,
   type VideoPlayback,
 } from '../src/index.ts';
-import { FakeIsolatedYouTubeBridge } from './helpers/fakes.ts';
+import { FakeIsolatedYouTubeBridge, createFakeServices } from './helpers/fakes.ts';
 
 describe('player identity & Error 153 prevention', () => {
   it('validates app identity origin strictly and rejects capacitor/http/loopback/IP origins', () => {
@@ -450,5 +455,796 @@ describe('WebYouTubePort', () => {
     expect(events.at(-1)?.state).toBe('failed');
 
     await port.close();
+  });
+
+  describe('handshake timeout and postMessage failure fallback', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('transitions to failed on mount load timeout when onLoad never fires', async () => {
+      vi.useFakeTimers();
+      const port = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-no-onload',
+      });
+      const events: VideoPlayback[] = [];
+      port.changes.subscribe((pb) => events.push(pb));
+
+      render(createElement(Fragment, null, port.view({ aspectRatio: 16 / 9 })));
+
+      act(() => {
+        vi.advanceTimersByTime(DEFAULT_MOUNT_LOAD_TIMEOUT_MS - 1);
+      });
+      expect(events).toHaveLength(0);
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(events.at(-1)?.state).toBe('failed');
+
+      await port.close();
+    });
+
+    it('retries listening and transitions to failed when onLoad fires on an unreachable iframe', async () => {
+      vi.useFakeTimers();
+      const port = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-retry-timeout',
+      });
+      const events: VideoPlayback[] = [];
+      port.changes.subscribe((pb) => events.push(pb));
+
+      render(createElement(Fragment, null, port.view({ aspectRatio: 16 / 9 })));
+      const iframe = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const posted: string[] = [];
+      const fakeSource = {
+        postMessage: vi.fn((msg: string) => {
+          posted.push(msg);
+        }),
+      } as unknown as Window;
+      Object.defineProperty(iframe, 'contentWindow', { value: fakeSource, configurable: true });
+
+      fireEvent.load(iframe);
+      expect(posted).toHaveLength(1);
+      expect(JSON.parse(posted[0] ?? '{}')).toMatchObject({
+        event: 'listening',
+        id: 'web-retry-timeout',
+        channel: 'widget',
+      });
+
+      act(() => {
+        vi.advanceTimersByTime(DEFAULT_HANDSHAKE_RETRY_MS * 2);
+      });
+      expect(posted.length).toBeGreaterThanOrEqual(3);
+      expect(events.some((e) => e.state === 'failed')).toBe(false);
+
+      act(() => {
+        vi.advanceTimersByTime(DEFAULT_HANDSHAKE_TIMEOUT_MS);
+      });
+      expect(events.at(-1)?.state).toBe('failed');
+
+      // Retries stop after failure
+      const countAtFailure = posted.length;
+      act(() => {
+        vi.advanceTimersByTime(DEFAULT_HANDSHAKE_RETRY_MS * 3);
+      });
+      expect(posted).toHaveLength(countAtFailure);
+
+      await port.close();
+    });
+
+    it('clears handshake timers when onReady or initialDelivery arrives before timeout', async () => {
+      vi.useFakeTimers();
+
+      const portOnReady = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-ready-clears',
+        handshakeTimeoutMs: 2_000,
+        handshakeRetryIntervalMs: 400,
+      });
+      const eventsA: VideoPlayback[] = [];
+      portOnReady.changes.subscribe((pb) => eventsA.push(pb));
+
+      const viewA = render(createElement(Fragment, null, portOnReady.view({ aspectRatio: 16 / 9 })));
+      const iframeA = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const postedA: string[] = [];
+      const fakeSourceA = {
+        postMessage: vi.fn((msg: string) => {
+          postedA.push(msg);
+        }),
+      } as unknown as Window;
+      Object.defineProperty(iframeA, 'contentWindow', { value: fakeSourceA, configurable: true });
+      fireEvent.load(iframeA);
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSourceA,
+          data: JSON.stringify({ event: 'onReady' }),
+        }),
+      );
+      const countAfterReady = postedA.length;
+
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(postedA).toHaveLength(countAfterReady);
+      expect(eventsA.some((e) => e.state === 'failed')).toBe(false);
+      viewA.unmount();
+      await portOnReady.close();
+
+      // Also verify initialDelivery clears handshake timers and applies info
+      const portInitialDelivery = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-initial-delivery',
+        handshakeTimeoutMs: 2_000,
+        handshakeRetryIntervalMs: 400,
+      });
+      const eventsB: VideoPlayback[] = [];
+      portInitialDelivery.changes.subscribe((pb) => eventsB.push(pb));
+
+      render(createElement(Fragment, null, portInitialDelivery.view({ aspectRatio: 16 / 9 })));
+      const iframeB = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const fakeSourceB = {
+        postMessage: vi.fn(),
+      } as unknown as Window;
+      Object.defineProperty(iframeB, 'contentWindow', { value: fakeSourceB, configurable: true });
+      fireEvent.load(iframeB);
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSourceB,
+          data: JSON.stringify({
+            event: 'initialDelivery',
+            info: {
+              playerState: 5,
+              videoData: { title: 'Initial Title', author: 'Initial Author' },
+            },
+          }),
+        }),
+      );
+
+      expect(eventsB.at(-1)).toMatchObject({
+        state: 'waiting',
+        title: 'Initial Title',
+        author: 'Initial Author',
+      });
+
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(eventsB.some((e) => e.state === 'failed')).toBe(false);
+      await portInitialDelivery.close();
+    });
+
+    it('immediately transitions to failed when postMessage throws or attached iframe sends opaque origin', async () => {
+      // Case 1: postMessage throws during handshake
+      const throwingPort = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-post-throw',
+      });
+      const throwingEvents: VideoPlayback[] = [];
+      throwingPort.changes.subscribe((pb) => throwingEvents.push(pb));
+
+      const viewA = render(createElement(Fragment, null, throwingPort.view({ aspectRatio: 16 / 9 })));
+      const iframeA = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const throwingSource = {
+        postMessage: vi.fn(() => {
+          throw new Error('Blocked postMessage');
+        }),
+      } as unknown as Window;
+      Object.defineProperty(iframeA, 'contentWindow', { value: throwingSource, configurable: true });
+      fireEvent.load(iframeA);
+      expect(throwingEvents.at(-1)?.state).toBe('failed');
+      viewA.unmount();
+      await throwingPort.close();
+
+      // Case 2: attached iframe sends message with opaque origin 'null'
+      const opaquePort = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-opaque-origin',
+      });
+      const opaqueEvents: VideoPlayback[] = [];
+      opaquePort.changes.subscribe((pb) => opaqueEvents.push(pb));
+
+      render(createElement(Fragment, null, opaquePort.view({ aspectRatio: 16 / 9 })));
+      const iframeB = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const fakeSourceB = { postMessage: vi.fn() } as unknown as Window;
+      Object.defineProperty(iframeB, 'contentWindow', { value: fakeSourceB, configurable: true });
+
+      // Unrelated source with opaque origin is ignored
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: 'null',
+          source: window,
+          data: JSON.stringify({ event: 'onReady' }),
+        }),
+      );
+      expect(opaqueEvents).toHaveLength(0);
+
+      // Attached iframe source with opaque origin fails immediately
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: 'null',
+          source: fakeSourceB,
+          data: JSON.stringify({ event: 'onReady' }),
+        }),
+      );
+      expect(opaqueEvents.at(-1)?.state).toBe('failed');
+      await opaquePort.close();
+    });
+
+    it('close() and unmount cancel handshake timers cleanly without emitting failed', async () => {
+      vi.useFakeTimers();
+
+      const portA = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-close-cancel',
+      });
+      const eventsA: VideoPlayback[] = [];
+      portA.changes.subscribe((pb) => eventsA.push(pb));
+
+      const viewA = render(createElement(Fragment, null, portA.view({ aspectRatio: 16 / 9 })));
+      await portA.close();
+      act(() => {
+        vi.advanceTimersByTime(DEFAULT_MOUNT_LOAD_TIMEOUT_MS * 2);
+      });
+      expect(eventsA).toHaveLength(0);
+      viewA.unmount();
+
+      const portB = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-unmount-cancel',
+      });
+      const eventsB: VideoPlayback[] = [];
+      portB.changes.subscribe((pb) => eventsB.push(pb));
+
+      const viewB = render(createElement(Fragment, null, portB.view({ aspectRatio: 16 / 9 })));
+      viewB.unmount();
+      act(() => {
+        vi.advanceTimersByTime(DEFAULT_MOUNT_LOAD_TIMEOUT_MS * 2);
+      });
+      expect(eventsB).toHaveLength(0);
+      await portB.close();
+    });
+
+    it('slow load before mount timeout restarts a fresh post-onLoad handshake timeout', async () => {
+      vi.useFakeTimers();
+
+      // Case 1: Slow load before mount timeout, then silent after onLoad -> fails after fresh handshakeTimeoutMs
+      const silentPort = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-slow-silent',
+        mountLoadTimeoutMs: 5_000,
+        handshakeTimeoutMs: 2_000,
+        handshakeRetryIntervalMs: 500,
+      });
+      const silentEvents: VideoPlayback[] = [];
+      silentPort.changes.subscribe((pb) => silentEvents.push(pb));
+
+      const viewA = render(createElement(Fragment, null, silentPort.view({ aspectRatio: 16 / 9 })));
+      const iframeA = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const postedA: string[] = [];
+      const fakeSourceA = {
+        postMessage: vi.fn((msg: string) => {
+          postedA.push(msg);
+        }),
+      } as unknown as Window;
+      Object.defineProperty(iframeA, 'contentWindow', { value: fakeSourceA, configurable: true });
+
+      act(() => {
+        vi.advanceTimersByTime(4_500);
+      });
+      expect(silentEvents.some((e) => e.state === 'failed')).toBe(false);
+
+      fireEvent.load(iframeA);
+      expect(postedA).toHaveLength(1);
+
+      act(() => {
+        vi.advanceTimersByTime(1_999);
+      });
+      expect(silentEvents.some((e) => e.state === 'failed')).toBe(false);
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(silentEvents.at(-1)?.state).toBe('failed');
+      const countAtFail = postedA.length;
+      act(() => {
+        vi.advanceTimersByTime(2_000);
+      });
+      expect(postedA).toHaveLength(countAtFail);
+
+      viewA.unmount();
+      await silentPort.close();
+
+      // Case 2: Slow load before mount timeout, then onReady arrives within fresh handshake window -> succeeds
+      const readyPort = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-slow-ready',
+        mountLoadTimeoutMs: 5_000,
+        handshakeTimeoutMs: 2_000,
+        handshakeRetryIntervalMs: 500,
+      });
+      const readyEvents: VideoPlayback[] = [];
+      readyPort.changes.subscribe((pb) => readyEvents.push(pb));
+
+      render(createElement(Fragment, null, readyPort.view({ aspectRatio: 16 / 9 })));
+      const iframeB = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const postedB: string[] = [];
+      const fakeSourceB = {
+        postMessage: vi.fn((msg: string) => {
+          postedB.push(msg);
+        }),
+      } as unknown as Window;
+      Object.defineProperty(iframeB, 'contentWindow', { value: fakeSourceB, configurable: true });
+
+      act(() => {
+        vi.advanceTimersByTime(4_500);
+      });
+      fireEvent.load(iframeB);
+
+      act(() => {
+        vi.advanceTimersByTime(1_500);
+      });
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSourceB,
+          data: JSON.stringify({ event: 'onReady' }),
+        }),
+      );
+      const countAfterReady = postedB.length;
+
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(readyEvents.some((e) => e.state === 'failed')).toBe(false);
+      expect(postedB).toHaveLength(countAfterReady);
+
+      await readyPort.close();
+    });
+
+    it('recovers from mount timeout on late onLoad, preserves playRequested, and stops retries if still silent', async () => {
+      vi.useFakeTimers();
+
+      // Case 1: Late onLoad recovers, clears failed state, flushes queued playRequested, and clears timers
+      const port = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-late-recover',
+        mountLoadTimeoutMs: 1_000,
+        handshakeTimeoutMs: 2_000,
+        handshakeRetryIntervalMs: 500,
+      });
+      const events: VideoPlayback[] = [];
+      port.changes.subscribe((pb) => events.push(pb));
+
+      const viewA = render(createElement(Fragment, null, port.view({ aspectRatio: 16 / 9 })));
+      const iframe = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const posted: string[] = [];
+      const fakeSource = {
+        postMessage: vi.fn((msg: string) => {
+          posted.push(msg);
+        }),
+      } as unknown as Window;
+      Object.defineProperty(iframe, 'contentWindow', { value: fakeSource, configurable: true });
+
+      await port.play();
+
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      expect(events.at(-1)?.state).toBe('failed');
+
+      fireEvent.load(iframe);
+      expect(posted.some((m) => m.includes('"event":"listening"'))).toBe(true);
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSource,
+          data: JSON.stringify({ event: 'onReady' }),
+        }),
+      );
+      expect(events.at(-1)?.state).toBe('waiting');
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSource,
+          data: JSON.stringify({ event: 'onStateChange', info: 5 }),
+        }),
+      );
+      expect(posted.some((m) => m.includes('"func":"playVideo"'))).toBe(true);
+
+      const countAfterReady = posted.length;
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(events.at(-1)?.state).toBe('waiting');
+      expect(posted).toHaveLength(countAfterReady);
+
+      viewA.unmount();
+      await port.close();
+
+      // Case 2: Late onLoad with no response stops retries after handshakeTimeoutMs
+      const silentLatePort = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-late-silent',
+        mountLoadTimeoutMs: 1_000,
+        handshakeTimeoutMs: 2_000,
+        handshakeRetryIntervalMs: 500,
+      });
+      const silentEvents: VideoPlayback[] = [];
+      silentLatePort.changes.subscribe((pb) => silentEvents.push(pb));
+
+      const viewB = render(createElement(Fragment, null, silentLatePort.view({ aspectRatio: 16 / 9 })));
+      const iframeB = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const postedB: string[] = [];
+      const fakeSourceB = {
+        postMessage: vi.fn((msg: string) => {
+          postedB.push(msg);
+        }),
+      } as unknown as Window;
+      Object.defineProperty(iframeB, 'contentWindow', { value: fakeSourceB, configurable: true });
+
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      expect(silentEvents.at(-1)?.state).toBe('failed');
+
+      fireEvent.load(iframeB);
+      expect(postedB).toHaveLength(1);
+
+      act(() => {
+        vi.advanceTimersByTime(2_000);
+      });
+      const countAtLateTimeout = postedB.length;
+      expect(countAtLateTimeout).toBeGreaterThanOrEqual(4);
+      expect(silentEvents.at(-1)?.state).toBe('failed');
+
+      act(() => {
+        vi.advanceTimersByTime(2_000);
+      });
+      expect(postedB).toHaveLength(countAtLateTimeout);
+
+      viewB.unmount();
+      await silentLatePort.close();
+
+      // Case 3: VideoScreen clears VideoPlayerFailedBanner on late onLoad + onReady recovery
+      const { services } = createFakeServices();
+      render(
+        createElement(VideoScreen, {
+          services,
+          videoId: 'LtCorVH5ukU',
+          personalUseTranscripts: false,
+          player: (videoId, opts) =>
+            new WebYouTubePort({
+              videoId,
+              captionLanguage: opts.captionLanguage,
+              autoPlay: opts.autoPlay,
+              origin: 'https://coqui.app',
+              mountLoadTimeoutMs: 1_000,
+              handshakeTimeoutMs: 2_000,
+              handshakeRetryIntervalMs: 300,
+            }),
+        }),
+      );
+
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      expect(screen.getByTestId('video-player-failed')).toBeInTheDocument();
+
+      const screenIframe = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const screenSource = { postMessage: vi.fn() } as unknown as Window;
+      Object.defineProperty(screenIframe, 'contentWindow', { value: screenSource, configurable: true });
+      fireEvent.load(screenIframe);
+
+      act(() => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            origin: YOUTUBE_NOCOOKIE_HOST,
+            source: screenSource,
+            data: JSON.stringify({ event: 'onReady' }),
+          }),
+        );
+      });
+
+      expect(screen.queryByTestId('video-player-failed')).not.toBeInTheDocument();
+    });
+
+    it('keeps initialEmbedUrl stable across loadVideo() and re-handshakes on subsequent onLoad', async () => {
+      vi.useFakeTimers();
+
+      // Case 1: loadVideo keeps initialEmbedUrl and iframe src stable, and subsequent onLoad re-handshakes to ready
+      const port = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-playlist-stable',
+        mountLoadTimeoutMs: 5_000,
+        handshakeTimeoutMs: 2_000,
+        handshakeRetryIntervalMs: 400,
+      });
+      const events: VideoPlayback[] = [];
+      port.changes.subscribe((pb) => events.push(pb));
+
+      const initialUrl = port.initialEmbedUrl;
+      const view = render(createElement(Fragment, null, port.view({ aspectRatio: 16 / 9 })));
+      const iframe = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const posted: string[] = [];
+      const fakeSource = {
+        postMessage: vi.fn((msg: string) => {
+          posted.push(msg);
+        }),
+      } as unknown as Window;
+      Object.defineProperty(iframe, 'contentWindow', { value: fakeSource, configurable: true });
+
+      fireEvent.load(iframe);
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSource,
+          data: JSON.stringify({ event: 'onReady' }),
+        }),
+      );
+
+      await port.loadVideo('nextVideoId');
+      view.rerender(createElement(Fragment, null, port.view({ aspectRatio: 16 / 9 })));
+
+      expect(port.initialEmbedUrl).toBe(initialUrl);
+      expect(iframe.getAttribute('src')).toBe(initialUrl);
+      expect(
+        posted.some((m) => {
+          const msg = JSON.parse(m) as { func?: unknown; args?: unknown };
+          return msg.func === 'loadVideoById' && Array.isArray(msg.args) && msg.args[0] === 'nextVideoId';
+        }),
+      ).toBe(true);
+
+      const countBeforeReload = posted.length;
+      fireEvent.load(iframe);
+      expect(posted.length).toBe(countBeforeReload + 1);
+      expect(JSON.parse(posted.at(-1) ?? '{}')).toMatchObject({
+        event: 'listening',
+        id: 'web-playlist-stable',
+        channel: 'widget',
+      });
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSource,
+          data: JSON.stringify({
+            event: 'initialDelivery',
+            info: { playerState: 5 },
+          }),
+        }),
+      );
+      const countAfterReloadReady = posted.length;
+
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(events.some((e) => e.state === 'failed')).toBe(false);
+      expect(posted).toHaveLength(countAfterReloadReady);
+
+      view.unmount();
+      await port.close();
+
+      // Case 2: Subsequent onLoad that stays silent fails after handshakeTimeoutMs
+      const silentReloadPort = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-reload-silent',
+        mountLoadTimeoutMs: 5_000,
+        handshakeTimeoutMs: 2_000,
+        handshakeRetryIntervalMs: 400,
+      });
+      const reloadEvents: VideoPlayback[] = [];
+      silentReloadPort.changes.subscribe((pb) => reloadEvents.push(pb));
+
+      render(createElement(Fragment, null, silentReloadPort.view({ aspectRatio: 16 / 9 })));
+      const iframe2 = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const posted2: string[] = [];
+      const fakeSource2 = {
+        postMessage: vi.fn((msg: string) => {
+          posted2.push(msg);
+        }),
+      } as unknown as Window;
+      Object.defineProperty(iframe2, 'contentWindow', { value: fakeSource2, configurable: true });
+
+      fireEvent.load(iframe2);
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSource2,
+          data: JSON.stringify({ event: 'onReady' }),
+        }),
+      );
+
+      fireEvent.load(iframe2);
+      act(() => {
+        vi.advanceTimersByTime(1_999);
+      });
+      expect(reloadEvents.some((e) => e.state === 'failed')).toBe(false);
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(reloadEvents.at(-1)?.state).toBe('failed');
+
+      await silentReloadPort.close();
+    });
+
+    it('VideoScreen with WebYouTubePort shows video-player-failed and Open in YouTube on handshake timeout', () => {
+      vi.useFakeTimers();
+      const { services } = createFakeServices();
+
+      render(
+        createElement(VideoScreen, {
+          services,
+          videoId: 'LtCorVH5ukU',
+          personalUseTranscripts: false,
+          player: (videoId, opts) =>
+            new WebYouTubePort({
+              videoId,
+              captionLanguage: opts.captionLanguage,
+              autoPlay: opts.autoPlay,
+              origin: 'https://coqui.app',
+              handshakeTimeoutMs: 1_500,
+              handshakeRetryIntervalMs: 300,
+            }),
+        }),
+      );
+
+      expect(screen.queryByTestId('video-player-failed')).not.toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(1_500);
+      });
+
+      expect(screen.getByTestId('video-player-failed')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: VIDEO_WORDING.openInYouTube })).toBeInTheDocument();
+    });
+
+    it('never recovers real player errors on subsequent infoDelivery without playerState or onReady', async () => {
+      vi.useFakeTimers();
+
+      // Case 1: onReady -> onError (150) -> infoDelivery without playerState + onReady keeps failed
+      const portA = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-real-error-sticky',
+      });
+      const eventsA: VideoPlayback[] = [];
+      portA.changes.subscribe((pb) => eventsA.push(pb));
+
+      const viewA = render(createElement(Fragment, null, portA.view({ aspectRatio: 16 / 9 })));
+      const iframeA = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const fakeSourceA = { postMessage: vi.fn() } as unknown as Window;
+      Object.defineProperty(iframeA, 'contentWindow', { value: fakeSourceA, configurable: true });
+      fireEvent.load(iframeA);
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSourceA,
+          data: JSON.stringify({ event: 'onReady' }),
+        }),
+      );
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSourceA,
+          data: JSON.stringify({ event: 'onError', info: 150 }),
+        }),
+      );
+      expect(eventsA.at(-1)?.state).toBe('failed');
+      const countAfterErrorA = eventsA.length;
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSourceA,
+          data: JSON.stringify({
+            event: 'infoDelivery',
+            info: { videoLoadedFraction: 0 },
+          }),
+        }),
+      );
+      expect(eventsA).toHaveLength(countAfterErrorA);
+      expect(eventsA.at(-1)?.state).toBe('failed');
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSourceA,
+          data: JSON.stringify({ event: 'onReady' }),
+        }),
+      );
+      expect(eventsA).toHaveLength(countAfterErrorA);
+      expect(eventsA.at(-1)?.state).toBe('failed');
+
+      viewA.unmount();
+      await portA.close();
+
+      // Case 2: mount timeout sets failed, then real onError (150) clears timeout-only flag -> infoDelivery without playerState keeps failed
+      const portB = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-timeout-then-error',
+        mountLoadTimeoutMs: 1_000,
+        handshakeTimeoutMs: 2_000,
+        handshakeRetryIntervalMs: 500,
+      });
+      const eventsB: VideoPlayback[] = [];
+      portB.changes.subscribe((pb) => eventsB.push(pb));
+
+      const viewB = render(createElement(Fragment, null, portB.view({ aspectRatio: 16 / 9 })));
+      const iframeB = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const fakeSourceB = { postMessage: vi.fn() } as unknown as Window;
+      Object.defineProperty(iframeB, 'contentWindow', { value: fakeSourceB, configurable: true });
+
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      expect(eventsB.at(-1)?.state).toBe('failed');
+      const countAtTimeoutB = eventsB.length;
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSourceB,
+          data: JSON.stringify({ event: 'onError', info: 150 }),
+        }),
+      );
+      expect(eventsB.at(-1)?.state).toBe('failed');
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSourceB,
+          data: JSON.stringify({
+            event: 'infoDelivery',
+            info: { videoLoadedFraction: 0 },
+          }),
+        }),
+      );
+      expect(eventsB).toHaveLength(countAtTimeoutB);
+      expect(eventsB.at(-1)?.state).toBe('failed');
+
+      viewB.unmount();
+      await portB.close();
+    });
   });
 });

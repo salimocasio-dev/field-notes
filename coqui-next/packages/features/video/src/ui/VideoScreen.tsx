@@ -905,8 +905,9 @@ export function VideoScreen(props: VideoScreenProps) {
 
       {pinnedPrompt && (
         <div
+          data-testid="transcript-remove-overlay"
           className="coqui-video-remove-overlay"
-          style={{ insetBlockStart: `${String(overlayTop)}px` }}
+          style={overlayTop > 0 ? { paddingBlockStart: `${String(overlayTop)}px` } : undefined}
           onKeyDown={(event) => {
             if (event.key !== 'Escape') return;
             event.preventDefault();

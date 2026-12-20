@@ -17,6 +17,10 @@ import {
 
 type InitialCue = 'waiting' | 'playRequested' | 'complete';
 
+export const DEFAULT_MOUNT_LOAD_TIMEOUT_MS = 15_000;
+export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 8_000;
+export const DEFAULT_HANDSHAKE_RETRY_MS = 500;
+
 export interface WebYouTubePortOptions {
   readonly videoId: string;
   readonly captionLanguage: string;
@@ -24,6 +28,9 @@ export interface WebYouTubePortOptions {
   readonly host?: YouTubeEmbedHost | undefined;
   readonly origin?: string | undefined;
   readonly playerId?: string | undefined;
+  readonly mountLoadTimeoutMs?: number | undefined;
+  readonly handshakeTimeoutMs?: number | undefined;
+  readonly handshakeRetryIntervalMs?: number | undefined;
 }
 
 let nextWebPlayerSeq = 0;
@@ -44,20 +51,23 @@ function readFiniteNumber(value: unknown): number | undefined {
  */
 export class WebYouTubePort implements VideoPlayerPort {
   private readonly host: YouTubeEmbedHost;
-  private readonly origin: string;
-  private readonly captionLanguage: string;
-  private readonly autoPlay: boolean;
+  private readonly embedUrl: string;
   private readonly playerId: string;
+  private readonly mountLoadTimeoutMs: number;
+  private readonly handshakeTimeoutMs: number;
+  private readonly handshakeRetryIntervalMs: number;
   private readonly listeners = new Set<(value: VideoPlayback) => void>();
 
-  private videoId: string;
   private playback: VideoPlayback = DEFAULT_VIDEO_PLAYBACK;
   private cue: InitialCue;
   private currentTimeSeconds = 0;
   private iframeElement: HTMLIFrameElement | null = null;
   private ready = false;
+  private failedByTimeout = false;
   private pendingRate: number | null = null;
   private pendingVideoId: string | null = null;
+  private handshakeTimeout: ReturnType<typeof setTimeout> | null = null;
+  private handshakeRetryTimer: ReturnType<typeof setInterval> | null = null;
   private closed = false;
 
   readonly changes = {
@@ -70,37 +80,136 @@ export class WebYouTubePort implements VideoPlayerPort {
   };
 
   constructor(options: WebYouTubePortOptions) {
-    this.videoId = options.videoId;
-    this.captionLanguage = options.captionLanguage;
-    this.autoPlay = options.autoPlay ?? false;
+    const autoPlay = options.autoPlay ?? false;
     this.host = options.host ?? YOUTUBE_NOCOOKIE_HOST;
-    this.origin = resolveWebEmbedOrigin(
+    const origin = resolveWebEmbedOrigin(
       options.origin ?? (typeof window !== 'undefined' ? window.location.origin : undefined),
     );
+    this.embedUrl = buildYouTubeEmbedUrl({
+      videoId: options.videoId,
+      captionLanguage: options.captionLanguage,
+      host: this.host,
+      origin,
+      autoPlay,
+    });
     this.playerId = options.playerId ?? `coqui-yt-web-${String(++nextWebPlayerSeq)}`;
-    this.cue = this.autoPlay ? 'complete' : 'waiting';
+    const validHandshake =
+      options.handshakeTimeoutMs !== undefined &&
+      Number.isFinite(options.handshakeTimeoutMs) &&
+      options.handshakeTimeoutMs > 0
+        ? options.handshakeTimeoutMs
+        : null;
+    this.handshakeTimeoutMs = validHandshake ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
+    this.mountLoadTimeoutMs =
+      options.mountLoadTimeoutMs !== undefined &&
+      Number.isFinite(options.mountLoadTimeoutMs) &&
+      options.mountLoadTimeoutMs > 0
+        ? options.mountLoadTimeoutMs
+        : (validHandshake ?? DEFAULT_MOUNT_LOAD_TIMEOUT_MS);
+    this.handshakeRetryIntervalMs =
+      options.handshakeRetryIntervalMs !== undefined &&
+      Number.isFinite(options.handshakeRetryIntervalMs) &&
+      options.handshakeRetryIntervalMs >= 0
+        ? options.handshakeRetryIntervalMs
+        : DEFAULT_HANDSHAKE_RETRY_MS;
+    this.cue = autoPlay ? 'complete' : 'waiting';
   }
 
   get initialEmbedUrl(): string {
-    return buildYouTubeEmbedUrl({
-      videoId: this.videoId,
-      captionLanguage: this.captionLanguage,
-      host: this.host,
-      origin: this.origin,
-      autoPlay: this.autoPlay,
-    });
+    return this.embedUrl;
   }
 
-  attachIframe(iframe: HTMLIFrameElement | null): void {
-    this.iframeElement = iframe;
-    if (iframe === null) {
-      this.ready = false;
+  private clearHandshakeTimers(): void {
+    if (this.handshakeTimeout !== null) {
+      clearTimeout(this.handshakeTimeout);
+      this.handshakeTimeout = null;
+    }
+    if (this.handshakeRetryTimer !== null) {
+      clearInterval(this.handshakeRetryTimer);
+      this.handshakeRetryTimer = null;
     }
   }
 
-  private markReady(): void {
-    if (this.ready) return;
+  private handleHandshakeTimeout(): void {
+    this.clearHandshakeTimers();
+    if (this.closed || this.ready || this.playback.state === 'failed') {
+      return;
+    }
+    this.failedByTimeout = true;
+    this.emit({ ...this.playback, state: 'failed' });
+  }
+
+  private armTimeout(delayMs: number): void {
+    if (this.closed || this.ready || this.handshakeTimeout !== null) {
+      return;
+    }
+    this.handshakeTimeout = setTimeout(() => {
+      this.handshakeTimeout = null;
+      this.handleHandshakeTimeout();
+    }, delayMs);
+  }
+
+  private armHandshakeRetry(): void {
+    if (this.closed || this.ready || this.handshakeRetryTimer !== null) {
+      return;
+    }
+    if (
+      this.handshakeRetryIntervalMs <= 0 ||
+      this.handshakeRetryIntervalMs >= this.handshakeTimeoutMs
+    ) {
+      return;
+    }
+    this.handshakeRetryTimer = setInterval(() => {
+      if (this.closed || this.ready) {
+        this.clearHandshakeTimers();
+        return;
+      }
+      this.postListening();
+    }, this.handshakeRetryIntervalMs);
+  }
+
+  private postListening(): boolean {
+    if (this.closed || this.ready || this.iframeElement === null) {
+      return false;
+    }
+    const win = this.iframeElement.contentWindow;
+    if (win === null) {
+      this.handleFrameError();
+      return false;
+    }
+    try {
+      win.postMessage(
+        JSON.stringify({ event: 'listening', id: this.playerId, channel: 'widget' }),
+        this.host,
+      );
+      return true;
+    } catch {
+      this.handleFrameError();
+      return false;
+    }
+  }
+
+  attachIframe(iframe: HTMLIFrameElement | null): void {
+    if (iframe === this.iframeElement) return;
+    this.iframeElement = iframe;
+    if (iframe === null) {
+      this.ready = false;
+      this.clearHandshakeTimers();
+    } else if (!this.closed && !this.ready && this.playback.state !== 'failed') {
+      this.armTimeout(this.mountLoadTimeoutMs);
+    }
+  }
+
+  private markReady(emitRecovery = false): void {
+    this.clearHandshakeTimers();
+    const wasFailedByTimeout = this.failedByTimeout && this.playback.state === 'failed';
+    this.failedByTimeout = false;
+    const becameReady = !this.ready;
     this.ready = true;
+    if (emitRecovery && wasFailedByTimeout) {
+      this.emit({ ...this.playback, state: 'waiting' });
+    }
+    if (!becameReady) return;
     if (this.pendingVideoId !== null) {
       const nextVideo = this.pendingVideoId;
       this.pendingVideoId = null;
@@ -115,7 +224,6 @@ export class WebYouTubePort implements VideoPlayerPort {
 
   handleMessage(event: MessageEvent): void {
     if (this.closed) return;
-    if (event.origin !== this.host) return;
     if (
       this.iframeElement === null ||
       this.iframeElement.contentWindow === null ||
@@ -123,6 +231,11 @@ export class WebYouTubePort implements VideoPlayerPort {
     ) {
       return;
     }
+    if (event.origin === 'null') {
+      this.handleFrameError();
+      return;
+    }
+    if (event.origin !== this.host) return;
     let parsed: unknown;
     if (typeof event.data === 'string') {
       try {
@@ -137,25 +250,25 @@ export class WebYouTubePort implements VideoPlayerPort {
 
     const eventName = readString(parsed['event']);
     if (eventName === 'onReady') {
-      this.markReady();
+      this.markReady(true);
       return;
     }
     if (eventName === 'onError') {
-      this.cue = 'complete';
-      this.emit({ ...this.playback, state: 'failed' });
+      this.handleFrameError();
       return;
     }
     if (eventName === 'onStateChange') {
       const code = readFiniteNumber(parsed['info']);
       if (code === undefined) return;
-      this.markReady();
+      this.markReady(false);
       this.applyPlayerStateCode(code);
       return;
     }
-    if (eventName === 'infoDelivery') {
+    if (eventName === 'infoDelivery' || eventName === 'initialDelivery') {
       const info = parsed['info'];
       if (!isRecord(info)) return;
-      this.markReady();
+      const hasPlayerState = readFiniteNumber(info['playerState']) !== undefined;
+      this.markReady(!hasPlayerState);
       this.applyInfoDelivery(info);
     }
   }
@@ -242,26 +355,35 @@ export class WebYouTubePort implements VideoPlayerPort {
   }
 
   sendListeningHandshake(): void {
-    const win = this.iframeElement?.contentWindow;
-    if (win === null || win === undefined) return;
-    win.postMessage(
-      JSON.stringify({ event: 'listening', id: this.playerId, channel: 'widget' }),
-      this.host,
-    );
+    if (this.closed || this.iframeElement === null) {
+      return;
+    }
+    this.clearHandshakeTimers();
+    this.ready = false;
+    if (!this.postListening()) return;
+    this.armTimeout(this.handshakeTimeoutMs);
+    this.armHandshakeRetry();
   }
 
   postCommand(func: string, args: readonly unknown[] = []): void {
     const win = this.iframeElement?.contentWindow;
     if (win === null || win === undefined) return;
-    win.postMessage(
-      JSON.stringify({ event: 'command', func, args, id: this.playerId, channel: 'widget' }),
-      this.host,
-    );
+    try {
+      win.postMessage(
+        JSON.stringify({ event: 'command', func, args, id: this.playerId, channel: 'widget' }),
+        this.host,
+      );
+    } catch {
+      this.handleFrameError();
+    }
   }
 
   handleFrameError(): void {
+    this.clearHandshakeTimers();
+    this.failedByTimeout = false;
     if (this.closed) return;
     this.cue = 'complete';
+    if (this.playback.state === 'failed') return;
     this.emit({ ...this.playback, state: 'failed' });
   }
 
@@ -311,9 +433,9 @@ export class WebYouTubePort implements VideoPlayerPort {
 
   loadVideo(videoId: string): Promise<void> {
     if (this.closed) return Promise.resolve();
-    this.videoId = videoId;
     this.cue = 'complete';
     this.currentTimeSeconds = 0;
+    this.failedByTimeout = false;
     const preservedRate = this.playback.rate;
     this.emit({ ...DEFAULT_VIDEO_PLAYBACK, rate: preservedRate });
     if (preservedRate !== 1) {
@@ -347,6 +469,8 @@ export class WebYouTubePort implements VideoPlayerPort {
   close(): Promise<void> {
     if (this.closed) return Promise.resolve();
     this.closed = true;
+    this.clearHandshakeTimers();
+    this.failedByTimeout = false;
     this.ready = false;
     this.pendingRate = null;
     this.pendingVideoId = null;
@@ -392,6 +516,7 @@ function WebYouTubeFrame({
     sandbox: 'allow-scripts allow-same-origin allow-presentation allow-popups',
     allowFullScreen: true,
     onLoad: () => {
+      port.attachIframe(frameRef.current);
       port.sendListeningHandshake();
     },
     onError: () => {

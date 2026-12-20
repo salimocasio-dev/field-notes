@@ -188,7 +188,7 @@ export function PlaylistScreen({
             data-testid="playlist-title"
             className={`coqui-video-playlist-title ${typeClass('pageTitle')} coqui-video-text`}
           >
-            {playlist?.title ?? VIDEO_WORDING.savedPlaylist}
+            {playlist?.title ?? (saved ? VIDEO_WORDING.savedPlaylist : VIDEO_WORDING.youTubePlaylist)}
           </h1>
 
           {playlist !== null && (
