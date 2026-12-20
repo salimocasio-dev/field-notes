@@ -171,3 +171,25 @@ export function makeDressedRigGltf(): GLTF {
   head.add(hair, glasses);
   return gltf;
 }
+
+/** A face rig whose Head bone already carries authored meshes with these names. */
+export function makeRigWithAuthoredParts(names: readonly string[]): GLTF {
+  const gltf = makeFaceRigGltf();
+  const head = gltf.scene.getObjectByName('Head');
+  if (!head) throw new Error('Missing Head bone');
+  for (const name of names) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.05, 0.05), new THREE.MeshStandardMaterial());
+    mesh.name = name;
+    mesh.position.set(0, 0.1, 0.05);
+    head.add(mesh);
+  }
+  return gltf;
+}
+
+/** A ponytail-shaped hair: skull wide, but twice as deep so the tail reaches far back. */
+export function makePonytailHairGltf(): GLTF {
+  const gltf = makeHairGltf();
+  const mesh = gltf.scene.children[0];
+  if (mesh instanceof THREE.Mesh) mesh.geometry = new THREE.BoxGeometry(0.28, 0.3, 0.6).translate(0, 0.15, -0.1);
+  return gltf;
+}

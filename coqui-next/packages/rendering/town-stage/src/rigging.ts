@@ -16,106 +16,11 @@ import {
   type RestTransform,
   selectBodyClips,
 } from './rigging-clips.ts';
+import { cappedHairFit, DEFAULT_HAIR_FIT, HAIR_FIT_TABLE, tuckFringeUnderBrim } from './hair-fit.ts';
 import { mergeColoredParts } from './sculpts.ts';
 import { getUserData, isBone, isMesh, isSkinnedMesh } from './types.ts';
 
-interface HairFit {
-  readonly widthRatio: number;
-  readonly minSkullWidthFactor: number;
-  readonly minSkullDepthFactor: number;
-  readonly yStretch: number;
-  readonly crownClearanceRatio: number;
-  readonly zShiftRatio: number;
-  readonly maxHeightOverSkull?: number;
-  readonly maxDepthOverSkull?: number;
-}
-
-export const HAIR_FIT_TABLE: Readonly<Record<string, HairFit>> = {
-  hair_short_messy: {
-    widthRatio: 1.4,
-    minSkullWidthFactor: 1.28,
-    minSkullDepthFactor: 1.28,
-    yStretch: 0.96,
-    maxHeightOverSkull: 0.99,
-    crownClearanceRatio: 0.39,
-    zShiftRatio: -0.08,
-  },
-  hair_curly_afro: {
-    widthRatio: 1.52,
-    minSkullWidthFactor: 1.28,
-    minSkullDepthFactor: 1.26,
-    yStretch: 1.08,
-    crownClearanceRatio: 0.24,
-    zShiftRatio: -0.03,
-  },
-  hair_ponytail: {
-    widthRatio: 1.32,
-    minSkullWidthFactor: 1.24,
-    minSkullDepthFactor: 1.38,
-    yStretch: 1.04,
-    crownClearanceRatio: 0.56,
-    zShiftRatio: -0.38,
-    maxHeightOverSkull: 1.52,
-    maxDepthOverSkull: 1.62,
-  },
-  hair_bun: {
-    widthRatio: 1.4,
-    minSkullWidthFactor: 1.26,
-    minSkullDepthFactor: 1.26,
-    yStretch: 0.96,
-    crownClearanceRatio: 0.83,
-    zShiftRatio: -0.14,
-  },
-  hair_bob: {
-    widthRatio: 1.38,
-    minSkullWidthFactor: 1.22,
-    minSkullDepthFactor: 1.22,
-    yStretch: 1.14,
-    crownClearanceRatio: 0.16,
-    zShiftRatio: -0.01,
-  },
-  hair_wavy_mid: {
-    widthRatio: 1.42,
-    minSkullWidthFactor: 1.24,
-    minSkullDepthFactor: 1.24,
-    yStretch: 1.12,
-    crownClearanceRatio: 0.16,
-    zShiftRatio: -0.01,
-  },
-  hair_side_part: {
-    widthRatio: 1.38,
-    minSkullWidthFactor: 1.22,
-    minSkullDepthFactor: 1.22,
-    yStretch: 1.04,
-    crownClearanceRatio: 0.23,
-    zShiftRatio: -0.07,
-  },
-  hair_fade: {
-    widthRatio: 1.36,
-    minSkullWidthFactor: 1.22,
-    minSkullDepthFactor: 1.22,
-    yStretch: 1.12,
-    crownClearanceRatio: 0.15,
-    zShiftRatio: -0.01,
-  },
-  hair_braids: {
-    widthRatio: 1.4,
-    minSkullWidthFactor: 1.24,
-    minSkullDepthFactor: 1.24,
-    yStretch: 1.12,
-    crownClearanceRatio: 0.3,
-    zShiftRatio: -0.02,
-  },
-};
-
-export const DEFAULT_HAIR_FIT: HairFit = {
-  widthRatio: 1.38,
-  minSkullWidthFactor: 1.22,
-  minSkullDepthFactor: 1.22,
-  yStretch: 1.1,
-  crownClearanceRatio: 0.14,
-  zShiftRatio: -0.02,
-};
+export { DEFAULT_HAIR_FIT, HAIR_FIT_TABLE } from './hair-fit.ts';
 
 const WALK_CROSSFADE_IN_SEC = 0.18;
 const WALK_CROSSFADE_OUT_SEC = 0.22;
@@ -557,24 +462,28 @@ function attachHairToHead(
       actualSkullTopOffset * fit.widthRatio,
       actualSkullWidth * fit.minSkullWidthFactor,
     );
-    // Tuck the hair under the cap, retaining its side and back silhouette.
-    const scaleX = (capped ? actualSkullWidth * 1.04 : targetHairWidth) / Math.max(0.05, hairSize.x);
-    let scaleY = scaleX * fit.yStretch;
-    if (fit.maxHeightOverSkull !== undefined) {
-      const maxWorldH = actualSkullTopOffset * fit.maxHeightOverSkull;
-      scaleY = Math.min(scaleY, maxWorldH / Math.max(0.05, hairSize.y));
-    }
     let targetHairDepth = Math.max(
-      hairSize.z * scaleX,
+      hairSize.z * (targetHairWidth / Math.max(0.05, hairSize.x)),
       actualSkullDepth * fit.minSkullDepthFactor,
     );
     if (fit.maxDepthOverSkull !== undefined) {
       targetHairDepth = Math.min(targetHairDepth, actualSkullDepth * fit.maxDepthOverSkull);
     }
-    const scaleZ = (capped ? actualSkullDepth * 1.04 : targetHairDepth) / Math.max(0.05, hairSize.z);
+    const uncappedZShift = actualSkullTopOffset * fit.zShiftRatio;
+    // Under a cap the width tucks in; tail styles keep their own depth and shift.
+    const capFit = capped
+      ? cappedHairFit(fit, actualSkullWidth, actualSkullDepth, targetHairDepth, uncappedZShift)
+      : null;
+    const scaleX = (capFit ? capFit.width : targetHairWidth) / Math.max(0.05, hairSize.x);
+    let scaleY = scaleX * fit.yStretch;
+    if (fit.maxHeightOverSkull !== undefined) {
+      const maxWorldH = actualSkullTopOffset * fit.maxHeightOverSkull;
+      scaleY = Math.min(scaleY, maxWorldH / Math.max(0.05, hairSize.y));
+    }
+    const scaleZ = (capFit ? capFit.depth : targetHairDepth) / Math.max(0.05, hairSize.z);
 
     const crownClearance = capped ? 0 : actualSkullTopOffset * fit.crownClearanceRatio;
-    const zShift = capped ? -0.02 : actualSkullTopOffset * fit.zShiftRatio;
+    const zShift = capFit ? capFit.zShift : uncappedZShift;
 
     // Normalize hairGroup to world meters inside headBone's local coordinate frame.
     hairGroup.scale.set(
@@ -589,6 +498,11 @@ function attachHairToHead(
       skullCenterZ - hairCenter.z * scaleZ + zShift,
     );
     headBone.add(hairGroup);
+    const cap = headBone.getObjectByName('gear:acc_cap');
+    if (cap) {
+      const brimY = new THREE.Box3().setFromObject(cap).min.y - headWorldPos.y + 0.004;
+      tuckFringeUnderBrim(hairGroup, brimY, skullCenterX, skullCenterZ, actualSkullWidth, reg);
+    }
   } else {
     const box = new THREE.Box3().setFromObject(bodyClone, true);
     const h = Math.max(1, box.max.y - box.min.y);

@@ -24,7 +24,9 @@ import {
 import { isMesh } from '../src/types.ts';
 import { collectSceneAssetIds, reconcileActorsState, type ActorState } from '../src/stage-helpers.ts';
 import { DEFAULT_APPEARANCE, makeTestSceneDescriptor, makeTestSnapshot } from './helpers.ts';
-import { makeDressedRigGltf, makeFaceRigGltf, makeHairGltf } from './rig-fixtures.ts';
+import {
+  makeDressedRigGltf, makeFaceRigGltf, makeHairGltf, makePonytailHairGltf, makeRigWithAuthoredParts,
+} from './rig-fixtures.ts';
 
 type ActorView = TownStageSnapshot['actors'][number];
 
@@ -397,5 +399,63 @@ describe('fallback, rebuild and release', () => {
     expect(stage.actors.has('abuela')).toBe(false);
     expect(counts).toEqual({ geometry: 1, material: 1 });
     expect(stage.actors.get('abuelo')?.rig.root.getObjectByName('gear:acc_mustache')).toBe(other);
+  });
+});
+
+describe('capped hair and authored gear kinds', () => {
+  const build = (body: ReturnType<typeof makeFaceRigGltf>, hairId: string, gear: string[]) => {
+    const registry = new DisposableRegistry();
+    disposers.push(() => { registry.disposeAll(); });
+    const hair = hairId === 'hair_ponytail' ? makePonytailHairGltf() : makeHairGltf();
+    return buildRiggedCharacter(body, hair, hairId, null, registry, false, null, 'body_child_walking', gear);
+  };
+
+  it('keeps a ponytail behind the skull front under a cap', () => {
+    const skullFront = 0.12;
+    for (const gear of [[], ['acc_cap']]) {
+      const rig = build(makeFaceRigGltf(), 'hair_ponytail', gear);
+      const group = rig.root.getObjectByName('hair_hair_ponytail');
+      if (!group) throw new Error('No hair');
+      rig.root.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(group);
+      expect(box.max.z, gear.join()).toBeLessThan(skullFront - 0.01);
+      // The tail keeps its own depth: it reaches well past the back of the skull.
+      expect(box.min.z, gear.join()).toBeLessThan(-skullFront - 0.08);
+    }
+  });
+
+  it('never drops the fringe below the cap brim in front of the face', () => {
+    const rig = build(makeFaceRigGltf(), 'hair_side_part', ['acc_cap']);
+    const cap = rig.root.getObjectByName('gear:acc_cap');
+    const group = rig.root.getObjectByName('hair_hair_side_part');
+    if (!cap || !group) throw new Error('Missing cap or hair');
+    rig.root.updateMatrixWorld(true);
+    const brim = new THREE.Box3().setFromObject(cap).min.y;
+    const v = new THREE.Vector3();
+    group.traverse((obj) => {
+      if (!isMesh(obj)) return;
+      const position = obj.geometry.getAttribute('position');
+      for (let i = 0; i < position.count; i += 1) {
+        v.fromBufferAttribute(position, i).applyMatrix4(obj.matrixWorld);
+        if (v.z > 0 && Math.abs(v.x) < 0.1) expect(v.y).toBeGreaterThanOrEqual(brim - 0.006);
+      }
+    });
+  });
+
+  it('does not add a cap over an authored sunhat, or glasses over sunglasses', () => {
+    const gearNames = (authored: string[], request: string[]) => {
+      const rig = build(makeRigWithAuthoredParts(authored), 'hair_side_part', request);
+      const found: string[] = [];
+      rig.root.traverse((obj) => { if (obj.name.startsWith('gear:')) found.push(obj.name); });
+      return found.sort();
+    };
+    for (const hat of ['acc_sunhat', 'acc_beanie', 'acc_helmet', 'acc_straw_hat']) {
+      expect(gearNames([hat], ['acc_cap']), hat).toEqual([]);
+    }
+    expect(gearNames(['acc_sunglasses'], ['acc_glasses_round'])).toEqual([]);
+    expect(gearNames(['acc_beard_short'], ['acc_mustache'])).toEqual([]);
+    expect(gearNames(['acc_tote_bag', 'acc_briefcase'], ['acc_cap', 'acc_backpack']))
+      .toEqual(['gear:acc_backpack', 'gear:acc_cap']);
+    expect(gearNames(['acc_sunhat'], ['acc_glasses_round', 'acc_cap'])).toEqual(['gear:acc_glasses']);
   });
 });

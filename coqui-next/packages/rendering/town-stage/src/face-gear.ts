@@ -224,7 +224,20 @@ export interface AuthoredParts {
   readonly gearKinds: ReadonlySet<StageGearKind>;
 }
 
-const KNOWN_GEAR_PREFIXES = ['acc_glasses_round', 'acc_glasses_rect', 'acc_glasses', 'acc_cap', 'acc_backpack', 'acc_mustache'];
+/**
+ * Slot an authored `acc_*` mesh occupies, so a requested item of the same kind
+ * is not added on top. Bags and briefcases occupy no slot.
+ */
+export function authoredGearKind(name: string): StageGearKind | null {
+  const lower = name.toLowerCase();
+  if (lower.startsWith('acc_tote_bag') || lower.startsWith('acc_briefcase')) return null;
+  if (lower.startsWith('acc_sunglasses') || lower.startsWith('acc_glasses')) return 'eyewear';
+  if (lower.startsWith('acc_beard') || lower.startsWith('acc_mustache')) return 'facial';
+  if (lower.startsWith('acc_backpack')) return 'back';
+  if (lower.startsWith('acc_cap') || lower.startsWith('acc_beanie') ||
+      lower.startsWith('acc_helmet') || lower.includes('hat')) return 'headwear';
+  return gearKindOf(lower);
+}
 
 /** Find hair and gear baked into a dressed body (names `hair_*` and `acc_*`). */
 export function findAuthoredParts(model: THREE.Object3D): AuthoredParts {
@@ -235,9 +248,8 @@ export function findAuthoredParts(model: THREE.Object3D): AuthoredParts {
     const lower = obj.name.toLowerCase();
     if (lower.startsWith('hair_')) hasHair = true;
     if (!lower.startsWith('acc_')) return;
-    const known = KNOWN_GEAR_PREFIXES.find((id) => lower.startsWith(id)) ?? lower;
-    gearIds.push(known);
-    const kind = gearKindOf(known);
+    gearIds.push(lower);
+    const kind = authoredGearKind(lower);
     if (kind) gearKinds.add(kind);
   });
   return { hasHair, gearIds, gearKinds };

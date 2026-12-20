@@ -11,7 +11,8 @@ import {
 } from '../src/index.ts';
 import type { TownStageSnapshot } from '@coqui/contracts';
 import { isMesh } from '../src/types.ts';
-import { measureHead, type HeadMetrics } from '../src/face-gear.ts';
+import { faceLandmarks, measureHead, type HeadMetrics } from '../src/face-gear.ts';
+import { resolveActorModelSpec } from '../src/character-look.ts';
 import { reconcileActorsState, type ActorState } from '../src/stage-helpers.ts';
 import { DEFAULT_APPEARANCE, makeTestSnapshot } from './helpers.ts';
 
@@ -31,6 +32,9 @@ export interface CastReport {
 
 const BODIES = ['body_child', 'body_kid_dress', 'body_work_shirt', 'body_casual_skirt'];
 const HAIRS = ['hair_side_part', 'hair_ponytail', 'hair_wavy_mid', 'hair_curly_afro'];
+// Hairs that only the capped combinations exercise: tails, buns and long styles.
+const TAIL_HAIRS = ['hair_braids', 'hair_bun', 'hair_bob', 'hair_long_straight'];
+const CAPPED_GEARS: readonly (readonly string[])[] = [['acc_cap'], ['acc_glasses', 'acc_cap', 'acc_backpack']];
 const GEARS: readonly (readonly string[])[] = [
   ['acc_glasses'], ['acc_cap'], ['acc_backpack'], ['acc_glasses', 'acc_cap', 'acc_backpack'],
 ];
@@ -67,6 +71,21 @@ function subjects(): Subject[] {
   for (const bodyId of BODIES) {
     for (const hairId of HAIRS) {
       for (const gear of GEARS) {
+        out.push({
+          label: `player:${bodyId}:${hairId}:${gear.map((g) => g.slice(4)).join('+')}`,
+          view: {
+            id: 'player', kind: 'player', position: { x: 100, y: 240 }, heading: 0, animation: 'idle',
+            appearance: { ...DEFAULT_APPEARANCE, bodyId, hairId, gearIds: [...gear] },
+          },
+          descriptor: buildFamilyHouseLivingScene(),
+          gear,
+        });
+      }
+    }
+  }
+  for (const bodyId of BODIES) {
+    for (const hairId of TAIL_HAIRS) {
+      for (const gear of CAPPED_GEARS) {
         out.push({
           label: `player:${bodyId}:${hairId}:${gear.map((g) => g.slice(4)).join('+')}`,
           view: {
@@ -183,6 +202,36 @@ function probe(subject: Subject, actor: ActorState, pose: 'rest' | 'walk'): Cast
     }
     gear['capCrownClearance'] = capBox.max.y - skull.max.y;
   }
+  if (cap) {
+    // With a cap the face stays clear: no hair in the face box, none over the eyes.
+    const hairVertices: THREE.Vector3[] = [];
+    rig.root.traverse((obj) => {
+      if (!obj.name.startsWith('hair_')) return;
+      obj.traverse((child) => { if (isMesh(child)) hairVertices.push(...actorVertices(rig, child)); });
+    });
+    const [eye, , pupil] = faceLandmarks(resolveActorModelSpec(subject.view, subject.descriptor).bodyModelId);
+    const centerZ = new THREE.Vector3(0, 0, metrics.z).applyMatrix4(toActor).z;
+    const chinY = origin.y + metrics.height * 0.05;
+    const browY = origin.y + metrics.height * (eye + 0.06);
+    let inFace = 0;
+    for (const v of hairVertices) {
+      if (Math.abs(v.x - cx) >= 0.3 * metrics.width || v.y < chinY || v.y > browY || v.z <= centerZ) continue;
+      const face = surfaceZ(rig, meshes, v.x, v.y);
+      if (face !== null && v.z > face - 0.01) inFace += 1;
+    }
+    gear['hairInFaceBox'] = inFace;
+    if (inFace > 0) fail(`${inFace.toString()} hair vertices in the face box under the cap`);
+    let coveredEyes = 0;
+    for (const side of [-1, 1]) {
+      const ex = cx + side * metrics.width * pupil;
+      const ey = origin.y + metrics.height * eye;
+      const ez = surfaceZ(rig, meshes, ex, ey);
+      if (ez === null) continue;
+      coveredEyes += hairVertices.filter((v) => Math.abs(v.x - ex) < 0.02 && Math.abs(v.y - ey) < 0.02 && v.z > ez).length;
+    }
+    gear['hairOverEyes'] = coveredEyes;
+    if (coveredEyes > 0) fail(`${coveredEyes.toString()} hair vertices cover the eyes`);
+  }
   if (pack) {
     // The chest band the fitter measures: below the shoulder joint, above 72% of its height.
     const shoulderY = (rig.rightArmBone?.getWorldPosition(new THREE.Vector3()).applyMatrix4(toActor).y) ?? origin.y - 0.09;
@@ -212,7 +261,7 @@ export async function inspectCast(wantSheets: boolean): Promise<CastReport> {
   for (const bodyId of BODIES) ids.add(bodyId + '_walking');
   for (const id of ['body_cardigan_walking', 'body_work_shirt_walking', 'body_casual_skirt_walking',
     'body_child_walking']) ids.add(id);
-  for (const id of [...HAIRS, 'hair_bun', 'hair_wavy_mid']) ids.add(id);
+  for (const id of [...HAIRS, 'hair_bun', 'hair_wavy_mid', 'hair_braids', 'hair_bob']) ids.add(id);
   const loader = new GlbAssetLoader({ assets: (id) => '/models/' + id + '.glb' });
   await loader.preload([...ids]);
 

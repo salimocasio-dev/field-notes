@@ -41,8 +41,9 @@ it.skipIf(!models || !existsSync(models))(
         }
         writeFileSync(path.join(out, 'cast-probes.json'), JSON.stringify(report.probes, null, 1));
       }
-      // 6 cast members + 4 bodies x 4 hairs x 4 gear combos, each at rest and mid-stride.
-      expect(report.probes).toHaveLength((6 + 64) * 2);
+      // 6 cast members, 4 bodies x 4 hairs x 4 gear combos, and 4 bodies x 4 tail hairs
+      // x 2 capped combos, each at rest and mid-stride.
+      expect(report.probes).toHaveLength((6 + 64 + 32) * 2);
       const failures = report.probes.filter((p) => p.failures.length > 0)
         .map((p) => `${p.label} (${p.pose}): ${p.failures.join('; ')}`);
       expect(failures).toEqual([]);
