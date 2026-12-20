@@ -10,7 +10,7 @@ import { inspectModel } from "./glb.ts";
 import { houseOptimizer, parseReport, prepareHouse, verifySource, workshopFile } from "./house.ts";
 import { extractMotion, motionId, motionKeys, verifyBindings } from "./house-motion.ts";
 import type { BodyRig } from "./house-motion.ts";
-import { at, digest, encode, expect, fingerprint, json, list, manifestRoot, noticeRoot, object, read, repo, safePath, string, write } from "./io.ts";
+import { at, digest, encode, expect, fingerprint, json, list, manifestRoot, object, releaseNoticeRoot, read, repo, safePath, string, write } from "./io.ts";
 import { identify } from "./licenses.ts";
 import { modelLedgerPath, parseLedger } from "./models.ts";
 import { verifyOfflineLoop, withLoader } from "./offline.ts";
@@ -22,7 +22,7 @@ import { assemble, verifyRelease } from "./release.ts";
 const preparedSha256 = "1bc863a24d81b1ec3640a0f24a0add615b2ee2375c09d36a85ecbc1326eb3d93";
 const mapSha256 = "e081f8d0b9b1c2d4624b5b5562374c5c34643342df9775bb7529ef8cabdf8f48";
 const manifest = manifestRoot + "house-test.json";
-const notice = noticeRoot + "house-test.md";
+const notice = releaseNoticeRoot + "house-test.md";
 const component = "house-workshop";
 const npcIds = ["abuela", "abuelo", "mama", "papa", "hermana"];
 const animalClips: Readonly<Record<string, string[]>> = {

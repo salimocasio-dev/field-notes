@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { maxStarterBytes } from "../src/archive.ts";
 import { checkHouse } from "../src/house-pack.ts";
 import { motionId, motionKeys } from "../src/house-motion.ts";
-import { digest, encode, json, list, manifestRoot, noticeRoot, object, read, repo, string, write } from "../src/io.ts";
+import { digest, encode, json, list, manifestRoot, object, releaseNoticeRoot, read, repo, string, write } from "../src/io.ts";
 import { houseRuntimeComponents, runtimeNotices } from "../src/software.ts";
 
 void test("workshop registration is disjoint, complete and independently pinned", () => {
@@ -23,7 +23,7 @@ void test("workshop registration is disjoint, complete and independently pinned"
   assert.equal(byPath.size, 36);
   assert.equal(files.length, byPath.size);
   assert.equal(byPath.get("house-profile.json")?.["sha256"], digest(encode(profile)));
-  assert.equal(byPath.get("notices/house-test.md")?.["sha256"], digest(read(repo, noticeRoot + "house-test.md")));
+  assert.equal(byPath.get("notices/house-test.md")?.["sha256"], digest(read(repo, releaseNoticeRoot + "house-test.md")));
   for (const row of [...actors, ...motions]) {
     const id = string(row["id"], "ID");
     const path = actors.includes(row) ? "models/" + id + ".glb" : "motion/" + id + ".json";

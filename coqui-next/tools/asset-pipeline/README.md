@@ -116,7 +116,7 @@ and recordings. App activation, rendered interaction QA and native
 measurements remain separate. The app's default resolver stays unchanged.
 
 Only `generate-house` (same arguments as `assemble-house`) refreshes
-`assets/manifests/house-test.json` and `assets/notices/house-test.md`.
+`assets/manifests/house-test.json` and `assets/packs/starter-notices/house-test.md`.
 Review changes before accepting a new reference. Both assembly commands
 build a control with the same test-only Vite inventory, then measure both
 complete web trees as deterministic gzip archives under 140,000,000 bytes.
