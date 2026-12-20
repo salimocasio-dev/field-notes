@@ -15,7 +15,7 @@ import {
 } from '@coqui/town-stage';
 import * as THREE from 'three';
 import { attachAvatarPreviewParts } from './avatar-preview-parts.ts';
-import type { CreatorDirection, CreatorPose } from './creator-catalog.ts';
+import { toStageAppearance, type CreatorDirection, type CreatorPose } from './creator-catalog.ts';
 
 /** Yaw of each facing, in radians. The rig faces the camera at 0. */
 const DIRECTION_YAW: Readonly<Record<CreatorDirection, number>> = {
@@ -216,18 +216,20 @@ export class AvatarPreviewScene {
   ): void {
     this.removeCharacter();
     const registry = new DisposableRegistry();
+    const stageAppearance = bodyGltf !== null ? toStageAppearance(appearance) : appearance;
     const rig =
       bodyGltf !== null
         ? buildRiggedCharacter(
             bodyGltf,
             hairGltf,
             hairModelId ?? 'hair_short_messy',
-            resolveHairColor(appearance.hairColorId),
+            resolveHairColor(stageAppearance.hairColorId),
             registry,
             false,
-            // The look goes with it, as in the room: the stage gives the top its picked colour.
-            // Without it the model kept the shirt it was drawn with, whatever swatch was ticked.
-            appearance,
+            // The room's look goes with it, mapped to the stage ids exactly as the room maps them,
+            // so the real body shows the picked skin tone, top and bottom colours and gear the
+            // same way it walks the house.
+            stageAppearance,
           )
         : buildFallbackCharacter(appearance, registry);
     // Without the real models the plain figure still shows the hair, outfit and gear picked.
