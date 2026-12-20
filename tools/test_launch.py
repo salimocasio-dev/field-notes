@@ -320,6 +320,16 @@ class Prompts(unittest.TestCase):
                              "coqui/BUILD", "paid spend", "M40–M42"):
                     self.assertIn(lock, review)
 
+    def test_gemini_reviews_prefer_opencode_with_antigravity_fallback(self):
+        issue = story(1630, ["tool"])
+        for agent in ("claude", "codex"):
+            with self.subTest(agent=agent):
+                review = launch.render_prompt(agent, issue, "lane/tool/1630").split("\n6. ", 1)[1].split("\n7. ", 1)[0]
+                self.assertIn("`google-ai-plan/gemini-4-neon`", review)
+                self.assertIn("`variant=xhigh`", review)
+                self.assertIn("`opencode`", review)
+                self.assertIn("falling back to `gemini-4-neon` with `thought_level=xhigh` on `antigravity`", review)
+
     def test_no_file_an_agent_would_load_as_instructions(self):
         names = {p.name.lower() for p in launch.PROMPTS_DIR.iterdir()}
         self.assertFalse(names & {"claude.md", "gemini.md", "agents.md"})
