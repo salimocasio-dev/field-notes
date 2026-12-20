@@ -2,7 +2,7 @@
   "casa": {
     "minutos": 5,
     "job": "Say hello, say who you are, accept a drink and say thanks.",
-    "opening": "¡Hola! Soy Danny. ¿Cómo estás?",
+    "opening": "¡Hola! Soy Juan. ¿Cómo estás?",
     "foto": "casa"
   }
 }
