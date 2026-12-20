@@ -63,6 +63,7 @@ export class WebYouTubePort implements VideoPlayerPort {
   private currentTimeSeconds = 0;
   private iframeElement: HTMLIFrameElement | null = null;
   private ready = false;
+  private failedByTimeout = false;
   private pendingRate: number | null = null;
   private pendingVideoId: string | null = null;
   private handshakeTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -134,6 +135,7 @@ export class WebYouTubePort implements VideoPlayerPort {
     if (this.closed || this.ready || this.playback.state === 'failed') {
       return;
     }
+    this.failedByTimeout = true;
     this.emit({ ...this.playback, state: 'failed' });
   }
 
@@ -200,10 +202,11 @@ export class WebYouTubePort implements VideoPlayerPort {
 
   private markReady(emitRecovery = false): void {
     this.clearHandshakeTimers();
-    const wasFailed = this.playback.state === 'failed';
+    const wasFailedByTimeout = this.failedByTimeout && this.playback.state === 'failed';
+    this.failedByTimeout = false;
     const becameReady = !this.ready;
     this.ready = true;
-    if (emitRecovery && wasFailed) {
+    if (emitRecovery && wasFailedByTimeout) {
       this.emit({ ...this.playback, state: 'waiting' });
     }
     if (!becameReady) return;
@@ -377,8 +380,10 @@ export class WebYouTubePort implements VideoPlayerPort {
 
   handleFrameError(): void {
     this.clearHandshakeTimers();
-    if (this.closed || this.playback.state === 'failed') return;
+    this.failedByTimeout = false;
+    if (this.closed) return;
     this.cue = 'complete';
+    if (this.playback.state === 'failed') return;
     this.emit({ ...this.playback, state: 'failed' });
   }
 
@@ -430,6 +435,7 @@ export class WebYouTubePort implements VideoPlayerPort {
     if (this.closed) return Promise.resolve();
     this.cue = 'complete';
     this.currentTimeSeconds = 0;
+    this.failedByTimeout = false;
     const preservedRate = this.playback.rate;
     this.emit({ ...DEFAULT_VIDEO_PLAYBACK, rate: preservedRate });
     if (preservedRate !== 1) {
@@ -464,6 +470,7 @@ export class WebYouTubePort implements VideoPlayerPort {
     if (this.closed) return Promise.resolve();
     this.closed = true;
     this.clearHandshakeTimers();
+    this.failedByTimeout = false;
     this.ready = false;
     this.pendingRate = null;
     this.pendingVideoId = null;

@@ -1134,5 +1134,117 @@ describe('WebYouTubePort', () => {
       expect(screen.getByTestId('video-player-failed')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: VIDEO_WORDING.openInYouTube })).toBeInTheDocument();
     });
+
+    it('never recovers real player errors on subsequent infoDelivery without playerState or onReady', async () => {
+      vi.useFakeTimers();
+
+      // Case 1: onReady -> onError (150) -> infoDelivery without playerState + onReady keeps failed
+      const portA = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-real-error-sticky',
+      });
+      const eventsA: VideoPlayback[] = [];
+      portA.changes.subscribe((pb) => eventsA.push(pb));
+
+      const viewA = render(createElement(Fragment, null, portA.view({ aspectRatio: 16 / 9 })));
+      const iframeA = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const fakeSourceA = { postMessage: vi.fn() } as unknown as Window;
+      Object.defineProperty(iframeA, 'contentWindow', { value: fakeSourceA, configurable: true });
+      fireEvent.load(iframeA);
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSourceA,
+          data: JSON.stringify({ event: 'onReady' }),
+        }),
+      );
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSourceA,
+          data: JSON.stringify({ event: 'onError', info: 150 }),
+        }),
+      );
+      expect(eventsA.at(-1)?.state).toBe('failed');
+      const countAfterErrorA = eventsA.length;
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSourceA,
+          data: JSON.stringify({
+            event: 'infoDelivery',
+            info: { videoLoadedFraction: 0 },
+          }),
+        }),
+      );
+      expect(eventsA).toHaveLength(countAfterErrorA);
+      expect(eventsA.at(-1)?.state).toBe('failed');
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSourceA,
+          data: JSON.stringify({ event: 'onReady' }),
+        }),
+      );
+      expect(eventsA).toHaveLength(countAfterErrorA);
+      expect(eventsA.at(-1)?.state).toBe('failed');
+
+      viewA.unmount();
+      await portA.close();
+
+      // Case 2: mount timeout sets failed, then real onError (150) clears timeout-only flag -> infoDelivery without playerState keeps failed
+      const portB = new WebYouTubePort({
+        videoId: 'LtCorVH5ukU',
+        captionLanguage: 'es',
+        origin: 'https://coqui.app',
+        playerId: 'web-timeout-then-error',
+        mountLoadTimeoutMs: 1_000,
+        handshakeTimeoutMs: 2_000,
+        handshakeRetryIntervalMs: 500,
+      });
+      const eventsB: VideoPlayback[] = [];
+      portB.changes.subscribe((pb) => eventsB.push(pb));
+
+      const viewB = render(createElement(Fragment, null, portB.view({ aspectRatio: 16 / 9 })));
+      const iframeB = screen.getByTestId<HTMLIFrameElement>('video-web-iframe');
+      const fakeSourceB = { postMessage: vi.fn() } as unknown as Window;
+      Object.defineProperty(iframeB, 'contentWindow', { value: fakeSourceB, configurable: true });
+
+      act(() => {
+        vi.advanceTimersByTime(1_000);
+      });
+      expect(eventsB.at(-1)?.state).toBe('failed');
+      const countAtTimeoutB = eventsB.length;
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSourceB,
+          data: JSON.stringify({ event: 'onError', info: 150 }),
+        }),
+      );
+      expect(eventsB.at(-1)?.state).toBe('failed');
+
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          origin: YOUTUBE_NOCOOKIE_HOST,
+          source: fakeSourceB,
+          data: JSON.stringify({
+            event: 'infoDelivery',
+            info: { videoLoadedFraction: 0 },
+          }),
+        }),
+      );
+      expect(eventsB).toHaveLength(countAtTimeoutB);
+      expect(eventsB.at(-1)?.state).toBe('failed');
+
+      viewB.unmount();
+      await portB.close();
+    });
   });
 });
