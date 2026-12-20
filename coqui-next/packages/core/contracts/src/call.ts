@@ -1,21 +1,33 @@
 // call.dart: the call with Danny. `DateTime` is epoch milliseconds, `Stream` is `Subscribable`.
 // Dart's `ArgumentError` is a `TypeError` here.
+import { hasMethods } from './capability';
 import type { CallBrief } from './course';
 import type { Subscribable } from './subscribable';
 
 // call.dart: CallEvent (Connected, AgentLine, Heard, Mode, Tool, CallError, Ended)
-/** What happens in a call with Danny (llamada.js: the session's handlers). */
+/**
+ * What happens in a call with Danny (llamada.js: the session's handlers). Not in Dart: the
+ * turn fields are set by Coquí's own call relay (`turnId` 0 is the opening line; `revision`
+ * counts replacements of one turn's reply; `final` marks final recognition, the only speech
+ * that may earn credit) and are absent on the legacy agent path.
+ */
 export type CallEvent =
   /** onConnect. */
   | { readonly type: 'connected' }
   /** onMessage from the agent: one of Danny's lines. */
-  | { readonly type: 'agentLine'; readonly text: string }
+  | { readonly type: 'agentLine'; readonly text: string; readonly turnId?: number; readonly revision?: number }
   /** onMessage from the user: what was heard of the learner. */
-  | { readonly type: 'heard'; readonly text: string }
+  | { readonly type: 'heard'; readonly text: string; readonly turnId?: number; readonly final?: boolean }
   /** onModeChange; the mode stays the string the session gives ('speaking' or 'listening'). */
   | { readonly type: 'mode'; readonly mode: string }
   /** A client tool the agent called, with its arguments (show_picture, {picture}). */
-  | { readonly type: 'tool'; readonly name: string; readonly args: Readonly<Record<string, unknown>> }
+  | {
+      readonly type: 'tool';
+      readonly name: string;
+      readonly args: Readonly<Record<string, unknown>>;
+      readonly turnId?: number;
+      readonly revision?: number;
+    }
   /** onError. */
   | { readonly type: 'callError'; readonly message: string }
   /** onDisconnect, with its reason ('user', 'agent', ...). */
@@ -164,6 +176,14 @@ export interface CallTokenSource {
   fetchToken(brief: CallBrief, options?: CallTokenRequestOptions): Promise<CallToken>;
 }
 
+// Not in Dart: the picture tools a call relay sends as `tool` events.
+export const CALL_SHOW_PICTURE_TOOL = 'show_picture';
+export const CALL_CLEAR_PICTURE_TOOL = 'clear_picture';
+
+// Not in Dart: typed learner controls; typed text never earns speaking credit.
+export const CALL_CONTROLS = ['help', 'finish'] as const;
+export type CallControl = (typeof CALL_CONTROLS)[number];
+
 // call.dart: CallSession
 /** The call with Danny (llamada.js: startSession and the conversation it returns). */
 export interface CallSession {
@@ -184,12 +204,22 @@ export interface CallSession {
   end(): Promise<void>;
 }
 
+/** A session that takes typed controls (Help, finish the call) instead of free text. */
+export interface CallControlSession {
+  sendControl(control: CallControl): void;
+}
+
+export function supportsCallControls(session: CallSession): session is CallSession & CallControlSession {
+  return hasMethods(session, 'sendControl');
+}
+
 /** Not in Dart: a session for a build with calls off, so a caller needs no null check. */
-export const UNAVAILABLE_CALL_SESSION: CallSession = Object.freeze({
+export const UNAVAILABLE_CALL_SESSION: CallSession & CallControlSession = Object.freeze({
   available: false,
   start: () => Promise.reject(new CallStartError('unavailable', 'Calls are off on this build.')),
   events: Object.freeze({ subscribe: () => () => undefined }),
   send: () => undefined,
+  sendControl: () => undefined,
   setVolume: () => undefined,
   inputVolume: () => 0,
   outputVolume: () => 0,

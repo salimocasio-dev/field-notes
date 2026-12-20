@@ -196,6 +196,8 @@ export interface CallBrief {
   readonly photo: string | null;
   readonly isMain: boolean;
   readonly agentId: string;
+  /** Not in Dart: present only on a Town call brief; absent on a legacy place call. */
+  readonly town?: TownCallMeta;
 }
 
 export interface CallBriefInput {
@@ -209,6 +211,7 @@ export interface CallBriefInput {
   readonly photo?: string | null;
   readonly isMain?: boolean;
   readonly agentId?: string;
+  readonly town?: TownCallMeta | null;
 }
 
 // course.dart: CallBrief constructor
@@ -224,6 +227,7 @@ export function makeCallBrief(input: CallBriefInput): CallBrief {
     photo: input.photo ?? null,
     isMain: input.isMain ?? true,
     agentId: input.agentId ?? SPANISH_CALL_AGENT_ID,
+    ...(input.town === undefined || input.town === null ? {} : { town: makeTownCallMeta(input.town) }),
   };
 }
 
@@ -251,6 +255,7 @@ export function parseCallBrief(
       optionalString(record['agentId'], 'CallBrief.agentId') ??
       optionalString(record['agentid'], 'CallBrief.agentid') ??
       SPANISH_CALL_AGENT_ID,
+    town: record['town'] === undefined || record['town'] === null ? null : parseTownCallMeta(record['town']),
   });
 }
 
@@ -266,7 +271,109 @@ export function callBriefToJson(brief: CallBrief): Record<string, unknown> {
     ...(brief.photo === null ? {} : { foto: brief.photo }),
     ...(brief.isMain ? {} : { isMain: brief.isMain }),
     ...(brief.agentId === SPANISH_CALL_AGENT_ID ? {} : { agentId: brief.agentId }),
+    ...(brief.town === undefined ? {} : { town: townCallMetaToJson(brief.town) }),
   };
+}
+
+// Not in Dart: Town call metadata (docs/proyecto/36-town-calls.md section 7; 42-coqui-voice-calls.md).
+export const TOWN_CALL_KEY_WORDS = 3;
+export const TOWN_CALL_MIN_WORDS = 6;
+export const TOWN_CALL_MAX_WORDS = 12;
+const TOWN_CALL_MAX_ID_CHARS = 128;
+
+/** Which Town call a brief is, and the Town item ids the call is checked against. */
+export interface TownCallMeta {
+  /** Stable call id, such as `call_a1_1`. The call relay looks the call up by it. */
+  readonly callId: string;
+  /** The Town stage (`a1_1`) or A2 situation (`s3`) the call belongs to. */
+  readonly stage: string;
+  /** Exactly three Town item ids the call cannot happen without; each is in `words`. */
+  readonly keyWords: readonly string[];
+  /** Six to twelve distinct Town item ids, the key words included. */
+  readonly words: readonly string[];
+  /** Version of the Town call catalog the ids come from; the relay refuses a stale one. */
+  readonly catalogVersion: string;
+}
+
+function townCallText(value: unknown, label: string): string {
+  if (typeof value !== 'string') throw new TypeError(`${label}: Must be a string.`);
+  if (value.trim() === '') throw new TypeError(`${label}: Must not be blank.`);
+  if (value.length > TOWN_CALL_MAX_ID_CHARS) {
+    throw new TypeError(`${label}: Must be at most ${TOWN_CALL_MAX_ID_CHARS} characters.`);
+  }
+  return value;
+}
+
+function townCallList(value: unknown, label: string): readonly string[] {
+  if (!Array.isArray(value)) throw new TypeError(`${label}: Must be a list.`);
+  return value.map((entry: unknown) => townCallText(entry, label));
+}
+
+// Not in Dart: validates and freezes a Town call's metadata. Throws `TypeError`.
+export function makeTownCallMeta(input: TownCallMeta): TownCallMeta {
+  const callId = townCallText(input.callId, 'TownCallMeta.callId');
+  const stage = townCallText(input.stage, 'TownCallMeta.stage');
+  const catalogVersion = townCallText(input.catalogVersion, 'TownCallMeta.catalogVersion');
+  const keyWords = townCallList(input.keyWords, 'TownCallMeta.keyWords');
+  const words = townCallList(input.words, 'TownCallMeta.words');
+  if (words.length < TOWN_CALL_MIN_WORDS || words.length > TOWN_CALL_MAX_WORDS) {
+    throw new TypeError(
+      `TownCallMeta.words: Needs ${TOWN_CALL_MIN_WORDS} to ${TOWN_CALL_MAX_WORDS} words, got ${words.length}.`,
+    );
+  }
+  if (new Set(words).size !== words.length) {
+    throw new TypeError('TownCallMeta.words: Must not repeat a word.');
+  }
+  if (keyWords.length !== TOWN_CALL_KEY_WORDS) {
+    throw new TypeError(
+      `TownCallMeta.keyWords: Needs exactly ${TOWN_CALL_KEY_WORDS} key words, got ${keyWords.length}.`,
+    );
+  }
+  if (new Set(keyWords).size !== keyWords.length) {
+    throw new TypeError('TownCallMeta.keyWords: Must not repeat a key word.');
+  }
+  for (const key of keyWords) {
+    if (!words.includes(key)) {
+      throw new TypeError(`TownCallMeta.keyWords: ${key} is not in words.`);
+    }
+  }
+  return Object.freeze({
+    callId,
+    stage,
+    keyWords: Object.freeze([...keyWords]),
+    words: Object.freeze([...words]),
+    catalogVersion,
+  });
+}
+
+// Not in Dart
+export function parseTownCallMeta(json: unknown): TownCallMeta {
+  const record = requireRecord(json, 'TownCallMeta');
+  const strings = (value: unknown, label: string): string[] =>
+    requireArray(value, label).map((entry) => requireString(entry, label));
+  return makeTownCallMeta({
+    callId: requireString(record['callId'], 'TownCallMeta.callId'),
+    stage: requireString(record['stage'], 'TownCallMeta.stage'),
+    keyWords: strings(record['keyWords'], 'TownCallMeta.keyWords'),
+    words: strings(record['words'], 'TownCallMeta.words'),
+    catalogVersion: requireString(record['catalogVersion'], 'TownCallMeta.catalogVersion'),
+  });
+}
+
+// Not in Dart
+export function townCallMetaToJson(meta: TownCallMeta): Record<string, unknown> {
+  return {
+    callId: meta.callId,
+    stage: meta.stage,
+    keyWords: [...meta.keyWords],
+    words: [...meta.words],
+    catalogVersion: meta.catalogVersion,
+  };
+}
+
+// Not in Dart
+export function isTownCallBrief(brief: CallBrief): brief is CallBrief & { readonly town: TownCallMeta } {
+  return brief.town !== undefined;
 }
 
 // course.dart: BookPage (libros/*.json)
