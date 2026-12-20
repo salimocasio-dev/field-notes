@@ -84,6 +84,7 @@
           "Bien, gracias."
         ],
         "negativeLines": [
+          "¿Cómo estás?",
           "¿Y mamá?",
           "¿Y abuelo?",
           "¿Y la hermana?",
@@ -93,20 +94,25 @@
           "¿Hola, mamá?",
           "¿Cómo estás, abuelo?"
         ],
-        "silenceFallbackLines": [
-          "¿Quién está en casa?",
-          "¿Cómo estás?"
-        ],
+        "silenceFallbackPolicy": "use_active_variant_silence_lines",
         "goodbyeLines": [
           "Hasta mañana."
         ],
-        "englishFallbackPolicy": "repeat_active_node_help_line"
+        "englishFallbackPolicy": {
+          "steps": [
+            "repeat_active_variant_help_line",
+            "speak_active_variant_model_answer",
+            "acknowledge_eso_and_advance"
+          ],
+          "useNonVisualAlternativeWhenPictureUnavailable": true,
+          "step3Ack": "Eso."
+        }
       },
       "graph": {
         "entryNodeId": "q_greeting",
         "goodbyeNodeId": "q_goodbye",
-        "afterJobBehavior": "cycle_review_order",
-        "negativeResponseMode": "replaces_next_question",
+        "afterJobBehavior": "walk_review_order_with_wraparound",
+        "negativeResponseMode": "use_destination_negative_entry",
         "reviewOrder": [
           "q_mom",
           "q_grandparent",
@@ -137,8 +143,18 @@
               "Bien."
             ],
             "modelAnswer": "Bien.",
+            "negativeEntry": {
+              "question": "¿Cómo estás?",
+              "firstWordHint": "Bien",
+              "helpLine": "¿Cómo estás? Bien.",
+              "silenceLines": [
+                "¿Cómo estás?",
+                "Bien.",
+                "Bien."
+              ],
+              "modelAnswer": "Bien."
+            },
             "positiveAck": "Eso.",
-            "negativeResponse": "¿Y mamá?",
             "transitions": {
               "positive": "q_mom",
               "negative": "q_mom",
@@ -175,8 +191,18 @@
               ],
               "modelAnswer": "Mamá está en casa."
             },
+            "negativeEntry": {
+              "question": "¿Y mamá?",
+              "firstWordHint": "Mamá",
+              "helpLine": "¿Y mamá? Mamá.",
+              "silenceLines": [
+                "¿Y mamá?",
+                "Mamá.",
+                "Mamá está en casa."
+              ],
+              "modelAnswer": "Mamá está en casa."
+            },
             "positiveAck": "Sí.",
-            "negativeResponse": "¿Y abuelo?",
             "transitions": {
               "positive": "q_grandparent",
               "negative": "q_grandparent",
@@ -213,8 +239,18 @@
               ],
               "modelAnswer": "Abuelo está en casa."
             },
+            "negativeEntry": {
+              "question": "¿Y abuelo?",
+              "firstWordHint": "Abuelo",
+              "helpLine": "¿Y abuelo? Abuelo.",
+              "silenceLines": [
+                "¿Y abuelo?",
+                "Abuelo.",
+                "Abuelo está en casa."
+              ],
+              "modelAnswer": "Abuelo está en casa."
+            },
             "positiveAck": "Eso.",
-            "negativeResponse": "¿Y la hermana?",
             "transitions": {
               "positive": "q_sister",
               "negative": "q_sister",
@@ -239,8 +275,18 @@
               "Hermana."
             ],
             "modelAnswer": "Hermana.",
+            "negativeEntry": {
+              "question": "¿Y la hermana?",
+              "firstWordHint": "Hermana",
+              "helpLine": "¿Y la hermana? Hermana.",
+              "silenceLines": [
+                "¿Y la hermana?",
+                "Hermana.",
+                "Hermana."
+              ],
+              "modelAnswer": "Hermana."
+            },
             "positiveAck": "Sí.",
-            "negativeResponse": "¿Mamá está aquí?",
             "transitions": {
               "positive": "q_here",
               "negative": "q_here",
@@ -267,8 +313,18 @@
               "Aquí está mamá."
             ],
             "modelAnswer": "Aquí está mamá.",
+            "negativeEntry": {
+              "question": "¿Mamá está aquí?",
+              "firstWordHint": "Aquí",
+              "helpLine": "¿Mamá está aquí? Aquí.",
+              "silenceLines": [
+                "¿Mamá está aquí?",
+                "Aquí.",
+                "Aquí está mamá."
+              ],
+              "modelAnswer": "Aquí está mamá."
+            },
             "positiveAck": "Eso.",
-            "negativeResponse": "¿Y la familia?",
             "transitions": {
               "positive": "q_family",
               "negative": "q_family",
@@ -305,8 +361,18 @@
               ],
               "modelAnswer": "Familia."
             },
+            "negativeEntry": {
+              "question": "¿Y la familia?",
+              "firstWordHint": "Familia",
+              "helpLine": "¿Y la familia? Familia.",
+              "silenceLines": [
+                "¿Y la familia?",
+                "Familia.",
+                "Familia."
+              ],
+              "modelAnswer": "Familia."
+            },
             "positiveAck": "Sí.",
-            "negativeResponse": "¿Y la casa?",
             "transitions": {
               "positive": "q_house",
               "negative": "q_house",
@@ -343,8 +409,18 @@
               ],
               "modelAnswer": "Casa."
             },
+            "negativeEntry": {
+              "question": "¿Y la casa?",
+              "firstWordHint": "Casa",
+              "helpLine": "¿Y la casa? Casa.",
+              "silenceLines": [
+                "¿Y la casa?",
+                "Casa.",
+                "Casa."
+              ],
+              "modelAnswer": "Casa."
+            },
             "positiveAck": "Eso.",
-            "negativeResponse": "¿Hola, mamá?",
             "transitions": {
               "positive": "q_hello",
               "negative": "q_hello",
@@ -371,8 +447,18 @@
               "Hola, mamá."
             ],
             "modelAnswer": "Hola, mamá.",
+            "negativeEntry": {
+              "question": "¿Hola, mamá?",
+              "firstWordHint": "Hola",
+              "helpLine": "¿Hola, mamá? Hola.",
+              "silenceLines": [
+                "¿Hola, mamá?",
+                "Hola.",
+                "Hola, mamá."
+              ],
+              "modelAnswer": "Hola, mamá."
+            },
             "positiveAck": "Sí.",
-            "negativeResponse": "¿Cómo estás, abuelo?",
             "transitions": {
               "positive": "q_how_are_you",
               "negative": "q_how_are_you",
@@ -387,8 +473,7 @@
             "endOfJob": true,
             "targetItemId": "phrase_how_are_you",
             "acceptedItemIds": [
-              "phrase_how_are_you",
-              "adv_well"
+              "phrase_how_are_you"
             ],
             "leadIn": "Abuelo está aquí.",
             "question": "¿Cómo estás, abuelo?",
@@ -400,8 +485,18 @@
               "¿Cómo estás?"
             ],
             "modelAnswer": "¿Cómo estás?",
+            "negativeEntry": {
+              "question": "¿Cómo estás, abuelo?",
+              "firstWordHint": "Cómo",
+              "helpLine": "¿Cómo estás, abuelo? Cómo.",
+              "silenceLines": [
+                "¿Cómo estás, abuelo?",
+                "¿Cómo estás?",
+                "¿Cómo estás?"
+              ],
+              "modelAnswer": "¿Cómo estás?"
+            },
             "positiveAck": "Bien, gracias.",
-            "negativeResponse": "¿Y mamá?",
             "transitions": {
               "positive": null,
               "negative": null,
