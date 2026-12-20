@@ -11,7 +11,7 @@ import { collectTownModels, houseInputs, townFlags, townRideAnchors, townRideCon
 import { collectTownMotion } from "./town-motion.ts";
 import { mapPin, publicSourceRows, reportPin, scanTownSources } from "./town-sources.ts";
 
-const notice = "coqui-next/assets/notices/town-workshop.md";
+const notice = "coqui-next/assets/packs/town-workshop-notices/town-workshop.md";
 const component = "town-workshop";
 const catalogPath = "town-catalog.json";
 
