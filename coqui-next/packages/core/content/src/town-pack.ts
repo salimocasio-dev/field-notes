@@ -6,6 +6,7 @@ import {
   checkKeys, freezeJson, isObject, list, nonempty, object, own, parseLanguage, readJson, readOptionalJson,
   relativePath, segment, string, strings, stringMap, type Fields, type ReadText,
 } from './read-text';
+import { loadTownLifePack, type LoadedTownLifePack } from './town-life-pack';
 
 const DEFAULT_FILES = {
   places: 'places.json',
@@ -44,11 +45,14 @@ export interface LoadedTownPack extends TownPack, RecordedClipsTownPack, HouseTu
   readonly audioManifest: Readonly<Record<string, TownAudioEntry>>;
   readonly audioReport: TownAudioReport;
   readonly castVoices: Fields | null;
+  readonly life?: LoadedTownLifePack;
 }
 
 interface Manifest {
   readonly code: string;
   readonly parent: string | null;
+  /** Set townLife: true in this pack's manifest.json to load its town_life.json and fact_dictionary.json. */
+  readonly townLife: boolean;
   readonly language: Fields;
   readonly files: Fields;
   readonly rooms: readonly string[];
@@ -222,6 +226,7 @@ export class TownPackLoader {
     let digitWords: Fields = {};
     let houseTurns: LoadedTownPack['houseTurns'] = null;
     let castVoices: Fields | null = null;
+    let selectedAudioManifest: Fields | undefined;
 
     for (const manifest of layers) {
       const base = manifest.parent === null;
@@ -256,6 +261,7 @@ export class TownPackLoader {
       signs = patchFields(signs, manifest.signs, true);
       signs = patchFields(signs, object(places?.['signs'] ?? {}, 'places.signs'), true);
       signs = patchFields(signs, fileSigns ?? {}, true);
+      if (manifest.code === code) selectedAudioManifest = audioManifest;
       if (audioManifest !== undefined) mergeAudio(audio, audioManifest, manifest.code);
       if (turns !== undefined) houseTurns = parseHouseTurns(turns);
       castVoices = voices ?? castVoices;
@@ -268,10 +274,23 @@ export class TownPackLoader {
       if (entry.metadata['recorded'] === true) recordedClipIds.add(id);
       else skippedIds.push(id);
     }
+    const selectedLanguage = parseLanguage(language, 'Town language');
+    const selected = layers.at(-1);
+    let life: LoadedTownLifePack | undefined;
+    if (selected?.townLife === true) {
+      life = await loadTownLifePack(this.#read, code, selectedLanguage.code, selectedAudioManifest);
+      if (life === undefined) {
+        throw new TypeError(
+          `Town pack "${code}" enables townLife but is missing content/town/${code}/town_life.json ` +
+          `and content/town/${code}/fact_dictionary.json`,
+        );
+      }
+    }
     const pack: LoadedTownPack = {
-      packCode: code, extendsPackCode: layers.at(-1)?.parent ?? null,
+      packCode: code, extendsPackCode: selected?.parent ?? null,
       inheritanceChain: layers.map((layer) => layer.code), houseTurns, castVoices,
-      language: parseLanguage(language, 'Town language'),
+      language: selectedLanguage,
+      ...(life === undefined ? {} : { life }),
       items: Object.fromEntries([...items].map(([id, value]) => [id, parseTownItem(value)])),
       npcs: Object.fromEntries([...npcs].map(([id, value]) => [id, parseTownNpc(value)])),
       rooms: Object.fromEntries([...rooms].map(([id, value]) => [id, parseTownRoomLayout(value)])),
@@ -298,6 +317,10 @@ export class TownPackLoader {
       if ((data['schemaVersion'] ?? 1) !== 1 || (data['packCode'] ?? next) !== next) {
         throw new TypeError(`Invalid manifest for Town pack ${next}`);
       }
+      const townLife = own(data, 'townLife');
+      if (Object.hasOwn(data, 'townLife') && typeof townLife !== 'boolean') {
+        throw new TypeError(`content/town/${next}/manifest.json.townLife must be a boolean`);
+      }
       const rawParent: unknown = data['extends'];
       const parent: string | null = rawParent == null ? null : segment(rawParent, 'Town manifest extends');
       const files = object(data['files'] ?? {}, 'Town manifest files');
@@ -312,7 +335,7 @@ export class TownPackLoader {
         return path;
       });
       layers.unshift({
-        code: next, parent, files,
+        code: next, parent, files, townLife: townLife === true,
         language: object(data['language'] ?? {}, 'Town manifest language'),
         signs: object(data['signs'] ?? {}, 'Town manifest signs'),
         rooms,
