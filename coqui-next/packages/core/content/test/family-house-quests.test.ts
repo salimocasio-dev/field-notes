@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   loadFamilyHouseQuests, TownPackLoader, type LoadedFamilyHouseQuests, type LoadedTownPack,
 } from '../src/index';
+import { generateFamilyHouseInk } from './generate-family-house-ink';
 import { readRepo, root } from './repo';
 
 let town: LoadedTownPack;
@@ -25,6 +26,25 @@ const audioIn = ({ lines, helpLine, wrongHints, trigger }: ExtendedQuestStep) =>
 ].map((line) => line.audioClipId);
 
 describe('recorded Family House pack', () => {
+  it('matches the checked-in precompiled pack without reading Ink source', async () => {
+    if (process.env['GENERATE_FAMILY_HOUSE_INK'] === '1') {
+      await generateFamilyHouseInk(house);
+      return;
+    }
+
+    const read: typeof readRepo = (path) => {
+      if (path.endsWith('.ink')) throw new Error(`Unexpected Ink source read: ${path}`);
+      return readRepo(path);
+    };
+    const precompiled = await loadFamilyHouseQuests(read, undefined, 'precompiled');
+    expect(precompiled, 'Regenerate with pnpm --filter @coqui/content generate:family-house-ink').toEqual(house);
+    expect(Object.isFrozen(precompiled)).toBe(true);
+    expect(Object.isFrozen(precompiled.inkCoverage.visitedKnots)).toBe(true);
+    const line = precompiled.cues.girl['q0SayMami_result']?.[0];
+    expect(line).toBeDefined();
+    expect(Object.isFrozen(line?.vocabIds)).toBe(true);
+  });
+
   it('loads the 16 quests in order and validates the 14 original speech slots plus the tutorial', () => {
     expect(house.quests.map((quest) => quest.questId)).toEqual(
       Array.from({ length: 16 }, (_, index) => `quest_house_${String(index).padStart(2, '0')}`),
@@ -119,29 +139,42 @@ describe('recorded Family House pack', () => {
     expect(getStep('q13NeedHungry_alreadyEaten').helpLine).toEqual(help);
   });
 
-  it('rejects an unknown Ink reference', async () => {
+  it.each(['source', 'precompiled'] as const)('%s mode rejects an unknown Ink reference', async (mode) => {
     const read: typeof readRepo = async (path) => {
       const source = await readRepo(path);
       return path.endsWith('/q00.json') ? source.replace('q0SayMami_speech_entry', 'unknown_cue') : source;
     };
-    await expect(loadFamilyHouseQuests(read, town)).rejects.toThrow('unknown Ink knot "unknown_cue"');
+    await expect(loadFamilyHouseQuests(read, town, mode)).rejects.toThrow('unknown Ink knot "unknown_cue"');
   });
 
-  it('rejects a missing recording referenced only by a gendered Ink line', async () => {
+  it('rejects a missing precompiled cue under a known knot', async () => {
+    const read: typeof readRepo = async (path) => {
+      const source = await readRepo(path);
+      return path.endsWith('/q00.json')
+        ? source.replace('"q0SayMami_speech_entry"', '"q0SayMami_speech_entry.missing"')
+        : source;
+    };
+    await expect(loadFamilyHouseQuests(read, town, 'precompiled')).rejects.toThrow(
+      'Missing precompiled Family House Ink cue "q0SayMami_speech_entry.missing" (boy)',
+    );
+  });
+
+  it.each(['source', 'precompiled'] as const)('%s mode rejects a missing gendered recording', async (mode) => {
     const id = 'a1_house_v3_q00_hola_soy_mami_girl';
     const recordedClipIds = new Set(town.recordedClipIds);
     expect(recordedClipIds.delete(id)).toBe(true);
-    await expect(loadFamilyHouseQuests(readRepo, { ...town, recordedClipIds })).rejects.toThrow(
+    await expect(loadFamilyHouseQuests(readRepo, { ...town, recordedClipIds }, mode)).rejects.toThrow(
       `q0SayMami_result (girl) references missing recorded audio "${id}"`,
     );
   });
 
-  it('rejects edited dialogue and verifies the reader-only default loads Spanish', async () => {
+  it.each(['source', 'precompiled'] as const)('%s mode rejects edited dialogue with a reader alone', async (mode) => {
     const read: typeof readRepo = async (path) => {
       const source = await readRepo(path);
       return path.endsWith('/q12.json') ? source.replace('¡Esa! La grande.', 'La grande.') : source;
     };
-    await expect(loadFamilyHouseQuests(read)).rejects.toThrow(/q12Ball1_.* text or speaker differs/);
+    const load = mode === 'source' ? loadFamilyHouseQuests(read) : loadFamilyHouseQuests(read, undefined, mode);
+    await expect(load).rejects.toThrow(/q12Ball1_.* text or speaker differs/);
   });
 });
 
@@ -150,7 +183,6 @@ type Route = Readonly<{
   bananas: 'decline' | 'one' | 'two';
   pot: 'pot1' | 'pot2';
   draw: 'GG' | 'GP' | 'PG' | 'PP' | 'declined';
-  alreadyEaten: boolean;
 }>;
 
 function traverse(route: Route) {
@@ -197,7 +229,6 @@ function traverse(route: Route) {
   for (const quest of house.quests) {
     expect(quest.prerequisites.every((id) => completed.has(id))).toBe(true);
     for (const { stepId, skipIf, preconditions, trigger, effects } of quest.steps) {
-      if (stepId === 'q13NeedHungry' && route.alreadyEaten) state.set('kitchenGuineo', 'eaten');
       if (skipIf.length > 0 && skipIf.every(holds)) continue;
       expect(preconditions.every(holds), stepId).toBe(true);
       visited.push(stepId);
@@ -216,36 +247,45 @@ function traverse(route: Route) {
 }
 
 describe('quest routes', () => {
-  it('reaches bedtime through all 120 combinations of authored branches', () => {
+  it('reaches bedtime through 60 authored routes and visits all 108 quest steps', () => {
+    const covered = new Set<string>();
+    let routes = 0;
     for (const juice of ['yes', 'no'] as const) {
       for (const bananas of ['decline', 'one', 'two'] as const) {
         for (const pot of ['pot1', 'pot2'] as const) {
           for (const draw of ['GG', 'GP', 'PG', 'PP', 'declined'] as const) {
-            for (const alreadyEaten of [true, false]) {
-              const { state, props, needs, completed, visited, waits } = traverse({ juice, bananas, pot, draw, alreadyEaten });
-              expect(completed.size).toBe(16);
-              expect([...props]).toEqual([]);
-              expect(needs).toEqual(new Set(['talk', 'thirst_water', 'hungry', 'messy_thing', 'tired', 'messy_self', 'thirst_juice']));
-              expect(state.get('plantSmall1')).toBe(pot === 'pot1' ? 'watered' : undefined);
-              expect(state.get('plantSmall2')).toBe(pot === 'pot2' ? 'watered' : undefined);
-              expect(state.get('q09ChoseAnother')).toBe(bananas === 'two');
-              expect(visited.includes('q9AnotherGuineo')).toBe(bananas !== 'decline');
-              expect(visited.includes('q9EatSecondGuineo')).toBe(bananas === 'two');
-              expect(visited.includes('q6DrinkJuice')).toBe(juice === 'yes');
-              expect(visited.includes('q13TakeEat_use')).toBe(!alreadyEaten);
-              expect(visited.includes('q13NeedHungry_alreadyEaten')).toBe(alreadyEaten);
-              expect(waits).toEqual(Array<number>(1 + Number(juice === 'no') + Number(draw === 'declined')).fill(1200));
-              expect(visited.at(-1)).toBe('q15SleepBed_sleep');
-              expect(state.get('firstHouseVisitDone')).toBe(true);
-              expect(state.get('lapRunning')).toBe(false);
-              expect(state.get('eveningLight')).toBe(false);
-              expect(state.get('bedroomBed')).toBe('made');
-              expect(state.get('q14DuskPausePending')).toBe(false);
-            }
+            const { state, props, needs, completed, visited, waits } = traverse({ juice, bananas, pot, draw });
+            routes += 1;
+            for (const id of visited) covered.add(id);
+            expect(completed.size).toBe(16);
+            expect([...props]).toEqual([]);
+            expect(needs).toEqual(new Set(['talk', 'thirst_water', 'hungry', 'messy_thing', 'tired', 'messy_self', 'thirst_juice']));
+            expect(state.get('plantSmall1')).toBe(pot === 'pot1' ? 'watered' : undefined);
+            expect(state.get('plantSmall2')).toBe(pot === 'pot2' ? 'watered' : undefined);
+            expect(state.get('q09ChoseAnother')).toBe(bananas === 'two');
+            expect(visited.includes('q9AnotherGuineo')).toBe(bananas !== 'decline');
+            expect(visited.includes('q9EatSecondGuineo')).toBe(bananas === 'two');
+            expect(visited.includes('q6DrinkJuice')).toBe(juice === 'yes');
+            const kitchenSteps = bananas === 'two'
+              ? ['q13NeedHungry_alreadyEaten']
+              : ['q13NeedHungry', 'q13TakeEat', 'q13TakeEat_use'];
+            expect(visited.filter((id) => id.startsWith('q13'))).toEqual([
+              'q13GoBath_viaLiving', 'q13GoBath', 'q13WashHands', ...kitchenSteps, 'q13TakeEat_speech',
+            ]);
+            expect(waits).toEqual(Array<number>(1 + Number(juice === 'no') + Number(draw === 'declined')).fill(1200));
+            expect(visited.at(-1)).toBe('q15SleepBed_sleep');
+            expect(state.get('firstHouseVisitDone')).toBe(true);
+            expect(state.get('lapRunning')).toBe(false);
+            expect(state.get('eveningLight')).toBe(false);
+            expect(state.get('bedroomBed')).toBe('made');
+            expect(state.get('q14DuskPausePending')).toBe(false);
           }
         }
       }
     }
+    expect(routes).toBe(60);
+    expect(covered.size).toBe(108);
+    expect(covered).toEqual(new Set(house.quests.flatMap((quest) => quest.steps.map(({ stepId }) => stepId))));
   });
 
   it.each([
@@ -255,7 +295,7 @@ describe('quest routes', () => {
     ['PP', ['patio_ball_small', 'patio_ball_small', 'patio_ball_big'], ['adj_small']],
     ['declined', [], []],
   ] as const)('routes draw %s to the right balls, feedback and checks', (draw, targets, checks) => {
-    const { visited, checks: recordedChecks } = traverse({ juice: 'yes', bananas: 'two', pot: 'pot1', draw, alreadyEaten: false });
+    const { visited, checks: recordedChecks } = traverse({ juice: 'yes', bananas: 'two', pot: 'pot1', draw });
     const rounds = visited.filter((id) => /^q12Ball[123]_/.test(id)).map(getStep);
     expect(rounds.map(({ targetEntityId }) => targetEntityId)).toEqual(targets);
     expect(recordedChecks.filter((itemId) => itemId === 'adj_big' || itemId === 'adj_small')).toEqual(checks);
