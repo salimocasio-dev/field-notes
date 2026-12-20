@@ -13,6 +13,9 @@ const QUEST_NUMBERS = Array.from({ length: 16 }, (_, number) => String(number).p
 export type FamilyHouseGender = 'boy' | 'girl';
 type Line = ExtendedQuestStep['lines'][number];
 type Cues = Readonly<Record<string, readonly Line[]>>;
+type FamilyHouseInk = Pick<LoadedFamilyHouseQuests, 'ink' | 'inkCoverage'> & {
+  readonly getCue: (knot: string, gender: FamilyHouseGender) => readonly Line[];
+};
 
 export interface LoadedFamilyHouseQuests {
   readonly world: WorldManifest;
@@ -26,12 +29,12 @@ export interface LoadedFamilyHouseQuests {
 
 /** Load the authored Spanish pack with the caller's Town inventory, or load the canonical Town pack. */
 export async function loadFamilyHouseQuests(
-  readText: ReadText, town?: LoadedTownPack,
+  readText: ReadText, town?: LoadedTownPack, mode: 'source' | 'precompiled' = 'source',
 ): Promise<LoadedFamilyHouseQuests> {
   const [worldInput, questFiles, source, pack] = await Promise.all([
     readJson(readText, `${ROOT}/world.json`),
     Promise.all(QUEST_NUMBERS.map((number) => readJson(readText, `${ROOT}/q${number}.json`))),
-    readText(INK_FILE),
+    mode === 'source' ? readText(INK_FILE) : undefined,
     town ?? new TownPackLoader(readText).load('es'),
   ]);
   if (pack.houseTurns === null || pack.language.code !== 'es-PR') {
@@ -64,13 +67,10 @@ export async function loadFamilyHouseQuests(
     ]) validateLine(line, step.stepId);
   }
 
-  const checked = await compileAndCheckInk({ filename: INK_FILE, source, manifest: world });
-  if (!checked.ok) {
-    throw new TypeError(checked.diagnostics.map((issue) =>
-      `${issue.file}:${String(issue.line)} ${issue.message}`,
-    ).join('\n'));
-  }
-  const knots = new Set(checked.coverage.visitedKnots.filter((knot) => knot !== 'catalogue'));
+  const { ink, inkCoverage, getCue } = source === undefined
+    ? await loadPrecompiledInk()
+    : await loadSourceInk(source, world);
+  const knots = new Set(inkCoverage.visitedKnots.filter((knot) => knot !== 'catalogue'));
   for (const step of steps) {
     if (step.inkKnot === undefined) continue;
     const [root] = step.inkKnot.split('.');
@@ -81,7 +81,7 @@ export async function loadFamilyHouseQuests(
   }
   const loadCues = (gender: FamilyHouseGender): Cues => Object.fromEntries(
     [...knots].map((knot) => {
-      const lines = resolveCue(checked.json, knot, gender);
+      const lines = getCue(knot, gender);
       for (const line of lines) validateLine(line, `${knot} (${gender})`);
       return [knot, lines];
     }),
@@ -96,7 +96,38 @@ export async function loadFamilyHouseQuests(
     }
   }
   validateSpeechCues(steps, pack.houseTurns, cues.boy);
-  return freezeJson({ world, quests, ink: checked.json, inkCoverage: checked.coverage, cues, houseTurns: pack.houseTurns });
+  return freezeJson({ world, quests, ink, inkCoverage, cues, houseTurns: pack.houseTurns });
+}
+
+async function loadSourceInk(source: string, world: WorldManifest): Promise<FamilyHouseInk> {
+  const checked = await compileAndCheckInk({ filename: INK_FILE, source, manifest: world });
+  if (!checked.ok) {
+    throw new TypeError(checked.diagnostics.map((issue) =>
+      `${issue.file}:${String(issue.line)} ${issue.message}`,
+    ).join('\n'));
+  }
+  return {
+    ink: checked.json,
+    inkCoverage: checked.coverage,
+    getCue: (knot, gender) => resolveCue(checked.json, knot, gender),
+  };
+}
+
+async function loadPrecompiledInk(): Promise<FamilyHouseInk> {
+  const { default: artifact } = await import('./family-house-ink.generated.json');
+  const cues: LoadedFamilyHouseQuests['cues'] = artifact.cues;
+  return {
+    // The generator writes only a successful source-mode load, and tests verify parity.
+    ink: artifact.ink as ValidatedInkJson,
+    inkCoverage: artifact.inkCoverage,
+    getCue(knot, gender) {
+      const lines = own(cues[gender], knot);
+      if (lines === undefined || lines.length === 0) {
+        throw new TypeError(`Missing precompiled Family House Ink cue "${knot}" (${gender}).`);
+      }
+      return lines;
+    },
+  };
 }
 
 function validateSpeechCues(
