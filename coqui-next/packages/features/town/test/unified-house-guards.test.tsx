@@ -49,6 +49,21 @@ function kidSave(flag: Readonly<Record<string, unknown>> | null, room = 'family_
   });
 }
 
+/** A fresh kid who is out of the house, in the park. */
+function outsideKidSave(flag: Readonly<Record<string, unknown>> | null): TownSave {
+  return makeKidTownSave({
+    currentBuildingId: 'town_park',
+    currentRoomId: 'park_path',
+    worldFlags: {
+      characterCreated: true,
+      lifeStage: 'a1_kid',
+      movedOut: false,
+      a1Stage: 'a1_1',
+      ...(flag === null ? {} : { [FLAG]: flag }),
+    },
+  });
+}
+
 const legacyThree = (): TownSave => kidSave({ scriptState: { completedQuests: questIds(3) } });
 const finished = (): TownSave =>
   kidSave({ scriptState: { step: 'q15Done', completedQuests: questIds(16) } });
@@ -68,9 +83,10 @@ function stepOf(engine: TownEngine): unknown {
 async function mount(
   save: TownSave,
   route: React.ComponentProps<typeof TownEntryScreen>['route'] = { type: 'tabRoute', tab: 'town' },
+  withFamilyHouse = false,
 ) {
   const pack = await loadActiveSpanishTownPack();
-  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse: false });
+  const env = createTownTestEnv({ pack, initialSave: save, withFamilyHouse });
   const engine = new WrappedAppTownEngine(env.townEngine, save);
   const view = renderWithCoqui({ ...env.services, townEngine: engine }, <TownEntryScreen route={route} />);
   await flush();
@@ -284,6 +300,22 @@ describe('The unified Family House keeps the learner in it (#1885)', () => {
   }, 60_000);
 });
 
+describe('A fresh kid outside the house can travel (#1887)', () => {
+  it('by the map, on the native-house engine', async () => {
+    const m = await mount(outsideKidSave(null), { type: 'tabRoute', tab: 'town' }, true);
+    await sendRoute(m, { type: 'tabRoute', tab: 'map' });
+    expect(screen.getByRole('heading', { name: TOWN_WORDING.townMapButton })).toBeInTheDocument();
+    fireEvent.click(unlockedOtherBuilding());
+    await flush();
+    expect(m.engine.state.currentBuildingId).toBe(OTHER);
+  }, 60_000);
+
+  it('by a place route, on the native-house engine', async () => {
+    const m = await mount(outsideKidSave(null), { type: 'placeRoute', placeId: OTHER }, true);
+    expect(m.engine.state.currentBuildingId).toBe(OTHER);
+  }, 60_000);
+});
+
 describe('unifiedFamilyHouseInProgress', () => {
   it('is true only while a kid is in an unfinished house played by the runner', async () => {
     const pack = await loadActiveSpanishTownPack();
@@ -297,8 +329,20 @@ describe('unifiedFamilyHouseInProgress', () => {
     expect(unifiedFamilyHouseInProgress(native, quests)).toBe(false);
     expect(unifiedFamilyHouseInProgress(engineFor(kidSave(null)), quests)).toBe(true);
     expect(unifiedFamilyHouseInProgress(engineFor(legacyThree()), quests)).toBe(true);
+    expect(unifiedFamilyHouseInProgress(engineFor(kidSave({})), quests)).toBe(true);
     expect(unifiedFamilyHouseInProgress(engineFor(finished()), quests)).toBe(false);
     expect(unifiedFamilyHouseInProgress(engineFor(makeAdultTownSave()), quests)).toBe(false);
+  }, 60_000);
+
+  it('does not hold a fresh kid who is outside the house', async () => {
+    const pack = await loadActiveSpanishTownPack();
+    const quests = await loadTestFamilyHouseQuests(pack);
+    for (const withFamilyHouse of [false, true]) {
+      for (const flag of [null, {}] as const) {
+        const engine = createTownTestEnv({ pack, initialSave: outsideKidSave(flag), withFamilyHouse }).townEngine;
+        expect(unifiedFamilyHouseInProgress(engine, quests)).toBe(false);
+      }
+    }
   }, 60_000);
 });
 

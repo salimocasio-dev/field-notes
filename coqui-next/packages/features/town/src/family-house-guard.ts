@@ -17,7 +17,9 @@ export function unifiedFamilyHouseInProgress(
   const saved = engine.exportSave();
   if (!(lifeStageOf(saved, engine.state.learnerLevel) === LIFE_STAGE_KID && !hasMovedOut(saved))) return false;
   const flag: unknown = saved.worldFlags[FAMILY_HOUSE_FLAG];
-  // A fresh house starts at Quest 0.
-  if (!isRecord(flag) || Object.keys(flag).length === 0) return true;
+  // A story that has not started only holds a learner who is in the house (it starts at Quest 0).
+  if (!isRecord(flag) || Object.keys(flag).length === 0) {
+    return engine.state.currentBuildingId === FAMILY_HOUSE_BUILDING_ID;
+  }
   return !migrateHouseFlag(flag, quests).finished;
 }
