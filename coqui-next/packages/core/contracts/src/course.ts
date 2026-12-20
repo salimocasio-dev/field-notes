@@ -299,7 +299,7 @@ function townCallText(value: unknown, label: string): string {
   if (typeof value !== 'string') throw new TypeError(`${label}: Must be a string.`);
   if (value.trim() === '') throw new TypeError(`${label}: Must not be blank.`);
   if (value.length > TOWN_CALL_MAX_ID_CHARS) {
-    throw new TypeError(`${label}: Must be at most ${TOWN_CALL_MAX_ID_CHARS} characters.`);
+    throw new TypeError(`${label}: Must be at most ${String(TOWN_CALL_MAX_ID_CHARS)} characters.`);
   }
   return value;
 }
@@ -318,7 +318,7 @@ export function makeTownCallMeta(input: TownCallMeta): TownCallMeta {
   const words = townCallList(input.words, 'TownCallMeta.words');
   if (words.length < TOWN_CALL_MIN_WORDS || words.length > TOWN_CALL_MAX_WORDS) {
     throw new TypeError(
-      `TownCallMeta.words: Needs ${TOWN_CALL_MIN_WORDS} to ${TOWN_CALL_MAX_WORDS} words, got ${words.length}.`,
+      `TownCallMeta.words: Needs ${String(TOWN_CALL_MIN_WORDS)} to ${String(TOWN_CALL_MAX_WORDS)} words, got ${String(words.length)}.`,
     );
   }
   if (new Set(words).size !== words.length) {
@@ -326,7 +326,7 @@ export function makeTownCallMeta(input: TownCallMeta): TownCallMeta {
   }
   if (keyWords.length !== TOWN_CALL_KEY_WORDS) {
     throw new TypeError(
-      `TownCallMeta.keyWords: Needs exactly ${TOWN_CALL_KEY_WORDS} key words, got ${keyWords.length}.`,
+      `TownCallMeta.keyWords: Needs exactly ${String(TOWN_CALL_KEY_WORDS)} key words, got ${String(keyWords.length)}.`,
     );
   }
   if (new Set(keyWords).size !== keyWords.length) {

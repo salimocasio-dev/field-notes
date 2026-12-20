@@ -114,7 +114,7 @@ function encode(
   const record: Record<string, unknown> = { type: frame.type };
   for (const field of fields[frame.type] ?? []) record[field] = source[field];
   if (parseFrame(record, fields) === null) {
-    throw new TypeError(`${String(frame.type)}: invalid call frame.`);
+    throw new TypeError(`${frame.type}: invalid call frame.`);
   }
   return record;
 }

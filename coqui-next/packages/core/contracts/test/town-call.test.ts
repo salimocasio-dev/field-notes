@@ -49,7 +49,7 @@ const townText =
 
 const meta = (over: Partial<Record<keyof TownCallMeta, unknown>>): TownCallMeta =>
   ({ ...fixture, ...over }) as TownCallMeta;
-const words = (n: number): string[] => Array.from({ length: n }, (_, i) => (i < 3 ? fixture.keyWords[i] ?? '' : `w${i}`));
+const words = (n: number): string[] => Array.from({ length: n }, (_, i) => (i < 3 ? fixture.keyWords[i] ?? '' : `w${String(i)}`));
 
 describe('Town call metadata', () => {
   test('constants', () => {

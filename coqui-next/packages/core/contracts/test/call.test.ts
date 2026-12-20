@@ -12,6 +12,7 @@ import {
   makeConversationCallToken,
   makeSignedUrlCallToken,
   type CallBrief,
+  type CallControl,
   type CallEvent,
   type CallSession,
   type CallStartFailure,
@@ -217,12 +218,16 @@ describe('UNAVAILABLE_CALL_SESSION controls and Town briefs', () => {
     const listener = vi.fn();
     const stop = UNAVAILABLE_CALL_SESSION.events.subscribe(listener);
     expect(typeof stop).toBe('function');
-    expect(stop()).toBeUndefined();
+    const unsubscribe: () => unknown = stop;
+    expect(unsubscribe()).toBeUndefined();
     expect(listener).not.toHaveBeenCalled();
-    expect(UNAVAILABLE_CALL_SESSION.send('x')).toBeUndefined();
-    expect(UNAVAILABLE_CALL_SESSION.setVolume(0.5)).toBeUndefined();
-    expect(UNAVAILABLE_CALL_SESSION.sendControl('help')).toBeUndefined();
-    expect(UNAVAILABLE_CALL_SESSION.sendControl('finish')).toBeUndefined();
+    const send: (text: string) => unknown = UNAVAILABLE_CALL_SESSION.send.bind(UNAVAILABLE_CALL_SESSION);
+    const setVolume: (volume: number) => unknown = UNAVAILABLE_CALL_SESSION.setVolume.bind(UNAVAILABLE_CALL_SESSION);
+    const sendControl: (control: CallControl) => unknown = UNAVAILABLE_CALL_SESSION.sendControl.bind(UNAVAILABLE_CALL_SESSION);
+    expect(send('x')).toBeUndefined();
+    expect(setVolume(0.5)).toBeUndefined();
+    expect(sendControl('help')).toBeUndefined();
+    expect(sendControl('finish')).toBeUndefined();
     expect(UNAVAILABLE_CALL_SESSION.inputVolume()).toBe(0);
     expect(UNAVAILABLE_CALL_SESSION.outputVolume()).toBe(0);
     await expect(UNAVAILABLE_CALL_SESSION.end()).resolves.toBeUndefined();
