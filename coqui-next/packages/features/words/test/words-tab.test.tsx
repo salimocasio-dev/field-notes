@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   AddBoxSheetBody,
   RepasoData,
+  TappableSentenceLine,
   WORDS_WORDING,
   WordPictureIndex,
   WordSheet,
@@ -665,5 +666,279 @@ describe('WordsTab & WordsScreen', () => {
     // Neither "por" nor "favor" has a single-word dictionary entry, and "please" must not leak.
     expect(within(sheet).queryByRole('button', { name: 'por' })).toBeNull();
     expect(within(sheet).queryByRole('button', { name: 'favor' })).toBeNull();
+  });
+
+  it('suppresses needMeaning while dictionary lookup is pending, showing it only after settling empty or manual clear', async () => {
+    let resolveGato: ((value: readonly DictionaryMeaning[]) => void) | undefined;
+    let resolveNada: ((value: readonly DictionaryMeaning[]) => void) | undefined;
+    const dict = new FakeWordDictionary({
+      languageCode: 'es',
+      onLookup: (word) =>
+        new Promise<readonly DictionaryMeaning[]>((resolve) => {
+          if (word === 'gato') resolveGato = resolve;
+          else if (word === 'nada') resolveNada = resolve;
+          else resolve([]);
+        }),
+    });
+
+    const rig = addedRig({ dictionary: dict });
+    render(
+      withProvider(
+        rig,
+        <AddBoxSheetBody
+          course={rig.course}
+          progress={rig.progress}
+          clock={rig.clock}
+          clips={rig.clips}
+          haptics={rig.haptics}
+          phoneVoice={rig.phoneVoice}
+          wordDictionary={rig.dictionary}
+          close={() => undefined}
+          onAdded={() => undefined}
+          onSee={() => undefined}
+        />,
+      ),
+    );
+
+    const wordInput = await screen.findByTestId('add-word-field');
+    fireEvent.change(wordInput, { target: { value: 'gato' } });
+    // Lookup pending -> no premature validation error.
+    expect(screen.queryByText(WORDS_WORDING.needMeaning)).toBeNull();
+
+    resolveGato?.([{ headword: 'gato', meaning: 'cat; feline' }]);
+    await waitFor(() => {
+      // Autofill uses concise primary sense only.
+      expect(screen.getByTestId('add-meaning-field')).toHaveValue('cat');
+    });
+    expect(screen.queryByText(WORDS_WORDING.needMeaning)).toBeNull();
+
+    // Clearing meaning manually shows needMeaning immediately.
+    fireEvent.change(screen.getByTestId('add-meaning-field'), { target: { value: '' } });
+    expect(screen.getByText(WORDS_WORDING.needMeaning)).toBeInTheDocument();
+
+    // New word starting with a different letter settles empty -> shows needMeaning after settling.
+    fireEvent.change(wordInput, { target: { value: 'nada' } });
+    expect(screen.queryByText(WORDS_WORDING.needMeaning)).toBeNull();
+    resolveNada?.([]);
+    await waitFor(() => {
+      expect(screen.getByText(WORDS_WORDING.needMeaning)).toBeInTheDocument();
+    });
+  });
+
+  it('keeps needMeaning visible when editing and clearing during a pending lookup then changing casing', async () => {
+    let resolveGato: ((value: readonly DictionaryMeaning[]) => void) | undefined;
+    const dict = new FakeWordDictionary({
+      languageCode: 'es',
+      onLookup: () =>
+        new Promise<readonly DictionaryMeaning[]>((resolve) => {
+          resolveGato = resolve;
+        }),
+    });
+
+    const rig = addedRig({ dictionary: dict });
+    render(
+      withProvider(
+        rig,
+        <AddBoxSheetBody
+          course={rig.course}
+          progress={rig.progress}
+          clock={rig.clock}
+          clips={rig.clips}
+          haptics={rig.haptics}
+          phoneVoice={rig.phoneVoice}
+          wordDictionary={rig.dictionary}
+          close={() => undefined}
+          onAdded={() => undefined}
+          onSee={() => undefined}
+        />,
+      ),
+    );
+
+    const wordInput = await screen.findByTestId('add-word-field');
+    fireEvent.change(wordInput, { target: { value: 'gato' } });
+    expect(screen.queryByText(WORDS_WORDING.needMeaning)).toBeNull();
+
+    // User types a meaning while lookup is still pending, then clears it.
+    const meaningInput = screen.getByTestId('add-meaning-field');
+    fireEvent.change(meaningInput, { target: { value: 'kitty' } });
+    fireEvent.change(meaningInput, { target: { value: '' } });
+    expect(screen.getByText(WORDS_WORDING.needMeaning)).toBeInTheDocument();
+
+    // Changing casing keeps the same addedWordKey; needMeaning must stay visible.
+    fireEvent.change(wordInput, { target: { value: 'Gato' } });
+    expect(screen.getByText(WORDS_WORDING.needMeaning)).toBeInTheDocument();
+
+    // Late resolution of the cancelled request does not autofill or hide needMeaning.
+    resolveGato?.([{ headword: 'gato', meaning: 'cat' }]);
+    await Promise.resolve();
+    expect(screen.getByTestId('add-meaning-field')).toHaveValue('');
+    expect(screen.getByText(WORDS_WORDING.needMeaning)).toBeInTheDocument();
+  });
+
+  it('falls back to WordSheet no-picture tile on image error and avoids duplicate h3 heading on pictured words', async () => {
+    const rig = addedRig();
+    renderWordsTab(rig);
+
+    fireEvent.click(await screen.findByTestId('word-row:casa', undefined, { timeout: 5000 }));
+    const sheet = await screen.findByTestId('word-sheet-body', undefined, { timeout: 5000 });
+    // No duplicate h3 heading inside the sheet body.
+    expect(within(sheet).queryByRole('heading', { level: 3, name: 'casa' })).toBeNull();
+
+    const img = within(sheet).getByRole('img', { name: 'casa' });
+    fireEvent.error(img);
+    expect(
+      await within(sheet).findByTestId('word-sheet-tile', undefined, { timeout: 5000 }),
+    ).toHaveTextContent(WORDS_WORDING.noPictureYet);
+  });
+
+  it('renders WordsTab behind AddWordSheet on addWordRoute, shows notice on add, passes stageMax on See, and handles linesWith rejection', async () => {
+    const dict = new FakeWordDictionary({
+      languageCode: 'es',
+      entries: {
+        perro: [{ headword: 'perro', meaning: 'dog' }],
+      },
+    });
+    const rig = addedRig({ dictionary: dict });
+    rig.course.linesWith = () => Promise.reject(new Error('lines failed'));
+
+    const { rerender } = render(
+      withProvider(rig, <WordsScreen route={{ type: 'addWordRoute' }} stageMax={6} />),
+    );
+
+    // WordsTab is rendered underneath AddWordSheet.
+    expect(await screen.findByTestId('word-row:casa')).toBeInTheDocument();
+    expect(screen.getByTestId('add-word-sheet')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId('add-word-field'), { target: { value: 'perro' } });
+    await waitFor(() => {
+      expect(screen.getByTestId('add-meaning-field')).toHaveValue('dog');
+    });
+    fireEvent.click(within(screen.getByTestId('add-submit')).getByRole('button'));
+
+    // Notice appears on WordsTab and nav.back() is called.
+    await waitFor(() => {
+      expect(screen.getByTestId('words-notice')).toHaveTextContent('perro');
+    });
+    expect(rig.nav.backs).toBe(1);
+
+    // Re-open addWordRoute and test See with stageMax=6 and linesWith rejection.
+    rerender(withProvider(rig, <WordsScreen route={{ type: 'tabRoute', tab: 'words' }} stageMax={6} />));
+    rerender(withProvider(rig, <WordsScreen route={{ type: 'addWordRoute' }} stageMax={6} />));
+    fireEvent.change(await screen.findByTestId('add-word-field'), { target: { value: 'casa' } });
+    fireEvent.click(within(screen.getByTestId('add-see')).getByRole('button'));
+
+    const sheet = await screen.findByTestId('word-sheet-body');
+    expect(within(sheet).getByTestId('word-sheet-dots-legend')).toHaveTextContent('6 dots');
+  });
+
+  it('shows Speaking and Reading done lines, actionable CTAs, and tappable due cards routing to speak/library', async () => {
+    const rig = addedRig();
+    rig.setCefr('A2');
+    // Listening has 1 word due today (Start review), Speaking has 0 due today (1 later), Reading has 1 due today.
+    rig.seedWord('casa', {
+      ear: 1,
+      due: -1,
+      mouth: 1,
+      mouthN: 1,
+      mouthDue: 2,
+      read: 1,
+      readDue: -1,
+    });
+    renderWordsTab(rig);
+
+    await screen.findByTestId('word-row:casa');
+    expect(screen.getByTestId('words-review-button')).toBeInTheDocument();
+
+    // Switch to Speaking: never shows Listening's Start review when Speaking due is 0.
+    fireEvent.click(screen.getByRole('tab', { name: WORDS_WORDING.speaking }));
+    expect(screen.queryByTestId('words-review-button')).toBeNull();
+    expect(screen.getByTestId('words-review-done')).toHaveTextContent(WORDS_WORDING.reviewDone);
+    const speakBtn = within(screen.getByTestId('words-speaking-button')).getByRole('button');
+    expect(speakBtn).toHaveTextContent(WORDS_WORDING.practiceSpeaking);
+    fireEvent.click(speakBtn);
+    expect(rig.nav.routes).toContainEqual({ type: 'tabRoute', tab: 'speak' });
+
+    // Switch to Reading: due card is tappable and routes to library; CTA is Practice reading.
+    fireEvent.click(screen.getByRole('tab', { name: WORDS_WORDING.reading }));
+    expect(screen.getByTestId('words-due-count')).toHaveTextContent('1');
+    fireEvent.click(screen.getByTestId('words-due-card'));
+    expect(rig.nav.routes).toContainEqual({ type: 'tabRoute', tab: 'library' });
+    const readBtn = within(screen.getByTestId('words-reading-button')).getByRole('button');
+    expect(readBtn).toHaveTextContent(WORDS_WORDING.practiceReading);
+    fireEvent.click(readBtn);
+    expect(rig.nav.routes.filter((r) => r.type === 'tabRoute' && r.tab === 'library')).toHaveLength(2);
+  });
+
+  it('gives Keep it solid priority, demotes Remove to outline, and scopes lang to the word in remove confirmation', async () => {
+    const rig = addedRig();
+    addAddedWord(
+      rig.progress,
+      makeAddedWord({ word: 'mesa', meaning: 'table', addedAt: rig.now }),
+    );
+    renderWordsTab(rig);
+
+    fireEvent.click(await screen.findByTestId('word-row:mesa'));
+    const sheet = await screen.findByTestId('word-sheet-body');
+    fireEvent.click(within(sheet).getByTestId('word-sheet-remove'));
+
+    const keepBtn = within(within(sheet).getByTestId('word-sheet-keep')).getByRole('button');
+    const removeBtn = within(
+      within(sheet).getByTestId('word-sheet-remove-confirm'),
+    ).getByRole('button');
+    expect(keepBtn).toHaveAttribute('data-look', 'text');
+    expect(removeBtn).toHaveClass('noche-outline-button');
+
+    const question = within(sheet).getByText(
+      (_, node) => node?.tagName === 'P' && node.classList.contains('words-remove-confirm__question'),
+    );
+    expect(question).toHaveAttribute('lang', 'en');
+    const wordSpan = within(question).getByText('mesa');
+    expect(wordSpan).toHaveAttribute('lang', 'es');
+  });
+
+  it('scrolls TappableSentenceLine popover into view with auto behavior', async () => {
+    const scrollIntoView = vi.fn();
+    const originalDescriptor = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      'scrollIntoView',
+    );
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrollIntoView,
+    });
+    try {
+      const dict = new FakeWordDictionary({
+        languageCode: 'es',
+        entries: {
+          grande: [{ headword: 'grande', meaning: 'big' }],
+        },
+      });
+      const rig = addedRig({ dictionary: dict });
+      render(
+        withProvider(
+          rig,
+          <TappableSentenceLine
+            text="La casa grande."
+            targetWord="casa"
+            targetMeaning="house"
+            language={rig.course.language}
+            wordDictionary={dict}
+            haptics={rig.haptics}
+          />,
+        ),
+      );
+
+      const btn = await screen.findByRole('button', { name: 'grande' });
+      fireEvent.click(btn);
+      expect(screen.getByTestId('word-tap-popover')).toBeInTheDocument();
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', behavior: 'auto' });
+    } finally {
+      if (originalDescriptor !== undefined) {
+        Object.defineProperty(Element.prototype, 'scrollIntoView', originalDescriptor);
+      } else {
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    }
   });
 });

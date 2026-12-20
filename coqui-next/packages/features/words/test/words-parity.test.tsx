@@ -158,15 +158,31 @@ describe('small parts', () => {
     expect(tag).toContain('border-radius: 12px');
   });
 
-  it('keeps the empty picture square when the image fails, and nothing for a bad path', () => {
+  it('hides the picture frame when the image fails, and renders nothing for a bad path', () => {
     const { container, rerender } = render(<WordPicture path="word_assets/casa.png" />);
     const img = container.querySelector('img');
     expect(img).not.toBeNull();
     if (img !== null) fireEvent.error(img);
     expect(container.querySelector('img')).toBeNull();
-    expect(container.querySelector('.words-picture-frame--large')).not.toBeNull();
+    expect(container.querySelector('.words-picture-frame--large')).toBeNull();
     rerender(<WordPicture path="../secret.png" />);
     expect(container.querySelector('.words-picture-frame--large')).toBeNull();
+  });
+
+  it('compacts empty 0-word charts, removes inline token padding, and fades scroll body bottom edge', () => {
+    render(
+      <NocheBarChart
+        items={[
+          { label: 'Today', value: 0, highlighted: true },
+          { label: 'Tomorrow', value: 0 },
+        ]}
+        semanticLabel="empty chart"
+      />,
+    );
+    expect(screen.getByRole('img', { name: 'empty chart' })).toHaveClass('words-chart--empty');
+    expect(rule('.words-chart--empty')).toContain('block-size: auto');
+    expect(rule('.words-tappable-token')).toContain('padding-inline: 0');
+    expect(rule('.words-body::after')).toContain('linear-gradient(to bottom, transparent, var(--noche-ground))');
   });
 
   it('follows from the end when moving forward and from the start when moving back', () => {

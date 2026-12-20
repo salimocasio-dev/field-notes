@@ -9,6 +9,7 @@ import {
   type CourseCatalog,
   type DictionaryMeaning,
   type Language,
+  type PhoneVoice,
   type ProgressStore,
   type WordDictionary,
   type WordRecord,
@@ -72,6 +73,7 @@ export interface WordLookupDeps {
   readonly course: CourseCatalog;
   readonly progress: ProgressStore;
   readonly clock: Clock;
+  readonly phoneVoice?: PhoneVoice | null;
 }
 
 function byKey<T>(items: Iterable<T>, key: string, wordOf: (item: T) => string): T | null {
@@ -99,7 +101,7 @@ class Finder {
   constructor(deps: WordLookupDeps) {
     this.deps = deps;
     this.lang = courseLanguage(deps.course);
-    this.view = new ServingView(deps.course, deps.progress);
+    this.view = new ServingView(deps.course, deps.progress, deps.phoneVoice ?? null);
     this.added = addedWordsOf(deps.progress);
     this.records = Array.from(deps.progress.words);
     this.courseWords =
@@ -236,17 +238,79 @@ export function dictionaryForCourse(
 
 const EDGE_NON_WORD = /^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu;
 
+const BLOCKED_CLAUSE_PATTERN = new RegExp(
+  [
+    '\\b(?:male homosexual|effeminate man|flirtatious homosexual|affected homosexual|to be queer)\\b',
+    '\\b(?:faggot|dyke|tranny|shemale|nigg(?:er|a)s?|spics?|kikes?|wetbacks?)\\b',
+    '\\b(?:prostitut(?:e|ion)|whore(?:house)?|slut|brothel|pimp|cuckold)\\b',
+    '\\b(?:bitch(?:es)?|asshole|arsehole|bastard|fuck(?:ing|er|ed|s)?|shit(?:ty|ting|s)?|cunt|dick|cum)\\b',
+    '\\bpussy\\b(?!\\s*cat)',
+    '\\bcock\\s*\\(penis\\)',
+    '\\bsnatch\\s*\\(vagina\\)',
+    '\\b(?:blowjob|suck off|tit\\s*fuck|titwank|titjob|mammary intercourse|boob(?:s|ies)|knockers|well-hung)\\b',
+    '\\b(?:masturbat\\w*|ejaculat\\w*|fellatio|cunnilingus|dildo|porn(?:o|ography)?|horny|sodomy)\\b',
+    '\\b(?:retarded|moron(?:ic)?)\\b',
+  ].join('|'),
+  'i',
+);
+
+function splitTopLevelCommas(sense: string): string[] {
+  const clauses: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < sense.length; i += 1) {
+    const ch = sense[i];
+    if (ch === '(') {
+      depth += 1;
+    } else if (ch === ')' && depth > 0) {
+      depth -= 1;
+    } else if (ch === ',' && depth === 0) {
+      const clause = sense.slice(start, i).trim();
+      if (clause !== '') clauses.push(clause);
+      start = i + 1;
+    }
+  }
+  const tail = sense.slice(start).trim();
+  if (tail !== '') clauses.push(tail);
+  return clauses;
+}
+
+function cleanDictionarySense(sense: string): string | null {
+  const trimmed = sense.trim();
+  if (trimmed === '') return null;
+  const clauses = splitTopLevelCommas(trimmed);
+  if (clauses.length === 0) return null;
+  const kept = clauses.filter((clause) => !BLOCKED_CLAUSE_PATTERN.test(clause));
+  if (kept.length === 0) return null;
+  if (kept.length === clauses.length) return trimmed;
+  return kept.join(', ');
+}
+
+export function sanitizeDictionarySenses(meaning: string): readonly string[] {
+  return meaning
+    .split(';')
+    .map((segment) => segment.trim())
+    .filter((segment) => segment !== '')
+    .map(cleanDictionarySense)
+    .filter((sense): sense is string => sense !== null);
+}
+
+function cleanedTypedKey(typedWord: string): string {
+  const cleaned = typedWord.trim().replace(EDGE_NON_WORD, '');
+  return addedWordKey(cleaned === '' ? typedWord : cleaned);
+}
+
 export function formatDictionaryMeanings(
   typedWord: string,
   meanings: readonly DictionaryMeaning[],
 ): string | null {
   if (meanings.length === 0) return null;
-  const cleaned = typedWord.trim().replace(EDGE_NON_WORD, '');
-  const typedKey = addedWordKey(cleaned === '' ? typedWord : cleaned);
+  const typedKey = cleanedTypedKey(typedWord);
   const parts: string[] = [];
   for (const entry of meanings) {
-    const meaning = entry.meaning.trim();
-    if (meaning === '') continue;
+    const senses = sanitizeDictionarySenses(entry.meaning);
+    if (senses.length === 0) continue;
+    const meaning = senses.join('; ');
     const headword = entry.headword.trim();
     if (headword === '' || addedWordKey(headword) === typedKey) {
       parts.push(meaning);
@@ -255,6 +319,31 @@ export function formatDictionaryMeanings(
     }
   }
   return parts.length === 0 ? null : parts.join(' / ');
+}
+
+export function formatDictionaryAutofill(
+  typedWord: string,
+  meanings: readonly DictionaryMeaning[],
+): string | null {
+  if (meanings.length === 0) return null;
+  const typedKey = cleanedTypedKey(typedWord);
+  let fallback: string | null = null;
+  for (const entry of meanings) {
+    const firstRawSense = entry.meaning
+      .split(';')
+      .map((segment) => segment.trim())
+      .find((segment) => segment !== '');
+    if (firstRawSense === undefined) continue;
+    const cleaned = cleanDictionarySense(firstRawSense);
+    if (cleaned === null) continue;
+    if (addedWordKey(entry.headword.trim()) === typedKey) {
+      return cleaned;
+    }
+    if (fallback === null) {
+      fallback = cleaned;
+    }
+  }
+  return fallback;
 }
 
 export async function lookupSingleWordMeaning(
