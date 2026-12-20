@@ -119,7 +119,7 @@ final class Language {
     recognitionLocale: 'es-US',
     direction: LanguageDirection.ltr,
     script: 'Latn',
-    partnerName: 'Danny',
+    partnerName: 'Juan',
     callAgentId: spanishCallAgentId,
     micWords: const {
       'ready': 'Toca y habla',
