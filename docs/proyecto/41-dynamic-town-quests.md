@@ -12,8 +12,8 @@ Written Dec 13, 2026; updated Dec 15, 2026 after 3-model architecture review; up
 - *(Dec 15, 2026)* Which voices to use is not urgent. What matters is being able to test voices and swap them easily at any time, always, because there are different languages.
 - *(Dec 15, 2026)* Start simple: prove the current quests first. The first couple are also the free ones. They become the formula for all newly generated quests. Then develop the same for A2 and the B levels.
 - *(Dec 15, 2026)* Google Cloud is the backend. The project already uses it for text-to-speech, and Firebase will probably handle sign-in.
-- *(Dec 15 & Dec 20, 2026)* Dynamic Town quests built from saved Video, Book, or Palabras words count toward the daily Town streak — including when other core Town needs remain open (`dailyNeedsMet` includes `|| this.dynamicQuestCompletedToday`, tracked in `#1976`).
-- *(Dec 20, 2026)* Migrate this design cleanly onto `coqui-next/` (TypeScript + React + Vanilla Three.js + Capacitor 8, Epic `#1571`) and adopt the verified architecture improvements from the Dec 20 engineering audit (deterministic on-device `QuestSkeleton` + 1-pass delimited-text render, static runtime wire schema, `AddedWord` sanitization, and template-built `hudPrompt`).
+- *(Dec 15 & Dec 20, 2026)* Dynamic Town quests built from saved Video, Book, or Palabras words count toward the daily Town streak — including when other core Town needs remain open (AI implementation choice: add `|| this.dynamicQuestCompletedToday` to `dailyNeedsMet`, planned in `#1976`).
+- *(Dec 20, 2026)* Migrate this design onto `coqui-next/` (TypeScript + React + Vanilla Three.js + Capacitor 8, Epic `#1571`) and apply the verified findings from the Dec 20 engineering audit. The specific architectural choices below (on-device deterministic `QuestSkeleton`, 1-pass delimited-text render, frozen static runtime schema, `AddedWord` sanitization, and template-built `hudPrompt`) are AI engineering choices.
 
 > [!IMPORTANT]
 > **Policy override note:** Once approved by Salim in Section 11, this design overrides the "No LLM in the Town" / "no on-demand audio" rules in [`28-town-epics.md`](28-town-epics.md), [`37-llm-generation.md`](37-llm-generation.md), and [`31-town-cast-voices.md`](31-town-cast-voices.md) §1.4. Every other standing guardrail remains locked: zero pet names (`mi amor`, `nene`, `nena`, `papi`, `mijo`, `cariño`), zero honor-system buttons, zero machine-translated lesson pages (single-word tap meaning preserved), deterministic SRS grading in `@coqui/world`, `historia/cuentos/` untouched, API keys on our Google Cloud Run backend only, and hard daily/monthly spend caps.
@@ -28,13 +28,13 @@ Once the first few **free A1 starter quests** are proven, that exact quest formu
 
 | What happens | How it works (AI engineering design) | Usual cost (Dec 2026) | Usual cost (Jan 2027+) | Hard max (Jan 2027+) |
 | --- | --- | --- | --- | --- |
-| Learner needs a dynamic Town quest | `@coqui/world` builds a deterministic `QuestSkeleton` on device (`$0`) → **Google Cloud Run** (`coqui-next/services/quest-generator/`) runs **1 delimited-text prose render call** (no monolithic JSON, thinking disabled/minimal) + shared validator (max 1 slot-only repair) + parallel `gemini-3.8-flash-tts` → 24 kHz mono 48 kbps MP3s | **$0.0083** (Hydrogen) / **$0.0050** (Haiku) | **$0.0131** (Hydrogen) / **$0.0097** (Haiku) | **$0.0309** (Hydrogen) / **$0.0197** (Haiku) |
+| Learner needs a dynamic Town quest | `@coqui/world` builds a deterministic `QuestSkeleton` on device (`$0`) → **Google Cloud Run** (`coqui-next/services/quest-generator/`) runs **1 delimited-text prose render call** (no monolithic JSON, thinking disabled/minimal) + shared validator (max 1 slot-only repair) + parallel `gemini-3.8-flash-tts` → 24 kHz mono 48 kbps MP3s | **$0.0083** (Hydrogen) / **$0.0050** (Haiku) | **$0.0130** (Hydrogen) / **$0.0097** (Haiku) | **$0.0309** (Hydrogen) / **$0.0197** (Haiku) |
 | Playing, re-listening, or going offline mid-quest | Prefetched atomic IndexedDB quest record (skeleton + lines + MP3s) runs locally on device with 0 ms latency | **$0** | **$0** | **$0** |
 | Offline, non-`es-PR`, or at daily/monthly cap | Graceful fallback to local authored quests and `$0` Living Town interactions | **$0** | **$0** | **$0** |
 
 - **Backend (locked Dec 15):** **Google Cloud** (**Cloud Run** + **Cloud Storage** + **Firestore** + **Firebase Auth** + Gemini LLM & Gemini 3.8 Flash TTS) — one company account, covered by Google Cloud startup credits, with native container MP3 conversion, transactional Firestore integer-cent spending caps, and a clean path to future custom model distillation.
-- **Default LLM:** Validated by **Gate A** (Section 6, hard cap **≤ $0.275** combined, strictly under `$0.293`) blind-comparing **Gemini 4 Hydrogen**, **Claude Haiku 5.5**, **Claude Sonnet 5.5**, and **Gemini 3.5 Flash-Lite** across **1-pass delimited text** vs. **static `QuestLinesWireV1` JSON** (thinking disabled/minimal in every arm).
-- **Voices:** **Swappable voice config table** (`character + language + dialect -> voice_id + speed`) on the server so changing accounts or swapping voices for any language is a 1-file config update. Never casts Juan (`#1720`).
+- **Default LLM:** Validated by **Gate A** (Section 6, hard cap **≤ $0.270** combined, strictly under `$0.293`) blind-comparing **Gemini 4 Hydrogen**, **Claude Haiku 5.5**, **Claude Sonnet 5.5**, and **Gemini 3.5 Flash-Lite** across **1-pass delimited text** vs. **static `QuestLinesWireV1` JSON** (thinking disabled/minimal in every arm).
+- **Voices:** **Swappable voice config table** (`character + language + dialect -> voice_id + speed`) on the server so changing accounts or swapping voices for any language is a 1-file config update. Never casts Juan (phone-only call partner per [`36-town-calls.md`](36-town-calls.md):17 and `#1720`).
 
 ---
 
@@ -82,7 +82,7 @@ coqui-next/services/quest-generator (Cloud Run)
 
 ## 3. Contracts, static runtime schema & security rules (`@coqui/contracts`)
 
-All shared types and validators live in `coqui-next/packages/core/contracts/src/quest/dynamic-quest.ts` and `language-pack-rules.ts` (`#1975`, Zod as only import):
+All shared types and validators will live in `coqui-next/packages/core/contracts/src/quest/dynamic-quest.ts` and `language-pack-rules.ts` (planned in `#1975`, Zod as only import):
 
 ### Allowed beat kinds (fixed engine enum)
 | `kind` | What the learner does | Skill graded (max 1 word/beat) | Works without a 3D prop? |
@@ -119,9 +119,10 @@ All shared types and validators live in `coqui-next/packages/core/contracts/src/
 ### Voice synthesis & atomic device caching on `coqui-next`
 1. **Swappable voice table (server config):** Maps `(characterId, language, dialect) -> { providerVoiceId, speed, stylePreset }`. Only voiced entries are eligible to be cast.
 2. **MP3 conversion on Cloud Run:** Converts raw `gemini-3.8-flash-tts` audio to **24 kHz mono 48 kbps MP3s** (~15–25 KB/line, ~100 KB/quest) for Safari Web Audio, iOS, and Android compatibility.
-3. **Atomic delivery & IndexedDB cache (`@coqui/platform`, `#1977`):**
+3. **Atomic delivery & IndexedDB cache (`@coqui/platform`, planned in `#1977`):**
    - Cloud Run returns quest lines + every MP3 clip in **one atomic response** (any TTS failure fails the whole quest — never half-voiced).
-   - Stage 1 stores each quest (skeleton + lines + all clips) in **one atomic IndexedDB `put`** via `SingleStoreDatabase` (`platform/src/idb.ts:12`), enforcing a **50 MB compressed LRU cap** and **24 decoded Web Audio `AudioBuffer` cap**, and hooks `dq_` clips into `GraphClipPlayer` (`platform/src/audio/clip-player.ts:23,37,46`). Losing cache on OS purge only evicts already-played quests without re-paying; native filesystem caching can be added later if needed.
+   - Stage 1 stores each quest (skeleton + lines + all clips) in **one atomic IndexedDB `put`** via `SingleStoreDatabase` (`platform/src/idb.ts:12`), enforcing a **50 MB compressed LRU cap** and **24 decoded Web Audio `AudioBuffer` cap**, and resolves `dq_` clips through `GraphClipPlayer` (`platform/src/audio/clip-player.ts:46`) via its injected `fetchBytes` option (`clip-player.ts:36`).
+   - **OS storage purge policy:** An atomic `put` guarantees complete writes (never a half-voiced record), though an OS IndexedDB purge can still evict both played and unplayed prefetched quests. On any cache miss, the app falls back calmly to local quests without triggering a second paid render (re-fetching only if cached server-side under the same `idempotencyKey` at zero additional LLM/TTS spend, or waiting for the next normal budget-permitted slot). Native filesystem caching can be added later if needed.
    - **Prefetching:** Generate the next quest in the background when the current quest finishes or on Town entry with due saved words, hiding the ~3.5–6.5 s server round trip so the learner experiences 0 ms wait.
 
 ---
@@ -134,19 +135,19 @@ All shared types and validators live in `coqui-next/packages/core/contracts/src/
 | **LLM (1-pass delimited render)** | `1,300` in / `150` out (`1,532` in / `173` out expected) | `2,000` in / `400` out | 2 |
 | **TTS (`gemini-3.8-flash-tts`)** | `300` text in / `500` audio out (~5 lines × ~2.4 s) | `600` text in / `1,000` audio out *(whole quest)* | 1 (only after validation passes) |
 
-*(Derived TTS rates from Dec 13 rate cards — re-verify on Google's pricing page before Gate A: `$0.75/M` text in / `$9/M` audio out in Dec 2026 → `$0.0047/quest`; `$1.50/M` / `$18/M` from Jan 1, 2027 → `$0.0095/quest` usual, `$0.0189` max. From Jan 2027, voice is ~65–97% of total quest cost.)*
+*(Derived TTS rates from Dec 13 rate cards — re-verify on Google's pricing page before Gate A: `$0.75/M` text in / `$9/M` audio out in Dec 2026 → `$0.004725/quest`; `$1.50/M` / `$18/M` from Jan 1, 2027 → `$0.00945/quest` usual, `$0.0189` max. From Jan 2027, voice is ~65–97% of total quest cost.)*
 
 ### Combined cost per fully voiced 3-step quest
 | Model + Gemini 3.8 Flash TTS | Dec 2026 usual | Jan 2027+ usual | Jan 2027+ max | Voiced quests per `$10/mo` (2027 usual) |
 | --- | --- | --- | --- | --- |
 | **Claude Haiku 5.5** (`$0.10/$0.50`) + TTS | **`$0.0050`** | **`$0.0097`** | **`$0.0197`** | **~1,030 quests** (~34/day) |
-| **Gemini 3.5 Flash-Lite** (`$0.30/$2.50`) + TTS | `$0.0056` | `$0.0104` | `$0.0221` | ~960 quests (~32/day) |
-| **Gemini 4 Hydrogen** (`$1.50/$7.50`) + TTS | **`$0.0083`** | **`$0.0131`** | **`$0.0309`** | **~760 quests** (~25/day) |
-| **Claude Sonnet 5.5** (`$2.00/$10.00`) + TTS | `$0.0095` | `$0.0143` | `$0.0349` | ~700 quests (~23/day) |
+| **Gemini 3.5 Flash-Lite** (`$0.30/$2.50`) + TTS | `$0.0056` | `$0.0103` | `$0.0221` | ~965 quests (~32/day) |
+| **Gemini 4 Hydrogen** (`$1.50/$7.50`) + TTS | **`$0.0083`** | **`$0.0130`** | **`$0.0309`** | **~765 quests** (~25/day) |
+| **Claude Sonnet 5.5** (`$2.00/$10.00`) + TTS | `$0.0095` | `$0.0142` | `$0.0349` | ~700 quests (~23/day) |
 
 ---
 
-## 6. Revised Gate A: blind PR Spanish test & 1-line TTS smoke check (`≤ $0.275` hard max)
+## 6. Revised Gate A: blind PR Spanish test & 1-line TTS smoke check (`≤ $0.270` hard max)
 
 Before enabling live LLM generation (`#1983`), run **5 realistic learner snapshots × 4 models** (**Gemini 4 Hydrogen**, **Claude Haiku 5.5**, **Claude Sonnet 5.5**, **Gemini 3.5 Flash-Lite** — no new OpenAI vendor key needed) **× 2 formats**, model names hidden for blind review by Salim, thinking disabled/minimal in every arm:
 
@@ -156,12 +157,12 @@ Before enabling live LLM generation (`#1983`), run **5 realistic learner snapsho
 4. A2 learner with abstract/book words (no 3D prop in Town)
 5. B1 Level-Check learner with due/saved vocabulary
 
-| Gate A arm | Cap per try | Theoretical maximum |
+| Gate A arm | Cap per try | Exact theoretical maximum |
 | --- | --- | --- |
-| 1-pass delimited text (4 models × 5 snapshots, 1 try + up to 1 repair) | `2,000` in / `400` out | **$0.160** |
-| Static `QuestLinesWireV1` JSON (4 models × 5 snapshots, 1 try) | `2,500` in / `600` out | **$0.110** |
-| 1-line Gemini 3.8 Flash TTS MP3 smoke check (Jan 2027 rate, Safari/iOS/Android playback) | `200` in / `250` out | **$0.0048** |
-| **Combined hard cap** | | **`$0.275`** *(strictly under `$0.293`; `$0.256` without Flash-Lite)* |
+| 1-pass delimited text (4 models × 5 snapshots, 1 try + up to 1 repair) | `2,000` in / `400` out | **`$0.16000`** |
+| Static `QuestLinesWireV1` JSON (4 models × 5 snapshots, 1 try) | `2,500` in / `550` out | **`$0.10513`** *(exact `$0.105125`)* |
+| 1-line Gemini 3.8 Flash TTS MP3 smoke check (Jan 2027 rate, Safari/iOS/Android playback) | `200` in / `250` out | **`$0.00480`** |
+| **Combined hard cap** | | **`$0.26993` (`≤ $0.270`)** *(strictly under `$0.293`; `$0.24330` without Flash-Lite)* |
 
 - Runner prints exact max cost first, hard-stops at the cap, never runs in CI, and logs first-try pass rate (≥ 80% target), post-repair pass rate (≥ 95% target), `DynamicRuleCode` counts, TTFT, and total latency. If formats tie on Salim's blind read, prefer delimited text.
 
@@ -185,9 +186,9 @@ Before enabling live LLM generation (`#1983`), run **5 realistic learner snapsho
 | Mixed-case word split (`PalabrasAddedWords`) | **Fixed in `@coqui/contracts`** (`wordProgressKey` lowercases, `addedWordKey` uses it). |
 | Level Check word placement (`presumeSpread`) | **Done** (`packages/features/check/src/placement.ts:68`). |
 | Story coverage counts unique words | **Done** (`packages/features/library/src/reading.ts:1173-1175`). |
-| One grading door (`recordLearningOutcome`) | **Exists** (`world/src/learning.ts:54`), **but** `family-house-outcomes.ts` still drops non-pack `AddedWord`s (lines 111/150) and has fallback direct writes (lines 139/155/159) → fixed in **`#1974` (`DQ02`)**. |
-| Daily Town streak credit on dynamic quests | Missing in `world-state.ts:305-318` → fixed in **`#1976` (`DQ04`)** per Salim's Dec 20 ruling. |
-| Persistent atomic dynamic audio cache | Missing in `coqui-next` (legacy Flutter `#1525` is in PR `#1535`) → built in **`#1977` (`DQ05`)**. |
+| One grading door (`recordLearningOutcome`) | **Exists** (`world/src/learning.ts:54`), **but** `family-house-outcomes.ts` still drops non-pack `AddedWord`s (`lines 111, 149`) and has fallback direct writes (`lines 139, 155, 159`) → **planned** in `#1974` (`DQ02`, open). |
+| Daily Town streak credit on dynamic quests | Missing on `main` (`world-state.ts:305-318` still requires cleared needs) → **planned** in `#1976` (`DQ04`, open) per Salim's Dec 20 ruling. |
+| Persistent atomic dynamic audio cache | Missing in `coqui-next` (legacy Flutter `#1525` is in PR `#1535`) → **planned** in `#1977` (`DQ05`, open). |
 | 3D `SpatialRoom` coverage | Family House compiled; dynamic quests filter strictly to `verifiedAnchor`s in compiled 3D rooms until additional rooms compile under `#1729`. |
 
 ---
@@ -204,7 +205,7 @@ All build/test stories run at `$0` behind `import.meta.env.COQUI_GENERATE_URL` (
 7. `#1979` (`DQ07`, `lane:next-wiring`) & `#1980` (`DQ08`, `lane:next-testing`) — Optional `Services.townQuests` & `FakeTownQuestService`.
 8. `#1981` (`DQ09`, `lane:next-feature-town`) — Non-blocking `DynamicQuestDirector`.
 9. `#1982` (`DQ10`, `lane:next-app`) — Optional `COQUI_GENERATE_URL` + Firebase ID-token wiring.
-10. `#1983` (`DQ11`, `lane:next-quest-generator`, `status:needs-salim`) — **Paid Gate A** blind test + 1-line TTS smoke check (`≤ $0.275`).
+10. `#1983` (`DQ11`, `lane:next-quest-generator`, `status:needs-salim`) — **Paid Gate A** blind test + 1-line TTS smoke check (`≤ $0.270`).
 
 ---
 
@@ -220,6 +221,6 @@ All build/test stories run at `$0` behind `import.meta.env.COQUI_GENERATE_URL` (
 
 Nothing paid runs until Salim explicitly approves:
 
-- [ ] **Gate A (`#1983`) — Blind PR Spanish test + 1-line TTS smoke check (`≤ $0.275` combined hard max: `$0.160` delimited text + `$0.110` static JSON + `$0.0048` TTS):** Compare **Gemini 4 Hydrogen**, **Claude Haiku 5.5**, **Claude Sonnet 5.5**, and **Gemini 3.5 Flash-Lite** across both formats plus 1 live MP3 playback check on Safari, iOS, and Android.
+- [ ] **Gate A (`#1983`) — Blind PR Spanish test + 1-line TTS smoke check (`≤ $0.270` combined hard max: `$0.16000` delimited text + `$0.10513` static JSON at `550` out + `$0.00480` TTS = `$0.26993`; `$0.24330` without Flash-Lite):** Compare **Gemini 4 Hydrogen**, **Claude Haiku 5.5**, **Claude Sonnet 5.5**, and **Gemini 3.5 Flash-Lite** across both formats plus 1 live MP3 playback check on Safari, iOS, and Android.
 - [ ] **Gate B — Production Cloud Run rollout (`$2.00/day`, `$10.00/month` cap):** Enable Voiced Dynamic Town Quests on the Gate A winner + Gemini 3.8 Flash TTS.
 - [ ] **Changes requested:** ______

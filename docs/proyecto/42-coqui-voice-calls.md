@@ -7,18 +7,18 @@
 ## 1. What Salim decided
 
 - *(Dec 17, 2026)* **We run the call ourselves.** Our server handles the turns, the words, and the rules. The ElevenLabs Agent product goes away on `coqui-next/`.
-- *(Dec 17, 2026)* **He is called Juan.** He was Danny. Older pages and code names may still say Danny; it is the same character. `historia/notas/danny-prompt-v3.md` keeps its file name and stays untouched.
+- *(Dec 17, 2026)* **He is called Juan.** Salim asked to rename Danny, and an AI chose the name Juan (`#1720`). Older pages and code names may still say Danny; it is the same character. `historia/notas/danny-prompt-v3.md` keeps its file name and stays untouched.
 - *(Dec 17, 2026)* **Gemini writes his lines**, not Claude. The model is `gemini-3.5-flash-lite` (an AI's choice: Google's fastest model in that family, no shutdown date).
 - *(Dec 17, 2026)* **ElevenLabs is the only voice company in v1.** It speaks Juan's lines (`eleven_v4_turbo`) and turns the learner's speech into text (`scribe_v3_live`).
 - *(Dec 17, 2026)* **His voice can be any Puerto Rican one.** It starts as the current voice, `Danny-Boricua`, mapped behind one server-side logical voice alias so changing it needs no app release (overrides "his voice stays as it is" in page 36).
 - *(Dec 17, 2026)* **Built for the TypeScript app** (`coqui-next/`, Epic `#1571`), not Flutter.
-- *(Dec 20, 2026)* **Authoritative server turn engine:** Apply the neuro-symbolic deterministic gate pattern (Plan → Diff → Validate → Apply) inside `coqui-next/services/call-relay/` so the three Dec 17 test failures become structurally impossible rather than prompt-patched, and keep all automated verification 100% fake/zero-spend until paid gates are approved.
+- *(Dec 20, 2026)* **Apply verified Dec 20 engineering findings:** Salim approved incorporating the verified engineering findings from the Dec 20 architecture audit into Coquí's implementation plan (keeping paid provider checks gated on Salim's explicit spend approval). The specific server reducer, picture handshake, and fake-only test architecture in §2–§4 are AI engineering choices (`#1965`).
 
 ---
 
 ## 2. Architecture & structural fixes for the Dec 17 bugs (AI engineering design)
 
-Reusing the landed `coqui-next/services/call-relay/` foundation (`POST /v1/call-token` and `WSS /v1/call/ws?ticket=...`, which already passes 95/95 security/quota tests — note: do **not** introduce a second `/v1/voice/session` path that conflicts with `wire.ts:1` and `call-url.ts:47`):
+Reusing the landed `coqui-next/services/call-relay/` foundation (`POST /v1/call-token` at `wire.ts:1` and `WSS /v1/call/ws?ticket=...` at `wire.ts:2`, which already passes 95/95 security/quota tests — note: do **not** introduce a second `/v1/voice/session` path that conflicts with `wire.ts:2` and `call-url.ts:47`), the AI engineering design adds a `<2 ms` deterministic server reducer (Plan → Diff → Validate → Apply) so the three Dec 17 bugs become structurally impossible and all automated tests run 100% fake/zero-spend until paid gates are approved:
 
 ```text
 @coqui/feature-speaking (UI, captions, Help, verified progress writes)
@@ -42,10 +42,11 @@ Reusing the landed `coqui-next/services/call-relay/` foundation (`POST /v1/call-
 3. **Bug C — Truncated Help (`"¿Quién está en casa? ¿Quién"`) & silent audio drops:**
    - **Fix:** Help bypasses LLM generation entirely — the server already knows `lastQuestion` and `firstWordHint` (`"¿Quién está en casa? Mamá."`). At the transport layer, `audio_end` / `playback_done` receipts replace silent queue drops in `call-audio-engine.ts:184-208` and premature shutdown on `ended`.
 
-### Five verified relay & speaking gaps closed in Epic `#1944`
-- **Relay (`coqui-next/services/call-relay/`, CODEOWNERS):** (1) forward post-auth `ClientMediaFrame`s instead of discarding them (`socket-session.ts:359-386`); (2) emit `media_ready` only after `control.confirmed` resolves true; (3) add synchronous pre-billable `tryBeginTurn()`; (4) reject empty/insufficient `wordsOpen` on Town catalogs instead of expanding to every word (`request-body.ts:75-88`); (5) give server sole authority to trigger and finish timed `goodbye`.
-- **Speaking (`@coqui/feature-speaking`):** Remove obsolete `web-call-session.ts` ElevenLabs conversation bundle & exports, unify duplicate `CallStartError` (`call-contracts.ts:36`) onto `@coqui/contracts`, fix `CallReview.answer()` (`call-review.ts:34`) so Help **never** records an ear failure, enforce Town's 3-key/6-open unlock (`doc 36:25-38`) and 1-heard-utterance completion across all endings (including `pageHide`), and remove duplicate client-side 8 s auto-Help (`call-controller.ts:852-865`).
-- **Zero-WASM verification:** Verify capture/resampling at 44.1 kHz and 48 kHz with `WebAssembly` unavailable (`#1969`), decoupling the legacy Flutter-tree `libsamplerate.worklet.js` reference in `apps/coqui/vite/worklet.ts:8` before Flutter retirement.
+### Planned relay & speaking gap fixes (open stories in Epic `#1944`)
+None of the implementation stories below are merged on `main` yet; at this commit the relay still discards post-auth frames and the speaking controller still carries the legacy paths:
+- **Relay (`coqui-next/services/call-relay/`, CODEOWNERS, planned in `#1964`–`#1965`):** (1) forward post-auth `ClientMediaFrame`s instead of discarding them (`socket-session.ts:359-386`); (2) emit `media_ready` only after `control.confirmed` resolves true; (3) add synchronous pre-billable `tryBeginTurn()`; (4) reject empty/insufficient `wordsOpen` on Town catalogs instead of expanding to every word (`request-body.ts:75-88`); (5) give server sole authority to trigger and finish timed `goodbye`.
+- **Speaking (`@coqui/feature-speaking`, planned in `#1966`, `#1968`):** Remove obsolete `web-call-session.ts` ElevenLabs conversation bundle & exports, unify duplicate `CallStartError` (`call-contracts.ts:36`) onto `@coqui/contracts`, fix `CallReview.answer()` (`call-review.ts:34`) so Help **never** records an ear failure, enforce Town's 3-key/6-open unlock (`doc 36:25-38`) and 1-heard-utterance completion across all endings (including `pageHide`), and remove duplicate client-side 8 s auto-Help (`call-controller.ts:852-865`).
+- **Zero-WASM verification (planned in `#1969`):** Verify capture/resampling at 44.1 kHz and 48 kHz with `WebAssembly` unavailable, decoupling the legacy Flutter-tree `libsamplerate.worklet.js` reference in `apps/coqui/vite/worklet.ts:8` before Flutter retirement.
 
 ---
 
@@ -87,7 +88,7 @@ Estimates for a 5-minute A1 call (~40 turns, 90–300 s billed Scribe audio, 1,1
 | ElevenLabs Agent legacy baseline ([page 05](05-build-and-tools.md)) | 650 credits/min | | **`$0.540`** |
 
 - One call/day for 30 days is **~$1.76–$2.36/month** (or ~$2.69/month with 25% extra abandoned synthesis) vs. ~$16/month on the old agent. If 20 turns take the reviewed fast path, uncached LLM cost drops to **~$0.0041/call**. Budget the uncached `$0.0082` case (do not rely on guaranteed implicit cache hits on a 300-token prefix).
-- **Hard spending envelope (`spend-budget.ts`):** Keep all existing `call-relay` count limits (1 concurrent/caller, 3/caller/UTC day, 12 global/UTC day, 2 global concurrent, 7 min + 15 s goodbye grace, 100 turns max) **plus** atomic per-call and per-UTC-day caps on synthesis characters, STT seconds, and Gemini tokens so 100-turn calls cannot breach the `$1.50/day` target.
+- **Hard spending envelope (new `spend-budget.ts`, planned in `#1965`):** Keep all existing `call-relay` count limits (1 concurrent/caller, 3/caller/UTC day, 12 global/UTC day, 2 global concurrent, 7 min + 15 s goodbye grace, 100 turns max) **plus** atomic per-call and per-UTC-day caps on synthesis characters, STT seconds, and Gemini tokens so 100-turn calls cannot breach the `$1.50/day` target.
 - **Provider swappability:** Keep `RecognitionPort`, `SpeechSynthesisPort`, and `DialoguePort` behind clean server-side interfaces (v1 implements ElevenLabs + Gemini only; zero alternative providers built in v1) so future languages or provider changes require zero UI/reducer rewrites.
 
 ---
