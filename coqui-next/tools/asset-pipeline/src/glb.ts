@@ -189,6 +189,21 @@ export function inspectInput(bytes: Buffer) {
   return inspectGeometry(parseGlb(bytes).data);
 }
 
+interface WorkshopBinding {
+  parent: string | number | null;
+  mesh?: { skin: number | null; morphTargets: number; targetNames: string[]; weights: number[] };
+}
+
+function morphWeights(value: unknown, count: number, label: string): number[] | undefined {
+  if (value === undefined) return undefined;
+  const weights = list(value, label);
+  expect(weights.length === count, `Invalid morph weight count: ${label}`);
+  return weights.map((weight) => {
+    expect(typeof weight === "number" && Number.isFinite(weight), `Invalid morph weight: ${label}`);
+    return weight;
+  });
+}
+
 export function inspectWorkshopRig(bytes: Buffer, portable: boolean) {
   const { data, bin } = parseGlb(bytes);
   const buffers = list(data["buffers"], "buffers").map((value) => object(value, "buffer"));
@@ -207,32 +222,40 @@ export function inspectWorkshopRig(bytes: Buffer, portable: boolean) {
   const nodes = list(data["nodes"], "nodes").map((value) => object(value, "node"));
   const meshes = list(data["meshes"], "meshes");
   const accessors = list(data["accessors"], "accessors").map((value) => object(value, "accessor"));
-  const parents = new Map<number, unknown>();
-  const names = new Set<string>();
-  const bindings = new Map<string, { parent: unknown; morphTargets: number; targetNames: string[] }>();
-  for (const node of nodes) {
+  const parents = new Map<number, string | number>();
+  const bindings = new Map<string | number, WorkshopBinding>();
+  for (const [index, node] of nodes.entries()) {
+    const name = node["name"];
     for (const child of list(node["children"] ?? [], "node children")) {
-      const index = integer(child, "child index");
-      at(nodes, index, "child node");
-      expect(!parents.has(index), "Workshop node has multiple parents");
-      parents.set(index, node["name"] ?? null);
+      const childIndex = integer(child, "child index");
+      at(nodes, childIndex, "child node");
+      expect(!parents.has(childIndex), "Workshop node has multiple parents");
+      parents.set(childIndex, typeof name === "string" ? name : index);
     }
   }
   for (const [index, node] of nodes.entries()) {
     const name = node["name"];
-    if (typeof name !== "string") continue;
-    expect(name && !names.has(name), `Duplicate or empty workshop node name: ${name}`);
-    names.add(name);
+    if (typeof name !== "string" && node["mesh"] === undefined) continue;
+    if (typeof name === "string") expect(name && !bindings.has(name), `Duplicate or empty workshop node name: ${name}`);
+    // Use indexes for unnamed nodes so an unnamed parent is distinct from no parent.
+    const id = typeof name === "string" ? name : index;
+    const label = typeof id === "string" ? id : `node ${String(id)}`;
+    const binding: WorkshopBinding = { parent: parents.get(index) ?? null };
+    bindings.set(id, binding);
     if (node["mesh"] === undefined) continue;
     const mesh = object(at(meshes, node["mesh"], "node mesh"), "mesh");
     const targetCounts = list(mesh["primitives"], "mesh primitives").map((value) =>
       list(object(value, "primitive")["targets"] ?? [], "morph targets").length);
     const morphTargets = at(targetCounts, 0, "morph target count");
-    expect(targetCounts.every((count) => count === morphTargets), `Inconsistent morph targets: ${name}`);
+    expect(targetCounts.every((count) => count === morphTargets), `Inconsistent morph targets: ${label}`);
     const extras = object(mesh["extras"] ?? {}, "mesh extras");
     const targetNames = list(extras["targetNames"] ?? [], "morph target names").map((value) => string(value, "morph target name"));
-    expect(targetNames.length === 0 || targetNames.length === morphTargets, `Invalid morph target names: ${name}`);
-    bindings.set(name, { parent: parents.get(index) ?? null, morphTargets, targetNames });
+    expect(targetNames.length === 0 || targetNames.length === morphTargets, `Invalid morph target names: ${label}`);
+    const meshWeights = morphWeights(mesh["weights"], morphTargets, `mesh defaults for ${label}`);
+    const nodeWeights = morphWeights(node["weights"], morphTargets, `node defaults for ${label}`);
+    const weights = nodeWeights ?? meshWeights ?? Array<number>(morphTargets).fill(0);
+    const skin = node["skin"] === undefined ? null : integer(node["skin"], "node skin");
+    binding.mesh = { skin, morphTargets, targetNames, weights };
   }
   for (const value of list(data["animations"] ?? [], "animations")) {
     const animation = object(value, "animation");
@@ -252,7 +275,7 @@ export function inspectWorkshopRig(bytes: Buffer, portable: boolean) {
       const output = at(accessors, sampler["output"], "sampler output");
       const interpolation = sampler["interpolation"] ?? "LINEAR";
       expect(interpolation === "LINEAR" || interpolation === "STEP" || interpolation === "CUBICSPLINE", "Invalid animation interpolation");
-      const weights = path === "weights" ? bindings.get(name)?.morphTargets ?? 0 : 1;
+      const weights = path === "weights" ? bindings.get(name)?.mesh?.morphTargets ?? 0 : 1;
       const outputType = path === "weights" ? "SCALAR" : path === "rotation" ? "VEC4" : "VEC3";
       const frames = integer(input["count"], "animation input count", 1);
       expect(weights > 0 && input["type"] === "SCALAR" && output["type"] === outputType &&

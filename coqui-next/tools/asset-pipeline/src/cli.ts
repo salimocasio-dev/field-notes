@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { verifyPack } from "./archive.ts";
+import { buildHouse, checkHouse } from "./house-pack.ts";
 import { houseOptimizer, prepareHouse } from "./house.ts";
 import { encodeManifest, expect, outsideRepo, repo, write } from "./io.ts";
 import { modelLedgerPath, optimize, parseLedger } from "./models.ts";
@@ -41,6 +42,18 @@ function pathArg(value: string | undefined, option: Option): string {
 
 async function run() {
   switch (command) {
+    case "check-house": {
+      const { stage } = argumentsFor("stage");
+      console.log(await checkHouse(pathArg(stage, "stage")));
+      break;
+    }
+    case "generate-house":
+    case "assemble-house": {
+      const { models, workshop, gltfpack, dest } = argumentsFor("models", "workshop", "gltfpack", "dest");
+      console.log(await buildHouse(pathArg(models, "models"), pathArg(workshop, "workshop"),
+        pathArg(gltfpack, "gltfpack"), pathArg(dest, "dest"), command === "generate-house"));
+      break;
+    }
     case "prepare-house": {
       const { workshop, gltfpack, dest } = argumentsFor("workshop", "gltfpack", "dest");
       const root = pathArg(workshop, "workshop");
@@ -133,7 +146,7 @@ async function run() {
       break;
     }
     default:
-      throw new Error("Usage: cli.ts prepare-house | optimize | generate | stage | check | assemble | check-release | generate-packs | install-pack | verify-pack | verify-android | verify-ios | verify-ios-simulator");
+      throw new Error("Usage: cli.ts prepare-house | generate-house | assemble-house | check-house | optimize | generate | stage | check | assemble | check-release | generate-packs | install-pack | verify-pack | verify-android | verify-ios | verify-ios-simulator");
   }
 }
 
