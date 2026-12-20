@@ -181,4 +181,95 @@ describe('Codex P1 regressions (LT06)', () => {
     expect(repliesOf(h.events, 'A')).toEqual([{ type: 'rejected', requestId: 'A', reason: 'unknownActor' }]);
     expect(repliesOf(h.events, 'B')).toHaveLength(1);
   });
+
+  // --- Third review: events are delivered only after the stage state is consistent ---
+
+  const turnCmd = (requestId: string, actorId: string, targetId: string) => ({
+    type: 'turnTo' as const, requestId, actorId, target: { kind: 'actor' as const, id: targetId }, style: 'reactive' as const,
+  });
+
+  it('P1-3a: a reactive turn sent from a walk rejection during actor removal gets one reply', async () => {
+    const h = await makeLivingHarness();
+    h.step(16, 3);
+    let sentB = false;
+    h.stage.subscribe((e) => {
+      if (e.type === 'rejected' && e.requestId === 'W' && !sentB) {
+        sentB = true;
+        h.stage.send(turnCmd('B', 'mama', 'player'));
+      }
+    });
+    h.stage.send({ type: 'walkTo', requestId: 'W', actorId: 'mama', to: { x: 60, y: 236 } });
+    h.step(16, 2);
+    const snap = h.internals.snapshot;
+    h.stage.apply({ ...snap, actors: snap.actors.filter((a) => a.id !== 'mama') });
+    h.step(16, 150);
+    h.stage.dispose();
+    expect(repliesOf(h.events, 'W')).toHaveLength(1);
+    expect(repliesOf(h.events, 'B')).toEqual([{ type: 'rejected', requestId: 'B', reason: 'unknownActor' }]);
+  });
+
+  describe('P1-3b: a room switch retires the outgoing turn at once', () => {
+    const missing = (id: string) => (id === 'missing_room' ? null : makeTestSceneDescriptor(id));
+    const cases: readonly { name: string; room: string; reduced: boolean; descriptor?: (id: string) => ReturnType<typeof makeTestSceneDescriptor> | null; hold?: boolean }[] = [
+      { name: 'an immediate resolver', room: 'other_room', reduced: false },
+      { name: 'a delayed nav resolver', room: 'other_room', reduced: false, hold: true },
+      { name: 'a missing descriptor with reduced motion', room: 'missing_room', reduced: true, descriptor: missing },
+    ];
+    for (const c of cases) {
+      it(`rejects unknownActor exactly once with ${c.name}, by the end of apply`, async () => {
+        let release: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        const h = await makeLivingHarness({
+          ...(c.descriptor ? { descriptor: c.descriptor } : {}),
+          config: c.hold ? { navMeshResolver: async (id: string) => { if (id === 'other_room') await gate; return null; } } : {},
+        });
+        h.step(16, 3);
+        h.stage.send(turnCmd('A', 'mama', 'player'));
+        h.step(16, 2);
+        const snap = h.internals.snapshot;
+        h.stage.apply({
+          ...snap, sceneId: c.room, roomId: c.room, reducedMotion: c.reduced,
+          actors: snap.actors.filter((a) => a.id !== 'mama'),
+        });
+        expect(repliesOf(h.events, 'A')).toEqual([{ type: 'rejected', requestId: 'A', reason: 'unknownActor' }]);
+        h.step(16, 150);
+        release();
+        await new Promise((r) => setTimeout(r, 50));
+        h.step(16, 20);
+        h.stage.dispose();
+        expect(repliesOf(h.events, 'A')).toHaveLength(1);
+      });
+    }
+  });
+
+  it('P1-3c: disposing from a turn\'s natural completed callback does not throw; other commands get rejected disposed', async () => {
+    const h = await makeLivingHarness();
+    h.step(16, 3);
+    h.stage.subscribe((e) => {
+      if (e.type === 'completed' && e.requestId === 'T') h.stage.dispose();
+    });
+    h.stage.send({ type: 'walkTo', requestId: 'P', actorId: 'player', to: { x: 190, y: 360 } });
+    h.stage.send(turnCmd('T', 'mama', 'player'));
+    expect(() => { h.step(16, 120); }).not.toThrow();
+    expect(repliesOf(h.events, 'T')).toEqual([{ type: 'completed', requestId: 'T' }]);
+    expect(repliesOf(h.events, 'P')).toEqual([{ type: 'rejected', requestId: 'P', reason: 'disposed' }]);
+  });
+
+  it('P2-4: walk A replaced by B, with C sent from A\'s rejection: A, B and C reply once each', async () => {
+    const h = await makeLivingHarness();
+    h.step(16, 3);
+    let sentC = false;
+    h.stage.subscribe((e) => {
+      if (e.type === 'rejected' && e.requestId === 'A' && !sentC) {
+        sentC = true;
+        h.stage.send({ type: 'walkTo', requestId: 'C', actorId: 'mama', to: { x: 150, y: 330 } });
+      }
+    });
+    h.stage.send({ type: 'walkTo', requestId: 'A', actorId: 'mama', to: { x: 60, y: 236 } });
+    h.step(16, 2);
+    h.stage.send({ type: 'walkTo', requestId: 'B', actorId: 'mama', to: { x: 100, y: 300 } });
+    h.step(16, 900);
+    h.stage.dispose();
+    for (const id of ['A', 'B', 'C']) expect(repliesOf(h.events, id), id).toHaveLength(1);
+  });
 });

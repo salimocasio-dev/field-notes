@@ -36,6 +36,7 @@ import {
 } from './room-builder.ts';
 import { frameCameraInSafeArea, resolveSafeInsets } from './safe-frame.ts';
 import { SfxEngine } from './sfx-engine.ts';
+import { type GateSegments, StageEventBus } from './event-gate.ts';
 import { LivingTown } from './living-town.ts';
 import { resolveSnapshotSymbols, resolveWalkDestination, shutterApertureOpen } from './snapshot-symbols.ts';
 import {
@@ -107,9 +108,6 @@ export class ThreeTownStage implements ThreeTownStageController {
   private viewport: TownStageViewport;
   private snapshot: TownStageSnapshot;
 
-  private readonly listeners = new Set<(event: TownStageEvent) => void>();
-  private readonly pendingStartupEvents: TownStageEvent[] = [];
-  private startupMicrotaskScheduled = false;
 
   private renderer: ThreeTownStageRendererAdapter | null = null;
   private canvas: HTMLCanvasElement | null = null;
@@ -138,6 +136,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   private currentDescriptor: StageSceneDescriptor | null = null;
   private navController: RoomNavController | null = null;
   private readonly living: LivingTown;
+  private readonly events = new StageEventBus<TownStageEvent>(() => this.disposed);
   private readonly spatialIndex = new FloorPartitionedSpatialIndex();
   private readonly lockedDoorIds = new Set<string>();
   private readonly actors = new Map<string, ActorState>();
@@ -209,6 +208,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       isReducedMotion: () => this.isReducedMotion(),
       elapsedSec: () => this.elapsedSec,
       isActionControlled: (actorId) => this.actionRunner.isActorControlled(actorId),
+      isLoading: () => this.loadingSceneId !== null,
       renderNow: () => { this.renderNow(); },
       descriptor: () => this.currentDescriptor,
       builtScene: () => this.builtScene,
@@ -258,7 +258,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       : createDefaultWebgl2Renderer(canvas, rendererOptions);
 
     if (!renderer) {
-      this.queueStartupEvent({
+      this.events.queueStartup({
         type: 'error',
         code: 'webglUnavailable',
         detail: 'WebGL2 rendering context unavailable for ThreeTownStage.',
@@ -315,7 +315,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (loaded) {
       this.renderNow();
       this.scheduleLoopIfNeeded();
-      this.queueStartupEvent({ type: 'ready', sceneId: this.snapshot.sceneId });
+      this.events.queueStartup({ type: 'ready', sceneId: this.snapshot.sceneId });
     }
   }
 
@@ -475,46 +475,17 @@ export class ThreeTownStage implements ThreeTownStageController {
     }
   };
 
-  private queueStartupEvent(event: TownStageEvent): void {
-    this.pendingStartupEvents.push(event);
-    this.scheduleStartupFlush();
-  }
-
-  private scheduleStartupFlush(): void {
-    if (this.startupMicrotaskScheduled) return;
-    this.startupMicrotaskScheduled = true;
-    queueMicrotask(() => {
-      this.startupMicrotaskScheduled = false;
-      if (this.disposed || this.listeners.size === 0 || this.pendingStartupEvents.length === 0) return;
-      const events = this.pendingStartupEvents.splice(0, this.pendingStartupEvents.length);
-      for (const evt of events) {
-        this.emit(evt);
-      }
-    });
-  }
-
   subscribe(listener: (event: TownStageEvent) => void): () => void {
-    const subscription = (event: TownStageEvent): void => {
-      listener(event);
-    };
-    this.listeners.add(subscription);
-    if (this.pendingStartupEvents.length > 0) {
-      this.scheduleStartupFlush();
-    }
-    return () => {
-      this.listeners.delete(subscription);
-    };
+    return this.events.subscribe(listener);
   }
 
   private emit(event: TownStageEvent): void {
-    for (const listener of [...this.listeners]) {
-      listener(event);
-    }
+    this.events.emit(event);
   }
 
   private emitLoadEvent(isInitial: boolean, event: TownStageEvent): void {
     if (isInitial) {
-      this.queueStartupEvent(event);
+      this.events.queueStartup(event);
     } else {
       this.emit(event);
     }
@@ -557,146 +528,166 @@ export class ThreeTownStage implements ThreeTownStageController {
     );
   }
 
-  private async loadScene(snapshot: TownStageSnapshot, isInitial: boolean): Promise<boolean> {
-    if (!this.scene || !this.camera) return false;
+  /** Runs the load with stage events held back while its synchronous segments run. */
+  private loadScene(snapshot: TownStageSnapshot, isInitial: boolean): Promise<boolean> {
+    const seg = this.events.segments();
+    seg.resume();
+    return this.loadSceneBody(snapshot, isInitial, seg);
+  }
 
-    const myLoadGen = ++this.sceneLoadGen;
-    this.loadingSceneId = snapshot.sceneId;
+  private async loadSceneBody(
+    snapshot: TownStageSnapshot,
+    isInitial: boolean,
+    seg: GateSegments,
+  ): Promise<boolean> {
+    try {
+      if (!this.scene || !this.camera) return false;
 
-    const descriptor = this.resolveDescriptor(snapshot);
-    if (!descriptor) {
-      this.loadingSceneId = null;
-      this.sceneMissing = true;
-      this.emitLoadEvent(isInitial, {
-        type: 'error',
-        code: 'sceneMissing',
-        detail: `Scene "${snapshot.sceneId}" could not be resolved.`,
-      });
-      return false;
-    }
-    this.sceneMissing = false;
+      const myLoadGen = ++this.sceneLoadGen;
+      this.loadingSceneId = snapshot.sceneId;
 
-    this.rejectAllActiveWalks('unreachable');
-
-    const asyncResolved = await resolveStageAsyncNavAndSpatial({
-      sceneId: descriptor.id,
-      navMeshResolver: this.config.navMeshResolver,
-      spatialRoomResolver: this.config.spatialRoomResolver,
-      isStale: () => this.disposed || myLoadGen !== this.sceneLoadGen,
-      onAssetError: (detail) => {
-        this.emitLoadEvent(isInitial, { type: 'error', code: 'assetLoadFailed', detail });
-      },
-    });
-    if (asyncResolved.stale) {
-      return false;
-    }
-    const resolvedNavMesh = asyncResolved.navMesh;
-    const resolvedSpatialRoom = asyncResolved.spatialRoom;
-
-    const assetIds = collectSceneAssetIds(descriptor, snapshot, this.config.actionAssetIds);
-    if (assetIds.length > 0 && this.shouldPreloadGlbs()) {
-      await this.glbLoader.preload(assetIds, (assetId, error) => {
-        if (this.disposed || myLoadGen !== this.sceneLoadGen) return;
-        const message = error instanceof Error ? error.message : String(error);
+      const descriptor = this.resolveDescriptor(snapshot);
+      if (!descriptor) {
+        this.loadingSceneId = null;
+        this.sceneMissing = true;
         this.emitLoadEvent(isInitial, {
           type: 'error',
-          code: 'assetLoadFailed',
-          detail: `Failed to load GLB "${assetId}": ${message}`,
+          code: 'sceneMissing',
+          detail: `Scene "${snapshot.sceneId}" could not be resolved.`,
         });
+        return false;
+      }
+      this.sceneMissing = false;
+
+      this.rejectAllActiveWalks('unreachable');
+
+      seg.pause();
+      const asyncResolved = await resolveStageAsyncNavAndSpatial({
+        sceneId: descriptor.id,
+        navMeshResolver: this.config.navMeshResolver,
+        spatialRoomResolver: this.config.spatialRoomResolver,
+        isStale: () => this.disposed || myLoadGen !== this.sceneLoadGen,
+        onAssetError: (detail) => {
+          this.emitLoadEvent(isInitial, { type: 'error', code: 'assetLoadFailed', detail });
+        },
       });
-      if (this.disposed || myLoadGen !== this.sceneLoadGen) {
+      seg.resume();
+      if (asyncResolved.stale) {
         return false;
       }
-    }
+      const resolvedNavMesh = asyncResolved.navMesh;
+      const resolvedSpatialRoom = asyncResolved.spatialRoom;
 
-    let nextPbrRelease: (() => void) | null = null;
-    const rawBaseUrl = this.config.texturesBaseUrl;
-    const pbrBaseUrl =
-      rawBaseUrl === undefined ? DEFAULT_PBR_TEXTURES_BASE_URL : rawBaseUrl;
-    if (
-      resolveFamilyHouseRoomKey(descriptor.id) !== null &&
-      pbrBaseUrl !== null &&
-      pbrBaseUrl !== ''
-    ) {
-      nextPbrRelease = await acquirePbrTextures(pbrBaseUrl);
-      if (this.disposed || myLoadGen !== this.sceneLoadGen) {
-        nextPbrRelease();
-        return false;
+      const assetIds = collectSceneAssetIds(descriptor, snapshot, this.config.actionAssetIds);
+      if (assetIds.length > 0 && this.shouldPreloadGlbs()) {
+        seg.pause();
+        await this.glbLoader.preload(assetIds, (assetId, error) => {
+          if (this.disposed || myLoadGen !== this.sceneLoadGen) return;
+          const message = error instanceof Error ? error.message : String(error);
+          this.emitLoadEvent(isInitial, {
+            type: 'error',
+            code: 'assetLoadFailed',
+            detail: `Failed to load GLB "${assetId}": ${message}`,
+          });
+        });
+        seg.resume();
+        if (this.disposed || myLoadGen !== this.sceneLoadGen) {
+          return false;
+        }
       }
+
+      let nextPbrRelease: (() => void) | null = null;
+      const rawBaseUrl = this.config.texturesBaseUrl;
+      const pbrBaseUrl =
+        rawBaseUrl === undefined ? DEFAULT_PBR_TEXTURES_BASE_URL : rawBaseUrl;
+      if (
+        resolveFamilyHouseRoomKey(descriptor.id) !== null &&
+        pbrBaseUrl !== null &&
+        pbrBaseUrl !== ''
+      ) {
+        seg.pause();
+        nextPbrRelease = await acquirePbrTextures(pbrBaseUrl);
+        seg.resume();
+        if (this.disposed || myLoadGen !== this.sceneLoadGen) {
+          nextPbrRelease();
+          return false;
+        }
+      }
+
+      this.clearSceneObjects();
+      this.pbrRelease?.();
+      this.pbrRelease = nextPbrRelease;
+      this.shuttersOpenOverride = null;
+      if (!isInitial) {
+        this.roomSwitches += 1;
+      }
+      this.loadingSceneId = null;
+
+      const reg = new DisposableRegistry();
+      this.roomRegistry = reg;
+      this.currentDescriptor = descriptor;
+
+      const built = buildSceneFromDescriptor(
+        descriptor,
+        (id) => this.glbLoader.get(id),
+        reg,
+        this.config.palette,
+        {
+          shadowsEnabled: this.quality.shadows,
+          texturesBaseUrl: this.config.texturesBaseUrl,
+          anisotropy: this.quality.maxPixelRatio <= 1.5 ? 1 : 4,
+        },
+      );
+      this.builtScene = built;
+      this.scene.add(built.group);
+
+      this.navController = configureStageNavAndSpatialIndex(
+        descriptor,
+        resolvedNavMesh,
+        resolvedSpatialRoom,
+        this.lockedDoorIds,
+        this.spatialIndex,
+        this.config.navPortals,
+        (detail) => {
+          this.emitLoadEvent(isInitial, { type: 'error', code: 'assetLoadFailed', detail });
+        },
+        this.living.initialObstacles(descriptor),
+      );
+      this.living.onRoomBuilt(descriptor, resolvedNavMesh);
+
+      this.occlusionManager.configureRoom(
+        {
+          x: (descriptor.walkBounds.minX + descriptor.walkBounds.maxX) * 0.5,
+          y: 0,
+          z: (descriptor.walkBounds.minZ + descriptor.walkBounds.maxZ) * 0.5,
+        },
+        built.cutawayWalls,
+        built.occludableProps,
+        [...built.doorwayWallVisuals, ...built.wallAttachedVisuals],
+      );
+
+      this.camera.fov = descriptor.camera.fov || 44;
+      this.frameCamera();
+      this.handlePointerCancel();
+      this.cameraController.resetForScene(descriptor.camera);
+      this.cameraModeOverride = null;
+      this.focusTargetOverride = null;
+
+      const latestSnapshot = this.snapshot;
+      this.applyLighting();
+      const { missingAssetIds } = this.reconcileAll(latestSnapshot);
+      built.update?.(0, this.elapsedSec, true);
+      if (missingAssetIds.length > 0 && this.shouldPreloadGlbs()) {
+        void this.preloadMissingActorAssets(missingAssetIds, myLoadGen, latestSnapshot.sceneId);
+      }
+      this.evaluateSpatialTriggers(this.isReducedMotion());
+      this.syncCamera(true);
+      this.updateOcclusion();
+
+      return true;
+    } finally {
+      seg.pause();
     }
-
-    this.clearSceneObjects();
-    this.pbrRelease?.();
-    this.pbrRelease = nextPbrRelease;
-    this.shuttersOpenOverride = null;
-    if (!isInitial) {
-      this.roomSwitches += 1;
-    }
-    this.loadingSceneId = null;
-
-    const reg = new DisposableRegistry();
-    this.roomRegistry = reg;
-    this.currentDescriptor = descriptor;
-
-    const built = buildSceneFromDescriptor(
-      descriptor,
-      (id) => this.glbLoader.get(id),
-      reg,
-      this.config.palette,
-      {
-        shadowsEnabled: this.quality.shadows,
-        texturesBaseUrl: this.config.texturesBaseUrl,
-        anisotropy: this.quality.maxPixelRatio <= 1.5 ? 1 : 4,
-      },
-    );
-    this.builtScene = built;
-    this.scene.add(built.group);
-
-    this.navController = configureStageNavAndSpatialIndex(
-      descriptor,
-      resolvedNavMesh,
-      resolvedSpatialRoom,
-      this.lockedDoorIds,
-      this.spatialIndex,
-      this.config.navPortals,
-      (detail) => {
-        this.emitLoadEvent(isInitial, { type: 'error', code: 'assetLoadFailed', detail });
-      },
-      this.living.initialObstacles(descriptor),
-    );
-    this.living.onRoomBuilt(descriptor, resolvedNavMesh);
-
-    this.occlusionManager.configureRoom(
-      {
-        x: (descriptor.walkBounds.minX + descriptor.walkBounds.maxX) * 0.5,
-        y: 0,
-        z: (descriptor.walkBounds.minZ + descriptor.walkBounds.maxZ) * 0.5,
-      },
-      built.cutawayWalls,
-      built.occludableProps,
-      [...built.doorwayWallVisuals, ...built.wallAttachedVisuals],
-    );
-
-    this.camera.fov = descriptor.camera.fov || 44;
-    this.frameCamera();
-    this.handlePointerCancel();
-    this.cameraController.resetForScene(descriptor.camera);
-    this.cameraModeOverride = null;
-    this.focusTargetOverride = null;
-
-    const latestSnapshot = this.snapshot;
-    this.applyLighting();
-    const { missingAssetIds } = this.reconcileAll(latestSnapshot);
-    built.update?.(0, this.elapsedSec, true);
-    if (missingAssetIds.length > 0 && this.shouldPreloadGlbs()) {
-      void this.preloadMissingActorAssets(missingAssetIds, myLoadGen, latestSnapshot.sceneId);
-    }
-    this.evaluateSpatialTriggers(this.isReducedMotion());
-    this.syncCamera(true);
-    this.updateOcclusion();
-    this.living.kinetics.flushDeferred();
-
-    return true;
   }
 
   private async preloadMissingActorAssets(
@@ -826,6 +817,10 @@ export class ThreeTownStage implements ThreeTownStageController {
   }
 
   apply(snapshot: TownStageSnapshot): void {
+    this.events.run(() => { this.applyNow(snapshot); });
+  }
+
+  private applyNow(snapshot: TownStageSnapshot): void {
     if (this.disposed) return;
     const next = this.withSymbols(validatedSnapshot(snapshot));
     const prev = this.snapshot;
@@ -841,6 +836,8 @@ export class ThreeTownStage implements ThreeTownStageController {
     if (!this.sceneMissing && this.loadingSceneId === next.sceneId) return;
 
     if (next.sceneId !== prev.sceneId || this.sceneMissing || this.loadingSceneId !== null) {
+      // Pending turns end now: staying actors settle, the rest are rejected, before the async load.
+      this.living.kinetics.onApply(new Set(next.actors.map((a) => a.id)));
       void this.loadScene(next, false)
         .then((loaded) => {
           if (
@@ -895,7 +892,6 @@ export class ThreeTownStage implements ThreeTownStageController {
     } else {
       this.scheduleLoopIfNeeded();
     }
-    this.living.kinetics.flushDeferred();
   }
 
   private settleActiveWalksForReducedMotion(): void {
@@ -915,6 +911,10 @@ export class ThreeTownStage implements ThreeTownStageController {
   }
 
   send(command: TownStageCommand): void {
+    this.events.run(() => { this.sendNow(command); });
+  }
+
+  private sendNow(command: TownStageCommand): void {
     const { requestId } = command;
     if (this.disposed) {
       this.emit({ type: 'rejected', requestId, reason: 'disposed' });
@@ -1148,6 +1148,10 @@ export class ThreeTownStage implements ThreeTownStageController {
   }
 
   private stepFrameInternal(nowMs: number): void {
+    this.events.run(() => { this.stepFrameBody(nowMs); });
+  }
+
+  private stepFrameBody(nowMs: number): void {
     if (!this.renderer || !this.scene || !this.camera || !this.currentDescriptor || !this.builtScene) return;
 
     const rawDtMs = this.lastFrameMs > 0 ? Math.max(0.1, nowMs - this.lastFrameMs) : 16.67;
@@ -1424,15 +1428,15 @@ export class ThreeTownStage implements ThreeTownStageController {
 
   startAction(request: TownActionRequest): void {
     this.living.kinetics.settleById(request.actor.id);
-    this.actionRunner.startAction(request);
+    this.events.run(() => { this.actionRunner.startAction(request); });
   }
 
   releaseAction(actionId: string): void {
-    this.actionRunner.releaseAction(actionId);
+    this.events.run(() => { this.actionRunner.releaseAction(actionId); });
   }
 
   cancelAction(actionId: string): void {
-    this.actionRunner.cancelAction(actionId);
+    this.events.run(() => { this.actionRunner.cancelAction(actionId); });
   }
 
   subscribeActions(listener: (event: TownActionEvent) => void): () => void {
@@ -1448,6 +1452,10 @@ export class ThreeTownStage implements ThreeTownStageController {
   }
 
   dispose(): void {
+    this.events.run(() => { this.disposeNow(); });
+  }
+
+  private disposeNow(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.active = false;
@@ -1479,7 +1487,6 @@ export class ThreeTownStage implements ThreeTownStageController {
     this.renderer = null;
     this.canvas = null;
     this.camera = null;
-    this.pendingStartupEvents.length = 0;
-    this.living.kinetics.flushDeferred();
+    this.events.clearStartup();
   }
 }
