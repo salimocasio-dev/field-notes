@@ -69,6 +69,61 @@ actors and props. The inventory records source and output fingerprints,
 geometry and clip counts, and the loader check and optimizer fingerprints.
 Keep the staging directory and editable workshop files private.
 
+## Build the private Family House test starter
+
+Use the same private model directory as M16, the workshop root and the pinned
+macOS ARM optimizer. Run from this package with Node 22.23.2 and zlib 1.2.12
+for the reference gzip bytes. Leave calls and optional downloads disabled.
+The destination must be new, private and outside the checkout and workshop.
+
+```sh
+node src/cli.ts assemble-house --models "$PRIVATE_MODELS" --workshop "$WORKSHOP_ROOT" \
+  --gltfpack "$GLTFPACK" --dest "$HOUSE_TEST"
+node src/cli.ts check-house --stage "$HOUSE_TEST"
+```
+
+The build recreates the prepared set in private scratch space. The fixed
+17-source allowlist and loader fingerprints establish the preparation
+inventory. The separate integration map assigns NPCs, animal models and
+step cues. A changed handoff requires reviewing its pins in `house-pack.ts`.
+Neither input report, the demo GLBs nor their captions ship.
+
+The test adds 13 actor files and 21 shared motion files to a normal starter.
+The original model IDs still resolve to the same bytes. Select the separate
+`house-profile.json` for test integrations. It maps each scene's NPC and
+animal roles to the new IDs, removes duplicate hair from the dressed cast,
+and counts a player with hair and a held prop against the 50,000 triangle
+limit. The five child bodies share the kid role. Animal clips stay embedded
+on their own rigs. Source and output SHA-256 values identify each conversion.
+
+Use `cues[step]` to select a motion ID for the accepted event. Multiple
+entries distinguish the two ball sizes, sit and seated, or recline and
+sleep. The 21 motion files contain the original clip name and duration,
+actor tracks by cast role, separate prop tracks and named contact events
+in seconds. The landmarks follow the workshop's porch, interact, wash,
+sit, rest and patio timelines. Preserve event meaning when selecting
+contact beats. For example, only `transfer` changes ownership. Track
+names use Three.js properties and the original joint names without cast
+prefixes. Use the actor's tracks with `AnimationClip.parse` and a unique
+clip UUID. Bind optional morph tracks only on a matching mesh with the
+same ordered target names. Preserve grip signals for rigs without grip
+shapes. Prop curves target the existing room objects and effects.
+
+The test build checks decompressed rigs with the Town stage binder. Its
+CPU pass checks WebP headers separately and skips texture decoding. The
+offline traversal checks both profiles against the installed game data
+and recordings. App activation, rendered interaction QA and native
+measurements remain separate. The app's default resolver stays unchanged.
+
+Only `generate-house` (same arguments as `assemble-house`) refreshes
+`assets/manifests/house-test.json` and `assets/notices/house-test.md`.
+Review changes before accepting a new reference. Both assembly commands
+build a control with the same test-only Vite inventory, then measure both
+complete web trees as deterministic gzip archives under 140,000,000 bytes.
+The release receipt and SPDX cover the worker, packages, PBR textures,
+workshop files and notices. `check-house` compares the installed tree
+against the committed pins without requiring workshop access.
+
 ## Room and audio inputs
 
 The six M16 room JSON files come from `content/town/es/rooms`. The

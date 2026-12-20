@@ -1,0 +1,1216 @@
+{
+  "schemaVersion": 1,
+  "preparedSha256": "1bc863a24d81b1ec3640a0f24a0add615b2ee2375c09d36a85ecbc1326eb3d93",
+  "loaderSha256": "ab58b9acca03c0fbf22bfb886f910efa1497d19c22d42b3cd9fbaab39dd641d3",
+  "mapSha256": "e081f8d0b9b1c2d4624b5b5562374c5c34643342df9775bb7529ef8cabdf8f48",
+  "files": [
+    {
+      "path": "models/house_body_child.glb",
+      "component": "house-workshop",
+      "bytes": 278612,
+      "sha256": "79f4be4367b053f53cd6beaaed18fa221d537a3521b42dcc12c5b45cb8ee3550",
+      "sha1": "cc7d08ee2993e5ced379ee97ef1267a5058c087e"
+    },
+    {
+      "path": "models/house_body_kid_dress.glb",
+      "component": "house-workshop",
+      "bytes": 276500,
+      "sha256": "2884f7cc8d34738370f0750ed31cbd4a2c6c53ab20154492e5372a53200708b3",
+      "sha1": "20610e4d0cdbe727b25c55aa42d877e93006c769"
+    },
+    {
+      "path": "models/house_body_kid_hoodie.glb",
+      "component": "house-workshop",
+      "bytes": 284212,
+      "sha256": "36a9cd4d4c17579eecedafcdbd2ca19105c7a3bf44179b7eea00b93b94279f69",
+      "sha1": "f203f51d395678036bdc15ff697d29e1afb079bf"
+    },
+    {
+      "path": "models/house_body_kid_overalls.glb",
+      "component": "house-workshop",
+      "bytes": 282560,
+      "sha256": "e3c4ea8a7c565c17f8ec98714a0da324ea429c2c1694a8f518b61575eede7f26",
+      "sha1": "14f9e88abfa5e657f446e6dca58f0b968108d474"
+    },
+    {
+      "path": "models/house_body_toddler.glb",
+      "component": "house-workshop",
+      "bytes": 284524,
+      "sha256": "3bd02c77be7ea205980c7097377e59c90c0fe693a9f2b1f54200fbb81a3f4b3b",
+      "sha1": "3a594dc2cdfded2c593f6e9dd122bba2d40d68de"
+    },
+    {
+      "path": "models/house_abuela.glb",
+      "component": "house-workshop",
+      "bytes": 340444,
+      "sha256": "b4fcbd56ed8bc1bff78085a589fb358aa0940a8db216868164107e1e7e2c04ae",
+      "sha1": "050ce5a7576f711f2103f03c35624beddce30f07"
+    },
+    {
+      "path": "models/house_abuelo.glb",
+      "component": "house-workshop",
+      "bytes": 412300,
+      "sha256": "0af011391f524d2102437315b05ed2ac4bd1b443870a77ec96bc949a9ef7ce5b",
+      "sha1": "0eca26e669cff520aa42f269af854e82d863153f"
+    },
+    {
+      "path": "models/house_mami.glb",
+      "component": "house-workshop",
+      "bytes": 499396,
+      "sha256": "948661195c518cb1846ebd18215d0c60176c237ad37cad90e29ef298c6928f47",
+      "sha1": "6b00cf9bdb372e36a372925663649fef5e8191fd"
+    },
+    {
+      "path": "models/house_papi.glb",
+      "component": "house-workshop",
+      "bytes": 392196,
+      "sha256": "203f5e9d41afc694ec7c11ca9aaef7ed86573a1cdd31c69618c428c56ae66a32",
+      "sha1": "d1f02a87289e82a29d187979aee4922f605ae52e"
+    },
+    {
+      "path": "models/house_sofia.glb",
+      "component": "house-workshop",
+      "bytes": 459936,
+      "sha256": "f3abf5dd7bfadcf53ff76d4c612bce459b194f70da24d960d338efb370b51fe6",
+      "sha1": "bb8121699cb8ca5e42c8aa5d20c17139bb8adab5"
+    },
+    {
+      "path": "models/house_cat.glb",
+      "component": "house-workshop",
+      "bytes": 416848,
+      "sha256": "ce29c5a77c2f2692d8ae0523e39357a2324db47b237f23e07187411cc92372fe",
+      "sha1": "9586116de4bda3f15fef63ba53a489104af62b2d"
+    },
+    {
+      "path": "models/house_coqui.glb",
+      "component": "house-workshop",
+      "bytes": 103280,
+      "sha256": "a3488c52db53a7c53f3e592fc72b63c2814a20e86aa1295f7c584ec48a4ef3f3",
+      "sha1": "f00449db868f481384da5024ef37be220ee719bb"
+    },
+    {
+      "path": "models/house_dog.glb",
+      "component": "house-workshop",
+      "bytes": 151420,
+      "sha256": "d6fa324fe4b68c54c9cdb7c535a530d243302731e8c68415f7135e4393e79f76",
+      "sha1": "571a11e210121cd80284635ea0d6e9dfebfb215e"
+    },
+    {
+      "path": "motion/house_offer.json",
+      "component": "house-workshop",
+      "bytes": 171867,
+      "sha256": "606eee42bf63881d08192cad07178e42922e5e7178f2ee70aed67ff0f7cb4b35",
+      "sha1": "18189cd369b17972e3f935943c19e8195a878413"
+    },
+    {
+      "path": "motion/house_water_plants.json",
+      "component": "house-workshop",
+      "bytes": 405561,
+      "sha256": "0b8f713339f6ddcb4cea7417dc6aff8b2f3b8e31d04dd78947e22b0099afa049",
+      "sha1": "a67217fc66c01908fc8d565ed37094106d0a5ad7"
+    },
+    {
+      "path": "motion/house_drink_water.json",
+      "component": "house-workshop",
+      "bytes": 300828,
+      "sha256": "f7a65b69271d248cdd215da4d629aa303e1003feb18939bcb7aa1504f24a9f0f",
+      "sha1": "2165dc07204d7a8a134bdc08400fa68a790dc212"
+    },
+    {
+      "path": "motion/house_drink_juice.json",
+      "component": "house-workshop",
+      "bytes": 291910,
+      "sha256": "b28673593988475266f17470c6540bb4397ee9e8babbf6454e6bb65b94f0f133",
+      "sha1": "b5b850db19e287de4d8ecdbc853216d6f263c722"
+    },
+    {
+      "path": "motion/house_pick_up.json",
+      "component": "house-workshop",
+      "bytes": 164405,
+      "sha256": "3bdd0ebe405890b5a479bfdbf3f625eb589233ccd4669d49e2c6bf20a8ec6b0d",
+      "sha1": "d8998a4f3e1657f7f26419ac56eca9cd762fc232"
+    },
+    {
+      "path": "motion/house_put_down.json",
+      "component": "house-workshop",
+      "bytes": 170642,
+      "sha256": "5d93a106813cee2188f2a02ec197762160000d990af495cf0e2b74132e49761d",
+      "sha1": "95ef88261bcd662f842a8651cc9bfd8f1149827f"
+    },
+    {
+      "path": "motion/house_close.json",
+      "component": "house-workshop",
+      "bytes": 162547,
+      "sha256": "d19d3bebe785ba2e7187a7fcc54a04c56bca4a398b05cfa68126cef9efd33f11",
+      "sha1": "7b9377e56b569812d85e186f8f3a3c0b28cfcf8e"
+    },
+    {
+      "path": "motion/house_open.json",
+      "component": "house-workshop",
+      "bytes": 160510,
+      "sha256": "f2a5bf5e06f082c77375d20c14390419bf339e412f9e1a26cccc5aa7a57bc99c",
+      "sha1": "05c6dc83cd045b8b68baa3619d2c0c5afdf6c728"
+    },
+    {
+      "path": "motion/house_eat_guineo.json",
+      "component": "house-workshop",
+      "bytes": 311573,
+      "sha256": "ca312b44c59ce49ceddc07871bfc07ce8fa2ede7df1242881f01a45cd9b208ce",
+      "sha1": "ce5df20c1bc4b1a9ce3b9bb6501dfbddf2382812"
+    },
+    {
+      "path": "motion/house_sit.json",
+      "component": "house-workshop",
+      "bytes": 285063,
+      "sha256": "7a63a18fd5bb8d5775e5e278d6e9d1a6bb66b3a0750850405940b5c99423e676",
+      "sha1": "8c09395d377cc2e410b6f3cdde2dd1a20e3250cb"
+    },
+    {
+      "path": "motion/house_seated.json",
+      "component": "house-workshop",
+      "bytes": 173960,
+      "sha256": "b7033348268b9c01ae43bfa876d13d15eec3ad1681197c26d3722e3b81a7341d",
+      "sha1": "cccac6c7829ec2dca1c232eb6b522df9a021a5d8"
+    },
+    {
+      "path": "motion/house_wash_hands.json",
+      "component": "house-workshop",
+      "bytes": 461585,
+      "sha256": "a45d4e958616a53e0ec5c8cd39e2514a95eb859db1937ad452109e23a9f917f3",
+      "sha1": "23ec6d3866c45fc838fd6eaef59f845cc3e9d887"
+    },
+    {
+      "path": "motion/house_go_to_bed.json",
+      "component": "house-workshop",
+      "bytes": 212933,
+      "sha256": "fa73292aff0f2a8eed814ae4b621a30c41790064896d5dd76621fb0a3b2b418f",
+      "sha1": "9c92d98794e154b2936d314aad59dbb3b602197b"
+    },
+    {
+      "path": "motion/house_sleep.json",
+      "component": "house-workshop",
+      "bytes": 195106,
+      "sha256": "1eac03f95bd88b8ee9300c1804076bf1dd247f7b5635e52dc88f877052dd67f4",
+      "sha1": "b75831d73024d62effd8d5318b92aeb24007a8fd"
+    },
+    {
+      "path": "motion/house_el_vaso_de_agua.json",
+      "component": "house-workshop",
+      "bytes": 719246,
+      "sha256": "1b28542881962c79e5870c1bd902ae5a2d86bfbc182d17376095bd442071af8e",
+      "sha1": "7b68bacb03672c178ea3a80e7e911c2f03077b2e"
+    },
+    {
+      "path": "motion/house_para_papi.json",
+      "component": "house-workshop",
+      "bytes": 1055665,
+      "sha256": "a61fa745ae21a6e72f44ac381fa712568cc3b697a8200ccfc672da50c9c36025",
+      "sha1": "bdffc34a078af181380f87ec7789a1c66ee011a2"
+    },
+    {
+      "path": "motion/house_un_guineo_para_papi.json",
+      "component": "house-workshop",
+      "bytes": 719633,
+      "sha256": "90bf42aa9793b6e995722863d9082c4fbfdde5a46687f19f72df117028350aff",
+      "sha1": "46ba57d3105fbc7a09bd3fc9ebc468a3beb4e953"
+    },
+    {
+      "path": "motion/house_la_silla.json",
+      "component": "house-workshop",
+      "bytes": 299159,
+      "sha256": "9058066dad6b4d7d471eb6616ed32bc67abfbdcdb362a69eaede47e6f43e4e9e",
+      "sha1": "044275f8ae6ad280e62d775ad82fea14ae4a8db8"
+    },
+    {
+      "path": "motion/house_el_sofa.json",
+      "component": "house-workshop",
+      "bytes": 312364,
+      "sha256": "5f96d30763c43a53079abceb0fafae96576ffad4ae93f0be1be1f8eb3ba4b933",
+      "sha1": "e797e667a1a2d042f416dee14370e5c5f1c0cfe1"
+    },
+    {
+      "path": "motion/house_la_bola_grande.json",
+      "component": "house-workshop",
+      "bytes": 855774,
+      "sha256": "f5e37a82e34d167074145d18b9533230ae32dd541b54bbf3d336099969e6c0f0",
+      "sha1": "35c811e36b7544c74832c5705bf1b8545cbe662b"
+    },
+    {
+      "path": "motion/house_la_bola_pequena.json",
+      "component": "house-workshop",
+      "bytes": 856423,
+      "sha256": "ed017835e9d4918c7b8c67f447a7f7c142db3a842d3e932b96a66d31384445c8",
+      "sha1": "a1b10a4428092953e525ff489169c51af080988f"
+    },
+    {
+      "path": "house-profile.json",
+      "component": "house-workshop",
+      "bytes": 24610,
+      "sha256": "552fd2421677653bebd6717c6121d7cfb04eee12fea8b8b906d1f31bcb15b27f",
+      "sha1": "6bd7cf65d6a71fda79a047c2ddedcf0329cab235"
+    },
+    {
+      "path": "notices/house-test.md",
+      "component": "house-workshop",
+      "bytes": 410,
+      "sha256": "bcee407f4161e7529622e8058d699454c9e828344bd9c774237e84d8d5a0c046",
+      "sha1": "3935327feebd091e0b46ee98cbdb6050cfc2708c"
+    }
+  ],
+  "entries": 2185,
+  "models": 88,
+  "rooms": 6,
+  "audio": 1606,
+  "journeys": [
+    {
+      "gender": "boy",
+      "rooms": 6,
+      "steps": 85,
+      "states": 1596
+    },
+    {
+      "gender": "girl",
+      "rooms": 6,
+      "steps": 85,
+      "states": 1596
+    }
+  ],
+  "maxStarterBytes": 140000000,
+  "baselineBytes": 39668182,
+  "compressedBytes": 45617733,
+  "deltaBytes": 5949551,
+  "sha256": "efb3646723a3e5ffac5fccb192fbd8fafba8e005975cef0fb336d3977728e051",
+  "profile": {
+    "schemaVersion": 1,
+    "mobile": {
+      "maxDevicePixelRatio": 1.5,
+      "shadowMapEnabled": false,
+      "floatPmremEnabled": false,
+      "maxConcurrentGlbs": 6,
+      "maxVisibleTriangles": 50000,
+      "maxTextureEdge": 512
+    },
+    "actors": [
+      {
+        "id": "house_body_child",
+        "path": "models/house_body_child.glb",
+        "bytes": 278612,
+        "sha256": "79f4be4367b053f53cd6beaaed18fa221d537a3521b42dcc12c5b45cb8ee3550",
+        "sha1": "cc7d08ee2993e5ced379ee97ef1267a5058c087e",
+        "role": "kid",
+        "clips": [
+          "Celebrate",
+          "Idle",
+          "Look around",
+          "Nod",
+          "Point",
+          "Run",
+          "Walk",
+          "Wave"
+        ],
+        "triangles": 4093,
+        "joints": 24,
+        "sourceSha256": "b2fae16af75b6cb3790d84e7652e63d39c0acb656deb3e834bbf9067f06beb11"
+      },
+      {
+        "id": "house_body_kid_dress",
+        "path": "models/house_body_kid_dress.glb",
+        "bytes": 276500,
+        "sha256": "2884f7cc8d34738370f0750ed31cbd4a2c6c53ab20154492e5372a53200708b3",
+        "sha1": "20610e4d0cdbe727b25c55aa42d877e93006c769",
+        "role": "kid",
+        "clips": [
+          "Celebrate",
+          "Idle",
+          "Look around",
+          "Nod",
+          "Point",
+          "Run",
+          "Walk",
+          "Wave"
+        ],
+        "triangles": 4097,
+        "joints": 24,
+        "sourceSha256": "9e8b4710a327aaa2f7edc4e4da927e3b0c52188cb8005ee251d51c8d6ff8bd67"
+      },
+      {
+        "id": "house_body_kid_hoodie",
+        "path": "models/house_body_kid_hoodie.glb",
+        "bytes": 284212,
+        "sha256": "36a9cd4d4c17579eecedafcdbd2ca19105c7a3bf44179b7eea00b93b94279f69",
+        "sha1": "f203f51d395678036bdc15ff697d29e1afb079bf",
+        "role": "kid",
+        "clips": [
+          "Celebrate",
+          "Idle",
+          "Look around",
+          "Nod",
+          "Point",
+          "Run",
+          "Walk",
+          "Wave"
+        ],
+        "triangles": 4186,
+        "joints": 24,
+        "sourceSha256": "7874c470a478801d1977541dc7ef1e2fb23730443b8bc6110f49976d40cd0d0e"
+      },
+      {
+        "id": "house_body_kid_overalls",
+        "path": "models/house_body_kid_overalls.glb",
+        "bytes": 282560,
+        "sha256": "e3c4ea8a7c565c17f8ec98714a0da324ea429c2c1694a8f518b61575eede7f26",
+        "sha1": "14f9e88abfa5e657f446e6dca58f0b968108d474",
+        "role": "kid",
+        "clips": [
+          "Celebrate",
+          "Idle",
+          "Look around",
+          "Nod",
+          "Point",
+          "Run",
+          "Walk",
+          "Wave"
+        ],
+        "triangles": 4134,
+        "joints": 24,
+        "sourceSha256": "e3ce63bba9dfc0d56f074512c9c1bfa19cce4034023baaff8283229585a3b0fa"
+      },
+      {
+        "id": "house_body_toddler",
+        "path": "models/house_body_toddler.glb",
+        "bytes": 284524,
+        "sha256": "3bd02c77be7ea205980c7097377e59c90c0fe693a9f2b1f54200fbb81a3f4b3b",
+        "sha1": "3a594dc2cdfded2c593f6e9dd122bba2d40d68de",
+        "role": "kid",
+        "clips": [
+          "Celebrate",
+          "Idle",
+          "Look around",
+          "Nod",
+          "Point",
+          "Run",
+          "Walk",
+          "Wave"
+        ],
+        "triangles": 4184,
+        "joints": 24,
+        "sourceSha256": "daac6c74a37ea51e421837aa652429434406893aa797b06bad12737f58d20ea3"
+      },
+      {
+        "id": "house_abuela",
+        "path": "models/house_abuela.glb",
+        "bytes": 340444,
+        "sha256": "b4fcbd56ed8bc1bff78085a589fb358aa0940a8db216868164107e1e7e2c04ae",
+        "sha1": "050ce5a7576f711f2103f03c35624beddce30f07",
+        "role": "abuela",
+        "clips": [
+          "Celebrate",
+          "Idle",
+          "Look around",
+          "Nod",
+          "Point",
+          "Run",
+          "Walk",
+          "Wave"
+        ],
+        "triangles": 7814,
+        "joints": 24,
+        "sourceSha256": "f89ec75c2f4273af815f52e8583ceb66978e421aaf5f32250592973039172e69"
+      },
+      {
+        "id": "house_abuelo",
+        "path": "models/house_abuelo.glb",
+        "bytes": 412300,
+        "sha256": "0af011391f524d2102437315b05ed2ac4bd1b443870a77ec96bc949a9ef7ce5b",
+        "sha1": "0eca26e669cff520aa42f269af854e82d863153f",
+        "role": "abuelo",
+        "clips": [
+          "Celebrate",
+          "Idle",
+          "Look around",
+          "Nod",
+          "Point",
+          "Run",
+          "Walk",
+          "Wave"
+        ],
+        "triangles": 9563,
+        "joints": 24,
+        "sourceSha256": "423ff1739ae361862e30f4f83a04e794a7dba0d648102da9ae2a2d4e885bc892"
+      },
+      {
+        "id": "house_mami",
+        "path": "models/house_mami.glb",
+        "bytes": 499396,
+        "sha256": "948661195c518cb1846ebd18215d0c60176c237ad37cad90e29ef298c6928f47",
+        "sha1": "6b00cf9bdb372e36a372925663649fef5e8191fd",
+        "role": "mama",
+        "clips": [
+          "Celebrate",
+          "Idle",
+          "Look around",
+          "Nod",
+          "Point",
+          "Run",
+          "Walk",
+          "Wave"
+        ],
+        "triangles": 9116,
+        "joints": 24,
+        "sourceSha256": "0674c0d10ac4de56bcc6c330e9ff401061c0a9af950aa0d90b1e83826ea01982"
+      },
+      {
+        "id": "house_papi",
+        "path": "models/house_papi.glb",
+        "bytes": 392196,
+        "sha256": "203f5e9d41afc694ec7c11ca9aaef7ed86573a1cdd31c69618c428c56ae66a32",
+        "sha1": "d1f02a87289e82a29d187979aee4922f605ae52e",
+        "role": "papa",
+        "clips": [
+          "Celebrate",
+          "Idle",
+          "Look around",
+          "Nod",
+          "Point",
+          "Run",
+          "Walk",
+          "Wave"
+        ],
+        "triangles": 7832,
+        "joints": 24,
+        "sourceSha256": "f5c96a6ec541f6377bbc734d79baa512bf2ef213f50e97774e8b915ee4bccdfe"
+      },
+      {
+        "id": "house_sofia",
+        "path": "models/house_sofia.glb",
+        "bytes": 459936,
+        "sha256": "f3abf5dd7bfadcf53ff76d4c612bce459b194f70da24d960d338efb370b51fe6",
+        "sha1": "bb8121699cb8ca5e42c8aa5d20c17139bb8adab5",
+        "role": "hermana",
+        "clips": [
+          "Celebrate",
+          "Idle",
+          "Look around",
+          "Nod",
+          "Point",
+          "Run",
+          "Walk",
+          "Wave"
+        ],
+        "triangles": 9479,
+        "joints": 24,
+        "sourceSha256": "27cb3bd3b371c8520af73eba08cce23425747ad6179334cf557875eed6b79502"
+      },
+      {
+        "id": "house_cat",
+        "path": "models/house_cat.glb",
+        "bytes": 416848,
+        "sha256": "ce29c5a77c2f2692d8ae0523e39357a2324db47b237f23e07187411cc92372fe",
+        "sha1": "9586116de4bda3f15fef63ba53a489104af62b2d",
+        "role": "ani_cat",
+        "clips": [
+          "doze",
+          "idle",
+          "knead",
+          "meow",
+          "paw",
+          "sit_down",
+          "sit_stand",
+          "stand",
+          "stand_up",
+          "tail_flick",
+          "trot",
+          "trot_forward",
+          "walk",
+          "walk_forward"
+        ],
+        "triangles": 3898,
+        "joints": 36,
+        "sourceSha256": "ce29c5a77c2f2692d8ae0523e39357a2324db47b237f23e07187411cc92372fe"
+      },
+      {
+        "id": "house_coqui",
+        "path": "models/house_coqui.glb",
+        "bytes": 103280,
+        "sha256": "a3488c52db53a7c53f3e592fc72b63c2814a20e86aa1295f7c584ec48a4ef3f3",
+        "sha1": "f00449db868f481384da5024ef37be220ee719bb",
+        "role": "ani_coqui",
+        "clips": [
+          "call",
+          "hop",
+          "idle",
+          "listen",
+          "nod"
+        ],
+        "triangles": 2760,
+        "joints": 20,
+        "sourceSha256": "a3488c52db53a7c53f3e592fc72b63c2814a20e86aa1295f7c584ec48a4ef3f3"
+      },
+      {
+        "id": "house_dog",
+        "path": "models/house_dog.glb",
+        "bytes": 151420,
+        "sha256": "d6fa324fe4b68c54c9cdb7c535a530d243302731e8c68415f7135e4393e79f76",
+        "sha1": "571a11e210121cd80284635ea0d6e9dfebfb215e",
+        "role": "ani_dog",
+        "clips": [
+          "bark",
+          "idle",
+          "play_bow",
+          "sniff",
+          "trot",
+          "wag",
+          "walk"
+        ],
+        "triangles": 2740,
+        "joints": 26,
+        "sourceSha256": "d6fa324fe4b68c54c9cdb7c535a530d243302731e8c68415f7135e4393e79f76"
+      }
+    ],
+    "motions": [
+      {
+        "id": "house_offer",
+        "path": "motion/house_offer.json",
+        "bytes": 171867,
+        "sha256": "606eee42bf63881d08192cad07178e42922e5e7178f2ee70aed67ff0f7cb4b35",
+        "sha1": "18189cd369b17972e3f935943c19e8195a878413",
+        "sourceSha256": "a1d62d024df672df93cb20124ad31d7792390bf4d5aa01de4bf21ead56453fed",
+        "name": "Offer",
+        "duration": 3.5,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 1
+          }
+        ],
+        "props": 2,
+        "contacts": 1
+      },
+      {
+        "id": "house_water_plants",
+        "path": "motion/house_water_plants.json",
+        "bytes": 405561,
+        "sha256": "0b8f713339f6ddcb4cea7417dc6aff8b2f3b8e31d04dd78947e22b0099afa049",
+        "sha1": "a67217fc66c01908fc8d565ed37094106d0a5ad7",
+        "sourceSha256": "cca08939d580897110839b110b9875f1ee242c5525b362d2d72011e7a85584cd",
+        "name": "Water plants",
+        "duration": 5.5,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 1
+          }
+        ],
+        "props": 63,
+        "contacts": 2
+      },
+      {
+        "id": "house_drink_water",
+        "path": "motion/house_drink_water.json",
+        "bytes": 300828,
+        "sha256": "f7a65b69271d248cdd215da4d629aa303e1003feb18939bcb7aa1504f24a9f0f",
+        "sha1": "2165dc07204d7a8a134bdc08400fa68a790dc212",
+        "sourceSha256": "46f9d3433351effce2f0be89d0aaef1ac1bb5af5b4d42d218e225aed86e426a5",
+        "name": "Drink water",
+        "duration": 4.5,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 1
+          }
+        ],
+        "props": 46,
+        "contacts": 2
+      },
+      {
+        "id": "house_drink_juice",
+        "path": "motion/house_drink_juice.json",
+        "bytes": 291910,
+        "sha256": "b28673593988475266f17470c6540bb4397ee9e8babbf6454e6bb65b94f0f133",
+        "sha1": "b5b850db19e287de4d8ecdbc853216d6f263c722",
+        "sourceSha256": "58bc3878ecb4bea877a4ea51c0c6c7100aa73e91c21125a74d94abe2b5d991ea",
+        "name": "Drink juice",
+        "duration": 4.5,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 0
+          }
+        ],
+        "props": 46,
+        "contacts": 2
+      },
+      {
+        "id": "house_pick_up",
+        "path": "motion/house_pick_up.json",
+        "bytes": 164405,
+        "sha256": "3bdd0ebe405890b5a479bfdbf3f625eb589233ccd4669d49e2c6bf20a8ec6b0d",
+        "sha1": "d8998a4f3e1657f7f26419ac56eca9cd762fc232",
+        "sourceSha256": "cbe0125c89655e61da6ba9332b64f6964b269588e7358a697478237728f06483",
+        "name": "Pick up",
+        "duration": 3.5,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 0
+          }
+        ],
+        "props": 12,
+        "contacts": 1
+      },
+      {
+        "id": "house_put_down",
+        "path": "motion/house_put_down.json",
+        "bytes": 170642,
+        "sha256": "5d93a106813cee2188f2a02ec197762160000d990af495cf0e2b74132e49761d",
+        "sha1": "95ef88261bcd662f842a8651cc9bfd8f1149827f",
+        "sourceSha256": "931ffe2c40ef19ee231e7247b2dd0f9eb1f7fc58494a9600c5c7477faa75430a",
+        "name": "Put down",
+        "duration": 3.5,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 1
+          }
+        ],
+        "props": 12,
+        "contacts": 1
+      },
+      {
+        "id": "house_close",
+        "path": "motion/house_close.json",
+        "bytes": 162547,
+        "sha256": "d19d3bebe785ba2e7187a7fcc54a04c56bca4a398b05cfa68126cef9efd33f11",
+        "sha1": "7b9377e56b569812d85e186f8f3a3c0b28cfcf8e",
+        "sourceSha256": "567a0f9bc36e2ab45f202549c6182236833810495abde7bdf4f6f123a1152fa5",
+        "name": "Close",
+        "duration": 3.5,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 0
+          }
+        ],
+        "props": 10,
+        "contacts": 1
+      },
+      {
+        "id": "house_open",
+        "path": "motion/house_open.json",
+        "bytes": 160510,
+        "sha256": "f2a5bf5e06f082c77375d20c14390419bf339e412f9e1a26cccc5aa7a57bc99c",
+        "sha1": "05c6dc83cd045b8b68baa3619d2c0c5afdf6c728",
+        "sourceSha256": "d8c61ebb378b4ad169d5d8297ca8db848fd34b1d24cea301218d4001c2968f4e",
+        "name": "Open",
+        "duration": 3.5,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 0
+          }
+        ],
+        "props": 10,
+        "contacts": 1
+      },
+      {
+        "id": "house_eat_guineo",
+        "path": "motion/house_eat_guineo.json",
+        "bytes": 311573,
+        "sha256": "ca312b44c59ce49ceddc07871bfc07ce8fa2ede7df1242881f01a45cd9b208ce",
+        "sha1": "ce5df20c1bc4b1a9ce3b9bb6501dfbddf2382812",
+        "sourceSha256": "6faaa404607f65907f0e76a24717d53b751e0140b9a4320e0bb81160aa675654",
+        "name": "Eat guineo",
+        "duration": 6.5,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 1
+          }
+        ],
+        "props": 10,
+        "contacts": 1
+      },
+      {
+        "id": "house_sit",
+        "path": "motion/house_sit.json",
+        "bytes": 285063,
+        "sha256": "7a63a18fd5bb8d5775e5e278d6e9d1a6bb66b3a0750850405940b5c99423e676",
+        "sha1": "8c09395d377cc2e410b6f3cdde2dd1a20e3250cb",
+        "sourceSha256": "e03a732b7b3e27dfaa7e0988c829adf4dfc961a7f08a0d9edc96d43dddccd172",
+        "name": "Sit",
+        "duration": 5.800000190734863,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 0
+          }
+        ],
+        "props": 0,
+        "contacts": 2
+      },
+      {
+        "id": "house_seated",
+        "path": "motion/house_seated.json",
+        "bytes": 173960,
+        "sha256": "b7033348268b9c01ae43bfa876d13d15eec3ad1681197c26d3722e3b81a7341d",
+        "sha1": "cccac6c7829ec2dca1c232eb6b522df9a021a5d8",
+        "sourceSha256": "f99a48035986c38aed2f3df65caabf6bff5fdd13f9355bb4af9abf572c19e9b7",
+        "name": "Seated",
+        "duration": 5.199999809265137,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 0
+          }
+        ],
+        "props": 0,
+        "contacts": 1
+      },
+      {
+        "id": "house_wash_hands",
+        "path": "motion/house_wash_hands.json",
+        "bytes": 461585,
+        "sha256": "a45d4e958616a53e0ec5c8cd39e2514a95eb859db1937ad452109e23a9f917f3",
+        "sha1": "23ec6d3866c45fc838fd6eaef59f845cc3e9d887",
+        "sourceSha256": "609317a46dd17eed3111bd3a04f2f6a8ba37e207f096e5c9c6c85d7dc0e44d22",
+        "name": "Wash hands",
+        "duration": 6.5,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 0
+          }
+        ],
+        "props": 10,
+        "contacts": 3
+      },
+      {
+        "id": "house_go_to_bed",
+        "path": "motion/house_go_to_bed.json",
+        "bytes": 212933,
+        "sha256": "fa73292aff0f2a8eed814ae4b621a30c41790064896d5dd76621fb0a3b2b418f",
+        "sha1": "9c92d98794e154b2936d314aad59dbb3b602197b",
+        "sourceSha256": "3433c115d2c6d35b0d0a234cb8d2885bcdb61e0ab899ec421adf5dcb1bea3f10",
+        "name": "Go to bed",
+        "duration": 5.099999904632568,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 0
+          }
+        ],
+        "props": 2,
+        "contacts": 2
+      },
+      {
+        "id": "house_sleep",
+        "path": "motion/house_sleep.json",
+        "bytes": 195106,
+        "sha256": "1eac03f95bd88b8ee9300c1804076bf1dd247f7b5635e52dc88f877052dd67f4",
+        "sha1": "b75831d73024d62effd8d5318b92aeb24007a8fd",
+        "sourceSha256": "d3f44b77a86c377ae74a19cfe00151594aa2efa5d0306ab138d4a60c44002e0f",
+        "name": "Sleep",
+        "duration": 5.800000190734863,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 0
+          }
+        ],
+        "props": 0,
+        "contacts": 1
+      },
+      {
+        "id": "house_el_vaso_de_agua",
+        "path": "motion/house_el_vaso_de_agua.json",
+        "bytes": 719246,
+        "sha256": "1b28542881962c79e5870c1bd902ae5a2d86bfbc182d17376095bd442071af8e",
+        "sha1": "7b68bacb03672c178ea3a80e7e911c2f03077b2e",
+        "sourceSha256": "bc6c5fc8d87d92761203d545fc96639cf0b638fa4a2ccbb5a3989b1562919e3c",
+        "name": "El vaso de agua",
+        "duration": 3.799999952316284,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 2
+          },
+          {
+            "role": "abuela",
+            "tracks": 21,
+            "morphs": 1
+          }
+        ],
+        "props": 2,
+        "contacts": 2
+      },
+      {
+        "id": "house_para_papi",
+        "path": "motion/house_para_papi.json",
+        "bytes": 1055665,
+        "sha256": "a61fa745ae21a6e72f44ac381fa712568cc3b697a8200ccfc672da50c9c36025",
+        "sha1": "bdffc34a078af181380f87ec7789a1c66ee011a2",
+        "sourceSha256": "c3eb22bda77e514a0052bb92f446c7e1f21e6391e6f9d8880c1793b0e153eb1b",
+        "name": "Para Papi",
+        "duration": 5.5,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 2
+          },
+          {
+            "role": "papa",
+            "tracks": 21,
+            "morphs": 1
+          }
+        ],
+        "props": 2,
+        "contacts": 4
+      },
+      {
+        "id": "house_un_guineo_para_papi",
+        "path": "motion/house_un_guineo_para_papi.json",
+        "bytes": 719633,
+        "sha256": "90bf42aa9793b6e995722863d9082c4fbfdde5a46687f19f72df117028350aff",
+        "sha1": "46ba57d3105fbc7a09bd3fc9ebc468a3beb4e953",
+        "sourceSha256": "ed0a47a65bc387ede971e009ef45155a91772032f25ef408e50b33b03f39f6a6",
+        "name": "Un guineo para Papi",
+        "duration": 3.799999952316284,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 2
+          },
+          {
+            "role": "papa",
+            "tracks": 21,
+            "morphs": 1
+          }
+        ],
+        "props": 2,
+        "contacts": 2
+      },
+      {
+        "id": "house_la_silla",
+        "path": "motion/house_la_silla.json",
+        "bytes": 299159,
+        "sha256": "9058066dad6b4d7d471eb6616ed32bc67abfbdcdb362a69eaede47e6f43e4e9e",
+        "sha1": "044275f8ae6ad280e62d775ad82fea14ae4a8db8",
+        "sourceSha256": "e6e72fcc276eb529285a8dcb6ecce6b8d72e46410d51a96bebf640c0a539e484",
+        "name": "La silla",
+        "duration": 5.800000190734863,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 1
+          }
+        ],
+        "props": 0,
+        "contacts": 2
+      },
+      {
+        "id": "house_el_sofa",
+        "path": "motion/house_el_sofa.json",
+        "bytes": 312364,
+        "sha256": "5f96d30763c43a53079abceb0fafae96576ffad4ae93f0be1be1f8eb3ba4b933",
+        "sha1": "e797e667a1a2d042f416dee14370e5c5f1c0cfe1",
+        "sourceSha256": "43bc47867be9babbcb1a41eeffbcbea3a6f2d16b0195b687e3b81f356916eba7",
+        "name": "El sofá",
+        "duration": 5,
+        "actors": [
+          {
+            "role": "mama",
+            "tracks": 21,
+            "morphs": 1
+          },
+          {
+            "role": "papa",
+            "tracks": 21,
+            "morphs": 0
+          }
+        ],
+        "props": 3,
+        "contacts": 2
+      },
+      {
+        "id": "house_la_bola_grande",
+        "path": "motion/house_la_bola_grande.json",
+        "bytes": 855774,
+        "sha256": "f5e37a82e34d167074145d18b9533230ae32dd541b54bbf3d336099969e6c0f0",
+        "sha1": "35c811e36b7544c74832c5705bf1b8545cbe662b",
+        "sourceSha256": "0e2354215a170e349d009169659107cf8e8d0d5fb5db0f5dd6f0aa89b80375a8",
+        "name": "La bola grande",
+        "duration": 4.199999809265137,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 2
+          },
+          {
+            "role": "hermana",
+            "tracks": 21,
+            "morphs": 2
+          }
+        ],
+        "props": 2,
+        "contacts": 4
+      },
+      {
+        "id": "house_la_bola_pequena",
+        "path": "motion/house_la_bola_pequena.json",
+        "bytes": 856423,
+        "sha256": "ed017835e9d4918c7b8c67f447a7f7c142db3a842d3e932b96a66d31384445c8",
+        "sha1": "a1b10a4428092953e525ff489169c51af080988f",
+        "sourceSha256": "e4a08ea98b85ae115974533ef47b99498751b8d32f34c77f8022d4e7a63e13c8",
+        "name": "La bola pequeña",
+        "duration": 4.199999809265137,
+        "actors": [
+          {
+            "role": "kid",
+            "tracks": 21,
+            "morphs": 2
+          },
+          {
+            "role": "hermana",
+            "tracks": 21,
+            "morphs": 2
+          }
+        ],
+        "props": 2,
+        "contacts": 4
+      }
+    ],
+    "rooms": [
+      {
+        "id": "family_house_front",
+        "modelTriangles": 39015,
+        "placements": {
+          "ext_sidewalk_planter": 2,
+          "prop_bistro_chair": 2,
+          "prop_dining_table": 1,
+          "prop_glass_juice": 1,
+          "prop_houseplant": 1,
+          "prop_water_bottle": 1,
+          "house_abuela": 1,
+          "house_mami": 1,
+          "house_coqui": 1,
+          "house_dog": 1
+        }
+      },
+      {
+        "id": "family_house_living",
+        "modelTriangles": 40453,
+        "placements": {
+          "prop_bistro_chair": 1,
+          "prop_clipboard": 1,
+          "prop_desk_lamp": 1,
+          "prop_dining_table": 1,
+          "prop_fan": 1,
+          "prop_folders": 1,
+          "prop_houseplant": 1,
+          "prop_keys": 1,
+          "prop_laptop": 1,
+          "prop_phone": 1,
+          "prop_radio": 1,
+          "prop_sofa": 1,
+          "prop_umbrella_stand": 1,
+          "house_mami": 1,
+          "house_papi": 1,
+          "house_cat": 1
+        }
+      },
+      {
+        "id": "family_house_kitchen",
+        "modelTriangles": 45864,
+        "placements": {
+          "prop_apple": 1,
+          "prop_avocado": 1,
+          "prop_banana": 1,
+          "prop_bistro_chair": 2,
+          "prop_bread": 1,
+          "prop_broom": 1,
+          "prop_butter": 1,
+          "prop_cheese": 1,
+          "prop_coffee_bag": 1,
+          "prop_cooking_pot": 1,
+          "prop_cutlery": 3,
+          "prop_dining_table": 1,
+          "prop_egg_carton": 1,
+          "prop_fridge": 1,
+          "prop_frying_pan": 1,
+          "prop_milk_carton": 1,
+          "prop_mug": 1,
+          "prop_orange": 1,
+          "prop_plate": 1,
+          "prop_rice_bag": 1,
+          "prop_serving_tray": 1,
+          "prop_soup_bowl": 1,
+          "prop_stove": 1,
+          "prop_tomato": 1,
+          "prop_trash_bin": 1,
+          "house_abuela": 1,
+          "house_papi": 1
+        }
+      },
+      {
+        "id": "family_house_bedroom",
+        "modelTriangles": 13536,
+        "placements": {
+          "prop_alarm_clock": 1,
+          "prop_bed": 1,
+          "prop_blanket_folded": 1,
+          "prop_clothes_rack": 1,
+          "prop_desk_lamp": 1,
+          "prop_lightbulb": 1,
+          "prop_suitcase": 1
+        }
+      },
+      {
+        "id": "family_house_bathroom",
+        "modelTriangles": 12344,
+        "placements": {
+          "prop_bucket": 1,
+          "prop_mirror_stand": 1,
+          "prop_mop": 1,
+          "prop_tissue_box": 1,
+          "prop_toothbrush_soap": 2,
+          "prop_trash_bin": 1
+        }
+      },
+      {
+        "id": "family_house_patio",
+        "modelTriangles": 36413,
+        "placements": {
+          "ext_park_bench": 1,
+          "ext_sidewalk_planter": 2,
+          "ext_tree_shade": 1,
+          "prop_houseplant": 2,
+          "veh_bicycle": 1,
+          "house_sofia": 1,
+          "house_cat": 1,
+          "house_coqui": 1,
+          "house_dog": 1
+        }
+      }
+    ],
+    "cues": {
+      "q3GiveAbuela1": [
+        "house_el_vaso_de_agua"
+      ],
+      "q3GiveAbuela2": [
+        "house_el_vaso_de_agua"
+      ],
+      "q4GiveAbuela": [
+        "house_offer"
+      ],
+      "q4GiveMamaJuice": [
+        "house_offer"
+      ],
+      "q4GiveMamaWater": [
+        "house_offer"
+      ],
+      "q5WaterBig": [
+        "house_water_plants"
+      ],
+      "q5WaterSmall": [
+        "house_water_plants"
+      ],
+      "q12WaterFlowers": [
+        "house_water_plants"
+      ],
+      "q6DrinkWater": [
+        "house_drink_water"
+      ],
+      "q14CheckToma": [
+        "house_drink_water"
+      ],
+      "q6DrinkJuice": [
+        "house_drink_juice"
+      ],
+      "q7PickGlass": [
+        "house_pick_up"
+      ],
+      "q7PutGlass": [
+        "house_put_down"
+      ],
+      "q7CloseWindow": [
+        "house_close"
+      ],
+      "q7CloseWindowFinal": [
+        "house_close"
+      ],
+      "q7OpenWindow": [
+        "house_open"
+      ],
+      "q9EatGuineo": [
+        "house_eat_guineo"
+      ],
+      "q9EatSecondGuineo": [
+        "house_eat_guineo"
+      ],
+      "q13TakeEat": [
+        "house_eat_guineo"
+      ],
+      "q10GivePapaGuineo": [
+        "house_un_guineo_para_papi"
+      ],
+      "q10GivePapaJuice": [
+        "house_para_papi"
+      ],
+      "q11SitKidChair": [
+        "house_sit",
+        "house_seated"
+      ],
+      "q11MamaChair": [
+        "house_la_silla"
+      ],
+      "q11KidSofa": [
+        "house_el_sofa"
+      ],
+      "q12Ball1": [
+        "house_la_bola_grande",
+        "house_la_bola_pequena"
+      ],
+      "q12Ball2": [
+        "house_la_bola_grande",
+        "house_la_bola_pequena"
+      ],
+      "q12Ball3": [
+        "house_la_bola_grande",
+        "house_la_bola_pequena"
+      ],
+      "q13WashHands": [
+        "house_wash_hands"
+      ],
+      "q15NeedMessySelf": [
+        "house_wash_hands"
+      ],
+      "q15SleepBed": [
+        "house_go_to_bed",
+        "house_sleep"
+      ]
+    },
+    "bindings": {
+      "embedded": 106,
+      "shared": 107
+    }
+  }
+}
