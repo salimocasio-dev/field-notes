@@ -30,6 +30,34 @@ export const TOWN_STAGE_ANIMATIONS = ['idle', 'walk', 'talk', 'wave'] as const;
 /** One of `TOWN_STAGE_ANIMATIONS`. */
 export type TownStageAnimation = (typeof TOWN_STAGE_ANIMATIONS)[number];
 
+/** Moods an actor can show through body language (walk pace, idle sway); never text. */
+export const TOWN_STAGE_ACTOR_MOODS = ['calm', 'cheerful', 'busy', 'tired', 'worried'] as const;
+/** One of `TOWN_STAGE_ACTOR_MOODS`. */
+export type TownStageActorMood = (typeof TOWN_STAGE_ACTOR_MOODS)[number];
+
+/** How a `turnTo` turns. */
+export const TOWN_STAGE_TURN_STYLES = ['immediate', 'reactive'] as const;
+/** One of `TOWN_STAGE_TURN_STYLES`. */
+export type TownStageTurnStyle = (typeof TOWN_STAGE_TURN_STYLES)[number];
+
+/** The persistent look of one authored prop (a lamp `on`, a radio `playing`, a plant `watered`). */
+export interface TownStagePropStateView {
+  /** The authored prop id in this room; unique among the snapshot's prop states; never empty. */
+  readonly id: string;
+  /**
+   * A lowerCamelCase state name (/^[a-z][A-Za-z0-9]*$/). A stage draws a state it does not
+   * know as the prop's default look.
+   */
+  readonly state: string;
+}
+
+const PROP_STATE_NAME = /^[a-z][A-Za-z0-9]*$/;
+
+/** True when `value` is a lowerCamelCase prop state name: /^[a-z][A-Za-z0-9]*$/, at most 32 chars. */
+export function isTownPropStateName(value: unknown): value is string {
+  return typeof value === 'string' && value.length <= 32 && PROP_STATE_NAME.test(value);
+}
+
 /** How one actor should look now. */
 export interface TownStageActorView {
   /** Unique among the snapshot's actors. */
@@ -58,6 +86,10 @@ export interface TownStageActorView {
    * set, the stage places and draws the actor from it; never empty.
    */
   readonly anchorId?: string;
+  /** The actor's mood, shown through body language only; absent means `calm`. */
+  readonly mood?: TownStageActorMood;
+  /** Where the head looks; absent means straight ahead. */
+  readonly lookTarget?: TownStageTarget;
 }
 
 /** How one item should look now. */
@@ -150,6 +182,8 @@ export interface TownStageSnapshot {
   readonly reducedMotion: boolean;
   /** The HUD's covered margins now; absent means the HUD covers nothing. */
   readonly safeInsets?: TownStageSafeInsets;
+  /** The persistent look of authored props; absent means every prop shows its default look. */
+  readonly propStates?: readonly TownStagePropStateView[];
 }
 
 /** One action for the stage to carry out; each gets exactly one reply event. */
@@ -168,6 +202,11 @@ export type TownStageCommand =
       readonly requestId: string;
       readonly actorId: string;
       readonly target: TownStageTarget;
+      /**
+       * `reactive` adds a short, deterministic human reaction delay before turning;
+       * `immediate` and absent turn without one. Reduced motion always turns without one.
+       */
+      readonly style?: TownStageTurnStyle;
     }
   | {
       readonly type: 'focusCamera';
@@ -363,7 +402,12 @@ function uniqueIds(
  *   or a point that is not finite;
  * - an actor or item whose `spotId` or `anchorId` is given but empty;
  * - an aperture with an empty id, or two apertures with one id;
- * - `safeInsets` with a side that is not a finite number of at least 0.
+ * - `safeInsets` with a side that is not a finite number of at least 0;
+ * - an actor `mood` that is not one of `TOWN_STAGE_ACTOR_MOODS`;
+ * - an actor `lookTarget` that is a point that is not finite, an actor, item or doorway
+ *   that is missing, or the actor itself;
+ * - `propStates` with two entries of one id, an empty id, or a state that is not a
+ *   lowerCamelCase name.
  */
 export function validateTownStageSnapshot(snapshot: TownStageSnapshot): readonly string[] {
   const problems: string[] = [];
@@ -404,6 +448,31 @@ export function validateTownStageSnapshot(snapshot: TownStageSnapshot): readonly
   }
   if (snapshot.safeInsets !== undefined) {
     problems.push(...validateTownStageSafeInsets(snapshot.safeInsets));
+  }
+  for (const actor of snapshot.actors) {
+    if (actor.mood !== undefined && !TOWN_STAGE_ACTOR_MOODS.some((mood) => mood === actor.mood)) {
+      problems.push(`actor "${actor.id}" has unknown mood "${actor.mood}"`);
+    }
+    const look = actor.lookTarget;
+    if (look === undefined) continue;
+    if (look.kind === 'point') {
+      if (!finitePoint(look.point)) {
+        problems.push(`actor "${actor.id}" looks at a point that is not finite`);
+      }
+    } else if (look.kind === 'actor' && look.id === actor.id) {
+      problems.push(`actor "${actor.id}" looks at itself`);
+    } else if (!{ actor: actors, item: items, doorway: doorways }[look.kind].has(look.id)) {
+      problems.push(`actor "${actor.id}" looks at missing ${look.kind} "${look.id}"`);
+    }
+  }
+  if (snapshot.propStates !== undefined) {
+    uniqueIds('prop state', snapshot.propStates, problems);
+    for (const prop of snapshot.propStates) {
+      if (prop.id === '') problems.push('prop state with an empty id');
+      if (!isTownPropStateName(prop.state)) {
+        problems.push(`prop state "${prop.id}" has invalid state "${String(prop.state)}"`);
+      }
+    }
   }
   const { camera } = snapshot;
   if (camera.mode === 'follow' && !actors.has(camera.actorId)) {

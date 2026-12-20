@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import {
   createTownActionLedger,
+  parseTownActionLedgerCheckpoint,
+  restoreTownActionLedger,
+  TOWN_ACTION_LEDGER_CHECKPOINT_VERSION,
+  townActionLedgerCheckpointToJson,
+  type TownActionLedgerCheckpoint,
+  townActionRequestToJson,
+  validateTownActionLedgerCheckpoint,
   type TownActionAdmission,
   type TownActionEvent,
   type TownActionOutcome,
@@ -425,5 +432,168 @@ describe('exactly one terminal event', () => {
     expect(results.filter((result) => result.admitted)).toHaveLength(1);
     expect(results[0]).toEqual(OK);
     expect(ledger.endAll('disposed', null)).toEqual([]);
+  });
+});
+
+describe('checkpoints', () => {
+  const rejectedAction: TownActionRequest = { ...sit, actionId: 'rej1' };
+  const second: TownActionRequest = { ...drink, actionId: 'drink2' };
+  const third: TownActionRequest = { ...sit, actionId: 'sit2' };
+  const endedAction: TownActionRequest = { ...sit, actionId: 'end1' };
+
+  /** requested, running (1 of 2 fired), holding, ended, rejected. */
+  function midRun() {
+    const ledger = createTownActionLedger();
+    for (const request of [second, drink, sit, endedAction, rejectedAction, third]) {
+      ledger.open(request);
+    }
+    ledger.admit(accepted('drink1'));
+    ledger.admit(grab('drink1'));
+    ledger.admit(accepted('sit1'));
+    ledger.admit(touch('sit1'));
+    ledger.admit(holding('sit1'));
+    ledger.admit(accepted('end1'));
+    ledger.admit(touch('end1'));
+    ledger.admit(holding('end1'));
+    ledger.admit(ended('end1'));
+    ledger.admit({ type: 'rejected', actionId: 'rej1', reason: 'actorBusy' });
+    return ledger;
+  }
+
+  const tail: TownActionEvent[] = [
+    accepted('drink2'),
+    grab('drink2'),
+    handOff('drink1'),
+    handOff('drink2'),
+    ended('drink1'),
+    grab('drink1'),
+    touch('sit2'),
+    accepted('sit2'),
+    touch('sit2'),
+    ended('sit1'),
+    ended('sit1', 'cancelled'),
+    ended('end1'),
+    accepted('rej1'),
+    { type: 'rejected', actionId: 'drink2', reason: 'duplicateAction' },
+    holding('sit2'),
+    ended('sit2', 'interrupted'),
+    { type: 'accepted', actionId: 'nobody', presentation: 'animated', degraded: [] },
+  ];
+  const ids = ['drink1', 'drink2', 'sit1', 'sit2', 'end1', 'rej1', 'nobody'];
+
+  function observe(ledger: ReturnType<typeof createTownActionLedger>) {
+    const log: unknown[] = [];
+    for (const event of tail) {
+      log.push(ledger.admit(event));
+      log.push(ids.map((id) => [id, ledger.status(id), ledger.firedContacts(id)]));
+      log.push(ledger.active(), ledger.activeFor(abuela), ledger.activeFor(me));
+    }
+    log.push(ledger.endAll('interrupted', 'superseded'), ledger.checkpoint());
+    return log;
+  }
+
+  test('captures every status in open order', () => {
+    const checkpoint = midRun().checkpoint();
+    expect(checkpoint.version).toBe(TOWN_ACTION_LEDGER_CHECKPOINT_VERSION);
+    expect(checkpoint.entries.map((entry) => [entry.request.actionId, entry.status, entry.fired])).toEqual([
+      ['drink2', 'requested', []],
+      ['drink1', 'running', ['c1']],
+      ['sit1', 'holding', ['s1']],
+      ['end1', 'ended', ['s1']],
+      ['rej1', 'rejected', []],
+      ['sit2', 'requested', []],
+    ]);
+    expect(validateTownActionLedgerCheckpoint(checkpoint)).toEqual([]);
+  });
+
+  test('survives a JSON round trip', () => {
+    const checkpoint = midRun().checkpoint();
+    const json: unknown = JSON.parse(JSON.stringify(townActionLedgerCheckpointToJson(checkpoint)));
+    expect(parseTownActionLedgerCheckpoint(json)).toEqual(checkpoint);
+  });
+
+  test('a restored ledger behaves exactly like the original for the same tail', () => {
+    const original = midRun();
+    const restored = restoreTownActionLedger(
+      parseTownActionLedgerCheckpoint(
+        JSON.parse(JSON.stringify(townActionLedgerCheckpointToJson(original.checkpoint()))),
+      ),
+    );
+    expect(restored.checkpoint()).toEqual(original.checkpoint());
+    expect(restored.active()).toEqual(original.active());
+    expect(restored.open(drink)).toBe('duplicate');
+    expect(observe(restored)).toEqual(observe(original));
+  });
+
+  test('a taken checkpoint never changes', () => {
+    const ledger = midRun();
+    const checkpoint = ledger.checkpoint();
+    const frozen = JSON.stringify(checkpoint);
+    ledger.admit(handOff('drink1'));
+    ledger.admit(ended('drink1'));
+    ledger.endAll('disposed', null);
+    ledger.open({ ...sit, actionId: 'later' });
+    expect(JSON.stringify(checkpoint)).toBe(frozen);
+    expect(ledger.checkpoint()).not.toEqual(checkpoint);
+  });
+
+  test('restoring then changing the restored ledger leaves the checkpoint alone', () => {
+    const checkpoint = midRun().checkpoint();
+    const frozen = JSON.stringify(checkpoint);
+    const restored = restoreTownActionLedger(checkpoint);
+    restored.admit(handOff('drink1'));
+    restored.endAll('disposed', null);
+    expect(JSON.stringify(checkpoint)).toBe(frozen);
+  });
+
+  describe('restore refuses', () => {
+    const entry = (
+      request: TownActionRequest,
+      status: TownActionLedgerCheckpoint['entries'][number]['status'],
+      fired: string[],
+    ) => ({ request, status, fired });
+    const of = (...entries: TownActionLedgerCheckpoint['entries'][number][]): TownActionLedgerCheckpoint => ({
+      version: 1,
+      entries,
+    });
+
+    test.each<[string, TownActionLedgerCheckpoint]>([
+      ['a duplicate id', of(entry(sit, 'requested', []), entry(sit, 'requested', []))],
+      ['fired contacts out of order', of(entry(drink, 'running', ['c2']))],
+      ['more fired than contacts', of(entry(sit, 'running', ['s1', 's2']))],
+      ['fired on requested', of(entry(drink, 'requested', ['c1']))],
+      ['fired on rejected', of(entry(drink, 'rejected', ['c1']))],
+      ['holding on a oneShot', of(entry(drink, 'holding', ['c1', 'c2']))],
+      ['holding with unfired contacts', of(entry({ ...sit, contacts: drink.contacts }, 'holding', ['c1']))],
+      ['a bad version', { version: 2 as unknown as 1, entries: [] }],
+      ['an invalid request', of(entry({ ...sit, actionId: '' }, 'requested', []))],
+      ['an unknown status', of(entry(sit, 'unknown' as 'running', []))],
+    ])('%s', (_name, checkpoint) => {
+      expect(validateTownActionLedgerCheckpoint(checkpoint).length).toBeGreaterThan(0);
+      expect(() => restoreTownActionLedger(checkpoint)).toThrow(TypeError);
+      expect(() => parseTownActionLedgerCheckpoint(townActionLedgerCheckpointToJson(checkpoint))).toThrow(
+        TypeError,
+      );
+    });
+
+    test('a bad shape', () => {
+      expect(() => parseTownActionLedgerCheckpoint(null)).toThrow(TypeError);
+      expect(() => parseTownActionLedgerCheckpoint({ version: 1, entries: 5 })).toThrow(TypeError);
+      expect(() =>
+        parseTownActionLedgerCheckpoint({ version: 1, entries: [{ request: {}, status: 'running', fired: [] }] }),
+      ).toThrow(TypeError);
+      expect(() =>
+        parseTownActionLedgerCheckpoint({
+          version: 1,
+          entries: [{ request: townActionRequestToJson(sit), status: 'weird', fired: [] }],
+        }),
+      ).toThrow(TypeError);
+      expect(() =>
+        parseTownActionLedgerCheckpoint({
+          version: 1,
+          entries: [{ request: townActionRequestToJson(sit), status: 'running', fired: [1] }],
+        }),
+      ).toThrow(TypeError);
+    });
   });
 });
