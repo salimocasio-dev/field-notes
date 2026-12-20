@@ -1,0 +1,1856 @@
+{
+  "ink": "{\"inkVersion\":21,\"root\":[[\"\\n\",\"ev\",\"str\",\"^Boy\",\"/str\",\"/ev\",{\"*\":\"0.c-0\",\"flg\":20},\"ev\",\"str\",\"^Girl\",\"/str\",\"/ev\",{\"*\":\"0.c-1\",\"flg\":20},{\"c-0\":[\"\\n\",\"ev\",false,\"/ev\",{\"VAR=\":\"learner_is_girl\",\"re\":true},{\"->\":\"catalogue\"},{\"->\":\"0.g-0\"},{\"#f\":5}],\"c-1\":[\"\\n\",\"ev\",true,\"/ev\",{\"VAR=\":\"learner_is_girl\",\"re\":true},{\"->\":\"catalogue\"},{\"->\":\"0.g-0\"},{\"#f\":5}],\"g-0\":[\"done\",{\"#f\":5}]}],\"done\",{\"holdingProp\":[{\"temp=\":\"prop\"},\"ev\",false,\"/ev\",\"~ret\",{\"#f\":1}],\"doorUnlocked\":[{\"temp=\":\"door\"},\"ev\",false,\"/ev\",\"~ret\",{\"#f\":1}],\"giveProp\":[{\"temp=\":\"prop\"},\"ev\",\"void\",\"/ev\",\"~ret\",{\"#f\":1}],\"takeProp\":[{\"temp=\":\"prop\"},\"ev\",\"void\",\"/ev\",\"~ret\",{\"#f\":1}],\"unlockDoor\":[{\"temp=\":\"door\"},\"ev\",\"void\",\"/ev\",\"~ret\",{\"#f\":1}],\"lockDoor\":[{\"temp=\":\"door\"},\"ev\",\"void\",\"/ev\",\"~ret\",{\"#f\":1}],\"teachVocab\":[{\"temp=\":\"vocab\"},\"ev\",\"void\",\"/ev\",\"~ret\",{\"#f\":1}],\"catalogue\":[[\"ev\",\"str\",\"^house_now_you\",\"/str\",\"/ev\",{\"*\":\".^.c-0\",\"flg\":20},\"ev\",\"str\",\"^q0SayMami_result\",\"/str\",\"/ev\",{\"*\":\".^.c-1\",\"flg\":20},\"ev\",\"str\",\"^q0SayMami_speech_assisted\",\"/str\",\"/ev\",{\"*\":\".^.c-2\",\"flg\":20},\"ev\",\"str\",\"^q0SayMami_speech_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-3\",\"flg\":20},\"ev\",\"str\",\"^q1TapDoor_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-4\",\"flg\":20},\"ev\",\"str\",\"^q1TapWindow_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-5\",\"flg\":20},\"ev\",\"str\",\"^q1MeetAbuela_speech_model\",\"/str\",\"/ev\",{\"*\":\".^.c-6\",\"flg\":20},\"ev\",\"str\",\"^q1MeetAbuela_speech_result\",\"/str\",\"/ev\",{\"*\":\".^.c-7\",\"flg\":20},\"ev\",\"str\",\"^q1TapWindowAgain_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-8\",\"flg\":20},\"ev\",\"str\",\"^q2HowAreYou_model\",\"/str\",\"/ev\",{\"*\":\".^.c-9\",\"flg\":20},\"ev\",\"str\",\"^q2HowAreYou_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-10\",\"flg\":20},\"ev\",\"str\",\"^q2OpenDoor_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-11\",\"flg\":20},\"ev\",\"str\",\"^q2CloseDoor_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-12\",\"flg\":20},\"ev\",\"str\",\"^q3PickWater1_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-13\",\"flg\":20},\"ev\",\"str\",\"^q3PickWater2_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-14\",\"flg\":20},\"ev\",\"str\",\"^q3GiveAbuela2_result\",\"/str\",\"/ev\",{\"*\":\".^.c-15\",\"flg\":20},\"ev\",\"str\",\"^q4PickJuice_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-16\",\"flg\":20},\"ev\",\"str\",\"^q4PickJuiceMama_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-17\",\"flg\":20},\"ev\",\"str\",\"^q4PickWaterMama_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-18\",\"flg\":20},\"ev\",\"str\",\"^q5PickWater1_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-19\",\"flg\":20},\"ev\",\"str\",\"^q5WaterBig_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-20\",\"flg\":20},\"ev\",\"str\",\"^q5TapSmall_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-21\",\"flg\":20},\"ev\",\"str\",\"^q5PickWater2_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-22\",\"flg\":20},\"ev\",\"str\",\"^q5WaterSmall_result\",\"/str\",\"/ev\",{\"*\":\".^.c-23\",\"flg\":20},\"ev\",\"str\",\"^q5WaterSmall_speech_model\",\"/str\",\"/ev\",{\"*\":\".^.c-24\",\"flg\":20},\"ev\",\"str\",\"^q6AskWater_model\",\"/str\",\"/ev\",{\"*\":\".^.c-25\",\"flg\":20},\"ev\",\"str\",\"^q6AskWater_redirect1\",\"/str\",\"/ev\",{\"*\":\".^.c-26\",\"flg\":20},\"ev\",\"str\",\"^q6AskWater_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-27\",\"flg\":20},\"ev\",\"str\",\"^q6JuiceOffer_yes_model\",\"/str\",\"/ev\",{\"*\":\".^.c-28\",\"flg\":20},\"ev\",\"str\",\"^q6JuiceOffer_no_model\",\"/str\",\"/ev\",{\"*\":\".^.c-29\",\"flg\":20},\"ev\",\"str\",\"^q6JuiceOffer_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-30\",\"flg\":20},\"ev\",\"str\",\"^q7PickGlass_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-31\",\"flg\":20},\"ev\",\"str\",\"^q7PutGlass_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-32\",\"flg\":20},\"ev\",\"str\",\"^q7Goodbye_speech_model\",\"/str\",\"/ev\",{\"*\":\".^.c-33\",\"flg\":20},\"ev\",\"str\",\"^q7CheckVentana_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-34\",\"flg\":20},\"ev\",\"str\",\"^q7CloseWindow_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-35\",\"flg\":20},\"ev\",\"str\",\"^q7OpenWindow_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-36\",\"flg\":20},\"ev\",\"str\",\"^q7CloseWindowFinal_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-37\",\"flg\":20},\"ev\",\"str\",\"^q8TapHouse_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-38\",\"flg\":20},\"ev\",\"str\",\"^q8CheckPuerta_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-39\",\"flg\":20},\"ev\",\"str\",\"^q8GreetPapi_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-40\",\"flg\":20},\"ev\",\"str\",\"^q8GreetPapi_speech_model\",\"/str\",\"/ev\",{\"*\":\".^.c-41\",\"flg\":20},\"ev\",\"str\",\"^q8GreetPapi_speech_result\",\"/str\",\"/ev\",{\"*\":\".^.c-42\",\"flg\":20},\"ev\",\"str\",\"^q8OpenDoorPapi_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-43\",\"flg\":20},\"ev\",\"str\",\"^q8EnterLiving_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-44\",\"flg\":20},\"ev\",\"str\",\"^q9EnterKitchen_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-45\",\"flg\":20},\"ev\",\"str\",\"^q9CheckAbuela_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-46\",\"flg\":20},\"ev\",\"str\",\"^q9HungryChoice_yes_model\",\"/str\",\"/ev\",{\"*\":\".^.c-47\",\"flg\":20},\"ev\",\"str\",\"^q9HungryChoice_no_model\",\"/str\",\"/ev\",{\"*\":\".^.c-48\",\"flg\":20},\"ev\",\"str\",\"^q9HungryChoice_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-49\",\"flg\":20},\"ev\",\"str\",\"^q9TakeGuineo_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-50\",\"flg\":20},\"ev\",\"str\",\"^q9AnotherGuineo_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-51\",\"flg\":20},\"ev\",\"str\",\"^q10PickGuineo_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-52\",\"flg\":20},\"ev\",\"str\",\"^q10GivePapaGuineo_result\",\"/str\",\"/ev\",{\"*\":\".^.c-53\",\"flg\":20},\"ev\",\"str\",\"^q10GivePapaGuineo_speech_model\",\"/str\",\"/ev\",{\"*\":\".^.c-54\",\"flg\":20},\"ev\",\"str\",\"^q10GoFrontJuice_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-55\",\"flg\":20},\"ev\",\"str\",\"^q10GivePapaJuice_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-56\",\"flg\":20},\"ev\",\"str\",\"^q11NeedMessy_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-57\",\"flg\":20},\"ev\",\"str\",\"^q11SitKidChair_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-58\",\"flg\":20},\"ev\",\"str\",\"^q11MamaChair_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-59\",\"flg\":20},\"ev\",\"str\",\"^q11KidSofa_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-60\",\"flg\":20},\"ev\",\"str\",\"^q12GoFrontWater_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-61\",\"flg\":20},\"ev\",\"str\",\"^q12GoPatio_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-62\",\"flg\":20},\"ev\",\"str\",\"^q12MeetSofia_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-63\",\"flg\":20},\"ev\",\"str\",\"^q12MeetSofia_speech_model\",\"/str\",\"/ev\",{\"*\":\".^.c-64\",\"flg\":20},\"ev\",\"str\",\"^q12WantPlay_yes_model\",\"/str\",\"/ev\",{\"*\":\".^.c-65\",\"flg\":20},\"ev\",\"str\",\"^q12WantPlay_no_model\",\"/str\",\"/ev\",{\"*\":\".^.c-66\",\"flg\":20},\"ev\",\"str\",\"^q12WantPlay_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-67\",\"flg\":20},\"ev\",\"str\",\"^q12Ball1_GG_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-68\",\"flg\":20},\"ev\",\"str\",\"^q12Ball1_GP_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-69\",\"flg\":20},\"ev\",\"str\",\"^q12Ball1_PG_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-70\",\"flg\":20},\"ev\",\"str\",\"^q12Ball1_PP_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-71\",\"flg\":20},\"ev\",\"str\",\"^q12Ball2_GG_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-72\",\"flg\":20},\"ev\",\"str\",\"^q12Ball2_PG_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-73\",\"flg\":20},\"ev\",\"str\",\"^q12Ball2_PP_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-74\",\"flg\":20},\"ev\",\"str\",\"^q12Ball2_GP_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-75\",\"flg\":20},\"ev\",\"str\",\"^q12Ball3_GG_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-76\",\"flg\":20},\"ev\",\"str\",\"^q12Ball3_PP_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-77\",\"flg\":20},\"ev\",\"str\",\"^q12SofiaPlays_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-78\",\"flg\":20},\"ev\",\"str\",\"^q12Goodbye_speech_model\",\"/str\",\"/ev\",{\"*\":\".^.c-79\",\"flg\":20},\"ev\",\"str\",\"^q13GoBath_viaLiving_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-80\",\"flg\":20},\"ev\",\"str\",\"^q13WashHands_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-81\",\"flg\":20},\"ev\",\"str\",\"^q13TakeEat_speech_model\",\"/str\",\"/ev\",{\"*\":\".^.c-82\",\"flg\":20},\"ev\",\"str\",\"^q13TakeEat_speech_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-83\",\"flg\":20},\"ev\",\"str\",\"^q14GoFront_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-84\",\"flg\":20},\"ev\",\"str\",\"^q14CheckCasa_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-85\",\"flg\":20},\"ev\",\"str\",\"^q14CheckCierra_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-86\",\"flg\":20},\"ev\",\"str\",\"^q14HelloAbuela_model\",\"/str\",\"/ev\",{\"*\":\".^.c-87\",\"flg\":20},\"ev\",\"str\",\"^q14HelloAbuela_redirect1\",\"/str\",\"/ev\",{\"*\":\".^.c-88\",\"flg\":20},\"ev\",\"str\",\"^q14HelloAbuela_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-89\",\"flg\":20},\"ev\",\"str\",\"^q14NeedThirstJuice_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-90\",\"flg\":20},\"ev\",\"str\",\"^q14CheckSilla_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-91\",\"flg\":20},\"ev\",\"str\",\"^q14CheckVaso_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-92\",\"flg\":20},\"ev\",\"str\",\"^q14CheckToma_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-93\",\"flg\":20},\"ev\",\"str\",\"^q14AbuelaRests_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-94\",\"flg\":20},\"ev\",\"str\",\"^q15CheckAbre_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-95\",\"flg\":20},\"ev\",\"str\",\"^q15CheckSeSienta_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-96\",\"flg\":20},\"ev\",\"str\",\"^q15NeedMessySelf_find_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-97\",\"flg\":20},\"ev\",\"str\",\"^q15GoBedroom_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-98\",\"flg\":20},\"ev\",\"str\",\"^q15SleepBed_result\",\"/str\",\"/ev\",{\"*\":\".^.c-99\",\"flg\":20},\"ev\",\"str\",\"^q15SleepBed_entry\",\"/str\",\"/ev\",{\"*\":\".^.c-100\",\"flg\":20},{\"c-0\":[\"^ \",{\"->\":\"house_now_you\"},\"\\n\",{\"#f\":5}],\"c-1\":[\"^ \",{\"->\":\"q0SayMami_result\"},\"\\n\",{\"#f\":5}],\"c-2\":[\"^ \",{\"->\":\"q0SayMami_speech_assisted\"},\"\\n\",{\"#f\":5}],\"c-3\":[\"^ \",{\"->\":\"q0SayMami_speech_entry\"},\"\\n\",{\"#f\":5}],\"c-4\":[\"^ \",{\"->\":\"q1TapDoor_entry\"},\"\\n\",{\"#f\":5}],\"c-5\":[\"^ \",{\"->\":\"q1TapWindow_entry\"},\"\\n\",{\"#f\":5}],\"c-6\":[\"^ \",{\"->\":\"q1MeetAbuela_speech_model\"},\"\\n\",{\"#f\":5}],\"c-7\":[\"^ \",{\"->\":\"q1MeetAbuela_speech_result\"},\"\\n\",{\"#f\":5}],\"c-8\":[\"^ \",{\"->\":\"q1TapWindowAgain_entry\"},\"\\n\",{\"#f\":5}],\"c-9\":[\"^ \",{\"->\":\"q2HowAreYou_model\"},\"\\n\",{\"#f\":5}],\"c-10\":[\"^ \",{\"->\":\"q2HowAreYou_entry\"},\"\\n\",{\"#f\":5}],\"c-11\":[\"^ \",{\"->\":\"q2OpenDoor_entry\"},\"\\n\",{\"#f\":5}],\"c-12\":[\"^ \",{\"->\":\"q2CloseDoor_entry\"},\"\\n\",{\"#f\":5}],\"c-13\":[\"^ \",{\"->\":\"q3PickWater1_entry\"},\"\\n\",{\"#f\":5}],\"c-14\":[\"^ \",{\"->\":\"q3PickWater2_entry\"},\"\\n\",{\"#f\":5}],\"c-15\":[\"^ \",{\"->\":\"q3GiveAbuela2_result\"},\"\\n\",{\"#f\":5}],\"c-16\":[\"^ \",{\"->\":\"q4PickJuice_entry\"},\"\\n\",{\"#f\":5}],\"c-17\":[\"^ \",{\"->\":\"q4PickJuiceMama_entry\"},\"\\n\",{\"#f\":5}],\"c-18\":[\"^ \",{\"->\":\"q4PickWaterMama_entry\"},\"\\n\",{\"#f\":5}],\"c-19\":[\"^ \",{\"->\":\"q5PickWater1_entry\"},\"\\n\",{\"#f\":5}],\"c-20\":[\"^ \",{\"->\":\"q5WaterBig_entry\"},\"\\n\",{\"#f\":5}],\"c-21\":[\"^ \",{\"->\":\"q5TapSmall_entry\"},\"\\n\",{\"#f\":5}],\"c-22\":[\"^ \",{\"->\":\"q5PickWater2_entry\"},\"\\n\",{\"#f\":5}],\"c-23\":[\"^ \",{\"->\":\"q5WaterSmall_result\"},\"\\n\",{\"#f\":5}],\"c-24\":[\"^ \",{\"->\":\"q5WaterSmall_speech_model\"},\"\\n\",{\"#f\":5}],\"c-25\":[\"^ \",{\"->\":\"q6AskWater_model\"},\"\\n\",{\"#f\":5}],\"c-26\":[\"^ \",{\"->\":\"q6AskWater_redirect1\"},\"\\n\",{\"#f\":5}],\"c-27\":[\"^ \",{\"->\":\"q6AskWater_entry\"},\"\\n\",{\"#f\":5}],\"c-28\":[\"^ \",{\"->\":\"q6JuiceOffer_yes_model\"},\"\\n\",{\"#f\":5}],\"c-29\":[\"^ \",{\"->\":\"q6JuiceOffer_no_model\"},\"\\n\",{\"#f\":5}],\"c-30\":[\"^ \",{\"->\":\"q6JuiceOffer_entry\"},\"\\n\",{\"#f\":5}],\"c-31\":[\"^ \",{\"->\":\"q7PickGlass_entry\"},\"\\n\",{\"#f\":5}],\"c-32\":[\"^ \",{\"->\":\"q7PutGlass_entry\"},\"\\n\",{\"#f\":5}],\"c-33\":[\"^ \",{\"->\":\"q7Goodbye_speech_model\"},\"\\n\",{\"#f\":5}],\"c-34\":[\"^ \",{\"->\":\"q7CheckVentana_entry\"},\"\\n\",{\"#f\":5}],\"c-35\":[\"^ \",{\"->\":\"q7CloseWindow_entry\"},\"\\n\",{\"#f\":5}],\"c-36\":[\"^ \",{\"->\":\"q7OpenWindow_entry\"},\"\\n\",{\"#f\":5}],\"c-37\":[\"^ \",{\"->\":\"q7CloseWindowFinal_entry\"},\"\\n\",{\"#f\":5}],\"c-38\":[\"^ \",{\"->\":\"q8TapHouse_entry\"},\"\\n\",{\"#f\":5}],\"c-39\":[\"^ \",{\"->\":\"q8CheckPuerta_entry\"},\"\\n\",{\"#f\":5}],\"c-40\":[\"^ \",{\"->\":\"q8GreetPapi_entry\"},\"\\n\",{\"#f\":5}],\"c-41\":[\"^ \",{\"->\":\"q8GreetPapi_speech_model\"},\"\\n\",{\"#f\":5}],\"c-42\":[\"^ \",{\"->\":\"q8GreetPapi_speech_result\"},\"\\n\",{\"#f\":5}],\"c-43\":[\"^ \",{\"->\":\"q8OpenDoorPapi_entry\"},\"\\n\",{\"#f\":5}],\"c-44\":[\"^ \",{\"->\":\"q8EnterLiving_entry\"},\"\\n\",{\"#f\":5}],\"c-45\":[\"^ \",{\"->\":\"q9EnterKitchen_entry\"},\"\\n\",{\"#f\":5}],\"c-46\":[\"^ \",{\"->\":\"q9CheckAbuela_entry\"},\"\\n\",{\"#f\":5}],\"c-47\":[\"^ \",{\"->\":\"q9HungryChoice_yes_model\"},\"\\n\",{\"#f\":5}],\"c-48\":[\"^ \",{\"->\":\"q9HungryChoice_no_model\"},\"\\n\",{\"#f\":5}],\"c-49\":[\"^ \",{\"->\":\"q9HungryChoice_entry\"},\"\\n\",{\"#f\":5}],\"c-50\":[\"^ \",{\"->\":\"q9TakeGuineo_entry\"},\"\\n\",{\"#f\":5}],\"c-51\":[\"^ \",{\"->\":\"q9AnotherGuineo_entry\"},\"\\n\",{\"#f\":5}],\"c-52\":[\"^ \",{\"->\":\"q10PickGuineo_entry\"},\"\\n\",{\"#f\":5}],\"c-53\":[\"^ \",{\"->\":\"q10GivePapaGuineo_result\"},\"\\n\",{\"#f\":5}],\"c-54\":[\"^ \",{\"->\":\"q10GivePapaGuineo_speech_model\"},\"\\n\",{\"#f\":5}],\"c-55\":[\"^ \",{\"->\":\"q10GoFrontJuice_entry\"},\"\\n\",{\"#f\":5}],\"c-56\":[\"^ \",{\"->\":\"q10GivePapaJuice_entry\"},\"\\n\",{\"#f\":5}],\"c-57\":[\"^ \",{\"->\":\"q11NeedMessy_entry\"},\"\\n\",{\"#f\":5}],\"c-58\":[\"^ \",{\"->\":\"q11SitKidChair_entry\"},\"\\n\",{\"#f\":5}],\"c-59\":[\"^ \",{\"->\":\"q11MamaChair_entry\"},\"\\n\",{\"#f\":5}],\"c-60\":[\"^ \",{\"->\":\"q11KidSofa_entry\"},\"\\n\",{\"#f\":5}],\"c-61\":[\"^ \",{\"->\":\"q12GoFrontWater_entry\"},\"\\n\",{\"#f\":5}],\"c-62\":[\"^ \",{\"->\":\"q12GoPatio_entry\"},\"\\n\",{\"#f\":5}],\"c-63\":[\"^ \",{\"->\":\"q12MeetSofia_entry\"},\"\\n\",{\"#f\":5}],\"c-64\":[\"^ \",{\"->\":\"q12MeetSofia_speech_model\"},\"\\n\",{\"#f\":5}],\"c-65\":[\"^ \",{\"->\":\"q12WantPlay_yes_model\"},\"\\n\",{\"#f\":5}],\"c-66\":[\"^ \",{\"->\":\"q12WantPlay_no_model\"},\"\\n\",{\"#f\":5}],\"c-67\":[\"^ \",{\"->\":\"q12WantPlay_entry\"},\"\\n\",{\"#f\":5}],\"c-68\":[\"^ \",{\"->\":\"q12Ball1_GG_entry\"},\"\\n\",{\"#f\":5}],\"c-69\":[\"^ \",{\"->\":\"q12Ball1_GP_entry\"},\"\\n\",{\"#f\":5}],\"c-70\":[\"^ \",{\"->\":\"q12Ball1_PG_entry\"},\"\\n\",{\"#f\":5}],\"c-71\":[\"^ \",{\"->\":\"q12Ball1_PP_entry\"},\"\\n\",{\"#f\":5}],\"c-72\":[\"^ \",{\"->\":\"q12Ball2_GG_entry\"},\"\\n\",{\"#f\":5}],\"c-73\":[\"^ \",{\"->\":\"q12Ball2_PG_entry\"},\"\\n\",{\"#f\":5}],\"c-74\":[\"^ \",{\"->\":\"q12Ball2_PP_entry\"},\"\\n\",{\"#f\":5}],\"c-75\":[\"^ \",{\"->\":\"q12Ball2_GP_entry\"},\"\\n\",{\"#f\":5}],\"c-76\":[\"^ \",{\"->\":\"q12Ball3_GG_entry\"},\"\\n\",{\"#f\":5}],\"c-77\":[\"^ \",{\"->\":\"q12Ball3_PP_entry\"},\"\\n\",{\"#f\":5}],\"c-78\":[\"^ \",{\"->\":\"q12SofiaPlays_entry\"},\"\\n\",{\"#f\":5}],\"c-79\":[\"^ \",{\"->\":\"q12Goodbye_speech_model\"},\"\\n\",{\"#f\":5}],\"c-80\":[\"^ \",{\"->\":\"q13GoBath_viaLiving_entry\"},\"\\n\",{\"#f\":5}],\"c-81\":[\"^ \",{\"->\":\"q13WashHands_entry\"},\"\\n\",{\"#f\":5}],\"c-82\":[\"^ \",{\"->\":\"q13TakeEat_speech_model\"},\"\\n\",{\"#f\":5}],\"c-83\":[\"^ \",{\"->\":\"q13TakeEat_speech_entry\"},\"\\n\",{\"#f\":5}],\"c-84\":[\"^ \",{\"->\":\"q14GoFront_entry\"},\"\\n\",{\"#f\":5}],\"c-85\":[\"^ \",{\"->\":\"q14CheckCasa_entry\"},\"\\n\",{\"#f\":5}],\"c-86\":[\"^ \",{\"->\":\"q14CheckCierra_entry\"},\"\\n\",{\"#f\":5}],\"c-87\":[\"^ \",{\"->\":\"q14HelloAbuela_model\"},\"\\n\",{\"#f\":5}],\"c-88\":[\"^ \",{\"->\":\"q14HelloAbuela_redirect1\"},\"\\n\",{\"#f\":5}],\"c-89\":[\"^ \",{\"->\":\"q14HelloAbuela_entry\"},\"\\n\",{\"#f\":5}],\"c-90\":[\"^ \",{\"->\":\"q14NeedThirstJuice_entry\"},\"\\n\",{\"#f\":5}],\"c-91\":[\"^ \",{\"->\":\"q14CheckSilla_entry\"},\"\\n\",{\"#f\":5}],\"c-92\":[\"^ \",{\"->\":\"q14CheckVaso_entry\"},\"\\n\",{\"#f\":5}],\"c-93\":[\"^ \",{\"->\":\"q14CheckToma_entry\"},\"\\n\",{\"#f\":5}],\"c-94\":[\"^ \",{\"->\":\"q14AbuelaRests_entry\"},\"\\n\",{\"#f\":5}],\"c-95\":[\"^ \",{\"->\":\"q15CheckAbre_entry\"},\"\\n\",{\"#f\":5}],\"c-96\":[\"^ \",{\"->\":\"q15CheckSeSienta_entry\"},\"\\n\",{\"#f\":5}],\"c-97\":[\"^ \",{\"->\":\"q15NeedMessySelf_find_entry\"},\"\\n\",{\"#f\":5}],\"c-98\":[\"^ \",{\"->\":\"q15GoBedroom_entry\"},\"\\n\",{\"#f\":5}],\"c-99\":[\"^ \",{\"->\":\"q15SleepBed_result\"},\"\\n\",{\"#f\":5}],\"c-100\":[\"^ \",{\"->\":\"q15SleepBed_entry\"},\"\\n\",{\"#f\":5}]}],{\"#f\":1}],\"house_now_you\":[\"^Ahora tú. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_ahora_tu\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q0SayMami_result\":[[\"ev\",{\"VAR?\":\"learner_is_girl\"},\"/ev\",{\"->\":\".^.b\",\"c\":true},{\"b\":[\"\\n\",\"^¡Hola, mamá! Soy Mami. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q00_hola_soy_mami_girl\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],[{\"->\":\".^.b\"},{\"b\":[\"\\n\",\"^¡Hola, papá! Soy Mami. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q00_hola_soy_mami_boy\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],\"nop\",\"\\n\",\"end\",{\"#f\":1}],\"q0SayMami_speech_assisted\":[\"^¡Soy Mami! Ven. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q00_soy_mami_ven\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q0SayMami_speech_entry\":[\"^¿Puedes decir… Ma — mi? \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q00_puedes_decir_mami\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q1TapDoor_entry\":[\"^¡Mira! La casa. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_mama_intro_house_v1\",\"/#\",\"\\n\",\"^Ven. Mira, la puerta. Toca la puerta. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q01_ven_mira_puerta\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q1TapWindow_entry\":[\"^Mira, la ventana. Toca la ventana. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q01_mira_ventana_toca\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q1MeetAbuela_speech_model\":[\"^¡Hola, Abuela! \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q01_hola_abuela\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q1MeetAbuela_speech_result\":[[\"ev\",{\"VAR?\":\"learner_is_girl\"},\"/ev\",{\"->\":\".^.b\",\"c\":true},{\"b\":[\"\\n\",\"^¡Hola, mamá! Soy Abuela. \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q01_hola_soy_abuela_girl\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],[{\"->\":\".^.b\"},{\"b\":[\"\\n\",\"^¡Hola, papá! Soy Abuela. \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q01_hola_soy_abuela_boy\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],\"nop\",\"\\n\",\"^¿Cómo estás, Abuela? \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q02_como_estas_abuela\",\"/#\",\"\\n\",\"^Estoy bien, gracias. \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v4_q01_estoy_bien_gracias\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q1TapWindowAgain_entry\":[\"^¡Adiós! \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v4_abuela_adios\",\"/#\",\"\\n\",\"^¿Dónde está Abuela? ¡No está! \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q01_donde_esta_abuela_no_esta\",\"/#\",\"\\n\",\"^¿Y Abuela? Toca la ventana otra vez. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q01_y_abuela_toca_ventana\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q2HowAreYou_model\":[\"^¡Bien, gracias! \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q02_bien_gracias\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q2HowAreYou_entry\":[[\"ev\",{\"VAR?\":\"learner_is_girl\"},\"/ev\",{\"->\":\".^.b\",\"c\":true},{\"b\":[\"\\n\",\"^¿Cómo estás, mamá? \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_abuela_como_estas_girl\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],[{\"->\":\".^.b\"},{\"b\":[\"\\n\",\"^¿Cómo estás, papá? \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_abuela_como_estas_boy\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],\"nop\",\"\\n\",\"end\",{\"#f\":1}],\"q2OpenDoor_entry\":[\"^Abre la puerta. \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q02_abre_la_puerta\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q2CloseDoor_entry\":[\"^Cierra la puerta, por favor. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q02_cierra_la_puerta_por_favor\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q3PickWater1_entry\":[\"^Ay, qué calor. Tengo sed. Quiero agua. \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q03_calor_tengo_sed_agua\",\"/#\",\"\\n\",\"^Mira. Un vaso de agua. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q03_mira_vaso_agua\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q3PickWater2_entry\":[\"^Mmm. Más agua, por favor. \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q03_mas_agua_por_favor\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q3GiveAbuela2_result\":[[\"ev\",{\"VAR?\":\"learner_is_girl\"},\"/ev\",{\"->\":\".^.b\",\"c\":true},{\"b\":[\"\\n\",\"^¡Gracias, mamá! \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q03_gracias_child_girl\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],[{\"->\":\".^.b\"},{\"b\":[\"\\n\",\"^¡Gracias, papá! \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q03_gracias_child_boy\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],\"nop\",\"\\n\",\"end\",{\"#f\":1}],\"q4PickJuice_entry\":[\"^Ahora quiero jugo. Un vaso de jugo, por favor. \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q04_abuela_ahora_quiero_jugo\",\"/#\",\"\\n\",\"^Mira. Un vaso de jugo. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q04_mira_vaso_jugo\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q4PickJuiceMama_entry\":[\"^¡Sí! Quiero jugo, por favor. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q04_si_quiero_jugo_por_favor\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q4PickWaterMama_entry\":[\"^Qué rico. Ahora quiero agua. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q04_que_rico_ahora_quiero_agua\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q5PickWater1_entry\":[\"^Las matas tienen sed. Agua, por favor. \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v4_q05_matas_tienen_sed_agua\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q5WaterBig_entry\":[\"^Esta mata es grande. Toca la mata grande. \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q05_mata_grande\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q5TapSmall_entry\":[\"^Y esta mata es pequeña. Toca la mata pequeña. \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q05_mata_pequena\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q5PickWater2_entry\":[\"^La pequeña tiene sed. Más agua, por favor. \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v4_q05_pequena_tiene_sed_mas_agua\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q5WaterSmall_result\":[\"^¡Qué lindas mis matas! \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q05_que_lindas_matas\",\"/#\",\"\\n\",[\"ev\",{\"VAR?\":\"learner_is_girl\"},\"/ev\",{\"->\":\".^.b\",\"c\":true},{\"b\":[\"\\n\",\"^¡Gracias, mamá! \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q03_gracias_child_girl\",\"/#\",\"\\n\",{\"->\":\".^.^.^.10\"},null]}],[{\"->\":\".^.b\"},{\"b\":[\"\\n\",\"^¡Gracias, papá! \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q03_gracias_child_boy\",\"/#\",\"\\n\",{\"->\":\".^.^.^.10\"},null]}],\"nop\",\"\\n\",\"end\",{\"#f\":1}],\"q5WaterSmall_speech_model\":[\"^De nada. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q06_de_nada\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q6AskWater_model\":[\"^Agua, por favor. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q06_agua_por_favor\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q6AskWater_redirect1\":[\"^Agua, por favor. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q06_agua_por_favor\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q6AskWater_entry\":[[\"ev\",{\"VAR?\":\"learner_is_girl\"},\"/ev\",{\"->\":\".^.b\",\"c\":true},{\"b\":[\"\\n\",\"^¿Tienes sed, mamá? \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v4_q06_tienes_sed_girl\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],[{\"->\":\".^.b\"},{\"b\":[\"\\n\",\"^¿Tienes sed, papá? \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v4_q06_tienes_sed_boy\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],\"nop\",\"\\n\",\"end\",{\"#f\":1}],\"q6JuiceOffer_yes_model\":[\"^¡Sí, por favor! \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q06_si_por_favor\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q6JuiceOffer_no_model\":[\"^No, gracias. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q06_no_gracias\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q6JuiceOffer_entry\":[[\"ev\",{\"VAR?\":\"learner_is_girl\"},\"/ev\",{\"->\":\".^.b\",\"c\":true},{\"b\":[\"\\n\",\"^¿Quieres jugo, mamá? \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v4_q06_quieres_jugo_girl\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],[{\"->\":\".^.b\"},{\"b\":[\"\\n\",\"^¿Quieres jugo, papá? \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v4_q06_quieres_jugo_boy\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],\"nop\",\"\\n\",\"end\",{\"#f\":1}],\"q7PickGlass_entry\":[\"^Mira. El vaso de Abuela. Recoge el vaso. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q07_mira_vaso_abuela_recoge\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q7PutGlass_entry\":[\"^Pon el vaso en la mesa. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q07_pon_vaso_en_mesa\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q7Goodbye_speech_model\":[\"^¡Adiós, Abuela! \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q07_adios_abuela\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q7CheckVentana_entry\":[[\"ev\",{\"VAR?\":\"learner_is_girl\"},\"/ev\",{\"->\":\".^.b\",\"c\":true},{\"b\":[\"\\n\",\"^¡Mamá! ¡Abre la ventana! \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q07_abuela_abre_la_ventana_girl\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],[{\"->\":\".^.b\"},{\"b\":[\"\\n\",\"^¡Papá! ¡Abre la ventana! \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q07_abuela_abre_la_ventana_boy\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],\"nop\",\"\\n\",\"end\",{\"#f\":1}],\"q7CloseWindow_entry\":[\"^Ahora… cierra. Cierra la ventana. \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q07_ahora_cierra_ventana\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q7OpenWindow_entry\":[\"^Abre la ventana. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q07_mama_abre_la_ventana\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q7CloseWindowFinal_entry\":[\"^Cierra la ventana. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q07_mama_cierra_ventana\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q8TapHouse_entry\":[\"^¿Tienes hambre? Mira, la casa. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q08_tienes_hambre_mira_la_casa\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q8CheckPuerta_entry\":[\"^Toca la puerta. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q08_toca_la_puerta\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q8GreetPapi_entry\":[\"^¿Quién es? \",\"#\",\"^speaker: papa \",\"/#\",\"#\",\"^audio: a1_house_v3_q08_papa_quien_es\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q8GreetPapi_speech_model\":[\"^¡Hola, Papi! \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q08_hola_papi\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q8GreetPapi_speech_result\":[[\"ev\",{\"VAR?\":\"learner_is_girl\"},\"/ev\",{\"->\":\".^.b\",\"c\":true},{\"b\":[\"\\n\",\"^¡Hola, mamá! Soy Papi. \",\"#\",\"^speaker: papa \",\"/#\",\"#\",\"^audio: a1_house_v3_q08_papa_hola_soy_papi_girl\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],[{\"->\":\".^.b\"},{\"b\":[\"\\n\",\"^¡Hola, papá! Soy Papi. \",\"#\",\"^speaker: papa \",\"/#\",\"#\",\"^audio: a1_house_v3_q08_papa_hola_soy_papi_boy\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],\"nop\",\"\\n\",\"end\",{\"#f\":1}],\"q8OpenDoorPapi_entry\":[\"^¡Entra! ¡Abre! \",\"#\",\"^speaker: papa \",\"/#\",\"#\",\"^audio: a1_house_v3_q08_papa_entra_abre\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q8EnterLiving_entry\":[\"^Ven. Entra a la casa. Vamos a la sala. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q08_ven_entra_sala\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q9EnterKitchen_entry\":[\"^¡A comer! Vamos a la cocina. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q09_a_comer_vamos_cocina\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q9CheckAbuela_entry\":[\"^Abuela tiene comida. Ve con Abuela. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q09_abuela_tiene_comida\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q9HungryChoice_yes_model\":[\"^¡Sí! \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_mama_context_05\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q9HungryChoice_no_model\":[\"^No, ahora no. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q09_no_ahora_no\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q9HungryChoice_entry\":[[\"ev\",{\"VAR?\":\"learner_is_girl\"},\"/ev\",{\"->\":\".^.b\",\"c\":true},{\"b\":[\"\\n\",\"^¿Tienes hambre, mamá? \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q09_tienes_hambre_girl\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],[{\"->\":\".^.b\"},{\"b\":[\"\\n\",\"^¿Tienes hambre, papá? \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q09_tienes_hambre_boy\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],\"nop\",\"\\n\",\"end\",{\"#f\":1}],\"q9TakeGuineo_entry\":[\"^Toma. \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q09_abuela_toma\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q9AnotherGuineo_entry\":[\"^¿Quieres otro guineo? \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v4_q09_quieres_otro_banana\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q10PickGuineo_entry\":[\"^Papi está en la sala. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q10_papi_en_la_sala\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q10GivePapaGuineo_result\":[\"^Toma, Papi. Un guineo. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q10_toma_papi_un_banana\",\"/#\",\"\\n\",[\"ev\",{\"VAR?\":\"learner_is_girl\"},\"/ev\",{\"->\":\".^.b\",\"c\":true},{\"b\":[\"\\n\",\"^¡Gracias, mamá! \",\"#\",\"^speaker: papa \",\"/#\",\"#\",\"^audio: a1_house_v3_q10_papa_gracias_girl\",\"/#\",\"\\n\",{\"->\":\".^.^.^.10\"},null]}],[{\"->\":\".^.b\"},{\"b\":[\"\\n\",\"^¡Gracias, papá! \",\"#\",\"^speaker: papa \",\"/#\",\"#\",\"^audio: a1_house_v3_q10_papa_gracias_boy\",\"/#\",\"\\n\",{\"->\":\".^.^.^.10\"},null]}],\"nop\",\"\\n\",\"end\",{\"#f\":1}],\"q10GivePapaGuineo_speech_model\":[\"^De nada. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_mama_context_13\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q10GoFrontJuice_entry\":[\"^El jugo está afuera. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q10_jugo_esta_afuera\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q10GivePapaJuice_entry\":[\"^Toma, Papi. Tu jugo. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q10_toma_papi_tu_jugo\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q11NeedMessy_entry\":[\"^¡Ay, no! ¡Qué reguero! \",\"#\",\"^speaker: papa \",\"/#\",\"#\",\"^audio: a1_house_v4_q11_papa_ay_no_que_reguero\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q11SitKidChair_entry\":[\"^Ven, descansa. Siéntate en la silla. \",\"#\",\"^speaker: papa \",\"/#\",\"#\",\"^audio: a1_house_v4_q11_papa_ven_descansa_silla\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q11MamaChair_entry\":[\"^Uf, yo también. Yo quiero la silla. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q11_mama_uf_quiero_silla\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q11KidSofa_entry\":[\"^Y Papi se sienta aquí. \",\"#\",\"^speaker: papa \",\"/#\",\"#\",\"^audio: a1_house_v4_q11_papa_se_sienta_aqui\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12GoFrontWater_entry\":[\"^Las flores tienen sed. Un vaso de agua, por favor. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q12_flores_tienen_sed_agua\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12GoPatio_entry\":[\"^Sofía está en el patio. Vamos al patio. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q12_sofia_en_el_patio\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12MeetSofia_entry\":[\"^¡Mira quién llegó! Soy Sofía. \",\"#\",\"^speaker: hermana \",\"/#\",\"#\",\"^audio: a1_house_v4_q12_sofia_mira_quien_llego\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12MeetSofia_speech_model\":[\"^¡Hola, Sofía! \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q12_hola_sofia\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12WantPlay_yes_model\":[\"^¡Sí, quiero jugar! \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q12_si_quiero_jugar\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12WantPlay_no_model\":[\"^Ahora no, gracias. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q12_ahora_no_gracias\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12WantPlay_entry\":[\"^¡Qué lindas! ¿Quieres jugar? \",\"#\",\"^speaker: hermana \",\"/#\",\"#\",\"^audio: a1_house_v4_q12_sofia_que_lindas_quieres_jugar\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12Ball1_GG_entry\":[\"^¡A jugar! Toca la bola grande. \",\"#\",\"^speaker: hermana \",\"/#\",\"#\",\"^audio: a1_house_v3_q12_sofia_a_jugar_grande\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12Ball1_GP_entry\":[\"^¡A jugar! Toca la bola grande. \",\"#\",\"^speaker: hermana \",\"/#\",\"#\",\"^audio: a1_house_v3_q12_sofia_a_jugar_grande\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12Ball1_PG_entry\":[\"^¡A jugar! Toca la bola pequeña. \",\"#\",\"^speaker: hermana \",\"/#\",\"#\",\"^audio: a1_house_v4_q12_sofia_a_jugar_pequena\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12Ball1_PP_entry\":[\"^¡A jugar! Toca la bola pequeña. \",\"#\",\"^speaker: hermana \",\"/#\",\"#\",\"^audio: a1_house_v4_q12_sofia_a_jugar_pequena\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12Ball2_GG_entry\":[\"^Ahora la bola grande. \",\"#\",\"^speaker: hermana \",\"/#\",\"#\",\"^audio: a1_house_v4_q12_sofia_ahora_bola_grande\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12Ball2_PG_entry\":[\"^Ahora la bola grande. \",\"#\",\"^speaker: hermana \",\"/#\",\"#\",\"^audio: a1_house_v4_q12_sofia_ahora_bola_grande\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12Ball2_PP_entry\":[\"^Ahora la bola pequeña. \",\"#\",\"^speaker: hermana \",\"/#\",\"#\",\"^audio: a1_house_v3_q12_sofia_bola_pequena\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12Ball2_GP_entry\":[\"^Ahora la bola pequeña. \",\"#\",\"^speaker: hermana \",\"/#\",\"#\",\"^audio: a1_house_v3_q12_sofia_bola_pequena\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12Ball3_GG_entry\":[\"^Ahora la bola pequeña. \",\"#\",\"^speaker: hermana \",\"/#\",\"#\",\"^audio: a1_house_v3_q12_sofia_bola_pequena\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12Ball3_PP_entry\":[\"^Ahora la bola grande. \",\"#\",\"^speaker: hermana \",\"/#\",\"#\",\"^audio: a1_house_v4_q12_sofia_ahora_bola_grande\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12SofiaPlays_entry\":[\"^¡Mira! ¡La bola grande! \",\"#\",\"^speaker: hermana \",\"/#\",\"#\",\"^audio: a1_house_v4_q12_sofia_mira_la_bola_grande\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q12Goodbye_speech_model\":[\"^¡Adiós, Sofía! \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q12_adios_sofia\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q13GoBath_viaLiving_entry\":[\"^¡Ay, no! Las manos. Vamos al baño. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q13_ay_no_manos_vamos_bano\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q13WashHands_entry\":[\"^Agua y jabón. Lávate las manos. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q13_agua_y_jabon\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q13TakeEat_speech_model\":[\"^¡Gracias, Abuela! \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q13_gracias_abuela\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q13TakeEat_speech_entry\":[[\"ev\",{\"VAR?\":\"learner_is_girl\"},\"/ev\",{\"->\":\".^.b\",\"c\":true},{\"b\":[\"\\n\",\"^¡Buen provecho, mamá! \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q13_buen_provecho_child_girl\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],[{\"->\":\".^.b\"},{\"b\":[\"\\n\",\"^¡Buen provecho, papá! \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q13_buen_provecho_child_boy\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],\"nop\",\"\\n\",\"end\",{\"#f\":1}],\"q14GoFront_entry\":[[\"ev\",{\"VAR?\":\"learner_is_girl\"},\"/ev\",{\"->\":\".^.b\",\"c\":true},{\"b\":[\"\\n\",\"^Vamos afuera, mamá. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q14_vamos_afuera_girl\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],[{\"->\":\".^.b\"},{\"b\":[\"\\n\",\"^Vamos afuera, papá. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q14_vamos_afuera_boy\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],\"nop\",\"\\n\",\"end\",{\"#f\":1}],\"q14CheckCasa_entry\":[\"^Abuela está en la casa. ¿Dónde está la casa? \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q14_abuela_en_la_casa\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q14CheckCierra_entry\":[\"^¡Ay, qué viento! ¡Cierra! \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q14_ay_que_viento_cierra\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q14HelloAbuela_model\":[\"^Abuela, ¿cómo estás? \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q14_abuela_como_estas\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q14HelloAbuela_redirect1\":[\"^Abuela, ¿cómo estás? \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q14_abuela_como_estas\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q14HelloAbuela_entry\":[\"^¡Hola! \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v3_q07_abuela_hola_ventana\",\"/#\",\"\\n\",\"^¡Hola, Abuela! ¡Qué rico huele! \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_mama_greet_abuela_03\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q14NeedThirstJuice_entry\":[\"^¡Uf, qué calor! \",\"#\",\"^speaker: abuela \",\"/#\",\"#\",\"^audio: a1_house_v4_q14_abuela_uf_que_calor\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q14CheckSilla_entry\":[\"^Estoy cansada. ¿Dónde está la silla? \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q14_estoy_cansada_silla\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q14CheckVaso_entry\":[\"^¡Ay, un vaso! Recoge el vaso. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q14_ay_un_vaso_recoge\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q14CheckToma_entry\":[\"^Hace calor. Toma agua. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q14_hace_calor_toma_agua\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q14AbuelaRests_entry\":[\"^¡Qué rico aquí afuera! \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q14_que_rico_afuera\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q15CheckAbre_entry\":[\"^¡Abre, por favor! \",\"#\",\"^speaker: papa \",\"/#\",\"#\",\"^audio: a1_house_v4_q15_papa_abre_por_favor\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q15CheckSeSienta_entry\":[\"^Ven. Siéntate. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q14_ven_sientate\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q15NeedMessySelf_find_entry\":[\"^Antes de dormir, las manos. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v4_q15_antes_de_dormir_las_manos\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q15GoBedroom_entry\":[\"^Ya es de noche. A dormir. Vamos al cuarto. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q15_ya_es_de_noche_cuarto\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"q15SleepBed_result\":[[\"ev\",{\"VAR?\":\"learner_is_girl\"},\"/ev\",{\"->\":\".^.b\",\"c\":true},{\"b\":[\"\\n\",\"^Hasta mañana, mamá. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q15_hasta_manana_girl\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],[{\"->\":\".^.b\"},{\"b\":[\"\\n\",\"^Hasta mañana, papá. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q15_hasta_manana_boy\",\"/#\",\"\\n\",{\"->\":\".^.^.^.2\"},null]}],\"nop\",\"\\n\",\"end\",{\"#f\":1}],\"q15SleepBed_entry\":[\"^Mira, la cama. Acuéstate. \",\"#\",\"^speaker: mama \",\"/#\",\"#\",\"^audio: a1_house_v3_q15_mira_cama_acuestate\",\"/#\",\"\\n\",\"end\",{\"#f\":1}],\"global decl\":[\"ev\",{\"list\":{},\"origins\":[\"world_rooms\"]},{\"VAR=\":\"world_rooms\"},{\"list\":{},\"origins\":[\"world_npcs\"]},{\"VAR=\":\"world_npcs\"},{\"list\":{},\"origins\":[\"world_props\"]},{\"VAR=\":\"world_props\"},{\"list\":{},\"origins\":[\"world_doors\"]},{\"VAR=\":\"world_doors\"},{\"list\":{},\"origins\":[\"world_audioClips\"]},{\"VAR=\":\"world_audioClips\"},{\"list\":{},\"origins\":[\"world_vocab\"]},{\"VAR=\":\"world_vocab\"},false,{\"VAR=\":\"learner_is_girl\"},\"/ev\",\"end\",null],\"#f\":1}],\"listDefs\":{\"world_rooms\":{\"id_rooms_00660061006d0069006c0079005f0068006f007500730065005f00620061007400680072006f006f006d\":1,\"id_rooms_00660061006d0069006c0079005f0068006f007500730065005f0062006500640072006f006f006d\":2,\"id_rooms_00660061006d0069006c0079005f0068006f007500730065005f00660072006f006e0074\":3,\"id_rooms_00660061006d0069006c0079005f0068006f007500730065005f006b00690074006300680065006e\":4,\"id_rooms_00660061006d0069006c0079005f0068006f007500730065005f006c006900760069006e0067\":5,\"id_rooms_00660061006d0069006c0079005f0068006f007500730065005f0070006100740069006f\":6},\"world_npcs\":{\"id_npcs_0061006200750065006c0061\":1,\"id_npcs_006800650072006d0061006e0061\":2,\"id_npcs_006d0061006d0061\":3,\"id_npcs_0070006100700061\":4},\"world_props\":{\"id_props_00620061007400680072006f006f006d005f00730069006e006b\":1,\"id_props_0062006500640072006f006f006d005f006200650064\":2,\"id_props_006500780074005f0074007200650065005f00730068006100640065\":3,\"id_props_006900740065006d005f00620061006e0061006e0061\":4,\"id_props_006900740065006d005f006400720069006e006b0069006e0067005f0067006c006100730073\":5,\"id_props_006b00690074006300680065006e005f006700750069006e0065006f\":6,\"id_props_006c006900760069006e0067005f00630068006100690072\":7,\"id_props_006c006900760069006e0067005f0065006d007000740079005f0067006c006100730073\":8,\"id_props_006c006900760069006e0067005f0073006f00660061\":9,\"id_props_006c006900760069006e0067005f007400610062006c0065\":10,\"id_props_0070006100740069006f005f00620061006c006c005f006200690067\":11,\"id_props_0070006100740069006f005f00620061006c006c005f0073006d0061006c006c\":12,\"id_props_0070006100740069006f005f0066006c006f0077006500720073\":13,\"id_props_0070006c0061006e0074005f006200690067005f0070006c0061006e007400650072\":14,\"id_props_0070006c0061006e0074005f0073006d0061006c006c005f0070006f0074005f0031\":15,\"id_props_0070006c0061006e0074005f0073006d0061006c006c005f0070006f0074005f0032\":16,\"id_props_0070006c0061006e0074005f00770069006e0064006f0077005f0062006f0078\":17,\"id_props_0070006f007200630068005f00630068006100690072005f0031\":18,\"id_props_0070006f007200630068005f00630068006100690072005f0032\":19,\"id_props_0070006f007200630068005f00630068006100690072005f0065006d007000740079005f0067006c006100730073\":20,\"id_props_0070006f007200630068005f00630068006100690072005f006b00690064\":21,\"id_props_0070006f007200630068005f00630068006100690072005f006d0061006d0061\":22,\"id_props_0070006f007200630068005f006a0075006900630065005f0067006c006100730073005f00660075006c006c\":23,\"id_props_0070006f007200630068005f00730068007500740074006500720073\":24,\"id_props_0070006f007200630068005f0073006900640065005f007400610062006c0065\":25,\"id_props_0070006f007200630068005f007400610062006c0065005f006a0075006900630065\":26,\"id_props_0070006f007200630068005f007400610062006c0065005f00770061007400650072\":27,\"id_props_0070006f007200630068005f0075006d006200720065006c006c0061\":28,\"id_props_0070006f007200630068005f00770061007400650072005f0067006c006100730073005f00660075006c006c\":29,\"id_props_00700072006f0070005f0061006c00610072006d005f0063006c006f0063006b\":30,\"id_props_00700072006f0070005f006100700070006c0065\":31,\"id_props_00700072006f0070005f00620061006e0061006e0061\":32,\"id_props_00700072006f0070005f006200650064\":33,\"id_props_00700072006f0070005f00620069007300740072006f005f00630068006100690072\":34,\"id_props_00700072006f0070005f0062006c0061006e006b00650074005f0066006f006c006400650064\":35,\"id_props_00700072006f0070005f00620072006500610064\":36,\"id_props_00700072006f0070005f006200750063006b00650074\":37,\"id_props_00700072006f0070005f006200750074007400650072\":38,\"id_props_00700072006f0070005f006300680065006500730065\":39,\"id_props_00700072006f0070005f0063006c006900700062006f006100720064\":40,\"id_props_00700072006f0070005f0063006c006f0074006800650073005f007200610063006b\":41,\"id_props_00700072006f0070005f0063006f0066006600650065005f006200610067\":42,\"id_props_00700072006f0070005f0063006f006f006b0069006e0067005f0070006f0074\":43,\"id_props_00700072006f0070005f006300750074006c006500720079\":44,\"id_props_00700072006f0070005f006400650073006b005f006c0061006d0070\":45,\"id_props_00700072006f0070005f00640069006e0069006e0067005f007400610062006c0065\":46,\"id_props_00700072006f0070005f006500670067005f0063006100720074006f006e\":47,\"id_props_00700072006f0070005f0066006f006c0064006500720073\":48,\"id_props_00700072006f0070005f006600720069006400670065\":49,\"id_props_00700072006f0070005f0067006c006100730073005f006a0075006900630065\":50,\"id_props_00700072006f0070005f0068006f0075007300650070006c0061006e0074\":51,\"id_props_00700072006f0070005f006c006100700074006f0070\":52,\"id_props_00700072006f0070005f006c006900670068007400620075006c0062\":53,\"id_props_00700072006f0070005f006d0069006c006b005f0063006100720074006f006e\":54,\"id_props_00700072006f0070005f006d006900720072006f0072005f007300740061006e0064\":55,\"id_props_00700072006f0070005f006d006f0070\":56,\"id_props_00700072006f0070005f006d00750067\":57,\"id_props_00700072006f0070005f006f00720061006e00670065\":58,\"id_props_00700072006f0070005f00700068006f006e0065\":59,\"id_props_00700072006f0070005f0070006c006100740065\":60,\"id_props_00700072006f0070005f0072006900630065005f006200610067\":61,\"id_props_00700072006f0070005f0073006f00660061\":62,\"id_props_00700072006f0070005f007400690073007300750065005f0062006f0078\":63,\"id_props_00700072006f0070005f0074006f006f0074006800620072007500730068005f0073006f00610070\":64,\"id_props_00700072006f0070005f00770061007400650072005f0062006f00740074006c0065\":65,\"id_props_00740061005f00660068005f00620061007400680072006f006f006d005f00620061007400680072006f006f006d\":66,\"id_props_00740061005f00660068005f00620061007400680072006f006f006d005f00620072007500730068\":67,\"id_props_00740061005f00660068005f00620061007400680072006f006f006d005f0063006f006d0062\":68,\"id_props_00740061005f00660068005f00620061007400680072006f006f006d005f006d006900720072006f0072\":69,\"id_props_00740061005f00660068005f00620061007400680072006f006f006d005f00730068006f007700650072\":70,\"id_props_00740061005f00660068005f00620061007400680072006f006f006d005f0073006f00610070\":71,\"id_props_00740061005f00660068005f00620061007400680072006f006f006d005f0074006f006f00740068\":72,\"id_props_00740061005f00660068005f00620061007400680072006f006f006d005f0074006f00770065006c\":73,\"id_props_00740061005f00660068005f0062006500640072006f006f006d005f00610066007400650072006e006f006f006e\":74,\"id_props_00740061005f00660068005f0062006500640072006f006f006d005f006200650064\":75,\"id_props_00740061005f00660068005f0062006500640072006f006f006d005f0062006500640072006f006f006d\":76,\"id_props_00740061005f00660068005f0062006500640072006f006f006d005f0063006c006f0074006800650073\":77,\"id_props_00740061005f00660068005f0062006500640072006f006f006d005f0065006c006500630074007200690063006900740079\":78,\"id_props_00740061005f00660068005f0062006500640072006f006f006d005f006c0061006d0070\":79,\"id_props_00740061005f00660068005f0062006500640072006f006f006d005f006d006f0072006e0069006e0067\":80,\"id_props_00740061005f00660068005f0062006500640072006f006f006d005f006e0069006700680074\":81,\"id_props_00740061005f00660068005f0062006500640072006f006f006d005f00700069006c006c006f0077\":82,\"id_props_00740061005f00660068005f00660072006f006e0074005f00630068006100690072\":83,\"id_props_00740061005f00660068005f00660072006f006e0074005f00630068006100690072005f0032\":84,\"id_props_00740061005f00660068005f00660072006f006e0074005f0064006f006f0072\":85,\"id_props_00740061005f00660068005f00660072006f006e0074005f006400720069006e006b0069006e0067005f0067006c006100730073\":86,\"id_props_00740061005f00660068005f00660072006f006e0074005f0068006f007500730065\":87,\"id_props_00740061005f00660068005f00660072006f006e0074005f006a0075006900630065\":88,\"id_props_00740061005f00660068005f00660072006f006e0074005f00770061007400650072\":89,\"id_props_00740061005f00660068005f00660072006f006e0074005f00770069006e0064006f0077\":90,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f006100700070006c0065\":91,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f00620061006e0061006e0061\":92,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f006200650061006e0073\":93,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f00620072006500610064\":94,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f006200750074007400650072\":95,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f006300680065006500730065\":96,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f0063006800690063006b0065006e\":97,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f0063006f0066006600650065\":98,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f006300750070\":99,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f006500670067\":100,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f0066006f006f0064\":101,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f0066006f0072006b\":102,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f006600720069006400670065\":103,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f00660072007500690074\":104,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f006b00690074006300680065006e\":105,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f006b006e006900660065\":106,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f006d0069006c006b\":107,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f006f00720061006e00670065\":108,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f0070006c006100740065\":109,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f0070006f0074\":110,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f0072006900630065\":111,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f00730061006c0074\":112,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f00730070006f006f006e\":113,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f00730075006700610072\":114,\"id_props_00740061005f00660068005f006b00690074006300680065006e005f007400610062006c0065\":115,\"id_props_00740061005f00660068005f006c006900760069006e0067005f0062006100620079\":116,\"id_props_00740061005f00660068005f006c006900760069006e0067005f0062006f006f006b\":117,\"id_props_00740061005f00660068005f006c006900760069006e0067005f00620072006f0074006800650072\":118,\"id_props_00740061005f00660068005f006c006900760069006e0067005f00630068006100690072\":119,\"id_props_00740061005f00660068005f006c006900760069006e0067005f0063006f006d00700075007400650072\":120,\"id_props_00740061005f00660068005f006c006900760069006e0067005f006400610064\":121,\"id_props_00740061005f00660068005f006c006900760069006e0067005f00640069006e006e00650072\":122,\"id_props_00740061005f00660068005f006c006900760069006e0067005f00660061006d0069006c0079\":123,\"id_props_00740061005f00660068005f006c006900760069006e0067005f006c0061006d0070\":124,\"id_props_00740061005f00660068005f006c006900760069006e0067005f006d006f006d\":125,\"id_props_00740061005f00660068005f006c006900760069006e0067005f00700061007000650072\":126,\"id_props_00740061005f00660068005f006c006900760069006e0067005f00700068006f006e0065\":127,\"id_props_00740061005f00660068005f006c006900760069006e0067005f007300690073007400650072\":128,\"id_props_00740061005f00660068005f006c006900760069006e0067005f0073006f00660061\":129,\"id_props_00740061005f00660068005f006c006900760069006e0067005f007400610062006c0065\":130,\"id_props_00740061005f00660068005f006c006900760069006e0067005f00740065006c00650076006900730069006f006e\":131,\"id_props_00740061005f00660068005f0070006100740069006f005f00620061006c006c\":132,\"id_props_00740061005f00660068005f0070006100740069006f005f0062006f0079\":133,\"id_props_00740061005f00660068005f0070006100740069006f005f0066006c006f007700650072\":134,\"id_props_00740061005f00660068005f0070006100740069006f005f0066007200690065006e0064\":135,\"id_props_00740061005f00660068005f0070006100740069006f005f006700690072006c\":136,\"id_props_00740061005f00660068005f0070006100740069006f005f00730075006e\":137,\"id_props_00740061005f00660068005f0070006100740069006f005f0074007200650065\":138},\"world_doors\":{\"id_doors_0064006f006f0072005f0074006f005f00620061007400680072006f006f006d\":1,\"id_doors_0064006f006f0072005f0074006f005f0062006500640072006f006f006d\":2,\"id_doors_0064006f006f0072005f0074006f005f00660072006f006e0074\":3,\"id_doors_0064006f006f0072005f0074006f005f006b00690074006300680065006e\":4,\"id_doors_0064006f006f0072005f0074006f005f006c006900760069006e0067\":5,\"id_doors_0064006f006f0072005f0074006f005f0070006100740069006f\":6,\"id_doors_0065007800690074005f0074006f005f0074006f0077006e005f006d00610070\":7},\"world_audioClips\":{\"id_audioClips_00610031005f006800650072006d0061006e0061005f0063006f006e0074006500780074005f00300032\":1,\"id_audioClips_00610031005f006800650072006d0061006e0061005f00670072006500650074005f00300033\":2,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f0061006200750065006c0061005f0061007100750069005f006500730074006f0079\":3,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f0061006200750065006c0061005f0063006f006d006f005f00650073007400610073005f0062006f0079\":4,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f0061006200750065006c0061005f0063006f006d006f005f00650073007400610073005f006700690072006c\":5,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f006d0061006d0061005f007300690065006e0074006100740065005f0065006e005f006c0061005f00730069006c006c0061\":6,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f0070006100700061005f00650073006f\":7,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300030005f0068006f006c0061005f0073006f0079005f006d0061006d0069005f0062006f0079\":8,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300030005f0068006f006c0061005f0073006f0079005f006d0061006d0069005f006700690072006c\":9,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300030005f006d006f00640065006c005f006d0061006d0069\":10,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300030005f006d00750079005f006200690065006e005f006d0061006d0069\":11,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300030005f007000750065006400650073005f00640065006300690072005f006d0061006d0069\":12,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300031005f0068006f006c0061005f0073006f0079005f0061006200750065006c0061005f0062006f0079\":13,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300031005f0068006f006c0061005f0073006f0079005f0061006200750065006c0061005f006700690072006c\":14,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300031005f006d006900720061005f00760065006e00740061006e0061005f0074006f00630061\":15,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300031005f006d00750079005f006200690065006e005f0074006f00630061007300740065005f007000750065007200740061\":16,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300031005f006d00750079005f006200690065006e005f0074006f00630061007300740065005f00760065006e00740061006e0061\":17,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300031005f00760065006e005f006d006900720061005f007000750065007200740061\":18,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300031005f0079005f0061006200750065006c0061005f0074006f00630061005f00760065006e00740061006e0061\":19,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300032005f0061006200720065005f006c0061005f007000750065007200740061\":20,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300032005f006200690065006e005f006500730074006f0079005f006200690065006e\":21,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300032005f006200690065006e005f007100750065005f006200750065006e006f\":22,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300032005f0063006f006d006f005f00650073007400610073005f0061006200750065006c0061\":23,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300032005f006d00750079005f006200690065006e005f0061006200720069007300740065005f007000750065007200740061\":24,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300033005f00630061006c006f0072005f00740065006e0067006f005f007300650064005f0061006700750061\":25,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300033005f0067007200610063006900610073005f006300680069006c0064005f0062006f0079\":26,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300033005f0067007200610063006900610073005f006300680069006c0064005f006700690072006c\":27,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300033005f0067007200610063006900610073005f0072006900630061005f0061006700750061\":28,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300033005f006d00610073005f0061006700750061005f0070006f0072005f006600610076006f0072\":29,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300033005f006d006900720061005f007600610073006f005f0061006700750061\":30,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300033005f006e006f005f006a00750067006f005f00710075006900650072006f005f0061006700750061\":31,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300034005f0061006200750065006c0061005f00610068006f00720061005f00710075006900650072006f005f006a00750067006f\":32,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300034005f0067007200610063006900610073\":33,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300034005f0067007200610063006900610073005f007200690063006f005f006a00750067006f\":34,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300034005f006d006900720061005f007600610073006f005f006a00750067006f\":35,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300034005f006e006f005f0061006700750061005f00710075006900650072006f005f006a00750067006f\":36,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300034005f007100750065005f007200690063006f\":37,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300035005f006d006100740061005f006700720061006e00640065\":38,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300035005f006d006100740061005f00700065007100750065006e0061\":39,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300035005f006e006f005f006a00750067006f005f006d0061007400610073005f0061006700750061\":40,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300035005f007100750065005f006c0069006e006400610073005f006d0061007400610073\":41,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300035005f00730069005f006700720061006e00640065005f0061006700750061\":42,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300035005f00730069005f00700065007100750065006e0061\":43,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300036005f00640065005f006e006100640061\":44,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300036005f00650073006f005f00650073005f006a00750067006f005f006d006900720061005f0061006700750061\":45,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300036005f006d00750079005f006200690065006e005f00740065006e006900610073005f007300650064\":46,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300037005f0061006200750065006c0061005f0061006200720065005f006c0061005f00760065006e00740061006e0061005f0062006f0079\":47,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300037005f0061006200750065006c0061005f0061006200720065005f006c0061005f00760065006e00740061006e0061005f006700690072006c\":48,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300037005f0061006200750065006c0061005f0068006f006c0061005f00760065006e00740061006e0061\":49,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300037005f00610068006f00720061005f006300690065007200720061005f00760065006e00740061006e0061\":50,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300037005f0061007100750069005f006500730074006f0079005f006f007400720061005f00760065007a\":51,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300037005f006d0061006d0061005f0061006200720065005f006c0061005f00760065006e00740061006e0061\":52,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300037005f006d0061006d0061005f006300690065007200720061005f00760065006e00740061006e0061\":53,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300037005f006d006900720061005f006c0061005f00760065006e00740061006e0061\":54,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300037005f006d006900720061005f007600610073006f005f0061006200750065006c0061005f007200650063006f00670065\":55,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300037005f006d00750079005f006200690065006e\":56,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300037005f006e006f005f007000750065007200740061005f006d006900720061005f00760065006e00740061006e0061\":57,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300037005f0070006f006e005f007600610073006f005f0065006e005f006d006500730061\":58,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300037005f007100750065005f006c0069006d00700069006f005f0067007200610063006900610073\":59,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300037005f0076006f0079005f0061005f006c0061005f0063006f00630069006e0061\":60,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300038005f006d006900720061005f007000750065007200740061005f0074006f00630061\":61,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300038005f006e006f005f00630065007200720061007300740065005f00760065006e00740061006e0061005f0061006200720065005f007000750065007200740061\":62,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300038005f006e006f005f00760065006e00740061006e0061005f006d006900720061005f007000750065007200740061\":63,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300038005f0070006100700061005f0065006e007400720061005f0061006200720065\":64,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300038005f0070006100700061005f0068006f006c0061005f0073006f0079005f0070006100700069005f0062006f0079\":65,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300038005f0070006100700061005f0068006f006c0061005f0073006f0079005f0070006100700069005f006700690072006c\":66,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300038005f0070006100700061005f0071007500690065006e005f00650073\":67,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300038005f00730069005f006c0061005f0063006100730061\":68,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300038005f0074006f00630061005f006c0061005f007000750065007200740061\":69,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300038005f00760065006e005f0065006e007400720061005f00730061006c0061\":70,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300039005f0061006200750065006c0061005f00640065005f006e006100640061\":71,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300039005f0061006200750065006c0061005f007400690065006e0065005f0063006f006d006900640061\":72,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300039005f0061006200750065006c0061005f0074006f006d0061\":73,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300039005f006200750065006e005f00700072006f0076006500630068006f\":74,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300039005f006e006f005f0073006f0079005f006d0061006d0069005f006d006900720061005f0061006200750065006c0061\":75,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300039005f00730069005f006d006900720061005f0075006e005f00620061006e0061006e0061\":76,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300039005f007400690065006e00650073005f00680061006d006200720065005f0062006f0079\":77,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300039005f007400690065006e00650073005f00680061006d006200720065005f006700690072006c\":78,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100300039005f0074006f006d0061005f0065006c005f00620061006e0061006e0061\":79,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310030005f006a00750067006f005f0065007300740061005f006100660075006500720061\":80,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310030005f006d006900720061005f0065006c005f006a00750067006f\":81,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310030005f006e006f005f0061006700750061005f0070006100700069005f006a00750067006f\":82,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310030005f0070006100700061005f0067007200610063006900610073005f0062006f0079\":83,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310030005f0070006100700061005f0067007200610063006900610073005f006700690072006c\":84,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310030005f0070006100700061005f0067007200610063006900610073005f007200690063006f005f006a00750067006f\":85,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310030005f0070006100700069005f0065006e005f006c0061005f00730061006c0061\":86,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310031005f006d0061006d0061005f0067007200610063006900610073005f00730065005f007300690065006e00740061\":87,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310031005f006d0061006d0061005f00750066005f00710075006900650072006f005f00730069006c006c0061\":88,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310031005f0070006100700061005f006d006900720061005f007600610073006f005f006d006500730061\":89,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310031005f0070006100700061005f006d00750079005f006200690065006e005f00730069006c006c0061\":90,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310031005f0070006100700061005f007100750065005f006c0069006d00700069006f005f0067007200610063006900610073\":91,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310032005f006d006900720061005f0065006c005f0061006700750061\":92,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310032005f006e006f005f006a00750067006f005f0066006c006f007200650073005f0061006700750061\":93,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310032005f0073006f006600690061005f0061005f006a0075006700610072005f006700720061006e00640065\":94,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310032005f0073006f006600690061005f0062006f006c0061005f00700065007100750065006e0061\":95,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310032005f0073006f006600690061005f0065006e005f0065006c005f0070006100740069006f\":96,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310032005f0073006f006600690061005f006500730061005f006700720061006e00640065\":97,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310032005f0073006f006600690061005f006e006f005f006700720061006e00640065005f006d006900720061005f00700065007100750065006e0061\":98,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310032005f0073006f006600690061005f006e006f005f00700065007100750065006e0061005f006d006900720061005f006700720061006e00640065\":99,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310032005f0073006f006600690061005f00730069005f00700065007100750065006e0061\":100,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310033005f0061006700750061005f0079005f006a00610062006f006e\":101,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310033005f006200750065006e005f00700072006f0076006500630068006f005f006300680069006c0064005f0062006f0079\":102,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310033005f006200750065006e005f00700072006f0076006500630068006f005f006300680069006c0064005f006700690072006c\":103,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310033005f006d0061006e006f0073005f006c0069006d0070006900610073\":104,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310033005f006d006900720061005f0065006c005f00620061006e006f\":105,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310033005f007400690065006e00650073005f00680061006d006200720065005f0063006f00630069006e0061\":106,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f0061006200750065006c0061005f0065006e005f006c0061005f0063006100730061\":107,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f0061006200750065006c0061005f0067007200610063006900610073005f007200690063006f\":108,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f0061006200750065006c0061005f007100750069006500720065005f006a00750067006f\":109,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f00610079005f006c0061005f007000750065007200740061005f006300690065007200720061\":110,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f00610079005f0075006e005f007600610073006f005f007200650063006f00670065\":111,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f00650073006f005f00650073\":112,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f006500730074006f0079005f00630061006e0073006100640061005f00730069006c006c0061\":113,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f006d00750079005f006200690065006e005f0061005f00640065007300630061006e007300610072\":114,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f006e006f005f0061006200720069007300740065005f00760065006e00740061006e0061005f006300690065007200720061005f007000750065007200740061\":115,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f006e006f005f006d006500730061005f006d006900720061005f00730069006c006c0061\":116,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f006e006f005f006d006900720061005f006c0061005f0063006100730061\":117,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f006e006f005f00700061007200610067007500610073005f006d006900720061005f007600610073006f\":118,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f007100750065005f007200690063006f005f006100660075006500720061\":119,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f00730069005f006c0061005f00730069006c006c0061\":120,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f00760061006d006f0073005f006100660075006500720061005f0062006f0079\":121,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f00760061006d006f0073005f006100660075006500720061005f006700690072006c\":122,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310034005f00760065006e005f007300690065006e0074006100740065\":123,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310035005f00680061007300740061005f006d0061006e0061006e0061005f0062006f0079\":124,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310035005f00680061007300740061005f006d0061006e0061006e0061005f006700690072006c\":125,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310035005f006c00610073005f006d0061006e006f0073005f00760061006d006f0073005f00620061006e006f\":126,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310035005f006d0061006e006f0073005f006c0069006d0070006900610073005f006d00750079005f006200690065006e\":127,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310035005f006d006900720061005f00630061006d0061005f006100630075006500730074006100740065\":128,\"id_audioClips_00610031005f0068006f007500730065005f00760033005f007100310035005f00790061005f00650073005f00640065005f006e006f006300680065005f00630075006100720074006f\":129,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f0061006200750065006c0061005f006100640069006f0073\":130,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f00610068006f00720061005f00740075\":131,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300030005f0073006f0079005f006d0061006d0069005f00760065006e\":132,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300031005f0064006f006e00640065005f0065007300740061005f0061006200750065006c0061005f006e006f005f0065007300740061\":133,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300031005f006500730074006f0079005f006200690065006e005f0067007200610063006900610073\":134,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300031005f0068006f006c0061005f0061006200750065006c0061\":135,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300031005f006d006900720061005f00650073005f0061006200750065006c0061\":136,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300032005f006200690065006e005f0067007200610063006900610073\":137,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300032005f006300690065007200720061005f006c0061005f007000750065007200740061005f0070006f0072005f006600610076006f0072\":138,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300034005f006d006d006d005f006d0061006d0069005f0074006f006d0061005f006a00750067006f\":139,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300034005f007100750065005f007200690063006f005f00610068006f00720061005f00710075006900650072006f005f0061006700750061\":140,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300034005f00730069005f00710075006900650072006f005f006a00750067006f005f0070006f0072005f006600610076006f0072\":141,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300034005f0079005f00740075005f0071007500690065007200650073005f006a00750067006f\":142,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300035005f006d0061007400610073005f007400690065006e0065006e005f007300650064005f0061006700750061\":143,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300035005f00700065007100750065006e0061005f007400690065006e0065005f007300650064005f006d00610073005f0061006700750061\":144,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300036005f0061006700750061005f0070006f0072005f006600610076006f0072\":145,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300036005f0063006c00610072006f005f0074006f006d0061005f0061006700750061\":146,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300036005f006e006f005f006200750065006e006f005f0070006100720061005f006d0061006d0069\":147,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300036005f006e006f005f0067007200610063006900610073\":148,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300036005f0071007500690065007200650073005f006a00750067006f005f0062006f0079\":149,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300036005f0071007500690065007200650073005f006a00750067006f005f006700690072006c\":150,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300036005f00730069005f0070006f0072005f006600610076006f0072\":151,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300036005f007400690065006e00650073005f007300650064005f0062006f0079\":152,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300036005f007400690065006e00650073005f007300650064005f006700690072006c\":153,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300036005f00740075005f007400690065006e00650073005f007300650064005f0074006f006d0061005f0061006700750061\":154,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300037005f006100640069006f0073005f0061006200750065006c0061\":155,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300038005f0063006f006d006f005f00650073007400610073005f0070006100700069\":156,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300038005f0068006f006c0061005f0070006100700069\":157,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300038005f006d006900720061005f00650073005f0070006100700069\":158,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300038005f0070006100700061005f006200690065006e005f0067007200610063006900610073\":159,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300038005f007400690065006e00650073005f00680061006d006200720065005f006d006900720061005f006c0061005f0063006100730061\":160,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300039005f0061005f0063006f006d00650072005f00760061006d006f0073005f0063006f00630069006e0061\":161,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300039005f006200750065006e006f005f0065007300740065005f00650073005f0070006100720061005f0070006100700069\":162,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300039005f006e006f005f00610068006f00720061005f006e006f\":163,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300039005f006e006f005f006200750065006e006f005f00620061006e0061006e0061005f0070006100720061005f0070006100700069\":164,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300039005f006e006f005f0067007200610063006900610073005f00790061005f0063006f006d0069\":165,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300039005f007100750065005f00680061006d006200720065005f0074006f006d0061\":166,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300039005f0071007500690065007200650073005f006f00740072006f005f00620061006e0061006e0061\":167,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100300039005f00730069005f006f00740072006f005f0070006f0072005f006600610076006f0072\":168,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310030005f006d006900720061005f0070006100700069005f0074006f006d0061005f006a00750067006f\":169,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310030005f0070006100700061005f00740065006e0067006f005f007300650064005f006a00750067006f005f0070006f0072005f006600610076006f0072\":170,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310030005f0070006100700069005f00680061006d006200720065005f00620061006e0061006e0061\":171,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310030005f0074006f006d0061005f0070006100700069005f00740075005f006a00750067006f\":172,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310030005f0074006f006d0061005f0070006100700069005f0075006e005f00620061006e0061006e0061\":173,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310031005f0070006100700061005f00610079005f006e006f005f007100750065005f007200650067007500650072006f\":174,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310031005f0070006100700061005f00730065005f007300690065006e00740061005f0061007100750069\":175,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310031005f0070006100700061005f00760065006e005f00640065007300630061006e00730061005f00730069006c006c0061\":176,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310032005f006100640069006f0073005f0073006f006600690061\":177,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310032005f00610068006f00720061005f006e006f005f0067007200610063006900610073\":178,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310032005f0066006c006f007200650073005f007400690065006e0065006e005f007300650064005f0061006700750061\":179,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310032005f0068006f006c0061005f0073006f006600690061\":180,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310032005f00730069005f00710075006900650072006f005f006a0075006700610072\":181,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310032005f0073006f006600690061005f0061005f006a0075006700610072005f00700065007100750065006e0061\":182,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310032005f0073006f006600690061005f006100640069006f0073005f006e006f0073005f00760065006d006f0073\":183,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310032005f0073006f006600690061005f00610068006f00720061005f0062006f006c0061005f006700720061006e00640065\":184,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310032005f0073006f006600690061005f006d0065005f0076006f0079005f0063006f006e005f0070006100700069\":185,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310032005f0073006f006600690061005f006d006900720061005f006c0061005f0062006f006c0061005f006700720061006e00640065\":186,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310032005f0073006f006600690061005f006d006900720061005f0071007500690065006e005f006c006c00650067006f\":187,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310032005f0073006f006600690061005f006e006f005f006200750065006e006f005f0079006f005f006a007500650067006f\":188,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310032005f0073006f006600690061005f007100750065005f006c0069006e006400610073005f0071007500690065007200650073005f006a0075006700610072\":189,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310033005f00610079005f006e006f005f006d0061006e006f0073005f00760061006d006f0073005f00620061006e006f\":190,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310033005f0067007200610063006900610073005f0061006200750065006c0061\":191,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310033005f006d0061006e006f0073005f006c0069006d0070006900610073005f006d006900720061005f00620061006e0061006e0061\":192,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310033005f006d006900720061005f0061006200750065006c0061005f00730065005f007300690065006e00740061\":193,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310034005f0061006200750065006c0061005f0063006f006d006f005f00650073007400610073\":194,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310034005f0061006200750065006c0061005f00750066005f007100750065005f00630061006c006f0072\":195,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310034005f0061006200750065006c0061005f0076006f0079005f0061005f00640065007300630061006e007300610072005f006100640069006f0073\":196,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310034005f00610079005f007100750065005f007600690065006e0074006f005f006300690065007200720061\":197,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310034005f0068006100630065005f00630061006c006f0072005f0074006f006d0061005f0061006700750061\":198,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310034005f006d006900720061005f0061006700750061005f0070006100720061005f00740069005f0074006f006d0061\":199,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310034005f006e006f005f00740075005f0074006f006d0061005f0061006700750061\":200,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310034005f00760065006e005f00640065007300630061006e00730061\":201,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310035005f0061006e007400650073005f00640065005f0064006f0072006d00690072005f006c00610073005f006d0061006e006f0073\":202,\"id_audioClips_00610031005f0068006f007500730065005f00760034005f007100310035005f0070006100700061005f0061006200720065005f0070006f0072005f006600610076006f0072\":203,\"id_audioClips_00610031005f006d0061006d0061005f0063006f006e0074006500780074005f00300035\":204,\"id_audioClips_00610031005f006d0061006d0061005f0063006f006e0074006500780074005f00310033\":205,\"id_audioClips_00610031005f006d0061006d0061005f00670072006500650074005f0061006200750065006c0061005f00300033\":206,\"id_audioClips_00610031005f006d0061006d0061005f0069006e00740072006f005f0068006f007500730065005f00760031\":207,\"id_audioClips_00610031005f006d0061006d0061005f007200650073006f006c00760065005f00680075006e006700720079005f00300031\":208,\"id_audioClips_00610031005f006d0061006d0061005f007400680069007200730074005f007200650073006f006c00760065005f00300031\":209},\"world_vocab\":{\"id_vocab_00610064006a005f006200690067\":1,\"id_vocab_00610064006a005f0073006d0061006c006c\":2,\"id_vocab_006100640076005f006e006f\":3,\"id_vocab_006100640076005f00770065006c006c\":4,\"id_vocab_006100640076005f007900650073\":5,\"id_vocab_006900740065006d005f00610066007400650072006e006f006f006e\":6,\"id_vocab_006900740065006d005f006100700070006c0065\":7,\"id_vocab_006900740065006d005f0062006100620079\":8,\"id_vocab_006900740065006d005f00620061006c006c\":9,\"id_vocab_006900740065006d005f00620061006e0061006e0061\":10,\"id_vocab_006900740065006d005f00620061007400680072006f006f006d\":11,\"id_vocab_006900740065006d005f006200650061006e0073\":12,\"id_vocab_006900740065006d005f006200650064\":13,\"id_vocab_006900740065006d005f0062006500640072006f006f006d\":14,\"id_vocab_006900740065006d005f0062006f006f006b\":15,\"id_vocab_006900740065006d005f0062006f0079\":16,\"id_vocab_006900740065006d005f00620072006500610064\":17,\"id_vocab_006900740065006d005f00620072006f0074006800650072\":18,\"id_vocab_006900740065006d005f00620072007500730068\":19,\"id_vocab_006900740065006d005f006200750074007400650072\":20,\"id_vocab_006900740065006d005f00630068006100690072\":21,\"id_vocab_006900740065006d005f006300680065006500730065\":22,\"id_vocab_006900740065006d005f0063006800690063006b0065006e\":23,\"id_vocab_006900740065006d005f0063006c006f0074006800650073\":24,\"id_vocab_006900740065006d005f0063006f0066006600650065\":25,\"id_vocab_006900740065006d005f0063006f006d0062\":26,\"id_vocab_006900740065006d005f0063006f006d00700075007400650072\":27,\"id_vocab_006900740065006d005f006300750070\":28,\"id_vocab_006900740065006d005f006400610064\":29,\"id_vocab_006900740065006d005f00640069006e006e00650072\":30,\"id_vocab_006900740065006d005f0064006f006f0072\":31,\"id_vocab_006900740065006d005f006400720069006e006b0069006e0067005f0067006c006100730073\":32,\"id_vocab_006900740065006d005f006500670067\":33,\"id_vocab_006900740065006d005f0065006c006500630074007200690063006900740079\":34,\"id_vocab_006900740065006d005f00660061006d0069006c0079\":35,\"id_vocab_006900740065006d005f0066006c006f007700650072\":36,\"id_vocab_006900740065006d005f0066006f006f0064\":37,\"id_vocab_006900740065006d005f0066006f0072006b\":38,\"id_vocab_006900740065006d005f006600720069006400670065\":39,\"id_vocab_006900740065006d005f0066007200690065006e0064\":40,\"id_vocab_006900740065006d005f00660072007500690074\":41,\"id_vocab_006900740065006d005f006700690072006c\":42,\"id_vocab_006900740065006d005f006700720061006e0064006d006f0074006800650072\":43,\"id_vocab_006900740065006d005f0068006f007500730065\":44,\"id_vocab_006900740065006d005f006a0075006900630065\":45,\"id_vocab_006900740065006d005f006b00690074006300680065006e\":46,\"id_vocab_006900740065006d005f006b006e006900660065\":47,\"id_vocab_006900740065006d005f006c0061006d0070\":48,\"id_vocab_006900740065006d005f006d0069006c006b\":49,\"id_vocab_006900740065006d005f006d006900720072006f0072\":50,\"id_vocab_006900740065006d005f006d006f006d\":51,\"id_vocab_006900740065006d005f006d006f0072006e0069006e0067\":52,\"id_vocab_006900740065006d005f006e0069006700680074\":53,\"id_vocab_006900740065006d005f006f00720061006e00670065\":54,\"id_vocab_006900740065006d005f00700061007000650072\":55,\"id_vocab_006900740065006d005f00700068006f006e0065\":56,\"id_vocab_006900740065006d005f00700069006c006c006f0077\":57,\"id_vocab_006900740065006d005f0070006c006100740065\":58,\"id_vocab_006900740065006d005f0070006f0074\":59,\"id_vocab_006900740065006d005f0072006900630065\":60,\"id_vocab_006900740065006d005f00730061006c0074\":61,\"id_vocab_006900740065006d005f00730068006f007700650072\":62,\"id_vocab_006900740065006d005f007300690073007400650072\":63,\"id_vocab_006900740065006d005f0073006f00610070\":64,\"id_vocab_006900740065006d005f0073006f00660061\":65,\"id_vocab_006900740065006d005f00730070006f006f006e\":66,\"id_vocab_006900740065006d005f00730075006700610072\":67,\"id_vocab_006900740065006d005f00730075006e\":68,\"id_vocab_006900740065006d005f007400610062006c0065\":69,\"id_vocab_006900740065006d005f00740065006c00650076006900730069006f006e\":70,\"id_vocab_006900740065006d005f0074006f006f00740068\":71,\"id_vocab_006900740065006d005f0074006f00770065006c\":72,\"id_vocab_006900740065006d005f0074007200650065\":73,\"id_vocab_006900740065006d005f00770061007400650072\":74,\"id_vocab_006900740065006d005f00770069006e0064006f0077\":75,\"id_vocab_007000680072006100730065005f0067006f006f0064006200790065\":76,\"id_vocab_007000680072006100730065005f00680065006c006c006f\":77,\"id_vocab_007000680072006100730065005f0068006f0077005f006100720065005f0079006f0075\":78,\"id_vocab_007000680072006100730065005f0070006c0065006100730065\":79,\"id_vocab_007000680072006100730065005f007400680061006e006b005f0079006f0075\":80,\"id_vocab_007000680072006100730065005f0079006f007500720065005f00770065006c0063006f006d0065\":81,\"id_vocab_0076006500720062005f0063006c006f00730065\":82,\"id_vocab_0076006500720062005f006400720069006e006b005f00740061006b0065\":83,\"id_vocab_0076006500720062005f006b006e006f0063006b\":84,\"id_vocab_0076006500720062005f006f00700065006e\":85,\"id_vocab_0076006500720062005f007300690074005f0064006f0077006e\":86,\"id_vocab_0076006500720062005f00770061006e0074005f003100730067\":87}}}",
+  "inkCoverage": {
+    "dialogueLines": 125,
+    "statesExplored": 205,
+    "endings": 202,
+    "visitedKnots": [
+      "catalogue",
+      "house_now_you",
+      "q0SayMami_result",
+      "q0SayMami_speech_assisted",
+      "q0SayMami_speech_entry",
+      "q1TapDoor_entry",
+      "q1TapWindow_entry",
+      "q1MeetAbuela_speech_model",
+      "q1MeetAbuela_speech_result",
+      "q1TapWindowAgain_entry",
+      "q2HowAreYou_model",
+      "q2HowAreYou_entry",
+      "q2OpenDoor_entry",
+      "q2CloseDoor_entry",
+      "q3PickWater1_entry",
+      "q3PickWater2_entry",
+      "q3GiveAbuela2_result",
+      "q4PickJuice_entry",
+      "q4PickJuiceMama_entry",
+      "q4PickWaterMama_entry",
+      "q5PickWater1_entry",
+      "q5WaterBig_entry",
+      "q5TapSmall_entry",
+      "q5PickWater2_entry",
+      "q5WaterSmall_result",
+      "q5WaterSmall_speech_model",
+      "q6AskWater_model",
+      "q6AskWater_redirect1",
+      "q6AskWater_entry",
+      "q6JuiceOffer_yes_model",
+      "q6JuiceOffer_no_model",
+      "q6JuiceOffer_entry",
+      "q7PickGlass_entry",
+      "q7PutGlass_entry",
+      "q7Goodbye_speech_model",
+      "q7CheckVentana_entry",
+      "q7CloseWindow_entry",
+      "q7OpenWindow_entry",
+      "q7CloseWindowFinal_entry",
+      "q8TapHouse_entry",
+      "q8CheckPuerta_entry",
+      "q8GreetPapi_entry",
+      "q8GreetPapi_speech_model",
+      "q8GreetPapi_speech_result",
+      "q8OpenDoorPapi_entry",
+      "q8EnterLiving_entry",
+      "q9EnterKitchen_entry",
+      "q9CheckAbuela_entry",
+      "q9HungryChoice_yes_model",
+      "q9HungryChoice_no_model",
+      "q9HungryChoice_entry",
+      "q9TakeGuineo_entry",
+      "q9AnotherGuineo_entry",
+      "q10PickGuineo_entry",
+      "q10GivePapaGuineo_result",
+      "q10GivePapaGuineo_speech_model",
+      "q10GoFrontJuice_entry",
+      "q10GivePapaJuice_entry",
+      "q11NeedMessy_entry",
+      "q11SitKidChair_entry",
+      "q11MamaChair_entry",
+      "q11KidSofa_entry",
+      "q12GoFrontWater_entry",
+      "q12GoPatio_entry",
+      "q12MeetSofia_entry",
+      "q12MeetSofia_speech_model",
+      "q12WantPlay_yes_model",
+      "q12WantPlay_no_model",
+      "q12WantPlay_entry",
+      "q12Ball1_GG_entry",
+      "q12Ball1_GP_entry",
+      "q12Ball1_PG_entry",
+      "q12Ball1_PP_entry",
+      "q12Ball2_GG_entry",
+      "q12Ball2_PG_entry",
+      "q12Ball2_PP_entry",
+      "q12Ball2_GP_entry",
+      "q12Ball3_GG_entry",
+      "q12Ball3_PP_entry",
+      "q12SofiaPlays_entry",
+      "q12Goodbye_speech_model",
+      "q13GoBath_viaLiving_entry",
+      "q13WashHands_entry",
+      "q13TakeEat_speech_model",
+      "q13TakeEat_speech_entry",
+      "q14GoFront_entry",
+      "q14CheckCasa_entry",
+      "q14CheckCierra_entry",
+      "q14HelloAbuela_model",
+      "q14HelloAbuela_redirect1",
+      "q14HelloAbuela_entry",
+      "q14NeedThirstJuice_entry",
+      "q14CheckSilla_entry",
+      "q14CheckVaso_entry",
+      "q14CheckToma_entry",
+      "q14AbuelaRests_entry",
+      "q15CheckAbre_entry",
+      "q15CheckSeSienta_entry",
+      "q15NeedMessySelf_find_entry",
+      "q15GoBedroom_entry",
+      "q15SleepBed_result",
+      "q15SleepBed_entry"
+    ],
+    "unvisitedKnots": [],
+    "truncated": false
+  },
+  "cues": {
+    "boy": {
+      "house_now_you": [
+        {
+          "speakerId": "mama",
+          "text": "Ahora tú.",
+          "audioClipId": "a1_house_v4_ahora_tu",
+          "vocabIds": []
+        }
+      ],
+      "q0SayMami_result": [
+        {
+          "speakerId": "mama",
+          "text": "¡Hola, papá! Soy Mami.",
+          "audioClipId": "a1_house_v3_q00_hola_soy_mami_boy",
+          "vocabIds": []
+        }
+      ],
+      "q0SayMami_speech_assisted": [
+        {
+          "speakerId": "mama",
+          "text": "¡Soy Mami! Ven.",
+          "audioClipId": "a1_house_v4_q00_soy_mami_ven",
+          "vocabIds": []
+        }
+      ],
+      "q0SayMami_speech_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¿Puedes decir… Ma — mi?",
+          "audioClipId": "a1_house_v3_q00_puedes_decir_mami",
+          "vocabIds": []
+        }
+      ],
+      "q1TapDoor_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¡Mira! La casa.",
+          "audioClipId": "a1_mama_intro_house_v1",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "Ven. Mira, la puerta. Toca la puerta.",
+          "audioClipId": "a1_house_v3_q01_ven_mira_puerta",
+          "vocabIds": []
+        }
+      ],
+      "q1TapWindow_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Mira, la ventana. Toca la ventana.",
+          "audioClipId": "a1_house_v3_q01_mira_ventana_toca",
+          "vocabIds": []
+        }
+      ],
+      "q1MeetAbuela_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Hola, Abuela!",
+          "audioClipId": "a1_house_v4_q01_hola_abuela",
+          "vocabIds": []
+        }
+      ],
+      "q1MeetAbuela_speech_result": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Hola, papá! Soy Abuela.",
+          "audioClipId": "a1_house_v3_q01_hola_soy_abuela_boy",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "¿Cómo estás, Abuela?",
+          "audioClipId": "a1_house_v3_q02_como_estas_abuela",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "abuela",
+          "text": "Estoy bien, gracias.",
+          "audioClipId": "a1_house_v4_q01_estoy_bien_gracias",
+          "vocabIds": []
+        }
+      ],
+      "q1TapWindowAgain_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Adiós!",
+          "audioClipId": "a1_house_v4_abuela_adios",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "¿Dónde está Abuela? ¡No está!",
+          "audioClipId": "a1_house_v4_q01_donde_esta_abuela_no_esta",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "¿Y Abuela? Toca la ventana otra vez.",
+          "audioClipId": "a1_house_v3_q01_y_abuela_toca_ventana",
+          "vocabIds": []
+        }
+      ],
+      "q2HowAreYou_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Bien, gracias!",
+          "audioClipId": "a1_house_v4_q02_bien_gracias",
+          "vocabIds": []
+        }
+      ],
+      "q2HowAreYou_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¿Cómo estás, papá?",
+          "audioClipId": "a1_house_v3_abuela_como_estas_boy",
+          "vocabIds": []
+        }
+      ],
+      "q2OpenDoor_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Abre la puerta.",
+          "audioClipId": "a1_house_v3_q02_abre_la_puerta",
+          "vocabIds": []
+        }
+      ],
+      "q2CloseDoor_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Cierra la puerta, por favor.",
+          "audioClipId": "a1_house_v4_q02_cierra_la_puerta_por_favor",
+          "vocabIds": []
+        }
+      ],
+      "q3PickWater1_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Ay, qué calor. Tengo sed. Quiero agua.",
+          "audioClipId": "a1_house_v3_q03_calor_tengo_sed_agua",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "Mira. Un vaso de agua.",
+          "audioClipId": "a1_house_v3_q03_mira_vaso_agua",
+          "vocabIds": []
+        }
+      ],
+      "q3PickWater2_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Mmm. Más agua, por favor.",
+          "audioClipId": "a1_house_v3_q03_mas_agua_por_favor",
+          "vocabIds": []
+        }
+      ],
+      "q3GiveAbuela2_result": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Gracias, papá!",
+          "audioClipId": "a1_house_v3_q03_gracias_child_boy",
+          "vocabIds": []
+        }
+      ],
+      "q4PickJuice_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Ahora quiero jugo. Un vaso de jugo, por favor.",
+          "audioClipId": "a1_house_v3_q04_abuela_ahora_quiero_jugo",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "Mira. Un vaso de jugo.",
+          "audioClipId": "a1_house_v3_q04_mira_vaso_jugo",
+          "vocabIds": []
+        }
+      ],
+      "q4PickJuiceMama_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¡Sí! Quiero jugo, por favor.",
+          "audioClipId": "a1_house_v4_q04_si_quiero_jugo_por_favor",
+          "vocabIds": []
+        }
+      ],
+      "q4PickWaterMama_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Qué rico. Ahora quiero agua.",
+          "audioClipId": "a1_house_v4_q04_que_rico_ahora_quiero_agua",
+          "vocabIds": []
+        }
+      ],
+      "q5PickWater1_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Las matas tienen sed. Agua, por favor.",
+          "audioClipId": "a1_house_v4_q05_matas_tienen_sed_agua",
+          "vocabIds": []
+        }
+      ],
+      "q5WaterBig_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Esta mata es grande. Toca la mata grande.",
+          "audioClipId": "a1_house_v3_q05_mata_grande",
+          "vocabIds": []
+        }
+      ],
+      "q5TapSmall_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Y esta mata es pequeña. Toca la mata pequeña.",
+          "audioClipId": "a1_house_v3_q05_mata_pequena",
+          "vocabIds": []
+        }
+      ],
+      "q5PickWater2_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "La pequeña tiene sed. Más agua, por favor.",
+          "audioClipId": "a1_house_v4_q05_pequena_tiene_sed_mas_agua",
+          "vocabIds": []
+        }
+      ],
+      "q5WaterSmall_result": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Qué lindas mis matas!",
+          "audioClipId": "a1_house_v3_q05_que_lindas_matas",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "abuela",
+          "text": "¡Gracias, papá!",
+          "audioClipId": "a1_house_v3_q03_gracias_child_boy",
+          "vocabIds": []
+        }
+      ],
+      "q5WaterSmall_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "De nada.",
+          "audioClipId": "a1_house_v3_q06_de_nada",
+          "vocabIds": []
+        }
+      ],
+      "q6AskWater_model": [
+        {
+          "speakerId": "mama",
+          "text": "Agua, por favor.",
+          "audioClipId": "a1_house_v4_q06_agua_por_favor",
+          "vocabIds": []
+        }
+      ],
+      "q6AskWater_redirect1": [
+        {
+          "speakerId": "mama",
+          "text": "Agua, por favor.",
+          "audioClipId": "a1_house_v4_q06_agua_por_favor",
+          "vocabIds": []
+        }
+      ],
+      "q6AskWater_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¿Tienes sed, papá?",
+          "audioClipId": "a1_house_v4_q06_tienes_sed_boy",
+          "vocabIds": []
+        }
+      ],
+      "q6JuiceOffer_yes_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Sí, por favor!",
+          "audioClipId": "a1_house_v4_q06_si_por_favor",
+          "vocabIds": []
+        }
+      ],
+      "q6JuiceOffer_no_model": [
+        {
+          "speakerId": "mama",
+          "text": "No, gracias.",
+          "audioClipId": "a1_house_v4_q06_no_gracias",
+          "vocabIds": []
+        }
+      ],
+      "q6JuiceOffer_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¿Quieres jugo, papá?",
+          "audioClipId": "a1_house_v4_q06_quieres_jugo_boy",
+          "vocabIds": []
+        }
+      ],
+      "q7PickGlass_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Mira. El vaso de Abuela. Recoge el vaso.",
+          "audioClipId": "a1_house_v3_q07_mira_vaso_abuela_recoge",
+          "vocabIds": []
+        }
+      ],
+      "q7PutGlass_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Pon el vaso en la mesa.",
+          "audioClipId": "a1_house_v3_q07_pon_vaso_en_mesa",
+          "vocabIds": []
+        }
+      ],
+      "q7Goodbye_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Adiós, Abuela!",
+          "audioClipId": "a1_house_v4_q07_adios_abuela",
+          "vocabIds": []
+        }
+      ],
+      "q7CheckVentana_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Papá! ¡Abre la ventana!",
+          "audioClipId": "a1_house_v3_q07_abuela_abre_la_ventana_boy",
+          "vocabIds": []
+        }
+      ],
+      "q7CloseWindow_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Ahora… cierra. Cierra la ventana.",
+          "audioClipId": "a1_house_v3_q07_ahora_cierra_ventana",
+          "vocabIds": []
+        }
+      ],
+      "q7OpenWindow_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Abre la ventana.",
+          "audioClipId": "a1_house_v3_q07_mama_abre_la_ventana",
+          "vocabIds": []
+        }
+      ],
+      "q7CloseWindowFinal_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Cierra la ventana.",
+          "audioClipId": "a1_house_v3_q07_mama_cierra_ventana",
+          "vocabIds": []
+        }
+      ],
+      "q8TapHouse_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¿Tienes hambre? Mira, la casa.",
+          "audioClipId": "a1_house_v4_q08_tienes_hambre_mira_la_casa",
+          "vocabIds": []
+        }
+      ],
+      "q8CheckPuerta_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Toca la puerta.",
+          "audioClipId": "a1_house_v3_q08_toca_la_puerta",
+          "vocabIds": []
+        }
+      ],
+      "q8GreetPapi_entry": [
+        {
+          "speakerId": "papa",
+          "text": "¿Quién es?",
+          "audioClipId": "a1_house_v3_q08_papa_quien_es",
+          "vocabIds": []
+        }
+      ],
+      "q8GreetPapi_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Hola, Papi!",
+          "audioClipId": "a1_house_v4_q08_hola_papi",
+          "vocabIds": []
+        }
+      ],
+      "q8GreetPapi_speech_result": [
+        {
+          "speakerId": "papa",
+          "text": "¡Hola, papá! Soy Papi.",
+          "audioClipId": "a1_house_v3_q08_papa_hola_soy_papi_boy",
+          "vocabIds": []
+        }
+      ],
+      "q8OpenDoorPapi_entry": [
+        {
+          "speakerId": "papa",
+          "text": "¡Entra! ¡Abre!",
+          "audioClipId": "a1_house_v3_q08_papa_entra_abre",
+          "vocabIds": []
+        }
+      ],
+      "q8EnterLiving_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Ven. Entra a la casa. Vamos a la sala.",
+          "audioClipId": "a1_house_v3_q08_ven_entra_sala",
+          "vocabIds": []
+        }
+      ],
+      "q9EnterKitchen_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¡A comer! Vamos a la cocina.",
+          "audioClipId": "a1_house_v4_q09_a_comer_vamos_cocina",
+          "vocabIds": []
+        }
+      ],
+      "q9CheckAbuela_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Abuela tiene comida. Ve con Abuela.",
+          "audioClipId": "a1_house_v3_q09_abuela_tiene_comida",
+          "vocabIds": []
+        }
+      ],
+      "q9HungryChoice_yes_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Sí!",
+          "audioClipId": "a1_mama_context_05",
+          "vocabIds": []
+        }
+      ],
+      "q9HungryChoice_no_model": [
+        {
+          "speakerId": "mama",
+          "text": "No, ahora no.",
+          "audioClipId": "a1_house_v4_q09_no_ahora_no",
+          "vocabIds": []
+        }
+      ],
+      "q9HungryChoice_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¿Tienes hambre, papá?",
+          "audioClipId": "a1_house_v3_q09_tienes_hambre_boy",
+          "vocabIds": []
+        }
+      ],
+      "q9TakeGuineo_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Toma.",
+          "audioClipId": "a1_house_v3_q09_abuela_toma",
+          "vocabIds": []
+        }
+      ],
+      "q9AnotherGuineo_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¿Quieres otro guineo?",
+          "audioClipId": "a1_house_v4_q09_quieres_otro_banana",
+          "vocabIds": []
+        }
+      ],
+      "q10PickGuineo_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Papi está en la sala.",
+          "audioClipId": "a1_house_v3_q10_papi_en_la_sala",
+          "vocabIds": []
+        }
+      ],
+      "q10GivePapaGuineo_result": [
+        {
+          "speakerId": "mama",
+          "text": "Toma, Papi. Un guineo.",
+          "audioClipId": "a1_house_v4_q10_toma_papi_un_banana",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "papa",
+          "text": "¡Gracias, papá!",
+          "audioClipId": "a1_house_v3_q10_papa_gracias_boy",
+          "vocabIds": []
+        }
+      ],
+      "q10GivePapaGuineo_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "De nada.",
+          "audioClipId": "a1_mama_context_13",
+          "vocabIds": []
+        }
+      ],
+      "q10GoFrontJuice_entry": [
+        {
+          "speakerId": "mama",
+          "text": "El jugo está afuera.",
+          "audioClipId": "a1_house_v3_q10_jugo_esta_afuera",
+          "vocabIds": []
+        }
+      ],
+      "q10GivePapaJuice_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Toma, Papi. Tu jugo.",
+          "audioClipId": "a1_house_v4_q10_toma_papi_tu_jugo",
+          "vocabIds": []
+        }
+      ],
+      "q11NeedMessy_entry": [
+        {
+          "speakerId": "papa",
+          "text": "¡Ay, no! ¡Qué reguero!",
+          "audioClipId": "a1_house_v4_q11_papa_ay_no_que_reguero",
+          "vocabIds": []
+        }
+      ],
+      "q11SitKidChair_entry": [
+        {
+          "speakerId": "papa",
+          "text": "Ven, descansa. Siéntate en la silla.",
+          "audioClipId": "a1_house_v4_q11_papa_ven_descansa_silla",
+          "vocabIds": []
+        }
+      ],
+      "q11MamaChair_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Uf, yo también. Yo quiero la silla.",
+          "audioClipId": "a1_house_v3_q11_mama_uf_quiero_silla",
+          "vocabIds": []
+        }
+      ],
+      "q11KidSofa_entry": [
+        {
+          "speakerId": "papa",
+          "text": "Y Papi se sienta aquí.",
+          "audioClipId": "a1_house_v4_q11_papa_se_sienta_aqui",
+          "vocabIds": []
+        }
+      ],
+      "q12GoFrontWater_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Las flores tienen sed. Un vaso de agua, por favor.",
+          "audioClipId": "a1_house_v4_q12_flores_tienen_sed_agua",
+          "vocabIds": []
+        }
+      ],
+      "q12GoPatio_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Sofía está en el patio. Vamos al patio.",
+          "audioClipId": "a1_house_v3_q12_sofia_en_el_patio",
+          "vocabIds": []
+        }
+      ],
+      "q12MeetSofia_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Mira quién llegó! Soy Sofía.",
+          "audioClipId": "a1_house_v4_q12_sofia_mira_quien_llego",
+          "vocabIds": []
+        }
+      ],
+      "q12MeetSofia_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Hola, Sofía!",
+          "audioClipId": "a1_house_v4_q12_hola_sofia",
+          "vocabIds": []
+        }
+      ],
+      "q12WantPlay_yes_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Sí, quiero jugar!",
+          "audioClipId": "a1_house_v4_q12_si_quiero_jugar",
+          "vocabIds": []
+        }
+      ],
+      "q12WantPlay_no_model": [
+        {
+          "speakerId": "mama",
+          "text": "Ahora no, gracias.",
+          "audioClipId": "a1_house_v4_q12_ahora_no_gracias",
+          "vocabIds": []
+        }
+      ],
+      "q12WantPlay_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Qué lindas! ¿Quieres jugar?",
+          "audioClipId": "a1_house_v4_q12_sofia_que_lindas_quieres_jugar",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball1_GG_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "¡A jugar! Toca la bola grande.",
+          "audioClipId": "a1_house_v3_q12_sofia_a_jugar_grande",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball1_GP_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "¡A jugar! Toca la bola grande.",
+          "audioClipId": "a1_house_v3_q12_sofia_a_jugar_grande",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball1_PG_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "¡A jugar! Toca la bola pequeña.",
+          "audioClipId": "a1_house_v4_q12_sofia_a_jugar_pequena",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball1_PP_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "¡A jugar! Toca la bola pequeña.",
+          "audioClipId": "a1_house_v4_q12_sofia_a_jugar_pequena",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball2_GG_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "Ahora la bola grande.",
+          "audioClipId": "a1_house_v4_q12_sofia_ahora_bola_grande",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball2_PG_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "Ahora la bola grande.",
+          "audioClipId": "a1_house_v4_q12_sofia_ahora_bola_grande",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball2_PP_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "Ahora la bola pequeña.",
+          "audioClipId": "a1_house_v3_q12_sofia_bola_pequena",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball2_GP_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "Ahora la bola pequeña.",
+          "audioClipId": "a1_house_v3_q12_sofia_bola_pequena",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball3_GG_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "Ahora la bola pequeña.",
+          "audioClipId": "a1_house_v3_q12_sofia_bola_pequena",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball3_PP_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "Ahora la bola grande.",
+          "audioClipId": "a1_house_v4_q12_sofia_ahora_bola_grande",
+          "vocabIds": []
+        }
+      ],
+      "q12SofiaPlays_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Mira! ¡La bola grande!",
+          "audioClipId": "a1_house_v4_q12_sofia_mira_la_bola_grande",
+          "vocabIds": []
+        }
+      ],
+      "q12Goodbye_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Adiós, Sofía!",
+          "audioClipId": "a1_house_v4_q12_adios_sofia",
+          "vocabIds": []
+        }
+      ],
+      "q13GoBath_viaLiving_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¡Ay, no! Las manos. Vamos al baño.",
+          "audioClipId": "a1_house_v4_q13_ay_no_manos_vamos_bano",
+          "vocabIds": []
+        }
+      ],
+      "q13WashHands_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Agua y jabón. Lávate las manos.",
+          "audioClipId": "a1_house_v3_q13_agua_y_jabon",
+          "vocabIds": []
+        }
+      ],
+      "q13TakeEat_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Gracias, Abuela!",
+          "audioClipId": "a1_house_v4_q13_gracias_abuela",
+          "vocabIds": []
+        }
+      ],
+      "q13TakeEat_speech_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Buen provecho, papá!",
+          "audioClipId": "a1_house_v3_q13_buen_provecho_child_boy",
+          "vocabIds": []
+        }
+      ],
+      "q14GoFront_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Vamos afuera, papá.",
+          "audioClipId": "a1_house_v3_q14_vamos_afuera_boy",
+          "vocabIds": []
+        }
+      ],
+      "q14CheckCasa_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Abuela está en la casa. ¿Dónde está la casa?",
+          "audioClipId": "a1_house_v3_q14_abuela_en_la_casa",
+          "vocabIds": []
+        }
+      ],
+      "q14CheckCierra_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¡Ay, qué viento! ¡Cierra!",
+          "audioClipId": "a1_house_v4_q14_ay_que_viento_cierra",
+          "vocabIds": []
+        }
+      ],
+      "q14HelloAbuela_model": [
+        {
+          "speakerId": "mama",
+          "text": "Abuela, ¿cómo estás?",
+          "audioClipId": "a1_house_v4_q14_abuela_como_estas",
+          "vocabIds": []
+        }
+      ],
+      "q14HelloAbuela_redirect1": [
+        {
+          "speakerId": "mama",
+          "text": "Abuela, ¿cómo estás?",
+          "audioClipId": "a1_house_v4_q14_abuela_como_estas",
+          "vocabIds": []
+        }
+      ],
+      "q14HelloAbuela_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Hola!",
+          "audioClipId": "a1_house_v3_q07_abuela_hola_ventana",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "¡Hola, Abuela! ¡Qué rico huele!",
+          "audioClipId": "a1_mama_greet_abuela_03",
+          "vocabIds": []
+        }
+      ],
+      "q14NeedThirstJuice_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Uf, qué calor!",
+          "audioClipId": "a1_house_v4_q14_abuela_uf_que_calor",
+          "vocabIds": []
+        }
+      ],
+      "q14CheckSilla_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Estoy cansada. ¿Dónde está la silla?",
+          "audioClipId": "a1_house_v3_q14_estoy_cansada_silla",
+          "vocabIds": []
+        }
+      ],
+      "q14CheckVaso_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¡Ay, un vaso! Recoge el vaso.",
+          "audioClipId": "a1_house_v3_q14_ay_un_vaso_recoge",
+          "vocabIds": []
+        }
+      ],
+      "q14CheckToma_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Hace calor. Toma agua.",
+          "audioClipId": "a1_house_v4_q14_hace_calor_toma_agua",
+          "vocabIds": []
+        }
+      ],
+      "q14AbuelaRests_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¡Qué rico aquí afuera!",
+          "audioClipId": "a1_house_v3_q14_que_rico_afuera",
+          "vocabIds": []
+        }
+      ],
+      "q15CheckAbre_entry": [
+        {
+          "speakerId": "papa",
+          "text": "¡Abre, por favor!",
+          "audioClipId": "a1_house_v4_q15_papa_abre_por_favor",
+          "vocabIds": []
+        }
+      ],
+      "q15CheckSeSienta_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Ven. Siéntate.",
+          "audioClipId": "a1_house_v3_q14_ven_sientate",
+          "vocabIds": []
+        }
+      ],
+      "q15NeedMessySelf_find_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Antes de dormir, las manos.",
+          "audioClipId": "a1_house_v4_q15_antes_de_dormir_las_manos",
+          "vocabIds": []
+        }
+      ],
+      "q15GoBedroom_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Ya es de noche. A dormir. Vamos al cuarto.",
+          "audioClipId": "a1_house_v3_q15_ya_es_de_noche_cuarto",
+          "vocabIds": []
+        }
+      ],
+      "q15SleepBed_result": [
+        {
+          "speakerId": "mama",
+          "text": "Hasta mañana, papá.",
+          "audioClipId": "a1_house_v3_q15_hasta_manana_boy",
+          "vocabIds": []
+        }
+      ],
+      "q15SleepBed_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Mira, la cama. Acuéstate.",
+          "audioClipId": "a1_house_v3_q15_mira_cama_acuestate",
+          "vocabIds": []
+        }
+      ]
+    },
+    "girl": {
+      "house_now_you": [
+        {
+          "speakerId": "mama",
+          "text": "Ahora tú.",
+          "audioClipId": "a1_house_v4_ahora_tu",
+          "vocabIds": []
+        }
+      ],
+      "q0SayMami_result": [
+        {
+          "speakerId": "mama",
+          "text": "¡Hola, mamá! Soy Mami.",
+          "audioClipId": "a1_house_v3_q00_hola_soy_mami_girl",
+          "vocabIds": []
+        }
+      ],
+      "q0SayMami_speech_assisted": [
+        {
+          "speakerId": "mama",
+          "text": "¡Soy Mami! Ven.",
+          "audioClipId": "a1_house_v4_q00_soy_mami_ven",
+          "vocabIds": []
+        }
+      ],
+      "q0SayMami_speech_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¿Puedes decir… Ma — mi?",
+          "audioClipId": "a1_house_v3_q00_puedes_decir_mami",
+          "vocabIds": []
+        }
+      ],
+      "q1TapDoor_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¡Mira! La casa.",
+          "audioClipId": "a1_mama_intro_house_v1",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "Ven. Mira, la puerta. Toca la puerta.",
+          "audioClipId": "a1_house_v3_q01_ven_mira_puerta",
+          "vocabIds": []
+        }
+      ],
+      "q1TapWindow_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Mira, la ventana. Toca la ventana.",
+          "audioClipId": "a1_house_v3_q01_mira_ventana_toca",
+          "vocabIds": []
+        }
+      ],
+      "q1MeetAbuela_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Hola, Abuela!",
+          "audioClipId": "a1_house_v4_q01_hola_abuela",
+          "vocabIds": []
+        }
+      ],
+      "q1MeetAbuela_speech_result": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Hola, mamá! Soy Abuela.",
+          "audioClipId": "a1_house_v3_q01_hola_soy_abuela_girl",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "¿Cómo estás, Abuela?",
+          "audioClipId": "a1_house_v3_q02_como_estas_abuela",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "abuela",
+          "text": "Estoy bien, gracias.",
+          "audioClipId": "a1_house_v4_q01_estoy_bien_gracias",
+          "vocabIds": []
+        }
+      ],
+      "q1TapWindowAgain_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Adiós!",
+          "audioClipId": "a1_house_v4_abuela_adios",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "¿Dónde está Abuela? ¡No está!",
+          "audioClipId": "a1_house_v4_q01_donde_esta_abuela_no_esta",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "¿Y Abuela? Toca la ventana otra vez.",
+          "audioClipId": "a1_house_v3_q01_y_abuela_toca_ventana",
+          "vocabIds": []
+        }
+      ],
+      "q2HowAreYou_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Bien, gracias!",
+          "audioClipId": "a1_house_v4_q02_bien_gracias",
+          "vocabIds": []
+        }
+      ],
+      "q2HowAreYou_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¿Cómo estás, mamá?",
+          "audioClipId": "a1_house_v3_abuela_como_estas_girl",
+          "vocabIds": []
+        }
+      ],
+      "q2OpenDoor_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Abre la puerta.",
+          "audioClipId": "a1_house_v3_q02_abre_la_puerta",
+          "vocabIds": []
+        }
+      ],
+      "q2CloseDoor_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Cierra la puerta, por favor.",
+          "audioClipId": "a1_house_v4_q02_cierra_la_puerta_por_favor",
+          "vocabIds": []
+        }
+      ],
+      "q3PickWater1_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Ay, qué calor. Tengo sed. Quiero agua.",
+          "audioClipId": "a1_house_v3_q03_calor_tengo_sed_agua",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "Mira. Un vaso de agua.",
+          "audioClipId": "a1_house_v3_q03_mira_vaso_agua",
+          "vocabIds": []
+        }
+      ],
+      "q3PickWater2_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Mmm. Más agua, por favor.",
+          "audioClipId": "a1_house_v3_q03_mas_agua_por_favor",
+          "vocabIds": []
+        }
+      ],
+      "q3GiveAbuela2_result": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Gracias, mamá!",
+          "audioClipId": "a1_house_v3_q03_gracias_child_girl",
+          "vocabIds": []
+        }
+      ],
+      "q4PickJuice_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Ahora quiero jugo. Un vaso de jugo, por favor.",
+          "audioClipId": "a1_house_v3_q04_abuela_ahora_quiero_jugo",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "Mira. Un vaso de jugo.",
+          "audioClipId": "a1_house_v3_q04_mira_vaso_jugo",
+          "vocabIds": []
+        }
+      ],
+      "q4PickJuiceMama_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¡Sí! Quiero jugo, por favor.",
+          "audioClipId": "a1_house_v4_q04_si_quiero_jugo_por_favor",
+          "vocabIds": []
+        }
+      ],
+      "q4PickWaterMama_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Qué rico. Ahora quiero agua.",
+          "audioClipId": "a1_house_v4_q04_que_rico_ahora_quiero_agua",
+          "vocabIds": []
+        }
+      ],
+      "q5PickWater1_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Las matas tienen sed. Agua, por favor.",
+          "audioClipId": "a1_house_v4_q05_matas_tienen_sed_agua",
+          "vocabIds": []
+        }
+      ],
+      "q5WaterBig_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Esta mata es grande. Toca la mata grande.",
+          "audioClipId": "a1_house_v3_q05_mata_grande",
+          "vocabIds": []
+        }
+      ],
+      "q5TapSmall_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Y esta mata es pequeña. Toca la mata pequeña.",
+          "audioClipId": "a1_house_v3_q05_mata_pequena",
+          "vocabIds": []
+        }
+      ],
+      "q5PickWater2_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "La pequeña tiene sed. Más agua, por favor.",
+          "audioClipId": "a1_house_v4_q05_pequena_tiene_sed_mas_agua",
+          "vocabIds": []
+        }
+      ],
+      "q5WaterSmall_result": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Qué lindas mis matas!",
+          "audioClipId": "a1_house_v3_q05_que_lindas_matas",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "abuela",
+          "text": "¡Gracias, mamá!",
+          "audioClipId": "a1_house_v3_q03_gracias_child_girl",
+          "vocabIds": []
+        }
+      ],
+      "q5WaterSmall_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "De nada.",
+          "audioClipId": "a1_house_v3_q06_de_nada",
+          "vocabIds": []
+        }
+      ],
+      "q6AskWater_model": [
+        {
+          "speakerId": "mama",
+          "text": "Agua, por favor.",
+          "audioClipId": "a1_house_v4_q06_agua_por_favor",
+          "vocabIds": []
+        }
+      ],
+      "q6AskWater_redirect1": [
+        {
+          "speakerId": "mama",
+          "text": "Agua, por favor.",
+          "audioClipId": "a1_house_v4_q06_agua_por_favor",
+          "vocabIds": []
+        }
+      ],
+      "q6AskWater_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¿Tienes sed, mamá?",
+          "audioClipId": "a1_house_v4_q06_tienes_sed_girl",
+          "vocabIds": []
+        }
+      ],
+      "q6JuiceOffer_yes_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Sí, por favor!",
+          "audioClipId": "a1_house_v4_q06_si_por_favor",
+          "vocabIds": []
+        }
+      ],
+      "q6JuiceOffer_no_model": [
+        {
+          "speakerId": "mama",
+          "text": "No, gracias.",
+          "audioClipId": "a1_house_v4_q06_no_gracias",
+          "vocabIds": []
+        }
+      ],
+      "q6JuiceOffer_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¿Quieres jugo, mamá?",
+          "audioClipId": "a1_house_v4_q06_quieres_jugo_girl",
+          "vocabIds": []
+        }
+      ],
+      "q7PickGlass_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Mira. El vaso de Abuela. Recoge el vaso.",
+          "audioClipId": "a1_house_v3_q07_mira_vaso_abuela_recoge",
+          "vocabIds": []
+        }
+      ],
+      "q7PutGlass_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Pon el vaso en la mesa.",
+          "audioClipId": "a1_house_v3_q07_pon_vaso_en_mesa",
+          "vocabIds": []
+        }
+      ],
+      "q7Goodbye_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Adiós, Abuela!",
+          "audioClipId": "a1_house_v4_q07_adios_abuela",
+          "vocabIds": []
+        }
+      ],
+      "q7CheckVentana_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Mamá! ¡Abre la ventana!",
+          "audioClipId": "a1_house_v3_q07_abuela_abre_la_ventana_girl",
+          "vocabIds": []
+        }
+      ],
+      "q7CloseWindow_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Ahora… cierra. Cierra la ventana.",
+          "audioClipId": "a1_house_v3_q07_ahora_cierra_ventana",
+          "vocabIds": []
+        }
+      ],
+      "q7OpenWindow_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Abre la ventana.",
+          "audioClipId": "a1_house_v3_q07_mama_abre_la_ventana",
+          "vocabIds": []
+        }
+      ],
+      "q7CloseWindowFinal_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Cierra la ventana.",
+          "audioClipId": "a1_house_v3_q07_mama_cierra_ventana",
+          "vocabIds": []
+        }
+      ],
+      "q8TapHouse_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¿Tienes hambre? Mira, la casa.",
+          "audioClipId": "a1_house_v4_q08_tienes_hambre_mira_la_casa",
+          "vocabIds": []
+        }
+      ],
+      "q8CheckPuerta_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Toca la puerta.",
+          "audioClipId": "a1_house_v3_q08_toca_la_puerta",
+          "vocabIds": []
+        }
+      ],
+      "q8GreetPapi_entry": [
+        {
+          "speakerId": "papa",
+          "text": "¿Quién es?",
+          "audioClipId": "a1_house_v3_q08_papa_quien_es",
+          "vocabIds": []
+        }
+      ],
+      "q8GreetPapi_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Hola, Papi!",
+          "audioClipId": "a1_house_v4_q08_hola_papi",
+          "vocabIds": []
+        }
+      ],
+      "q8GreetPapi_speech_result": [
+        {
+          "speakerId": "papa",
+          "text": "¡Hola, mamá! Soy Papi.",
+          "audioClipId": "a1_house_v3_q08_papa_hola_soy_papi_girl",
+          "vocabIds": []
+        }
+      ],
+      "q8OpenDoorPapi_entry": [
+        {
+          "speakerId": "papa",
+          "text": "¡Entra! ¡Abre!",
+          "audioClipId": "a1_house_v3_q08_papa_entra_abre",
+          "vocabIds": []
+        }
+      ],
+      "q8EnterLiving_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Ven. Entra a la casa. Vamos a la sala.",
+          "audioClipId": "a1_house_v3_q08_ven_entra_sala",
+          "vocabIds": []
+        }
+      ],
+      "q9EnterKitchen_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¡A comer! Vamos a la cocina.",
+          "audioClipId": "a1_house_v4_q09_a_comer_vamos_cocina",
+          "vocabIds": []
+        }
+      ],
+      "q9CheckAbuela_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Abuela tiene comida. Ve con Abuela.",
+          "audioClipId": "a1_house_v3_q09_abuela_tiene_comida",
+          "vocabIds": []
+        }
+      ],
+      "q9HungryChoice_yes_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Sí!",
+          "audioClipId": "a1_mama_context_05",
+          "vocabIds": []
+        }
+      ],
+      "q9HungryChoice_no_model": [
+        {
+          "speakerId": "mama",
+          "text": "No, ahora no.",
+          "audioClipId": "a1_house_v4_q09_no_ahora_no",
+          "vocabIds": []
+        }
+      ],
+      "q9HungryChoice_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¿Tienes hambre, mamá?",
+          "audioClipId": "a1_house_v3_q09_tienes_hambre_girl",
+          "vocabIds": []
+        }
+      ],
+      "q9TakeGuineo_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "Toma.",
+          "audioClipId": "a1_house_v3_q09_abuela_toma",
+          "vocabIds": []
+        }
+      ],
+      "q9AnotherGuineo_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¿Quieres otro guineo?",
+          "audioClipId": "a1_house_v4_q09_quieres_otro_banana",
+          "vocabIds": []
+        }
+      ],
+      "q10PickGuineo_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Papi está en la sala.",
+          "audioClipId": "a1_house_v3_q10_papi_en_la_sala",
+          "vocabIds": []
+        }
+      ],
+      "q10GivePapaGuineo_result": [
+        {
+          "speakerId": "mama",
+          "text": "Toma, Papi. Un guineo.",
+          "audioClipId": "a1_house_v4_q10_toma_papi_un_banana",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "papa",
+          "text": "¡Gracias, mamá!",
+          "audioClipId": "a1_house_v3_q10_papa_gracias_girl",
+          "vocabIds": []
+        }
+      ],
+      "q10GivePapaGuineo_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "De nada.",
+          "audioClipId": "a1_mama_context_13",
+          "vocabIds": []
+        }
+      ],
+      "q10GoFrontJuice_entry": [
+        {
+          "speakerId": "mama",
+          "text": "El jugo está afuera.",
+          "audioClipId": "a1_house_v3_q10_jugo_esta_afuera",
+          "vocabIds": []
+        }
+      ],
+      "q10GivePapaJuice_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Toma, Papi. Tu jugo.",
+          "audioClipId": "a1_house_v4_q10_toma_papi_tu_jugo",
+          "vocabIds": []
+        }
+      ],
+      "q11NeedMessy_entry": [
+        {
+          "speakerId": "papa",
+          "text": "¡Ay, no! ¡Qué reguero!",
+          "audioClipId": "a1_house_v4_q11_papa_ay_no_que_reguero",
+          "vocabIds": []
+        }
+      ],
+      "q11SitKidChair_entry": [
+        {
+          "speakerId": "papa",
+          "text": "Ven, descansa. Siéntate en la silla.",
+          "audioClipId": "a1_house_v4_q11_papa_ven_descansa_silla",
+          "vocabIds": []
+        }
+      ],
+      "q11MamaChair_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Uf, yo también. Yo quiero la silla.",
+          "audioClipId": "a1_house_v3_q11_mama_uf_quiero_silla",
+          "vocabIds": []
+        }
+      ],
+      "q11KidSofa_entry": [
+        {
+          "speakerId": "papa",
+          "text": "Y Papi se sienta aquí.",
+          "audioClipId": "a1_house_v4_q11_papa_se_sienta_aqui",
+          "vocabIds": []
+        }
+      ],
+      "q12GoFrontWater_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Las flores tienen sed. Un vaso de agua, por favor.",
+          "audioClipId": "a1_house_v4_q12_flores_tienen_sed_agua",
+          "vocabIds": []
+        }
+      ],
+      "q12GoPatio_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Sofía está en el patio. Vamos al patio.",
+          "audioClipId": "a1_house_v3_q12_sofia_en_el_patio",
+          "vocabIds": []
+        }
+      ],
+      "q12MeetSofia_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Mira quién llegó! Soy Sofía.",
+          "audioClipId": "a1_house_v4_q12_sofia_mira_quien_llego",
+          "vocabIds": []
+        }
+      ],
+      "q12MeetSofia_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Hola, Sofía!",
+          "audioClipId": "a1_house_v4_q12_hola_sofia",
+          "vocabIds": []
+        }
+      ],
+      "q12WantPlay_yes_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Sí, quiero jugar!",
+          "audioClipId": "a1_house_v4_q12_si_quiero_jugar",
+          "vocabIds": []
+        }
+      ],
+      "q12WantPlay_no_model": [
+        {
+          "speakerId": "mama",
+          "text": "Ahora no, gracias.",
+          "audioClipId": "a1_house_v4_q12_ahora_no_gracias",
+          "vocabIds": []
+        }
+      ],
+      "q12WantPlay_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Qué lindas! ¿Quieres jugar?",
+          "audioClipId": "a1_house_v4_q12_sofia_que_lindas_quieres_jugar",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball1_GG_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "¡A jugar! Toca la bola grande.",
+          "audioClipId": "a1_house_v3_q12_sofia_a_jugar_grande",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball1_GP_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "¡A jugar! Toca la bola grande.",
+          "audioClipId": "a1_house_v3_q12_sofia_a_jugar_grande",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball1_PG_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "¡A jugar! Toca la bola pequeña.",
+          "audioClipId": "a1_house_v4_q12_sofia_a_jugar_pequena",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball1_PP_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "¡A jugar! Toca la bola pequeña.",
+          "audioClipId": "a1_house_v4_q12_sofia_a_jugar_pequena",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball2_GG_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "Ahora la bola grande.",
+          "audioClipId": "a1_house_v4_q12_sofia_ahora_bola_grande",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball2_PG_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "Ahora la bola grande.",
+          "audioClipId": "a1_house_v4_q12_sofia_ahora_bola_grande",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball2_PP_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "Ahora la bola pequeña.",
+          "audioClipId": "a1_house_v3_q12_sofia_bola_pequena",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball2_GP_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "Ahora la bola pequeña.",
+          "audioClipId": "a1_house_v3_q12_sofia_bola_pequena",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball3_GG_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "Ahora la bola pequeña.",
+          "audioClipId": "a1_house_v3_q12_sofia_bola_pequena",
+          "vocabIds": []
+        }
+      ],
+      "q12Ball3_PP_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "Ahora la bola grande.",
+          "audioClipId": "a1_house_v4_q12_sofia_ahora_bola_grande",
+          "vocabIds": []
+        }
+      ],
+      "q12SofiaPlays_entry": [
+        {
+          "speakerId": "hermana",
+          "text": "¡Mira! ¡La bola grande!",
+          "audioClipId": "a1_house_v4_q12_sofia_mira_la_bola_grande",
+          "vocabIds": []
+        }
+      ],
+      "q12Goodbye_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Adiós, Sofía!",
+          "audioClipId": "a1_house_v4_q12_adios_sofia",
+          "vocabIds": []
+        }
+      ],
+      "q13GoBath_viaLiving_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¡Ay, no! Las manos. Vamos al baño.",
+          "audioClipId": "a1_house_v4_q13_ay_no_manos_vamos_bano",
+          "vocabIds": []
+        }
+      ],
+      "q13WashHands_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Agua y jabón. Lávate las manos.",
+          "audioClipId": "a1_house_v3_q13_agua_y_jabon",
+          "vocabIds": []
+        }
+      ],
+      "q13TakeEat_speech_model": [
+        {
+          "speakerId": "mama",
+          "text": "¡Gracias, Abuela!",
+          "audioClipId": "a1_house_v4_q13_gracias_abuela",
+          "vocabIds": []
+        }
+      ],
+      "q13TakeEat_speech_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Buen provecho, mamá!",
+          "audioClipId": "a1_house_v3_q13_buen_provecho_child_girl",
+          "vocabIds": []
+        }
+      ],
+      "q14GoFront_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Vamos afuera, mamá.",
+          "audioClipId": "a1_house_v3_q14_vamos_afuera_girl",
+          "vocabIds": []
+        }
+      ],
+      "q14CheckCasa_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Abuela está en la casa. ¿Dónde está la casa?",
+          "audioClipId": "a1_house_v3_q14_abuela_en_la_casa",
+          "vocabIds": []
+        }
+      ],
+      "q14CheckCierra_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¡Ay, qué viento! ¡Cierra!",
+          "audioClipId": "a1_house_v4_q14_ay_que_viento_cierra",
+          "vocabIds": []
+        }
+      ],
+      "q14HelloAbuela_model": [
+        {
+          "speakerId": "mama",
+          "text": "Abuela, ¿cómo estás?",
+          "audioClipId": "a1_house_v4_q14_abuela_como_estas",
+          "vocabIds": []
+        }
+      ],
+      "q14HelloAbuela_redirect1": [
+        {
+          "speakerId": "mama",
+          "text": "Abuela, ¿cómo estás?",
+          "audioClipId": "a1_house_v4_q14_abuela_como_estas",
+          "vocabIds": []
+        }
+      ],
+      "q14HelloAbuela_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Hola!",
+          "audioClipId": "a1_house_v3_q07_abuela_hola_ventana",
+          "vocabIds": []
+        },
+        {
+          "speakerId": "mama",
+          "text": "¡Hola, Abuela! ¡Qué rico huele!",
+          "audioClipId": "a1_mama_greet_abuela_03",
+          "vocabIds": []
+        }
+      ],
+      "q14NeedThirstJuice_entry": [
+        {
+          "speakerId": "abuela",
+          "text": "¡Uf, qué calor!",
+          "audioClipId": "a1_house_v4_q14_abuela_uf_que_calor",
+          "vocabIds": []
+        }
+      ],
+      "q14CheckSilla_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Estoy cansada. ¿Dónde está la silla?",
+          "audioClipId": "a1_house_v3_q14_estoy_cansada_silla",
+          "vocabIds": []
+        }
+      ],
+      "q14CheckVaso_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¡Ay, un vaso! Recoge el vaso.",
+          "audioClipId": "a1_house_v3_q14_ay_un_vaso_recoge",
+          "vocabIds": []
+        }
+      ],
+      "q14CheckToma_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Hace calor. Toma agua.",
+          "audioClipId": "a1_house_v4_q14_hace_calor_toma_agua",
+          "vocabIds": []
+        }
+      ],
+      "q14AbuelaRests_entry": [
+        {
+          "speakerId": "mama",
+          "text": "¡Qué rico aquí afuera!",
+          "audioClipId": "a1_house_v3_q14_que_rico_afuera",
+          "vocabIds": []
+        }
+      ],
+      "q15CheckAbre_entry": [
+        {
+          "speakerId": "papa",
+          "text": "¡Abre, por favor!",
+          "audioClipId": "a1_house_v4_q15_papa_abre_por_favor",
+          "vocabIds": []
+        }
+      ],
+      "q15CheckSeSienta_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Ven. Siéntate.",
+          "audioClipId": "a1_house_v3_q14_ven_sientate",
+          "vocabIds": []
+        }
+      ],
+      "q15NeedMessySelf_find_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Antes de dormir, las manos.",
+          "audioClipId": "a1_house_v4_q15_antes_de_dormir_las_manos",
+          "vocabIds": []
+        }
+      ],
+      "q15GoBedroom_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Ya es de noche. A dormir. Vamos al cuarto.",
+          "audioClipId": "a1_house_v3_q15_ya_es_de_noche_cuarto",
+          "vocabIds": []
+        }
+      ],
+      "q15SleepBed_result": [
+        {
+          "speakerId": "mama",
+          "text": "Hasta mañana, mamá.",
+          "audioClipId": "a1_house_v3_q15_hasta_manana_girl",
+          "vocabIds": []
+        }
+      ],
+      "q15SleepBed_entry": [
+        {
+          "speakerId": "mama",
+          "text": "Mira, la cama. Acuéstate.",
+          "audioClipId": "a1_house_v3_q15_mira_cama_acuestate",
+          "vocabIds": []
+        }
+      ]
+    }
+  }
+}

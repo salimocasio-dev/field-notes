@@ -11,6 +11,7 @@
     "node": ">=22.18"
   },
   "scripts": {
+    "generate:family-house-ink": "GENERATE_FAMILY_HOUSE_INK=1 vitest run test/family-house-quests.test.ts -t 'matches the checked-in precompiled pack'",
     "test": "vitest run",
     "test:ink": "vitest run test/ink.test.ts",
     "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json"

@@ -126,8 +126,8 @@
       "skipIf": [
         {
           "kind": "stateEquals",
-          "key": "kitchenGuineo",
-          "value": "eaten"
+          "key": "q09ChoseAnother",
+          "value": true
         }
       ]
     },
@@ -139,8 +139,8 @@
       "preconditions": [
         {
           "kind": "stateEquals",
-          "key": "kitchenGuineo",
-          "value": "eaten"
+          "key": "q09ChoseAnother",
+          "value": true
         }
       ],
       "trigger": {
@@ -148,6 +148,11 @@
         "roomId": "family_house_kitchen"
       },
       "effects": [
+        {
+          "kind": "setState",
+          "key": "kitchenGuineo",
+          "value": "eaten"
+        },
         {
           "kind": "proveNeed",
           "need": "hungry"
