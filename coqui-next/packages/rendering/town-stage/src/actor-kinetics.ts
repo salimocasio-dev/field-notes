@@ -77,11 +77,13 @@ export function newKineticState(
   view: Pick<TownStageActorView, 'id' | 'kind' | 'mood' | 'lookTarget'>,
 ): Pick<
   ActorState,
-  'lookTarget' | 'pendingTurn' | 'gazeKey' | 'gazeSource' | 'pendingGaze' | 'walkSpeed' | 'mood'
+  'lookTarget' | 'pendingTurn' | 'gazeKey' | 'gazeSource' | 'pendingGaze' | 'walkSpeed' | 'mood' | 'walkGoal' | 'replanPending'
 > {
   return {
     lookTarget: view.lookTarget ?? null,
     pendingTurn: null,
+    walkGoal: null,
+    replanPending: false,
     gazeKey: '',
     gazeSource: null,
     pendingGaze: null,
@@ -181,10 +183,14 @@ export class ActorKinetics {
       this.ctx.emit({ type: 'rejected', requestId, reason: 'unknownActor' });
       return;
     }
-    this.settleActor(actor);
+    // All state changes come first; replies go out last, so a subscriber that sends a command
+    // from a reply callback finds the stage already holding this command's state.
+    const replies: TownStageEvent[] = [];
+    this.takePending(actor, replies);
     const targetPos = this.ctx.resolveTarget(target);
     if (!targetPos) {
-      this.ctx.emit({ type: 'rejected', requestId, reason: 'unknownTarget' });
+      replies.push({ type: 'rejected', requestId, reason: 'unknownTarget' });
+      this.flush(replies);
       return;
     }
     const dx = targetPos.x - actor.position.x;
@@ -200,6 +206,7 @@ export class ActorKinetics {
     if (reactive) {
       const startAtSec = this.ctx.elapsedSec() + reactionDelaySec(actor.id, requestId);
       actor.pendingTurn = { requestId, startAtSec, yaw };
+      this.flush(replies);
       return;
     }
     if (turns) {
@@ -208,18 +215,15 @@ export class ActorKinetics {
       actor.rig.root.rotation.y = yaw;
     }
     this.ctx.renderNow();
-    this.ctx.emit({ type: 'completed', requestId });
+    replies.push({ type: 'completed', requestId });
+    this.flush(replies);
   }
 
   /** Snaps a pending turn of `actor` to its final yaw and replies `completed`. */
   settleActor(actor: ActorState): void {
-    const turn = actor.pendingTurn;
-    if (turn === null) return;
-    actor.pendingTurn = null;
-    actor.targetYaw = null;
-    actor.yaw = turn.yaw;
-    actor.rig.root.rotation.y = turn.yaw;
-    this.ctx.emit({ type: 'completed', requestId: turn.requestId });
+    const replies: TownStageEvent[] = [];
+    this.takePending(actor, replies);
+    this.flush(replies);
   }
 
   settleById(actorId: string | undefined): void {
@@ -228,46 +232,78 @@ export class ActorKinetics {
   }
 
   settleAll(): void {
-    for (const actor of this.ctx.actors.values()) this.settleActor(actor);
+    const replies: TownStageEvent[] = [];
+    for (const actor of this.ctx.actors.values()) this.takePending(actor, replies);
+    this.flush(replies);
   }
 
-  /** Before an `apply` reconciles: settle the pending turns of actors that stay, reject the rest. */
-  onApply(nextActorIds: ReadonlySet<string>): void {
+  /**
+   * Before an `apply` reconciles: settle the pending turns of actors that stay, reject the rest.
+   * Returns the ids of the actors whose turn was settled (they stay on stage).
+   */
+  onApply(nextActorIds: ReadonlySet<string>): ReadonlySet<string> {
+    const replies: TownStageEvent[] = [];
+    const settled = new Set<string>();
     for (const actor of this.ctx.actors.values()) {
       if (actor.pendingTurn === null) continue;
-      if (nextActorIds.has(actor.id)) this.settleActor(actor);
-      else this.rejectActor(actor, 'unknownActor');
+      if (nextActorIds.has(actor.id)) {
+        settled.add(actor.id);
+        this.takePending(actor, replies);
+      } else {
+        this.dropPending(actor, 'unknownActor', replies);
+      }
     }
+    this.flush(replies);
+    return settled;
   }
 
   /** The actor left the stage (room switch) or the stage is disposed: one `rejected` per pending turn. */
   rejectAll(reason: 'unknownActor' | 'disposed'): void {
-    for (const actor of this.ctx.actors.values()) this.rejectActor(actor, reason);
+    const replies: TownStageEvent[] = [];
+    for (const actor of this.ctx.actors.values()) this.dropPending(actor, reason, replies);
+    this.flush(replies);
   }
 
-  private rejectActor(actor: ActorState, reason: 'unknownActor' | 'disposed'): void {
+  /** Clears the pending turn, snapping the actor to its final yaw; queues the `completed` reply. */
+  private takePending(actor: ActorState, replies: TownStageEvent[]): void {
     const turn = actor.pendingTurn;
     if (turn === null) return;
     actor.pendingTurn = null;
     actor.targetYaw = null;
-    this.ctx.emit({ type: 'rejected', requestId: turn.requestId, reason });
+    actor.yaw = turn.yaw;
+    actor.rig.root.rotation.y = turn.yaw;
+    replies.push({ type: 'completed', requestId: turn.requestId });
+  }
+
+  private dropPending(actor: ActorState, reason: 'unknownActor' | 'disposed', replies: TownStageEvent[]): void {
+    const turn = actor.pendingTurn;
+    if (turn === null) return;
+    actor.pendingTurn = null;
+    actor.targetYaw = null;
+    replies.push({ type: 'rejected', requestId: turn.requestId, reason });
+  }
+
+  private flush(replies: readonly TownStageEvent[]): void {
+    for (const reply of replies) this.ctx.emit(reply);
   }
 
   /** Advances pending reactive turns; call before the actors' transforms are written. */
   step(simDt: number): void {
     const elapsed = this.ctx.elapsedSec();
+    const replies: TownStageEvent[] = [];
     for (const actor of this.ctx.actors.values()) {
       const turn = actor.pendingTurn;
       if (turn === null) continue;
       if (actor.activeWalkRequestId !== null || this.ctx.isActionControlled(actor.id)) {
-        this.settleActor(actor);
+        this.takePending(actor, replies);
         continue;
       }
       if (elapsed < turn.startAtSec) continue;
       actor.targetYaw = turn.yaw;
       actor.yaw += shortestAngleDiff(actor.yaw, turn.yaw) * (1 - Math.exp(-simDt * TURN_RATE));
-      if (Math.abs(shortestAngleDiff(actor.yaw, turn.yaw)) < TURN_DONE_RAD) this.settleActor(actor);
+      if (Math.abs(shortestAngleDiff(actor.yaw, turn.yaw)) < TURN_DONE_RAD) this.takePending(actor, replies);
     }
+    this.flush(replies);
   }
 
   /** Remembers a tap pulse: nearby people glance at it for a moment. */

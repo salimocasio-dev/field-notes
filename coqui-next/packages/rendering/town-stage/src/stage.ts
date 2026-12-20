@@ -760,6 +760,7 @@ export class ThreeTownStage implements ThreeTownStageController {
   private reconcileAll(
     snapshot: TownStageSnapshot,
     reentering = false,
+    settledTurns?: ReadonlySet<string>,
   ): { readonly missingAssetIds: readonly string[] } {
     if (!this.scene || !this.builtScene || !this.currentDescriptor) {
       return { missingAssetIds: [] };
@@ -779,6 +780,7 @@ export class ThreeTownStage implements ThreeTownStageController {
       this.quality.shadows,
       (actorId) => this.actionRunner.isActorControlled(actorId),
       reentering ? this.navController : null,
+      settledTurns,
     );
     reconcileDoorwaysState(this.builtScene, snapshot);
     syncFamilyHouseAutoShutters(
@@ -872,8 +874,8 @@ export class ThreeTownStage implements ThreeTownStageController {
 
     this.cameraModeOverride = null;
     this.focusTargetOverride = null;
-    this.living.kinetics.onApply(new Set(next.actors.map((a) => a.id)));
-    const { missingAssetIds } = this.reconcileAll(next, reentering);
+    const settledTurns = this.living.kinetics.onApply(new Set(next.actors.map((a) => a.id)));
+    const { missingAssetIds } = this.reconcileAll(next, reentering, settledTurns);
     if (missingAssetIds.length > 0 && this.shouldPreloadGlbs()) {
       void this.preloadMissingActorAssets(missingAssetIds, this.sceneLoadGen, next.sceneId);
     }

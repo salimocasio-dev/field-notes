@@ -250,6 +250,10 @@ export interface ActorState {
   lookTarget: TownStageTarget | null;
   /** A reactive `turnTo` waiting out its reaction delay or turning. */
   pendingTurn: PendingTurn | null;
+  /** The world goal of the active walk; null when no walk was queued. */
+  walkGoal: StageVec3 | null;
+  /** A nav rebuild hit this actor mid off-mesh crossing: replan its walk once it lands. */
+  replanPending: boolean;
   /** The gaze in effect (empty until the first frame), what it looks at, and a switch waiting its delay. */
   gazeKey: string;
   gazeSource: GazeSource | null;
@@ -356,6 +360,8 @@ export function reconcileActorsState(
   shadowsEnabled = false,
   isActionControlled?: (actorId: string) => boolean,
   reentryNav: RoomNavController | null = null,
+  /** Actors whose pending turn this apply settled: a changed snapshot heading is honoured exactly. */
+  settledTurns?: ReadonlySet<string>,
 ): { readonly missingAssetIds: readonly string[] } {
   const keepIds = new Set(snapshot.actors.map((a) => a.id));
   const missingAssets = new Set<string>();
@@ -468,7 +474,8 @@ export function reconcileActorsState(
           actor.navOffMeshCrossing = null;
         }
         const prevYaw = actor.snapshotYaw;
-        if (alcove || reset || prevYaw === undefined || Math.abs(shortestAngleDiff(prevYaw, yaw)) > 0.01) {
+        const headingTolerance = settledTurns?.has(view.id) === true ? 1e-6 : 0.01;
+        if (alcove || reset || prevYaw === undefined || Math.abs(shortestAngleDiff(prevYaw, yaw)) > headingTolerance) {
           actor.yaw = yaw;
         }
       }
@@ -1259,6 +1266,8 @@ export function executeActorWalkCommand(params: {
   actor.navNodeRef = navController.findNearestWalkable(start, 0.35)?.nodeRef ?? null;
   actor.activeWalkRequestId = requestId;
   actor.footstepTimer = 0.2;
+  actor.walkGoal = goalWorld;
+  actor.replanPending = false;
   return { outcome: 'queued', goalWorld };
 }
 
