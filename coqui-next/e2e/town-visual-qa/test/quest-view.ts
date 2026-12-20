@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { QuestSession } from '@coqui/testing';
-import type { TownSceneDescriptor } from '@coqui/town-scenes';
+import type { TownSceneDescriptor } from '@coqui/town-stage';
 import type { NavMesh } from 'navcat';
 import { requireValue } from './fixture.ts';
 import type { RenderObserver } from './observe.ts';

@@ -1,7 +1,6 @@
 import type { QuestStep, SpatialRoom } from '@coqui/contracts';
 import { createQuestHarness, type QuestHarness } from '@coqui/testing';
-import type { TownSceneDescriptor } from '@coqui/town-scenes';
-import { buildNavMeshFromDescriptor } from '@coqui/town-stage';
+import { buildNavMeshFromDescriptor, type TownSceneDescriptor } from '@coqui/town-stage';
 import type { NavMesh } from 'navcat';
 import { requireValue } from './fixture.ts';
 

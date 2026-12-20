@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import type { Browser } from 'playwright';
 import { launch, openPage, QUEST_VIEWPORT, send, snapshot, switchRoom, VIEWPORTS, type Viewport } from './browser.ts';
 import { BISTRO_TABLE, CORNERS, FRONT, KITCHEN, MAMA_OBSTACLE, MUG_TARGET, type Fault } from './cases.ts';
@@ -10,9 +10,11 @@ import {
   type Angles, type Finding,
 } from './checks.ts';
 import { buildRelease, startHost } from './vite-host.ts';
+import { houseViewports, runHouse } from './house-run.ts';
 import { capture, reportVisual } from './visual.ts';
 import type { runQuest } from './quest-run.ts';
 
+const houseOnly = process.argv.includes('--house-only');
 const visual = process.argv.includes('--visual');
 const questOnly = process.argv.includes('--quest-only');
 const checkpointInput = process.argv.find((value) => value.startsWith('--checkpoints='))?.slice('--checkpoints='.length);
@@ -34,8 +36,9 @@ interface RoomResult {
 
 const report = {
   runId, commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf-8' }).trim(),
-  mode: faultArg ?? (questOnly ? 'quest' : visual ? 'visual' : 'test'),
-  viewports: questOnly ? [QUEST_VIEWPORT] : VIEWPORTS, browser: '', modelCount: 0,
+  house: null as Awaited<ReturnType<typeof runHouse>> | null,
+  mode: faultArg ?? (houseOnly ? 'house' : questOnly ? 'quest' : visual ? 'visual' : 'test'),
+  viewports: houseOnly ? houseViewports : questOnly ? [QUEST_VIEWPORT] : VIEWPORTS, browser: '', modelCount: 0,
   rooms: [] as RoomResult[], authored: [] as object[], lifecycle: [] as object[], faults: [] as object[],
   findings: [] as Finding[], browserErrors: [] as string[], failures: [] as string[],
   visual: null as Awaited<ReturnType<typeof reportVisual>> | null,
@@ -194,7 +197,7 @@ try {
   const running = await launch();
   browser = running.browser;
   report.browser = running.browserChannel;
-  for (const viewport of questOnly ? [] : VIEWPORTS) {
+  for (const viewport of questOnly || houseOnly ? [] : VIEWPORTS) {
     if (faultArg) {
       const result = await runFault(browser, server.url, viewport, faultArg, true);
       report.faults.push(result);
@@ -228,7 +231,7 @@ try {
       }
     }
   }
-  if (!faultArg) {
+  if (!faultArg && !houseOnly) {
     try {
       const { runQuest } = await server.loadQuestRun();
       report.quest = await runQuest(browser, server.url, directory, checkpointInput);
@@ -236,13 +239,21 @@ try {
       report.failures.push(`Quest run: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
     }
   }
-  if (visual && !questOnly) {
+  if (!faultArg && !questOnly) {
+    try {
+      report.house = await runHouse(browser, server.url, directory);
+      report.failures.push(...report.house.failures);
+    } catch (error) {
+      report.failures.push(`Production HUD: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+    }
+  }
+  if (visual && !questOnly && !houseOnly) {
     report.visual = await reportVisual(browser, directory, shots);
     if (shots.length !== report.rooms.length * CORNERS.length) {
       report.failures.push(`Incomplete visual capture: ${String(shots.length)} PNGs for ${String(report.rooms.length)} rooms`);
     }
   }
-  if (!visual && !faultArg && !questOnly) {
+  if (!visual && !faultArg && !questOnly && !houseOnly) {
     report.release = await buildRelease(join(directory, 'release'));
   }
 } catch (error) {
@@ -256,11 +267,13 @@ try {
     ...report.findings.map(({ code, sceneId, targetId, message }) =>
       `${code} ${sceneId}/${targetId ?? '*'} ${message}`),
   ];
-  const intro = `Town QA ${runId} (${report.mode}): ${String(report.rooms.length)} room boots, ${String(shots.length)} captures, ${String(report.faults.length)} fault/control runs, ${String(failures.length)} failures`;
+  const houseShots = report.house?.results.filter(({ shot }) => shot).length ?? 0;
+  const intro = `Town QA ${runId} (${report.mode}): ${String(report.rooms.length)} room boots, ${String(shots.length + houseShots)} captures, ${String(report.faults.length)} fault/control runs, ${String(failures.length)} failures`;
   const visualRows = report.visual?.images.map(({ key, file, metrics, flags }) =>
     `| [${key}](${file}) | ${metrics.meanLuma.toFixed(2)} | ${metrics.p5Luma.toFixed(2)}–${metrics.p95Luma.toFixed(2)} | ${flags.join(', ') || '—'} |`) ?? [];
   const markdown = [
     '# Coquí Town QA', '', intro, '', '[Machine report](report.json)', '',
+    ...report.house ? [`- [Family House contact sheet](${relative(directory, report.house.sheet)})`] : [],
     ...report.visual?.sheets.map((file) => `- [${file}](${file})`) ?? [],
     ...report.quest?.steps.map(({ stepId, sheet, stateFile }) => `- ${stepId} [Contact sheet](${sheet}) · [Step evidence](${stateFile})`) ?? [],
     '', 'Visual critic sign-off pending independent review.', '',

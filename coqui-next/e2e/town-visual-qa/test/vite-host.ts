@@ -68,10 +68,17 @@ export async function startHost() {
   const cacheDir = resolve(root, 'test-results/.vite', randomUUID());
   const server = await createServer({
     configFile: false, root, plugins: [data], cacheDir,
+    // The workspace root links core packages only. Ask Vite to resolve the feature's
+    // package directory through its public exports, just as it does for the app.
+    resolve: { alias: { '@coqui/feature-town': resolve(root, '../../packages/features/town') } },
+    // Browser routing disables the HTTP cache. Bundle the linked workspace modules once
+    // instead of serving hundreds of source requests on every fresh Chromium page.
+    optimizeDeps: { include: ['@coqui/contracts', '@coqui/content', '@coqui/town-stage', '@coqui/world',
+      '@coqui/progress', '@coqui/ui', '@coqui/wiring', '@coqui/testing', '@coqui/feature-town'] },
     ssr: { noExternal: /^@coqui\// },
     server: {
       host, port: 0, strictPort: true, hmr: false,
-      watch: { ignored: ['**/test-results/**', '**/dist/**'] },
+      watch: { ignored: ['**/test-results/**', '**/playwright-report/**', '**/dist/**'] },
     },
   });
   const close = async () => {
@@ -111,7 +118,7 @@ export async function buildRelease(outDir: string) {
     else process.env['NODE_ENV'] = previous;
   }
   const devMarkers = [
-    '__COQUI_QA__', 'coqui-qa-command', 'Expected one kitchen mug hit proxy', '__GAME_QA__',
+    '__HOUSE_QA__', '__HOUSE_AUDIT__', '__COQUI_QA__', 'coqui-qa-command', 'Expected one kitchen mug hit proxy', '__GAME_QA__',
     'auditRaycastHitbox', 'auditSpatialLayout', 'auditBeaconAlignment', 'auditRenderHealth',
     'qa-kitchen-tour', 'qa-focus-objective', 'town-quest-overlay', 'quest-host', 'quest-fixture',
   ];

@@ -1,14 +1,12 @@
-import { TownPackLoader } from '@coqui/content';
+import { TownPackLoader, prepareActiveTownPack } from '@coqui/content';
 import {
   makeCharacterAppearance, TOWN_STAGE_CONTRACT_VERSION,
   type TownRoomDoorway, type TownStageSnapshot, type TownStageTarget,
 } from '@coqui/contracts';
-import { prepareActiveTownPack } from '@coqui/town-overlays';
 import {
-  ACTIVE_TOWN_SCENE_IDS, buildActiveTownScenes, validateSceneSpatialLayout,
+  worldPointToLayout, ACTIVE_TOWN_SCENE_IDS, buildActiveTownScenes, validateSceneSpatialLayout,
   type TownSceneDescriptor, type Vec3, type WorldBox3,
-} from '@coqui/town-scenes';
-import { worldPointToLayout } from '@coqui/town-stage';
+} from '@coqui/town-stage';
 import { BISTRO_TABLE, MAMA_OBSTACLE, PLAYER } from './cases.ts';
 
 export interface NpcMarker {
@@ -101,7 +99,7 @@ export async function loadFixture(read: (path: string) => Promise<string>) {
       }];
     }));
   }
-  return { scenes, doors, markers, ids: expected };
+  return { pack, scenes, doors, markers, ids: expected };
 }
 
 export function stageSnapshot(

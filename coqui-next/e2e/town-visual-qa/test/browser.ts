@@ -27,9 +27,7 @@ export const QUEST_EPOCH = Date.UTC(2026, 0, 1, 12);
 export const FRAME_QUANTUM_MS = 16;
 const MAX_READY_STEPS = 90;
 
-export async function openPage(browser: Browser, url: string, viewport: Viewport, room: string, fault: Fault,
-  sweep = false, quest = false) {
-  const page = await browser.newPage({ viewport, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
+export async function monitorPage(page: Page, url: string) {
   const errors: string[] = [];
   // Adapted from verify-e2e: capture console, page and network failures from boot.
   page.on('console', (message) => {
@@ -54,6 +52,13 @@ export async function openPage(browser: Browser, url: string, viewport: Viewport
     errors.push(`blocked remote request: ${route.request().url()}`);
     return route.abort();
   });
+  return errors;
+}
+
+export async function openPage(browser: Browser, url: string, viewport: Viewport, room: string, fault: Fault,
+  sweep = false, quest = false) {
+  const page = await browser.newPage({ viewport, deviceScaleFactor: 1, reducedMotion: 'no-preference' });
+  const errors = await monitorPage(page, url);
   const link = new URL(url);
   link.searchParams.set('room', room);
   link.searchParams.set('fault', fault);

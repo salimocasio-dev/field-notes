@@ -1,9 +1,9 @@
 import { MOBILE_TOWN_STAGE_QUALITY, type TownStageEvent } from '@coqui/contracts';
-import { ThreeTownStage, worldPointToLayout, type TownRoomCorner } from '@coqui/town-stage';
-import type { Vec3 } from '@coqui/town-scenes';
+import { ThreeTownStage, worldPointToLayout, type Vec3, type TownRoomCorner } from '@coqui/town-stage';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { BISTRO_TABLE, CORNERS, FRONT, KITCHEN, MAMA_OBSTACLE, MUG, PLAYER, type Fault } from './cases.ts';
-import { checkSpatial, loadFixture, requireValue, stageSnapshot, withOverlap } from './fixture.ts';
+import { checkSpatial, requireValue, stageSnapshot, withOverlap } from './fixture.ts';
+import { fixture, modelIds } from './local-pack.ts';
 import { RenderObserver, shiftMugProxy, type TargetProbe } from './observe.ts';
 import type { QuestControl } from './quest-host.ts';
 
@@ -18,14 +18,6 @@ export type Control =
 
 const MISSING = 'QA asset inventory has no local GLB';
 const stageMount = requireValue(document.querySelector<HTMLElement>('#stage'), 'stage mount');
-const fixture = await loadFixture(async (path) => {
-  const response = await fetch(`/qa-content/${path}`);
-  if (!response.ok || response.headers.has('X-QA-Missing-Content')) throw new Error(`Cannot read ${path} (HTTP ${String(response.status)})`);
-  return response.text();
-});
-const inventoryResponse = await fetch('/qa-model-index');
-if (!inventoryResponse.ok) throw new Error('Cannot read local model inventory');
-const modelIds = new Set(await inventoryResponse.json() as string[]);
 const url = new URL(location.href);
 const initial = url.searchParams.get('room') ?? FRONT;
 const sweep = import.meta.env.DEV && url.searchParams.get('camera') === 'sweep';

@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import { MOBILE_STAGE_LIMITS, type ThreeTownStage } from '@coqui/town-stage';
-import type { TownSceneDescriptor, Vec3 } from '@coqui/town-scenes';
+import { MOBILE_STAGE_LIMITS, type ThreeTownStage, type TownSceneDescriptor, type Vec3 } from '@coqui/town-stage';
 import type { NavMesh } from 'navcat';
 import { createFindNearestPolyResult, DEFAULT_QUERY_FILTER, findNearestPoly } from 'navcat';
 import { center, checkSpatial, requireValue } from './fixture.ts';
@@ -25,7 +24,7 @@ function isMesh(object: THREE.Object3D): object is THREE.Mesh {
   return object instanceof THREE.Mesh;
 }
 
-function visibleMeshes(root: THREE.Object3D, camera: THREE.Camera) {
+export function visibleMeshes(root: THREE.Object3D, camera: THREE.Camera) {
   const meshes: THREE.Mesh[] = [];
   root.traverseVisible((object) => {
     if (!isMesh(object) || !object.layers.test(camera.layers) || data(object)['isHitProxy'] === true) return;
@@ -35,7 +34,7 @@ function visibleMeshes(root: THREE.Object3D, camera: THREE.Camera) {
   return meshes;
 }
 
-function visualRay(camera: THREE.Camera, x: number, y: number) {
+export function visualRay(camera: THREE.Camera, x: number, y: number) {
   const ray = new THREE.Raycaster(undefined, undefined, 0.05, 200);
   ray.layers.mask = camera.layers.mask;
   ray.firstHitOnly = true;
@@ -43,7 +42,7 @@ function visualRay(camera: THREE.Camera, x: number, y: number) {
   return ray;
 }
 
-function firstVisible(ray: THREE.Raycaster, meshes: THREE.Mesh[]) {
+export function firstVisible(ray: THREE.Raycaster, meshes: THREE.Mesh[]) {
   return ray.intersectObjects<THREE.Mesh>(meshes, false).find(({ object, face }) => {
     const material = Array.isArray(object.material) ? object.material[face?.materialIndex ?? 0] : object.material;
     return material?.visible && material.opacity > 0;
