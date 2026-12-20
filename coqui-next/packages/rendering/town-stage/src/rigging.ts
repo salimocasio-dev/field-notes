@@ -2,9 +2,11 @@ import type { CharacterAppearance, TownStageAnimation } from '@coqui/contracts';
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { type ArmPose, captureArmPose, createArmPose, restoreArmPose } from './arm-pose.ts';
 import { attachGear, buildVisitorPlaceholder, fitFrog } from './character-accessories.ts';
 import { tintGarment } from './character-tints.ts';
-import { resolveCharacterBodyModelId } from './character-models.ts';
+import { normalizeGearIds, resolveCharacterBodyModelId } from './character-models.ts';
+import { findAuthoredParts } from './face-gear.ts';
 import { createContactShadowMaterial, type DisposableRegistry } from './materials.ts';
 import { resolveGarmentColor, resolveHairColor, resolveSkinToneColor } from './palette.ts';
 import {
@@ -14,106 +16,11 @@ import {
   type RestTransform,
   selectBodyClips,
 } from './rigging-clips.ts';
+import { cappedHairFit, DEFAULT_HAIR_FIT, HAIR_FIT_TABLE, tuckFringeUnderBrim } from './hair-fit.ts';
 import { mergeColoredParts } from './sculpts.ts';
 import { getUserData, isBone, isMesh, isSkinnedMesh } from './types.ts';
 
-interface HairFit {
-  readonly widthRatio: number;
-  readonly minSkullWidthFactor: number;
-  readonly minSkullDepthFactor: number;
-  readonly yStretch: number;
-  readonly crownClearanceRatio: number;
-  readonly zShiftRatio: number;
-  readonly maxHeightOverSkull?: number;
-  readonly maxDepthOverSkull?: number;
-}
-
-export const HAIR_FIT_TABLE: Readonly<Record<string, HairFit>> = {
-  hair_short_messy: {
-    widthRatio: 1.4,
-    minSkullWidthFactor: 1.28,
-    minSkullDepthFactor: 1.28,
-    yStretch: 0.96,
-    maxHeightOverSkull: 0.99,
-    crownClearanceRatio: 0.39,
-    zShiftRatio: -0.08,
-  },
-  hair_curly_afro: {
-    widthRatio: 1.52,
-    minSkullWidthFactor: 1.28,
-    minSkullDepthFactor: 1.26,
-    yStretch: 1.08,
-    crownClearanceRatio: 0.24,
-    zShiftRatio: -0.03,
-  },
-  hair_ponytail: {
-    widthRatio: 1.32,
-    minSkullWidthFactor: 1.24,
-    minSkullDepthFactor: 1.38,
-    yStretch: 1.04,
-    crownClearanceRatio: 0.56,
-    zShiftRatio: -0.38,
-    maxHeightOverSkull: 1.52,
-    maxDepthOverSkull: 1.62,
-  },
-  hair_bun: {
-    widthRatio: 1.4,
-    minSkullWidthFactor: 1.26,
-    minSkullDepthFactor: 1.26,
-    yStretch: 0.96,
-    crownClearanceRatio: 0.83,
-    zShiftRatio: -0.14,
-  },
-  hair_bob: {
-    widthRatio: 1.38,
-    minSkullWidthFactor: 1.22,
-    minSkullDepthFactor: 1.22,
-    yStretch: 1.14,
-    crownClearanceRatio: 0.16,
-    zShiftRatio: -0.01,
-  },
-  hair_wavy_mid: {
-    widthRatio: 1.42,
-    minSkullWidthFactor: 1.24,
-    minSkullDepthFactor: 1.24,
-    yStretch: 1.12,
-    crownClearanceRatio: 0.16,
-    zShiftRatio: -0.01,
-  },
-  hair_side_part: {
-    widthRatio: 1.38,
-    minSkullWidthFactor: 1.22,
-    minSkullDepthFactor: 1.22,
-    yStretch: 1.04,
-    crownClearanceRatio: 0.23,
-    zShiftRatio: -0.07,
-  },
-  hair_fade: {
-    widthRatio: 1.36,
-    minSkullWidthFactor: 1.22,
-    minSkullDepthFactor: 1.22,
-    yStretch: 1.12,
-    crownClearanceRatio: 0.15,
-    zShiftRatio: -0.01,
-  },
-  hair_braids: {
-    widthRatio: 1.4,
-    minSkullWidthFactor: 1.24,
-    minSkullDepthFactor: 1.24,
-    yStretch: 1.12,
-    crownClearanceRatio: 0.3,
-    zShiftRatio: -0.02,
-  },
-};
-
-export const DEFAULT_HAIR_FIT: HairFit = {
-  widthRatio: 1.38,
-  minSkullWidthFactor: 1.22,
-  minSkullDepthFactor: 1.22,
-  yStretch: 1.1,
-  crownClearanceRatio: 0.14,
-  zShiftRatio: -0.02,
-};
+export { DEFAULT_HAIR_FIT, HAIR_FIT_TABLE } from './hair-fit.ts';
 
 const WALK_CROSSFADE_IN_SEC = 0.18;
 const WALK_CROSSFADE_OUT_SEC = 0.22;
@@ -144,6 +51,7 @@ export interface RiggedCharacter {
     readonly headPose: THREE.Quaternion;
     applied: boolean;
   };
+  readonly armPose?: ArmPose;
   readonly leftArmBone: THREE.Bone | null;
   readonly leftForeArmBone: THREE.Bone | null;
   readonly leftHandBone: THREE.Bone | null;
@@ -554,24 +462,28 @@ function attachHairToHead(
       actualSkullTopOffset * fit.widthRatio,
       actualSkullWidth * fit.minSkullWidthFactor,
     );
-    // Tuck the hair under the cap, retaining its side and back silhouette.
-    const scaleX = (capped ? actualSkullWidth * 1.04 : targetHairWidth) / Math.max(0.05, hairSize.x);
-    let scaleY = scaleX * fit.yStretch;
-    if (fit.maxHeightOverSkull !== undefined) {
-      const maxWorldH = actualSkullTopOffset * fit.maxHeightOverSkull;
-      scaleY = Math.min(scaleY, maxWorldH / Math.max(0.05, hairSize.y));
-    }
     let targetHairDepth = Math.max(
-      hairSize.z * scaleX,
+      hairSize.z * (targetHairWidth / Math.max(0.05, hairSize.x)),
       actualSkullDepth * fit.minSkullDepthFactor,
     );
     if (fit.maxDepthOverSkull !== undefined) {
       targetHairDepth = Math.min(targetHairDepth, actualSkullDepth * fit.maxDepthOverSkull);
     }
-    const scaleZ = (capped ? actualSkullDepth * 1.04 : targetHairDepth) / Math.max(0.05, hairSize.z);
+    const uncappedZShift = actualSkullTopOffset * fit.zShiftRatio;
+    // Under a cap the width tucks in; tail styles keep their own depth and shift.
+    const capFit = capped
+      ? cappedHairFit(fit, actualSkullWidth, actualSkullDepth, targetHairDepth, uncappedZShift)
+      : null;
+    const scaleX = (capFit ? capFit.width : targetHairWidth) / Math.max(0.05, hairSize.x);
+    let scaleY = scaleX * fit.yStretch;
+    if (fit.maxHeightOverSkull !== undefined) {
+      const maxWorldH = actualSkullTopOffset * fit.maxHeightOverSkull;
+      scaleY = Math.min(scaleY, maxWorldH / Math.max(0.05, hairSize.y));
+    }
+    const scaleZ = (capFit ? capFit.depth : targetHairDepth) / Math.max(0.05, hairSize.z);
 
     const crownClearance = capped ? 0 : actualSkullTopOffset * fit.crownClearanceRatio;
-    const zShift = capped ? -0.02 : actualSkullTopOffset * fit.zShiftRatio;
+    const zShift = capFit ? capFit.zShift : uncappedZShift;
 
     // Normalize hairGroup to world meters inside headBone's local coordinate frame.
     hairGroup.scale.set(
@@ -586,6 +498,10 @@ function attachHairToHead(
       skullCenterZ - hairCenter.z * scaleZ + zShift,
     );
     headBone.add(hairGroup);
+    const cap = headBone.getObjectByName('gear:acc_cap');
+    if (cap && isMesh(cap)) {
+      tuckFringeUnderBrim(hairGroup, cap, skullCenterX, skullCenterZ, actualSkullWidth, reg);
+    }
   } else {
     const box = new THREE.Box3().setFromObject(bodyClone, true);
     const h = Math.max(1, box.max.y - box.min.y);
@@ -611,6 +527,7 @@ export function buildRiggedCharacter(
   shadowsEnabled = false,
   appearance?: CharacterAppearance | null,
   bodyId = resolveCharacterBodyModelId(appearance?.bodyId),
+  gearIds: readonly string[] = appearance?.gearIds ?? [],
 ): RiggedCharacter {
   const root = new THREE.Group();
   const frog = bodyId === 'ani_coqui';
@@ -704,9 +621,15 @@ export function buildRiggedCharacter(
 
   // Solve natural standing-idle relaxed-arm pose for BOTH left and right arms before building idleClip.
   const hipHalfWidth = measureRestHipHalfWidth(cloned, hipsBone, headBone);
-  if (!frog && appearance?.gearIds.length) {
+  // Dressed workshop bodies already carry hair and gear meshes; add neither twice.
+  const authored = findAuthoredParts(cloned);
+  const gear = normalizeGearIds(gearIds);
+  if (!frog && gear.length) {
     attachGear(cloned, headBone, findBone(cloned, ['Spine', 'Spine02', 'Spine01']),
-      rightArmBone, appearance.gearIds, pants ?? shirt, registry, bodyId);
+      rightArmBone, gear, pants ?? shirt, registry, bodyId, {
+        hairId, authored,
+        mustacheColor: hairColor ?? resolveHairColor(appearance?.hairColorId ?? 'hair_black'),
+      });
   }
 
   const solveRelaxedArm = (
@@ -850,7 +773,7 @@ export function buildRiggedCharacter(
     root.add(handSocket);
   }
 
-  if (bodyGltf && !frog && hairGltf) {
+  if (bodyGltf && !frog && hairGltf && !authored.hasHair) {
     attachHairToHead(
       cloned,
       headBone,
@@ -873,6 +796,7 @@ export function buildRiggedCharacter(
     hipsBone,
     headBone,
     spineBone,
+    ...(!bodyGltf ? {} : { armPose: createArmPose([leftArmBone, leftForeArmBone, rightArmBone, rightForeArmBone]) }),
     ...(lateral && yaw ? { relaxedShift: {
       lateral, yaw, spinePose: new THREE.Quaternion(), headPose: new THREE.Quaternion(), applied: false,
     } } : {}),
@@ -1078,6 +1002,7 @@ export function resetCharacterToIdle(char: RiggedCharacter): void {
   char.walkWeight = 0;
   char.wasWalking = false;
   if (char.relaxedShift) char.relaxedShift.applied = false;
+  if (char.armPose) char.armPose.applied = false;
   char.headLookYaw = 0;
   char.waveBlend = 0;
   char.talkBlend = 0;
@@ -1375,7 +1300,9 @@ export function updateCharacterAnimation(
     char.headBone?.quaternion.copy(shift.headPose);
     shift.applied = false;
   }
+  restoreArmPose(char.armPose);
   char.mixer?.update(dt);
+  captureArmPose(char.armPose);
   if (shift && char.spineBone) {
     shift.spinePose.copy(char.spineBone.quaternion);
     if (char.headBone) shift.headPose.copy(char.headBone.quaternion);

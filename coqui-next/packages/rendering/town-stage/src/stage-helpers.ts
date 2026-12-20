@@ -15,7 +15,12 @@ import type { GuideBeacon, TapPulseRing } from './beacon.ts';
 import { prepareMeshForBvh } from './bvh-raycast.ts';
 import { shortestAngleDiff, type TownCameraController } from './camera.ts';
 import {
-  FAMILY_HOUSE_CAST,
+  actorRigSignature,
+  type ResolvedActorModelSpec,
+  resolveActorModelSpec,
+} from './character-look.ts';
+import {
+  isDressedPresetBody,
   resolveCharacterBodyModelId,
   resolveCharacterHairModelId,
 } from './character-models.ts';
@@ -248,50 +253,6 @@ export function headingToWorldYaw(heading: number): number {
   return Math.PI * 0.5 + heading;
 }
 
-interface ResolvedActorModelSpec {
-  readonly bodyModelId: string | null;
-  readonly hairModelId: string | null;
-  readonly hairColorId: string | null;
-}
-
-function resolveActorModelSpec(
-  view: TownStageSnapshot['actors'][number],
-  descriptor: StageSceneDescriptor,
-): ResolvedActorModelSpec {
-  if (view.id === 'coqui_mascota' || view.appearance?.bodyId === 'ani_coqui') {
-    return { bodyModelId: 'ani_coqui', hairModelId: null, hairColorId: null };
-  }
-  if (view.kind === 'player' && view.appearance) {
-    return {
-      bodyModelId: resolveCharacterBodyModelId(view.appearance.bodyId),
-      hairModelId: resolveCharacterHairModelId(view.appearance.hairId),
-      hairColorId: view.appearance.hairColorId,
-    };
-  }
-  if (view.kind === 'npc') {
-    const anchor = descriptor.npcs.find((n) => n.npcId === view.id || n.id === view.id);
-    if (anchor) {
-      return {
-        bodyModelId: resolveCharacterBodyModelId(anchor.bodyModelId),
-        hairModelId: resolveCharacterHairModelId(anchor.hairModelId),
-        hairColorId: anchor.hairTokenId,
-      };
-    }
-  }
-  if (view.appearance) {
-    return {
-      bodyModelId: resolveCharacterBodyModelId(view.appearance.bodyId),
-      hairModelId: resolveCharacterHairModelId(view.appearance.hairId),
-      hairColorId: view.appearance.hairColorId,
-    };
-  }
-  if (view.kind === 'npc' && resolveFamilyHouseRoomKey(descriptor.id)) {
-    const visitor = FAMILY_HOUSE_CAST[view.id];
-    if (visitor) return visitor;
-  }
-  return { bodyModelId: null, hairModelId: null, hairColorId: null };
-}
-
 function buildActorVisual(
   view: TownStageSnapshot['actors'][number],
   modelSpec: ResolvedActorModelSpec,
@@ -312,6 +273,7 @@ function buildActorVisual(
         shadowsEnabled,
         view.appearance,
         modelSpec.bodyModelId,
+        modelSpec.gearIds,
       )
     : buildFallbackCharacter(view.appearance, reg, shadowsEnabled);
 
@@ -416,17 +378,7 @@ export function reconcileActorsState(
       missingAssets.add(modelSpec.hairModelId);
     }
 
-    const hairColorKey = modelSpec.hairColorId ?? 'default';
-    const wardrobe = view.appearance;
-    const look = wardrobe ? [wardrobe.primaryColorId, wardrobe.accentColorId,
-      wardrobe.skinToneId, wardrobe.gearIds.join(',')].join(':') : '';
-    const nextSignature = bodyGltf
-      ? `glb:${modelSpec.bodyModelId ?? ''}:${hairGltf ? (modelSpec.hairModelId ?? '') : 'nohair'}:${hairColorKey}:${look}`
-      : `fallback:${
-          view.appearance
-            ? `${view.appearance.sex}:${view.appearance.bodyId}:${view.appearance.hairId}:${view.appearance.hairColorId}:${look}`
-            : `${modelSpec.bodyModelId ?? 'npc'}:${modelSpec.hairModelId ?? 'none'}:${hairColorKey}`
-        }`;
+    const nextSignature = actorRigSignature(view, modelSpec, Boolean(bodyGltf), Boolean(hairGltf));
 
     let actor = actors.get(view.id);
     const controlled = isActionControlled?.(view.id) === true;
@@ -636,12 +588,12 @@ export function collectSceneAssetIds(
     const bodyId = resolveCharacterBodyModelId(npc.bodyModelId);
     const hairId = resolveCharacterHairModelId(npc.hairModelId);
     if (bodyId) ids.add(bodyId);
-    if (bodyId !== 'ani_coqui' && hairId) ids.add(hairId);
+    if (bodyId !== 'ani_coqui' && !isDressedPresetBody(bodyId) && hairId) ids.add(hairId);
   }
   for (const actor of snapshot.actors) {
     const spec = resolveActorModelSpec(actor, descriptor);
     if (spec.bodyModelId) ids.add(spec.bodyModelId);
-    if (spec.hairModelId) ids.add(spec.hairModelId);
+    if (spec.hairModelId && !isDressedPresetBody(spec.bodyModelId)) ids.add(spec.hairModelId);
   }
   if (actionAssetIds) {
     for (const assetId of Object.values(actionAssetIds)) {

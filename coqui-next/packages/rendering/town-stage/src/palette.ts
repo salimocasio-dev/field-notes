@@ -281,6 +281,7 @@ const HAIR_COLORS: Readonly<Record<string, () => THREE.Color>> = {
   hair_auburn: () => blendToken(nocheColors.next, nocheColors.sepiaText, 0.52),
   hair_blonde: () => blendToken(nocheColors.next, nocheColors.sepiaPage, 0.42),
   hair_silver: () => blendToken(nocheColors.nightText, nocheColors.label, 0.35),
+  hair_gray: () => blendToken(nocheColors.nightText, nocheColors.dayText, 0.3),
 };
 
 export function resolveHairColor(hairColorId: string): THREE.Color {

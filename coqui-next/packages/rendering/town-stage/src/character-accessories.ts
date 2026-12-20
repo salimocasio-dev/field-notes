@@ -1,9 +1,19 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { DisposableRegistry } from './materials.ts';
+import { gearKindOf, normalizeGearIds } from './character-models.ts';
+import {
+  type AuthoredParts,
+  buildEyewearParts,
+  buildMustacheParts,
+  collectPointsAbove,
+  faceLandmarks,
+  findAuthoredParts,
+  headMetricsFromPoints,
+} from './face-gear.ts';
 import { resolveGarmentColor, resolveHairColor, resolveSkinToneColor } from './palette.ts';
 import { mergeColoredParts, type ColoredGeometryPart } from './sculpt-primitives.ts';
-import { getUserData, isMesh } from './types.ts';
+import { getUserData } from './types.ts';
 
 function oval(x: number, y: number, z: number, rx: number, ry: number, rz: number) {
   return new THREE.SphereGeometry(1, 16, 10).scale(rx, ry, rz).translate(x, y, z);
@@ -43,7 +53,8 @@ export function fitFrog(model: THREE.Object3D): void {
   model.position.sub(center.setY(box.min.y)).multiplyScalar(scale);
 }
 
-// Eye line below the crown (metres), measured on each walking atlas.
+// Eye line below the crown (metres), measured on each walking atlas. Only the
+// cap still uses it; glasses and mustache follow the workshop face landmarks.
 // The large-headed child has a much lower eye line than the other three kids.
 const EYE_DROP: Readonly<Record<string, number>> = {
   body_child_walking: 0.26, body_kid_hoodie_walking: 0.17,
@@ -52,10 +63,26 @@ const EYE_DROP: Readonly<Record<string, number>> = {
   body_apron_walking: 0.16, body_casual_skirt_walking: 0.15,
 };
 
+export interface GearOptions {
+  /** Hair model id; thick hair hides the glasses earpieces. */
+  readonly hairId?: string | null;
+  /** Mustache colour, normally the hair colour. */
+  readonly mustacheColor?: THREE.Color | null;
+  /** Hair and gear already baked into the body GLB; those kinds are not added twice. */
+  readonly authored?: AuthoredParts;
+}
+
 export function attachGear(
   model: THREE.Object3D, head: THREE.Bone | null, chest: THREE.Bone | null, shoulder: THREE.Bone | null,
-  ids: readonly string[], tint: THREE.Color | null, registry: DisposableRegistry, bodyId: string | null,
+  requested: readonly string[], tint: THREE.Color | null, registry: DisposableRegistry, bodyId: string | null,
+  options: GearOptions = {},
 ): void {
+  const authored = options.authored ?? findAuthoredParts(model);
+  const ids = normalizeGearIds(requested).filter((id) => {
+    const kind = gearKindOf(id);
+    return kind === null || !authored.gearKinds.has(kind);
+  });
+  if (ids.length === 0) return;
   const fabric = tint ?? resolveGarmentColor('accent_navy');
   const trim = fabric.clone().multiplyScalar(0.56);
   const frame = resolveHairColor('hair_black');
@@ -68,44 +95,30 @@ export function attachGear(
     getUserData(mesh)['hitDisabled'] = true;
     bone.attach(mesh);
   };
-  const skull = new THREE.Box3();
   const torso = new THREE.Box3();
   const point = new THREE.Vector3();
-  const headY = head?.getWorldPosition(point).y ?? Infinity;
+  model.updateMatrixWorld(true);
+  const origin = head?.getWorldPosition(new THREE.Vector3()) ?? null;
+  const headY = origin?.y ?? Infinity;
   const shoulderY = shoulder?.getWorldPosition(point).y ?? headY - 0.09;
-  model.traverse((mesh) => {
-    if (!isMesh(mesh) || !mesh.visible) return;
-    const count = mesh.geometry.getAttribute('position').count;
-    for (let i = 0; i < count; i++) {
-      mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld);
-      if (point.y >= headY) skull.expandByPoint(point);
-      if (Math.abs(point.x) < 0.12 && point.y <= shoulderY && point.y > shoulderY * 0.72) {
-        torso.expandByPoint(point);
-      }
-    }
+  const points = collectPointsAbove(model, headY, (v) => {
+    if (Math.abs(v.x) < 0.12 && v.y <= shoulderY && v.y > shoulderY * 0.72) torso.expandByPoint(v);
   });
+  const skull = new THREE.Box3().setFromPoints(points);
+  const metrics = origin ? headMetricsFromPoints(origin, points) : null;
   if (head && !skull.isEmpty()) {
     const { x, z } = skull.getCenter(point);
     const w = skull.max.x - skull.min.x;
     const d = skull.max.z - skull.min.z;
     const eye = skull.max.y - (EYE_DROP[bodyId ?? ''] ?? w * 0.5);
-    if (ids.includes('acc_glasses') || ids.includes('acc_glasses_round') || ids.includes('acc_glasses_rect')) {
-      const front = skull.max.z + w * 0.028;
-      const parts: ColoredGeometryPart[] = [
-        { geometry: oval(x, eye, front, w * 0.065, w * 0.014, w * 0.014), color: frame },
-      ];
-      for (const side of [-1, 1]) {
-        const rim = new THREE.TorusGeometry(w * 0.14, w * 0.015, 6, 24)
-          .scale(1, 0.84, 1).translate(x + side * w * 0.19, eye, front);
-        const arm = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(x + side * w * 0.33, eye, front),
-          new THREE.Vector3(x + side * w * 0.43, eye, front - d * 0.1),
-          new THREE.Vector3(x + side * w * 0.46, eye - w * 0.035, z),
-        ]);
-        parts.push({ geometry: rim, color: frame },
-          { geometry: new THREE.TubeGeometry(arm, 8, w * 0.012, 5), color: frame });
-      }
-      mount('acc_glasses', head, parts);
+    const glasses = ids.find((id) => gearKindOf(id) === 'eyewear');
+    if (glasses && metrics) {
+      mount('acc_glasses', head,
+        buildEyewearParts(glasses, metrics, faceLandmarks(bodyId), options.hairId, frame, oval));
+    }
+    if (ids.includes('acc_mustache') && metrics) {
+      mount('acc_mustache', head, buildMustacheParts(metrics, faceLandmarks(bodyId),
+        options.mustacheColor ?? resolveHairColor('hair_black')));
     }
     if (ids.includes('acc_cap')) {
       const y = eye + w * 0.24;
