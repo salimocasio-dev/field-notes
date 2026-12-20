@@ -33,7 +33,7 @@ class ChooseAgent(unittest.TestCase):
 
     def test_every_next_lane_is_in_exactly_one_optimal_set(self):
         next_lanes = {l for l in board.load_lanes().lanes if l.startswith("next-")}
-        self.assertEqual(len(next_lanes), 31)
+        self.assertEqual(len(next_lanes), 32)
         for lane in sorted(next_lanes):
             homes = [name for name, group in (
                 ("claude", launch.OPTIMAL_CLAUDE_LANES),
@@ -45,8 +45,8 @@ class ChooseAgent(unittest.TestCase):
     def test_next_lane_routing_table(self):
         table = {
             "claude": ["next-contracts", "next-ui", "next-platform", "next-app", "next-workspace",
-                       "next-caption-proxy", "next-call-relay", "next-release", "next-retirement",
-                       "next-visual-qa", "next-town-stage", "next-feature-town"],
+                       "next-caption-proxy", "next-call-relay", "next-quest-generator",
+                       "next-release", "next-retirement", "next-visual-qa", "next-town-stage", "next-feature-town"],
             "codex": ["next-progress", "next-content", "next-world", "next-wiring", "next-testing",
                       "next-guardrails", "next-parity", "next-asset-pipeline",
                       "next-feature-review", "next-feature-check", "next-content-tools", "next-e2e"],
@@ -54,7 +54,7 @@ class ChooseAgent(unittest.TestCase):
                        "next-feature-words", "next-feature-library", "next-feature-video",
                        "next-feature-profile", "next-feature-speaking"],
         }
-        self.assertEqual(sum(len(v) for v in table.values()), 31)
+        self.assertEqual(sum(len(v) for v in table.values()), 32)
         for expected, lane_list in table.items():
             for lane in lane_list:
                 with self.subTest(lane=lane):

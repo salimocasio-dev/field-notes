@@ -74,8 +74,8 @@ RUNNERS = {
 OPTIMAL_CLAUDE_LANES = {
     "coqui_contracts", "coqui_platform", "github", "app", "docs", "design", "coqui_ui",
     "next-contracts", "next-ui", "next-platform", "next-app", "next-workspace",
-    "next-caption-proxy", "next-call-relay", "next-release", "next-retirement",
-    "next-visual-qa", "next-town-stage", "next-feature-town",
+    "next-caption-proxy", "next-call-relay", "next-quest-generator",
+    "next-release", "next-retirement", "next-visual-qa", "next-town-stage", "next-feature-town",
 }
 OPTIMAL_CODEX_LANES = {
     "coqui_progress",
