@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { digest, expect, json, object, read, releaseNoticeRoot, repo } from "./io.ts";
+import { digest, expect, json, list, object, read, releaseNoticeRoot, repo, string } from "./io.ts";
 import type { Asset } from "./content.ts";
 import type { Component } from "./licenses.ts";
 
@@ -26,6 +26,31 @@ export const runtimeComponents: Component[] = [
     ({ id, name, version, license: "MIT", scope: "Code emitted in the production Vite bundle" })),
 ];
 
+function houseRuntime() {
+  const manifest = json(read(repo, releaseNoticeRoot + "house-runtime.json"));
+  const names = new Set<string>();
+  const ids = new Set<string>([...npmSoftware.map(([, id]) => id), "coqui-app", "house-workshop", "libsamplerate-js", "libsamplerate", "meshopt-decoder"]);
+  return list(manifest, "house runtime notices").map((value) => {
+    const entry = object(value, "house runtime notice");
+    const name = string(entry["name"], "house runtime package name");
+    const id = string(entry["id"], "house runtime package ID");
+    const version = string(entry["version"], "house runtime version");
+    const license = string(entry["license"], "house runtime SPDX license");
+    const licenseFile = string(entry["licenseFile"], "house runtime license file");
+    expect(/^[a-z0-9][a-z0-9.-]*$/.test(id) && !ids.has(id) && !names.has(name), `Invalid or duplicate house runtime package: ${name}`);
+    expect((license === "MIT" || license === "ISC") && /^LICENSE(?:\.(?:md|txt))?$/.test(licenseFile), `Invalid house runtime license: ${name}`);
+    ids.add(id);
+    names.add(name);
+    return { name, id, version, license, licenseFile, noticeFile: `house-${id}-${licenseFile}`,
+      bytes: Buffer.from(string(entry["text"], "house runtime license text")) };
+  });
+}
+
+export function houseRuntimeComponents(): Component[] {
+  return houseRuntime().map(({ id, name, version, license }) =>
+    ({ id, name, version, license, scope: "Code emitted in the Family House test build" }));
+}
+
 export function workletAssets(): Asset[] {
   return [
     { path: workletPath, bytes: read(repo, source + "libsamplerate.worklet.js"), component: "libsamplerate-js" },
@@ -33,18 +58,22 @@ export function workletAssets(): Asset[] {
   ];
 }
 
-export function runtimeNotices(): Asset[] {
+export function runtimeNotices(house = false): Asset[] {
   const rows = new Map(npmSoftware.filter(([, id]) => id !== "three" && id !== "capacitor")
     .map(([, id, , file, hash]) => [file, { id, hash }] as const));
-  return [...rows].map(([file, { id, hash }]) => {
+  const notices: Asset[] = [...rows].map(([file, { id, hash }]) => {
     const bytes = read(repo, releaseNoticeRoot + file);
     expect(digest(bytes) === hash, `Pinned runtime notice changed: ${file}`);
     return { path: "notices/" + file, bytes, component: file === "MIT-React.txt" ? "react" : id };
   });
+  if (house) notices.push(...houseRuntime().map(({ id, noticeFile, bytes }) => ({ path: "notices/" + noticeFile, bytes, component: id })));
+  return notices;
 }
 
-export function bundledModules(paths: string[]): string[] {
+export function bundledModules(paths: string[], house = false): string[] {
   const result = new Set<string>();
+  const housePackages = house ? houseRuntime() : [];
+  const dependencyDirectory = `${sep}node_modules${sep}`;
   for (const id of paths) {
     const module = id.replace(/^\0/, "").split("?")[0] ?? "";
     expect(!module.endsWith(".development.js"), `Development software in the production bundle: ${module}`);
@@ -53,10 +82,26 @@ export function bundledModules(paths: string[]): string[] {
     if (module === "commonjsHelpers.js" || module === "commonjs-dynamic-modules") { result.add("rolldown"); continue; }
     const local = relative(repo, module);
     expect(isAbsolute(module) && !local.startsWith(".." + sep), `Uncredited Vite module: ${module}`);
-    if (!module.includes(`${sep}node_modules${sep}`)) continue;
+    const dependency = module.lastIndexOf(dependencyDirectory);
+    if (dependency < 0) continue;
     let dir = dirname(module);
-    while (!existsSync(join(dir, "package.json")) && dirname(dir) !== dir) dir = dirname(dir);
+    if (house) {
+      // Package subdirectories can have their own package.json with only export or module settings.
+      const root = dependency + dependencyDirectory.length;
+      const parts = module.slice(root).split(sep);
+      dir = join(module.slice(0, root), ...parts.slice(0, parts[0]?.startsWith("@") ? 2 : 1));
+    } else {
+      while (!existsSync(join(dir, "package.json")) && dirname(dir) !== dir) dir = dirname(dir);
+    }
     const data = object(json(readFileSync(join(dir, "package.json"))), "runtime npm package");
+    const housePackage = housePackages.find(({ name, version }) => data["name"] === name && data["version"] === version);
+    if (housePackage) {
+      const license = read(dir, housePackage.licenseFile);
+      expect(data["license"] === housePackage.license && license.equals(housePackage.bytes),
+        `Runtime dependency license mismatch: ${housePackage.name}`);
+      result.add(housePackage.id);
+      continue;
+    }
     const pinned = npmSoftware.find(([name, , version]) => data["name"] === name && data["version"] === version);
     expect(pinned, `Uncredited Vite runtime dependency: ${String(data["name"])}@${String(data["version"])}`);
     const [, component, , file, sha256] = pinned;
@@ -68,9 +113,11 @@ export function bundledModules(paths: string[]): string[] {
   return [...result].sort();
 }
 
-export function softwareIndex(bundled: string[]): Asset {
+export function softwareIndex(bundled: string[], house = false): Asset {
   const links = npmSoftware.filter(([, id]) => bundled.includes(id)).map(([name, , version, file]) =>
     `- ${name} ${version} ([license](${file}))`);
+  if (house) links.push(...houseRuntime().filter(({ id }) => bundled.includes(id)).map(({ name, version, license, noticeFile }) =>
+    `- ${name} ${version} ([${license}](${noticeFile}))`));
   expect(["react", "react-dom", "scheduler", "three", "capacitor", "meshopt-decoder"].every((id) => bundled.includes(id)),
     "Expected React, scheduler, Capacitor and the 3D renderer and decoder in the app bundle");
   const bytes = Buffer.from([
