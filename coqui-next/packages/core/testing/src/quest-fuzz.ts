@@ -1,4 +1,4 @@
-import { solveQuest, type QuestObjective, type QuestPlayerView, type QuestState } from '@coqui/world';
+import { questProofKey, solveQuest, type QuestObjective, type QuestPlayerView } from '@coqui/world';
 import fc from 'fast-check';
 import { questInteraction, sameQuestEvent } from './quest-bot.ts';
 import type { QuestPoint } from './quest-navigation.ts';
@@ -23,6 +23,7 @@ interface Target {
   readonly roomId: string;
   readonly event: Interaction;
   readonly position: QuestPoint;
+  readonly trigger: Extract<QuestObjective, { kind: 'step' }>['trigger'];
 }
 interface Frame {
   readonly view: QuestPlayerView;
@@ -56,19 +57,11 @@ function equal(actual: unknown, expected: unknown, message: string): void {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(message);
 }
 
-function questKey(state: QuestState, dialogue = state.dialogue): string {
-  // Time and RNG cannot gate a QF06 quest. Keep every quest-relevant input to the search.
-  return JSON.stringify([
-    state.roomId, state.spawnId, state.quests, state.heldPropIds, state.lockedDoorIds,
-    state.trueFlags, state.taughtVocabIds, dialogue,
-  ]);
-}
-
-function completionOracle(harness: QuestHarness, maxStates: number | undefined) {
+export function completionOracle(harness: QuestHarness, maxStates: number | undefined) {
   const reachable = new Map<string, boolean>();
   return (session: QuestSession): void => {
     const snapshot = session.snapshot();
-    const key = questKey(snapshot.context);
+    const key = questProofKey(snapshot.context);
     let canComplete = reachable.get(key);
     if (canComplete === undefined) {
       const result = solveQuest({ ...harness.world, initial: () => snapshot },
@@ -90,7 +83,8 @@ function observe({ session, harness }: Real, completed: readonly Target[]): Fram
   const seen = new Set<string>();
   const activeTargets = view.objectives.flatMap((step): Target[] => {
     if (step.kind !== 'step' || step.targetRoomId !== view.roomId) return [];
-    const event = questInteraction(step);
+    const event = step.trigger.kind === 'sleep' ? { type: 'tap', entityId: step.trigger.entityId } as const
+      : questInteraction(step);
     if (event === null) return [];
     const key = JSON.stringify(event);
     if (seen.has(key)) return [];
@@ -125,18 +119,67 @@ function finished(target: Target, view: QuestPlayerView): boolean {
   return quest?.status === 'completed' || (quest?.status === 'active' && quest.stepId !== target.stepId);
 }
 
+function checkDisabledInteraction(session: QuestSession, event: Interaction, message: string): void {
+  // Movement advances quest time. An interaction enabled during the walk is no longer a no-op probe.
+  const before = session.snapshot().context;
+  if (session.enabledActions().some((action) => sameQuestEvent(event, action.event))) return;
+  session.send(event);
+  equal(questProofKey(session.snapshot().context), questProofKey(before), message);
+}
+
+function advanceClockToNight({ session, harness }: Real): void {
+  const snapshot = session.snapshot();
+  const before = snapshot.context;
+  const now = session.nowMs;
+  const day = Math.floor(now / dayMs);
+  const tonight = day * dayMs + nightMs;
+  const nextNight = tonight > now ? tonight : tonight + dayMs;
+  const nextDay = Math.floor(nextNight / dayMs);
+  const milliseconds = nextNight - now;
+  const event = { type: 'advanceTime', milliseconds } as const;
+  session.send(event);
+  equal(session.nowMs, nextNight, 'Virtual clock did not reach the next 20:00');
+
+  const after = session.snapshot().context;
+  const { sleep, wait } = before;
+  const runningWait = before.feedback === null ? wait : null;
+  const due = sleep !== null && sleep.roomId === before.roomId && nextDay > sleep.fromDay ? sleep
+    : runningWait !== null && milliseconds >= runningWait.remainingMs ? runningWait : null;
+  if (due === null) {
+    // A sleep pending in another room can cross its day boundary without completing.
+    const expected = {
+      ...before,
+      daily: { nowMs: nextNight, fulfilledNeedIds: day === nextDay ? before.daily.fulfilledNeedIds : [] },
+      wait: runningWait === null ? wait : { ...runningWait, remainingMs: runningWait.remainingMs - milliseconds },
+    };
+    equal(questProofKey(after), questProofKey(expected), 'Advancing to night changed quest state outside its timer');
+    equal(after.daily, expected.daily, 'Advancing to night changed daily state unexpectedly');
+    return;
+  }
+
+  const oldProgress = requireValue(before.quests[due.questIndex], 'Timer had no owning quest');
+  const progress = requireValue(after.quests[due.questIndex], 'Timer lost its owning quest');
+  const dialogue = after.dialogue;
+  const progressed = progress.stepIndex > oldProgress.stepIndex && progress.status !== 'abandoned';
+  const openedDialogue = progress.stepIndex === oldProgress.stepIndex && progress.status === 'active' &&
+    dialogue?.questIndex === due.questIndex && dialogue.roomId === before.roomId && dialogue.lineIndex === 0;
+  if (!progressed && !openedDialogue) throw new Error('Due timer did not advance its quest or open its dialogue');
+  equal(after, harness.world.step(snapshot, event).context, 'Advancing to night applied unexpected quest effects');
+}
+
 function execute(command: QuestFuzzCommand, model: Model, real: Real): void {
   const { session } = real;
   const { frame } = model;
-  const before = session.snapshot().context;
   const choose = <T>(values: readonly T[]): T =>
     requireValue(values[command.choice % values.length], `No candidate for ${command.name}`);
   switch (command.name) {
     case 'WalkThroughDoor':
     case 'LeaveRoomMidQuest': {
       const door = choose(frame.doors);
+      const event = { type: 'useDoor', doorId: door.doorId } as const;
       session.walkTo(door.position, door.doorId);
-      session.send({ type: 'useDoor', doorId: door.doorId });
+      if (!session.enabledActions().some((action) => sameQuestEvent(action.event, event))) break;
+      session.send(event);
       const { roomId, spawnId, position, facingYawRadians } = session.pose;
       const arrival = door.arrival;
       equal([roomId, spawnId, position.x, position.y, position.z, facingYawRadians], [
@@ -152,8 +195,7 @@ function execute(command: QuestFuzzCommand, model: Model, real: Real): void {
     case 'TapWrongProp': {
       const prop = choose(frame.wrongProps);
       session.walkTo(prop.position, prop.propId);
-      session.send({ type: 'tap', entityId: prop.propId });
-      equal(questKey(session.snapshot().context), questKey(before), 'Wrong prop changed quest state');
+      checkDisabledInteraction(session, { type: 'tap', entityId: prop.propId }, 'Wrong prop changed quest state');
       break;
     }
     case 'TapActiveTarget': {
@@ -172,10 +214,19 @@ function execute(command: QuestFuzzCommand, model: Model, real: Real): void {
         }
       } else {
         const target = choose(frame.activeTargets);
+        const waiting = session.snapshot().context.wait !== null;
         session.walkTo(target.position, target.stepId);
+        if (waiting && !observe(real, model.completed).activeTargets.some((active) =>
+          active.questId === target.questId && active.stepId === target.stepId && sameQuestEvent(active.event, target.event))) break;
         session.send(target.event);
         const next = session.view();
-        if (finished(target, next)) model.completed.push(target);
+        if (target.trigger.kind === 'sleep') {
+          const questIndex = next.quests.findIndex(({ questId }) => questId === target.questId);
+          if (next.quests[questIndex]?.stepId !== target.stepId) throw new Error('Sleep tap changed its active step');
+          equal(session.snapshot().context.sleep, {
+            questIndex, roomId: target.roomId, fromDay: Math.floor(session.nowMs / dayMs),
+          }, 'Active sleep target did not start sleep for its quest, room and day');
+        } else if (finished(target, next)) model.completed.push(target);
         else {
           const dialogue = next.objectives.find((objective) => objective.kind === 'dialogue');
           equal([dialogue?.questId, dialogue?.stepId, dialogue?.lineIndex],
@@ -185,11 +236,22 @@ function execute(command: QuestFuzzCommand, model: Model, real: Real): void {
       }
       break;
     }
-    case 'AbortDialogueMidLine':
-      session.send({ type: 'abortDialogue' });
-      equal(questKey(session.snapshot().context), questKey(before, null), 'Dialogue abort committed or lost quest progress');
+    case 'AbortDialogueMidLine': {
+      const before = session.snapshot();
+      const event = { type: 'abortDialogue' } as const;
+      const resumed = real.harness.world.step(before, event).context;
+      const { feedback, wait } = resumed;
+      if (feedback !== null && feedback.kind !== 'prompt') throw new Error('Dialogue abort started unexpected feedback');
+      // Re-engagement can mark a step as prompted without advancing it or committing effects.
+      const quests = before.context.quests.map((quest, index) =>
+        resumed.quests[index]?.prompted === true ? { ...quest, prompted: true } : quest);
+      session.send(event);
+      equal(questProofKey(session.snapshot().context),
+        questProofKey({ ...before.context, dialogue: null, feedback, wait, quests }),
+        'Dialogue abort committed or lost quest progress');
       model.pending = undefined;
       break;
+    }
     case 'SaveAndReloadSnapshot': {
       const saved = JSON.stringify(session.checkpoint());
       real.session = real.harness.createSession(saved);
@@ -199,19 +261,12 @@ function execute(command: QuestFuzzCommand, model: Model, real: Real): void {
     case 'RepeatCompletedTrigger': {
       const target = choose(frame.repeats);
       session.walkTo(target.position, target.stepId);
-      session.send(target.event);
-      equal(questKey(session.snapshot().context), questKey(before), 'Completed trigger changed quest state when replayed');
+      checkDisabledInteraction(session, target.event, 'Completed trigger changed quest state when replayed');
       break;
     }
-    case 'AdvanceClockToNight': {
-      const now = session.nowMs;
-      const tonight = Math.floor(now / dayMs) * dayMs + nightMs;
-      const nextNight = tonight > now ? tonight : tonight + dayMs;
-      session.send({ type: 'advanceTime', milliseconds: nextNight - now });
-      equal(session.nowMs, nextNight, 'Virtual clock did not reach the next 20:00');
-      equal(questKey(session.snapshot().context), questKey(before), 'Advancing to night changed quest state');
+    case 'AdvanceClockToNight':
+      advanceClockToNight(real);
       break;
-    }
   }
 }
 
