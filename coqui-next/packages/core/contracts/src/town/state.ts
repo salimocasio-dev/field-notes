@@ -135,9 +135,16 @@ export function townSaveToJson(save: TownSave): Record<string, unknown> {
     worldFlags: { ...save.worldFlags },
     normalDailyNeedTarget: save.normalDailyNeedTarget,
     lastRealDayUtc: save.lastRealDayUtc,
-    ...(save.life === undefined ? {} : { life: townLifeSaveToJson(save.life) }),
-    ...(save.ownership === undefined ? {} : { ownership: townOwnershipSaveToJson(save.ownership) }),
-    ...(save.envTraces === undefined ? {} : { envTraces: townEnvTracesToJson(save.envTraces) }),
+    // Omitted when absent or empty, so a save that never used them stays byte-identical.
+    ...(save.life === undefined || save.life.actors.length === 0
+      ? {}
+      : { life: townLifeSaveToJson(save.life) }),
+    ...(save.ownership === undefined || save.ownership.tokens.length === 0
+      ? {}
+      : { ownership: townOwnershipSaveToJson(save.ownership) }),
+    ...(save.envTraces === undefined || save.envTraces.rooms.length === 0
+      ? {}
+      : { envTraces: townEnvTracesToJson(save.envTraces) }),
   };
 }
 

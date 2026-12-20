@@ -487,6 +487,17 @@ describe('the Town save', () => {
       expect(text(townSaveToJson(parsed))).toBe(text(ordered));
     });
 
+    test('empty in-memory fields are omitted, so the save stays byte-identical', () => {
+      const parsed = parseTownSave(JSON.parse(text(ordered)));
+      const empty = {
+        ...parsed,
+        life: { version: 1, actors: [] },
+        ownership: { version: 1, tokens: [] },
+        envTraces: { version: 1, rooms: [] },
+      } as const;
+      expect(text(townSaveToJson(empty))).toBe(text(ordered));
+    });
+
     test.each([
       ['life', { ...life, v: 2 }],
       ['ownership', { v: 1, t: [['a', 'b', 'box', 'x']] }],
