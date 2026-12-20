@@ -368,30 +368,37 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
 
   private buyItem({ itemId, count }: Command<'buyItem'>): TownEvent {
     const world = this.#world;
-    if (!Number.isSafeInteger(count) || count <= 0) return noOp('invalid_count');
-    const item = world.pack.items[itemId];
-    if (item === undefined || !Object.hasOwn(world.pack.items, itemId)) return noOp('unknown_item');
-    if (!world.isItemUnlocked(itemId)) return noOp('item_locked');
-    const homeItem = world.economy.isHomeItem(item);
-    if (homeItem && count !== 1) return noOp('invalid_count');
-    if (homeItem && world.ownedHomeItems.includes(itemId)) return noOp('already_owned');
-    const { itemPrices, defaultItemPrice } = world.economy.values;
-    const unitPrice = ownValue(itemPrices, itemId) ?? defaultItemPrice;
-    if (!isNonnegativeInteger(unitPrice)) return noOp('invalid_price');
-    const totalCost = unitPrice * count;
-    if (!isNonnegativeInteger(totalCost)) return noOp('invalid_total_cost');
-    if (!isNonnegativeInteger(world.money)) return noOp('invalid_balance');
-    const remaining = world.money - totalCost;
-    const stock = ownValue(world.purchasedConsumables, itemId) ?? 0;
-    const purchased = stock + count;
-    if (!homeItem && (!isNonnegativeInteger(stock) || !isNonnegativeInteger(purchased))) {
-      return noOp('invalid_inventory');
+    const item = ownValue(world.pack.items, itemId);
+    const validCount = Number.isSafeInteger(count) && count > 0;
+    const homeItem = item !== undefined && world.economy.isHomeItem(item);
+    const validHomeCount = !homeItem || count === 1;
+    let totalCost = 0;
+    let purchased = 0;
+    // Reject unsafe arithmetic before syncing. Ordinary rejections still run the command clock.
+    if (item !== undefined && validCount && validHomeCount) {
+      const { itemPrices, defaultItemPrice } = world.economy.values;
+      const unitPrice = ownValue(itemPrices, itemId) ?? defaultItemPrice;
+      if (!isNonnegativeInteger(unitPrice)) return noOp('invalid_price');
+      totalCost = unitPrice * count;
+      if (!isNonnegativeInteger(totalCost)) return noOp('invalid_total_cost');
+      if (!isNonnegativeInteger(world.money)) return noOp('invalid_balance');
+      if (!homeItem) {
+        const stock = ownValue(world.purchasedConsumables, itemId) ?? 0;
+        purchased = stock + count;
+        if (!isNonnegativeInteger(stock) || !isNonnegativeInteger(purchased)) return noOp('invalid_inventory');
+      }
     }
 
-    if (world.dailyState.shopStock[world.currentBuildingId]?.includes(itemId) !== true) return noOp('out_of_stock');
-    if (remaining < 0) return noOp('insufficient_funds');
     const passOut = this.#syncForCommand(true, true);
     if (passOut !== null) return passOut;
+    if (!validCount) return noOp('invalid_count');
+    if (item === undefined) return noOp('unknown_item');
+    if (!world.isItemUnlocked(itemId)) return noOp('item_locked');
+    if (!validHomeCount) return noOp('invalid_count');
+    if (homeItem && world.ownedHomeItems.includes(itemId)) return noOp('already_owned');
+    if (world.dailyState.shopStock[world.currentBuildingId]?.includes(itemId) !== true) return noOp('out_of_stock');
+    const remaining = world.money - totalCost;
+    if (remaining < 0) return noOp('insufficient_funds');
     world.money = remaining;
     if (homeItem) {
       world.ownedHomeItems.push(itemId);

@@ -1,4 +1,4 @@
-import { buyItem, payExpense, townItemProgressKey, type TownEvent } from '@coqui/contracts';
+import { buyItem, payExpense, tapObject, townItemProgressKey, travelTo, type TownEvent } from '@coqui/contracts';
 import { beforeAll, expect, test, vi } from 'vitest';
 import { restoreMulberry32 } from '../src/index';
 import { FakeClock, loadSpanish, requireValue, testProgress, testWorld } from './support';
@@ -99,6 +99,43 @@ test('buys a zero-price item and rejects unsafe totals, funds and inventory befo
   expect(costly.dispatch(buyItem(water, Number.MAX_SAFE_INTEGER))).toMatchObject({ reason: 'invalid_total_cost' });
   const unsafe = testWorld(pack, { initialMoney: 1.5, economyConfig: { shopCatalogByBuilding: shop } });
   expect(unsafe.dispatch(buyItem(water))).toMatchObject({ reason: 'invalid_balance' });
+});
+
+test('an unaffordable purchase breaks consecutive bed taps', () => {
+  const world = testWorld(pack, {
+    initialMoney: 1, economyConfig: { itemPrices: { [water]: 3 }, shopCatalogByBuilding: shop },
+  });
+  const bed = tapObject('ta_fh_bedroom_bed');
+  world.dispatch(travelTo('family_house', 'family_house_bedroom'));
+  expect(world.dispatch(bed)).toMatchObject({ type: 'townObjectReactedEvent' });
+  expect(world.dispatch(buyItem(water))).toMatchObject({ reason: 'insufficient_funds' });
+  expect(world.dispatch(bed)).toMatchObject({ type: 'townObjectReactedEvent' });
+  expect(world.state).toMatchObject({ townDay: 1, money: 1 });
+  expect(world.dispatch(bed)).toMatchObject({ type: 'townDayAdvancedEvent', townDay: 2 });
+});
+
+test('an otherwise unaffordable purchase can pass out before a charge', () => {
+  const clock = new FakeClock();
+  const progress = testProgress(clock);
+  const world = testWorld(pack, {
+    clock, progress, initialMoney: 1, rng: restoreMulberry32(7, 0),
+    economyConfig: { itemPrices: { [water]: 3 }, shopCatalogByBuilding: shop },
+  });
+  const key = townItemProgressKey(requireValue(pack.items['item_juice']));
+  progress.markMet(key);
+  progress.answer(key, 'ear', { ok: false, intro: true });
+  world.completeStop({ countsAsNeed: false });
+  expect(world.state.timeBlock).toBe('midday');
+  expect(world.dispatch(buyItem(water))).toMatchObject({ reason: 'insufficient_funds' });
+
+  clock.now += 6 * 86_400_000;
+  expect(world.dispatch(buyItem(water))).toEqual({
+    type: 'townDayAdvancedEvent', townDay: 2, timeBlock: 'morning', passedOut: true,
+  });
+  expect(world.state).toMatchObject({ townDay: 2, timeBlock: 'morning', money: 1 });
+  expect(world.stopsCompletedInTownDay).toBe(0);
+  expect(world.captureCheckpoint().world.purchasedConsumables).toEqual({});
+  expect(world.syncClock()).toBeNull();
 });
 
 test('invalid stops preserve the snapshot and return the proper direct and dispatched events', () => {
