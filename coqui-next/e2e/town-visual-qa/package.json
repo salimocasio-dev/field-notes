@@ -10,6 +10,7 @@
     "test:visual": "node test/run.ts --visual",
     "test:house": "node test/run.ts --house-only",
     "test:quest": "node test/run.ts --quest-only",
-    "check:critic": "node test/critic.mjs"
+    "check:critic": "node test/critic.mjs",
+    "test:proof": "node test/run.ts --proof-only"
   }
 }

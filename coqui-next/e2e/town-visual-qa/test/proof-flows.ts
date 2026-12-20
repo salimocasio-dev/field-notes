@@ -1,0 +1,239 @@
+// Scenario drivers for the Family House proof: S1 (Abuela's water, the drink and a declined juice)
+// and S2 (the living-room cat). Both use real input: pointer clicks on the canvas and on the
+// production HUD buttons, never engine calls.
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import type { Browser, Page } from 'playwright';
+import { settle, type Viewport } from './browser.ts';
+import { CAT_FLOW, WATER_FLOW, type AssetMode } from './proof-cases.ts';
+import { command, openProof, read, waitProof, type Proof } from './proof-page.ts';
+
+export interface ScenarioResult {
+  readonly scenario: 'S1' | 'S2';
+  readonly findings: { readonly code: string; readonly message: string }[];
+  readonly failures: string[];
+  readonly evidence: Record<string, unknown>;
+}
+
+const PHONE: Viewport = { width: 390, height: 844 };
+// The cat's cycle runs hundreds of virtual frames. Simulate in a tiny viewport (software WebGL is
+// fill-bound) and resize to a phone only for the screenshots.
+const TINY: Viewport = { width: 130, height: 282 };
+
+async function shot(page: Page, out: string, name: string) {
+  await settle(page, 2);
+  await page.screenshot({ path: join(out, 'shots', `${name}.png`), scale: 'css' });
+}
+
+async function until(page: Page, label: string, test: (state: Proof) => boolean, timeoutMs = 60_000) {
+  const deadline = Date.now() + timeoutMs;
+  let state = await read(page);
+  while (!test(state)) {
+    if (state.errors.length) throw new Error(`${label}: stage errors ${state.errors.join('; ')}`);
+    if (Date.now() > deadline) {
+      throw new Error(`${label}: timed out at step ${String(state.step)} held ${String(state.heldItemId)} caption "${String(state.caption)}" actions ${String(state.actions.length)}`);
+    }
+    await page.waitForTimeout(150);
+    state = await read(page);
+  }
+  return state;
+}
+
+interface Pointed { target: { kind: string; id: string }; point: { x: number; y: number; visible: boolean } | null; pick: { kind: string; id: string } | null }
+
+/** Clicks a stage target with a real pointer where the stage itself says it is. */
+async function tapTarget(page: Page, target: { kind: 'actor' | 'item' | 'doorway'; id: string }) {
+  const [found] = await command<Pointed[]>(page, { kind: 'project', targets: [target] });
+  assert(found?.point?.visible, `${target.id} is not on screen`);
+  const { x, y } = found.point;
+  assert(found.pick?.id === target.id, `${target.id} centre picks ${JSON.stringify(found.pick)}`);
+  const covered = await page.evaluate(([px, py]) => {
+    const top = document.elementFromPoint(px ?? 0, py ?? 0);
+    return top?.tagName === 'CANVAS' ? null : `${top?.tagName ?? 'none'}.${top?.className ?? ''}`;
+  }, [x, y]);
+  assert.equal(covered, null, `${target.id} is covered by ${String(covered)}`);
+  await page.mouse.click(x, y);
+}
+
+function eventsFor(state: Proof, actionId: string) {
+  return state.actions.filter(({ event }) => event.actionId === actionId).map(({ event }) => event);
+}
+
+/** S1: Abuela hands over water, the kid drinks it once, then says no to the juice. */
+export async function runWaterFlow(browser: Browser, base: string, mode: AssetMode, out: string): Promise<ScenarioResult> {
+  const findings: ScenarioResult['findings'] = [];
+  const failures: string[] = [];
+  const evidence: Record<string, unknown> = {};
+  const name = `S1-${mode}`;
+  const { page, errors } = await openProof(browser, base, name, {
+    room: WATER_FLOW.start.room, profile: 'a', assets: mode, camera: 'follow', idle: 'live', step: WATER_FLOW.start.step,
+    script: WATER_FLOW.start.script,
+  }, PHONE);
+  try {
+    let state = await read(page);
+    assert.equal(state.step, 'q6NeedThirst');
+    await shot(page, out, `${name}-1-need-thirst`);
+    if (mode === 'enhanced') {
+      assert(state.assets.decodedModels.includes('house_abuela'), 'house_abuela was not decoded');
+      const actors = await command<{ actors: Record<string, { meshes: number; triangles: number }> }>(page, { kind: 'probe', name: 'duplicates' });
+      assert((actors.actors['abuela']?.meshes ?? 0) > 0, 'the dressed Abuela is not rendered');
+      evidence['abuelaRendered'] = actors.actors['abuela'];
+    }
+
+    await tapTarget(page, WATER_FLOW.abuela);
+    state = await until(page, 'ask water', (value) => value.step !== 'q6NeedThirst');
+    evidence['afterTapAbuela'] = state.step;
+    await shot(page, out, `${name}-2-ask-water`);
+
+    state = await until(page, 'water in hand', (value) => value.step === 'q6DrinkWater', 90_000);
+    assert.equal(state.heldItemId, WATER_FLOW.waterItem, 'the kid is not holding the water from Abuela');
+    const owner = WATER_FLOW.waterProps.map((id) => state.heldBy[id]).find((value) => value !== null && value !== undefined) ?? null;
+    evidence['waterOwner'] = owner;
+    if (owner !== 'player') failures.push(`stage held-prop owner of the water is ${String(owner)}, not player`);
+    const handOffs = state.requests.filter((request) => request.action === 'handOff');
+    evidence['handOffRequests'] = handOffs.length;
+    if (!handOffs.some((request) => request.actor === 'abuela' || request.partner === 'abuela')) {
+      findings.push({ code: 'E_NO_HANDOFF_ACTION', message: `no stage handOff action fired from Abuela while the water changed hands (requests: ${state.requests.map((r) => `${r.action}:${r.actor}`).join(', ') || 'none'})` });
+    }
+    await shot(page, out, `${name}-3-holding-water`);
+
+    const before = state.requests.filter((request) => request.action === 'drink').length;
+    await page.getByTestId('town-held-pill').getByRole('button').click();
+    state = await until(page, 'drink action ended', (value) => value.requests.filter((r) => r.action === 'drink').length > before &&
+      value.actions.some(({ event }) => event.type === 'ended' && value.requests.some((r) => r.action === 'drink' && r.actionId === event.actionId)), 60_000);
+    const drink = state.requests.filter((request) => request.action === 'drink').at(-1);
+    assert(drink, 'no drink request');
+    const drinkEvents = eventsFor(state, drink.actionId);
+    evidence['drinkEvents'] = drinkEvents.map((event) => event.type === 'contact' ? `contact:${event.contactId}` : event.type);
+    evidence['drinkHeldBy'] = state.actions.filter(({ event }) => event.actionId === drink.actionId).map(({ heldBy }) => heldBy);
+    if (!drinkEvents.some((event) => event.type === 'accepted')) failures.push('drink: no accepted event');
+    if (!drinkEvents.some((event) => event.type === 'contact' && event.contactId === 'sip')) {
+      failures.push(`drink: no sip contact (saw ${JSON.stringify(evidence['drinkEvents'])})`);
+    }
+    if (drinkEvents.filter((event) => event.type === 'ended').length !== 1) failures.push('drink: not exactly one ended event');
+    const order = drinkEvents.map((event) => event.type);
+    if (order.indexOf('accepted') > order.indexOf('contact') || order.lastIndexOf('contact') > order.indexOf('ended')) {
+      failures.push(`drink: events out of order ${order.join(',')}`);
+    }
+    await shot(page, out, `${name}-4-drank`);
+
+    state = await until(page, 'juice offer', (value) => value.step === 'q6JuiceOffer' && value.choices.length > 0, 90_000);
+    await shot(page, out, `${name}-5-juice-offer`);
+    const index = state.choices.indexOf('no');
+    assert(index >= 0, `no decline choice among ${state.choices.join(',')}`);
+    await page.getByTestId('town-house-choices').getByRole('button').nth(index).click();
+
+    state = await until(page, 'declined juice, glass step', (value) => value.step === 'q7PickGlass', 120_000);
+    const drinks = state.requests.filter((request) => request.action === 'drink').length;
+    evidence['drinkRequestsTotal'] = drinks;
+    if (drinks !== 1) failures.push(`expected one drink action, saw ${String(drinks)}`);
+    if (state.heldItemId !== null) failures.push(`still holding ${String(state.heldItemId)} after declining`);
+    const juice = WATER_FLOW.juiceProps.map((id) => state.heldBy[id]).find((value) => value !== null && value !== undefined) ?? null;
+    if (juice === 'player') failures.push('the kid holds the juice after declining it');
+    await shot(page, out, `${name}-6-declined`);
+    evidence['finalStep'] = state.step;
+    evidence['motion'] = state.motion;
+    if (errors.length) failures.push(...errors);
+  } catch (error) {
+    await shot(page, out, `${name}-failed`).catch(() => {});
+    failures.push(error instanceof Error ? error.message : String(error));
+    evidence['state'] = await read(page).then((state) => ({ step: state.step, held: state.heldItemId, caption: state.caption, actions: state.actions.length })).catch(() => null);
+  } finally {
+    await page.close();
+  }
+  return { scenario: 'S1', findings, failures, evidence };
+}
+
+/** The distinct clip names in order, with consecutive repeats removed. */
+function compress(timeline: readonly { clip: string }[]) {
+  const names: string[] = [];
+  for (const { clip } of timeline) if (names[names.length - 1] !== clip) names.push(clip);
+  return names;
+}
+
+function containsInOrder(seen: readonly string[], wanted: readonly string[]) {
+  let at = 0;
+  for (const name of seen) {
+    const want = wanted[at];
+    if (name === want || (want === 'walk' && /^(walk|trot)/.test(name))) at += 1;
+  }
+  return at === wanted.length;
+}
+
+/** S2: the living-room cat goes through its whole cycle; in the procedural pass nothing animates. */
+export async function runCat(browser: Browser, base: string, mode: AssetMode, out: string): Promise<ScenarioResult> {
+  const findings: ScenarioResult['findings'] = [];
+  const failures: string[] = [];
+  const evidence: Record<string, unknown> = {};
+  const name = `S2-${mode}`;
+  const { page, errors } = await openProof(browser, base, name, { room: CAT_FLOW.room, profile: 'a', assets: mode, camera: 'overview', idle: 'pin' },
+    PHONE, { scale: 1 });
+  try {
+    const start = await read(page);
+    const phoneShot = async (label: string) => {
+      await page.setViewportSize(PHONE);
+      await waitProof(page, name, PHONE, errors);
+      await shot(page, out, label);
+      await page.setViewportSize(TINY);
+      await waitProof(page, name, TINY, errors);
+    };
+    const animals = start.animals;
+    evidence['animalsAtStart'] = animals.map(({ id, kind, phase, clipName, canTravel, supportAnchored }) =>
+      ({ id, kind, phase, clipName, canTravel, supportAnchored }));
+    await shot(page, out, `${name}-0-start`);
+    await page.setViewportSize(TINY);
+    await waitProof(page, name, TINY, errors);
+    if (mode === 'procedural') {
+      // The explicit fallback: no animal model, so the stage builds no animal controller at all.
+      if (animals.length !== 0) failures.push(`procedural pass has ${String(animals.length)} animal controllers`);
+      return { scenario: 'S2', findings, failures, evidence };
+    }
+    // The enhanced pass is the gate; the starter pass records the same facts as findings.
+    const report = (code: string, message: string) => {
+      if (mode === 'enhanced') failures.push(`${code}: ${message}`);
+      else findings.push({ code, message });
+    };
+    const cat = animals.find((animal) => animal.kind === 'cat');
+    if (!cat) {
+      report('E_NO_CAT_CONTROLLER', `${mode}: the living room has no cat animal controller`);
+      return { scenario: 'S2', findings, failures, evidence };
+    }
+    const timeline: { t: number; phase: string; clip: string; x: number; z: number }[] = [];
+    let elapsed = 0;
+    let lastShot = '';
+    let shots = 0;
+    while (elapsed < CAT_FLOW.maxSeconds && !containsInOrder(compress(timeline), CAT_FLOW.expectedOrder)) {
+      const chunk = await command<{ timeline: typeof timeline }>(page, { kind: 'advance', seconds: 1, stepMs: 100, sample: true });
+      for (const sample of chunk.timeline) timeline.push({ ...sample, t: elapsed + sample.t });
+      elapsed += 1;
+      const clip = chunk.timeline.at(-1)?.clip ?? '';
+      if (clip && clip !== lastShot) {
+        lastShot = clip;
+        if (shots < 10) { shots += 1; await phoneShot(`${name}-${String(elapsed).padStart(3, '0')}s-${clip}`); }
+      }
+    }
+    const seen = compress(timeline);
+    evidence['clipSequence'] = seen;
+    evidence['phases'] = [...new Set(timeline.map(({ phase }) => phase))];
+    evidence['virtualSeconds'] = elapsed;
+    const walking = timeline.filter(({ clip }) => /^(walk|trot)/.test(clip));
+    const first = walking[0];
+    const last = walking.at(-1);
+    const moved = first !== undefined && last !== undefined && Math.hypot(last.x - first.x, last.z - first.z) > 0.05;
+    evidence['moveWhileWalking'] = moved;
+    const standing = timeline.filter(({ clip }) => clip === 'stand');
+    const anchor = standing[0];
+    const stillWhenStopped = anchor === undefined || standing.every(({ x, z }) => Math.hypot(x - anchor.x, z - anchor.z) < 0.02);
+    evidence['stillWhenStopped'] = stillWhenStopped;
+    if (!containsInOrder(seen, CAT_FLOW.expectedOrder)) {
+      report('E_CAT_CYCLE', `cat clips ${seen.join(' > ')} never showed ${CAT_FLOW.expectedOrder.join(' > ')} in ${String(elapsed)} virtual seconds`);
+    }
+    if (!moved) report('E_CAT_NO_MOVE', 'the cat did not change position while walking');
+    if (!stillWhenStopped) report('E_CAT_SLIDES', 'the cat moved while its stand clip was playing');
+  } catch (error) {
+    failures.push(error instanceof Error ? error.message : String(error));
+  } finally {
+    await page.close();
+  }
+  return { scenario: 'S2', findings, failures, evidence };
+}
