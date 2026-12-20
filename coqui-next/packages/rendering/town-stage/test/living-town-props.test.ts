@@ -70,7 +70,7 @@ describe('PropStateVisuals (LT06)', () => {
     expect(debug?.extraDrawCalls).toBe(1);
     const lit = propMaterials(h, 'living_lamp_prop');
     expect(lit.some((m) => !before.includes(m))).toBe(true);
-    expect(lit.some((m) => m instanceof THREE.MeshStandardMaterial && m.emissiveIntensity > 0)).toBe(true);
+    expect(lit.some((m) => m instanceof THREE.MeshStandardMaterial && m.emissiveIntensity === 0.3)).toBe(true);
     withStates(h, [{ id: 'living_lamp_prop', state: 'off' }]);
     h.step(16, 2);
     expect(propMaterials(h, 'living_lamp_prop')).toEqual(before);
@@ -126,6 +126,17 @@ describe('PropStateVisuals (LT06)', () => {
     expect(hexes(before)).toEqual(snapshots);
     const now = propMaterials(h, 'decor_living_plant');
     expect(now.some((m) => !before.includes(m))).toBe(true);
+    const roughness = (list: readonly THREE.Material[]): number =>
+      list.reduce((sum, m) => sum + (m instanceof THREE.MeshStandardMaterial ? m.roughness : 0), 0);
+    expect(roughness(now)).toBeLessThan(roughness(before));
+    // A fresher tint never darkens a material: lightness does not drop.
+    const lightness = (list: readonly THREE.Material[]): number =>
+      list.reduce((sum, m) => {
+        const out = { h: 0, s: 0, l: 0 };
+        if (m instanceof THREE.MeshStandardMaterial) m.color.getHSL(out);
+        return sum + out.l;
+      }, 0);
+    expect(lightness(now)).toBeGreaterThanOrEqual(lightness(before));
     h.stage.dispose();
   });
 

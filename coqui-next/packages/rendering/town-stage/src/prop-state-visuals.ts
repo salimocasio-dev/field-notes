@@ -226,7 +226,6 @@ export class PropStateVisuals {
   /** Clones the prop's materials with the look applied; the returned function puts the originals back. */
   private swapMaterials(prop: BuiltPropEntry, kind: 'lamp' | 'plant'): () => void {
     const warm = blendToken(nocheColors.sepiaLit, nocheColors.dayPage, 0.35);
-    const green = new THREE.Color(nocheColors.right);
     const clones = new Map<THREE.Material, THREE.Material>();
     const swapped: { readonly mesh: THREE.Mesh; readonly original: THREE.Material | THREE.Material[] }[] = [];
     const cloneOf = (original: THREE.Material): THREE.Material => {
@@ -235,10 +234,10 @@ export class PropStateVisuals {
         clone = this.track(original.clone(), 'materials');
         if (kind === 'lamp' && 'emissive' in clone && clone.emissive instanceof THREE.Color) {
           clone.emissive.copy(warm);
-          if ('emissiveIntensity' in clone) clone.emissiveIntensity = 0.85;
+          if ('emissiveIntensity' in clone) clone.emissiveIntensity = 0.3;
         }
         if (kind === 'plant') {
-          if ('color' in clone && clone.color instanceof THREE.Color) clone.color.lerp(green, 0.25);
+          if ('color' in clone && clone.color instanceof THREE.Color) clone.color.offsetHSL(0, 0.08, 0.03);
           if ('roughness' in clone && typeof clone.roughness === 'number') clone.roughness *= 0.85;
         }
         clones.set(original, clone);
