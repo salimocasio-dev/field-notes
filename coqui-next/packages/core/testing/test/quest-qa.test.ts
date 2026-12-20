@@ -1,8 +1,13 @@
+import type { ExtendedDeclarativeQuestInput } from '@coqui/contracts';
+import type { QuestEvent } from '@coqui/world';
 import { expect, it } from 'vitest';
 import {
   createQuestHarness, fuzzQuest, playQuest, QUEST_FUZZ_COMMANDS, QuestFuzzFailure, replayQuestFuzz,
+  type QuestHarnessInput,
 } from '../src/index.ts';
-import { bake, brokenChapter, fixture, parallelChapter, point, seedProgress } from './quest-fixture.ts';
+import { sameQuestEvent } from '../src/quest-bot.ts';
+import { completionOracle, type QuestFuzzCommandName } from '../src/quest-fuzz.ts';
+import { bake, brokenChapter, fixture, parallelChapter, point, seedProgress, takeKey } from './quest-fixture.ts';
 
 it('plays a chapter through unlocked doors, a detour, dialogue, re-entry and a prerequisite', { timeout: 2_000 }, () => {
   const harness = createQuestHarness(fixture());
@@ -128,4 +133,164 @@ it('shrinks a real abandon-on-exit soft lock and replays it by seed/path and by 
     seed: failure.seed, maxCommands: 12, replay: { path: failure.path ?? '', commandPath: failure.commandPath },
   }));
   expect(replayed.trace).toEqual(failure.trace);
+});
+
+type AuthoredStep = ExtendedDeclarativeQuestInput['steps'][number];
+const chapterWith = (...steps: AuthoredStep[]): ExtendedDeclarativeQuestInput[] => [
+  { questId: 'timed-quest', startRoomId: 'hall', prerequisites: [], steps },
+];
+const line = { speakerId: null, text: 'Ya está.', audioClipId: null, vocabIds: [] };
+const night = 20 * 60 * 60 * 1000;
+const day = 86_400_000;
+const command = (name: QuestFuzzCommandName, choice = 0) => ({ name, choice });
+
+it.each<{
+  guard: NonNullable<AuthoredStep['preconditions']>[number];
+  initial: Pick<QuestHarnessInput, 'fields' | 'draws'>;
+  blocked: Pick<QuestHarnessInput, 'fields' | 'draws'>;
+}>([
+  { guard: { kind: 'stateEquals', key: 'ready', value: true },
+    initial: { fields: { ready: true } }, blocked: { fields: { ready: false } } },
+  { guard: { kind: 'drawIn', key: 'route', values: ['open'] },
+    initial: { draws: { route: 'open' } }, blocked: { draws: { route: 'closed' } } },
+])('isolates the completion cache for $guard.kind', ({ guard, initial, blocked }) => {
+  const harness = createQuestHarness(fixture({
+    ...initial, quests: chapterWith({ ...takeKey, preconditions: [guard] }),
+  }));
+  const reachable = harness.createSession();
+  const unreachable = harness.createSession();
+  const base = unreachable.snapshot();
+  // Override only the oracle's starting context. Both proofs run the real compiled quest.
+  unreachable.snapshot = () => ({ ...base, context: { ...base.context, ...blocked } });
+  const check = completionOracle(harness, undefined);
+  expect(() => { check(reachable); }).not.toThrow();
+  expect(() => { check(unreachable); }).toThrow('quest completion is unreachable');
+});
+
+it('preserves solver budget failures in fuzz replay', () => {
+  const harness = createQuestHarness(fixture({ quests: chapterWith(takeKey) }));
+  expect(() => replayQuestFuzz(harness, [command('TapWrongProp')], 1))
+    .toThrow('completion oracle exhausted its state budget');
+});
+
+it('replays a partial wait at 20:00, then opens its dialogue at the next 20:00', () => {
+  const harness = createQuestHarness(fixture({
+    startTimeMs: night - 50,
+    quests: chapterWith({ ...takeKey, trigger: { kind: 'wait', milliseconds: 100 }, lines: [line] }),
+  }));
+  const toNight = command('AdvanceClockToNight');
+  const partial = replayQuestFuzz(harness, [toNight]);
+  expect(partial.trace).toEqual([toNight]);
+  expect(partial.session.nowMs).toBe(night);
+  expect(partial.session.snapshot().context.wait).toEqual({ questIndex: 0, remainingMs: 50 });
+  const due = replayQuestFuzz(harness, [toNight, toNight]);
+  expect(due.trace).toEqual([toNight, toNight]);
+  expect(due.session.nowMs).toBe(day + night);
+  expect(due.session.view().playback).toMatchObject({ questId: 'timed-quest', stepId: 'get-key', lineIndex: 0 });
+  expect(due.session.snapshot().context.heldPropIds).toEqual([]);
+  expect(replayQuestFuzz(harness, [toNight, toNight, command('TapActiveTarget')]).session.view().outcome)
+    .toBe('completed');
+});
+
+it('keeps a wait paused at night while help is playing', () => {
+  const harness = createQuestHarness(fixture({
+    startTimeMs: night - 50,
+    quests: chapterWith({ ...takeKey, trigger: { kind: 'wait', milliseconds: 25 }, helpLine: line }),
+  }));
+  const toNight = command('AdvanceClockToNight');
+  const replay = replayQuestFuzz({ ...harness, createSession: () => {
+    const session = harness.createSession();
+    session.send({ type: 'idleTimeout' });
+    return session;
+  } }, [toNight]);
+  expect(replay.trace).toEqual([toNight]);
+  expect(replay.session.nowMs).toBe(night);
+  expect(replay.session.snapshot().context.wait).toEqual({ questIndex: 0, remainingMs: 25 });
+  expect(replay.session.view().playback?.kind).toBe('help');
+});
+
+it('does not tap a wrong prop that becomes the active target during the walk', () => {
+  const harness = createQuestHarness(fixture({ quests: chapterWith({
+    ...takeKey, stepId: 'wait-for-key', trigger: { kind: 'wait', milliseconds: 50 }, effects: [],
+  }, takeKey) }));
+  const wrong = command('TapWrongProp');
+  const replay = replayQuestFuzz(harness, [wrong]);
+  expect(replay.trace).toEqual([wrong]);
+  expect(replay.session.pose.position).toMatchObject({ x: 10, z: 4 });
+  expect(replay.session.view().quests[0]).toMatchObject({ status: 'active', stepId: 'get-key' });
+  expect(replay.session.snapshot().context.heldPropIds).toEqual([]);
+});
+
+it('does not replay a completed tap that becomes active again during the walk', () => {
+  const harness = createQuestHarness(fixture({ quests: chapterWith(takeKey, {
+    ...takeKey, stepId: 'wait-for-lock', trigger: { kind: 'wait', milliseconds: 3_000 }, effects: [],
+  }, { ...takeKey, stepId: 'take-key-again' }) }));
+  const trace = [command('TapActiveTarget'), command('TapWrongProp', 1), command('RepeatCompletedTrigger')];
+  const replay = replayQuestFuzz(harness, trace);
+  expect(replay.trace).toEqual(trace);
+  expect(replay.session.view().quests[0]).toMatchObject({ status: 'active', stepId: 'take-key-again' });
+});
+
+it('aborts dialogue without committing it and re-engages another quest’s wait', () => {
+  const harness = createQuestHarness(fixture({ quests: [
+    ...chapterWith({ ...takeKey, trigger: { kind: 'wait', milliseconds: 60_000 }, effects: [] }),
+    { questId: 'key-quest', startRoomId: 'hall', prerequisites: [], steps: [{ ...takeKey, lines: [line] }] },
+  ] }));
+  const trace = [command('TapActiveTarget'), command('AbortDialogueMidLine')];
+  const replay = replayQuestFuzz(harness, trace);
+  expect(replay.trace).toEqual(trace);
+  expect(replay.session.snapshot().context).toMatchObject({
+    dialogue: null, heldPropIds: [], wait: { questIndex: 0, remainingMs: 60_000 },
+  });
+});
+
+it('replays a sleep tap, the same evening, and next-day completion', () => {
+  const harness = createQuestHarness(fixture({ quests: chapterWith({
+    ...takeKey, trigger: { kind: 'sleep', entityId: 'key' },
+  }) }));
+  const sleep = command('TapActiveTarget');
+  const toNight = command('AdvanceClockToNight');
+  const sameDay = replayQuestFuzz(harness, [sleep, toNight]);
+  expect(sameDay.trace).toEqual([sleep, toNight]);
+  expect(sameDay.session.nowMs).toBe(night);
+  expect(sameDay.session.snapshot().context.sleep).toEqual({ questIndex: 0, roomId: 'hall', fromDay: 0 });
+  expect(sameDay.session.view().outcome).toBe('active');
+  const nextDay = replayQuestFuzz(harness, [sleep, toNight, toNight]);
+  expect(nextDay.trace).toEqual([sleep, toNight, toNight]);
+  expect(nextDay.session.nowMs).toBe(day + night);
+  expect(nextDay.session.snapshot().context.sleep).toBeNull();
+  expect(nextDay.session.snapshot().context.heldPropIds).toEqual(['key']);
+  expect(nextDay.session.view().outcome).toBe('completed');
+});
+
+it('keeps sleep pending when night crosses its day boundary away from the bed', () => {
+  const harness = createQuestHarness(fixture({ quests: chapterWith({
+    ...takeKey, trigger: { kind: 'sleep', entityId: 'key' },
+  }) }));
+  const toNight = command('AdvanceClockToNight');
+  const trace = [command('TapActiveTarget'), command('WalkThroughDoor'), toNight, toNight];
+  const replay = replayQuestFuzz(harness, trace);
+  expect(replay.trace).toEqual(trace);
+  expect(replay.session.nowMs).toBe(day + night);
+  expect(replay.session.view()).toMatchObject({ roomId: 'side', outcome: 'active' });
+  expect(replay.session.snapshot().context.sleep).toEqual({ questIndex: 0, roomId: 'hall', fromDay: 0 });
+});
+
+it.each<[QuestEvent, QuestEvent]>([
+  [{ type: 'useHeld', propId: 'key' }, { type: 'useHeld', propId: 'mug' }],
+  [{ type: 'choice', optionId: 'one' }, { type: 'choice', optionId: 'two' }],
+  [{ type: 'speechRecognized', turnSlotId: 'one' }, { type: 'speechRecognized', turnSlotId: 'two' }],
+  [{ type: 'speechRecognized', turnSlotId: 'one', optionId: 'yes' }, { type: 'speechRecognized', turnSlotId: 'one' }],
+  [{ type: 'speechUnavailable', turnSlotId: 'one' }, { type: 'speechUnavailable', turnSlotId: 'two' }],
+  [{ type: 'speechCue', turnSlotId: 'one', cue: 'opening' }, { type: 'speechCue', turnSlotId: 'two', cue: 'opening' }],
+  [{ type: 'speechCue', turnSlotId: 'one', cue: 'retry' }, { type: 'speechCue', turnSlotId: 'one', cue: 'firstMiss' }],
+  [{ type: 'speechCue', turnSlotId: 'one', cue: { redirect: 1 } }, { type: 'speechCue', turnSlotId: 'one', cue: { redirect: 2 } }],
+  [{ type: 'speechCue', turnSlotId: 'one', cue: { redirect: 1 } }, { type: 'speechCue', turnSlotId: 'one', cue: 'retry' }],
+  [{ type: 'advanceDialogue' }, { type: 'abortDialogue' }],
+  [{ type: 'idleTimeout' }, { type: 'drawRandom' }],
+])('compares payloads and event types by value (%j, %j)', (event, other) => {
+  expect(sameQuestEvent(event, structuredClone(event))).toBe(true);
+  expect(sameQuestEvent(other, structuredClone(other))).toBe(true);
+  expect(sameQuestEvent(event, other)).toBe(false);
+  expect(sameQuestEvent(other, event)).toBe(false);
 });

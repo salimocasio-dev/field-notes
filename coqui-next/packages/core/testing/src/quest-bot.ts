@@ -24,9 +24,19 @@ export function sameQuestEvent(a: QuestEvent, b: QuestEvent): boolean {
     case 'talkTo': return b.type === 'talkTo' && a.npcId === b.npcId;
     case 'giveProp': return b.type === 'giveProp' && a.npcId === b.npcId && a.propId === b.propId;
     case 'useDoor': return b.type === 'useDoor' && a.doorId === b.doorId;
+    case 'useHeld': return b.type === 'useHeld' && a.propId === b.propId;
+    case 'choice': return b.type === 'choice' && a.optionId === b.optionId;
+    case 'speechRecognized': return b.type === 'speechRecognized' &&
+      a.turnSlotId === b.turnSlotId && a.optionId === b.optionId;
+    case 'speechUnavailable': return b.type === 'speechUnavailable' && a.turnSlotId === b.turnSlotId;
+    case 'speechCue': return b.type === 'speechCue' && a.turnSlotId === b.turnSlotId &&
+      (typeof a.cue === 'object' && typeof b.cue === 'object' ? a.cue.redirect === b.cue.redirect : a.cue === b.cue);
     case 'advanceTime': return b.type === 'advanceTime' && a.milliseconds === b.milliseconds;
     case 'fulfillNeed': return b.type === 'fulfillNeed' && a.needId === b.needId;
-    default: return true;
+    case 'advanceDialogue':
+    case 'abortDialogue':
+    case 'idleTimeout':
+    case 'drawRandom': return true;
   }
 }
 
