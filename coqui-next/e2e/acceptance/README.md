@@ -47,13 +47,16 @@ application root's attribute and computed direction after selection and reload.
 
 The baseline lists measured small targets by screen, role, accessible name,
 and dimensions. The regular run prints each occurrence and fails on a new,
-additional or smaller target. It also prints the known Arabic root defect and
-the exact two thumbnails blocked by production CSP on Library and Video. CSP
-exceptions apply only to those exact URLs on those screens and only when the
-browser already refused the request. Strict mode fails for every observed
-undersized target, the Arabic root defect and those CSP violations. The open
-Video policy request is
-[`1608-next-app-needs-orchestrator-video-page-policy.md`](../../../coqui/requests/1608-next-app-needs-orchestrator-video-page-policy.md).
+additional or smaller target. The regular run reports the known Arabic root
+direction defect if it occurs.
+
+The production CSP allows images from `https://i.ytimg.com` and frames from
+`https://www.youtube-nocookie.com`. The browser test serves a local SVG for
+matching YouTube thumbnail image requests (`/vi/<video-id>/mqdefault.jpg`) and
+blocks other external requests. If the browser reports the old CSP violation for
+either of two known thumbnail URLs on Library or Video, the regular run logs it
+as a known defect. Strict mode fails on those violations, the Arabic root defect
+and every undersized target.
 
 ## Private staged starter
 
