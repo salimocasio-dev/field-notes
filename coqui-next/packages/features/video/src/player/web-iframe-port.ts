@@ -17,6 +17,7 @@ import {
 
 type InitialCue = 'waiting' | 'playRequested' | 'complete';
 
+export const DEFAULT_MOUNT_LOAD_TIMEOUT_MS = 15_000;
 export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 8_000;
 export const DEFAULT_HANDSHAKE_RETRY_MS = 500;
 
@@ -27,6 +28,7 @@ export interface WebYouTubePortOptions {
   readonly host?: YouTubeEmbedHost | undefined;
   readonly origin?: string | undefined;
   readonly playerId?: string | undefined;
+  readonly mountLoadTimeoutMs?: number | undefined;
   readonly handshakeTimeoutMs?: number | undefined;
   readonly handshakeRetryIntervalMs?: number | undefined;
 }
@@ -49,15 +51,13 @@ function readFiniteNumber(value: unknown): number | undefined {
  */
 export class WebYouTubePort implements VideoPlayerPort {
   private readonly host: YouTubeEmbedHost;
-  private readonly origin: string;
-  private readonly captionLanguage: string;
-  private readonly autoPlay: boolean;
+  private readonly embedUrl: string;
   private readonly playerId: string;
+  private readonly mountLoadTimeoutMs: number;
   private readonly handshakeTimeoutMs: number;
   private readonly handshakeRetryIntervalMs: number;
   private readonly listeners = new Set<(value: VideoPlayback) => void>();
 
-  private videoId: string;
   private playback: VideoPlayback = DEFAULT_VIDEO_PLAYBACK;
   private cue: InitialCue;
   private currentTimeSeconds = 0;
@@ -79,37 +79,43 @@ export class WebYouTubePort implements VideoPlayerPort {
   };
 
   constructor(options: WebYouTubePortOptions) {
-    this.videoId = options.videoId;
-    this.captionLanguage = options.captionLanguage;
-    this.autoPlay = options.autoPlay ?? false;
+    const autoPlay = options.autoPlay ?? false;
     this.host = options.host ?? YOUTUBE_NOCOOKIE_HOST;
-    this.origin = resolveWebEmbedOrigin(
+    const origin = resolveWebEmbedOrigin(
       options.origin ?? (typeof window !== 'undefined' ? window.location.origin : undefined),
     );
+    this.embedUrl = buildYouTubeEmbedUrl({
+      videoId: options.videoId,
+      captionLanguage: options.captionLanguage,
+      host: this.host,
+      origin,
+      autoPlay,
+    });
     this.playerId = options.playerId ?? `coqui-yt-web-${String(++nextWebPlayerSeq)}`;
-    this.handshakeTimeoutMs =
+    const validHandshake =
       options.handshakeTimeoutMs !== undefined &&
       Number.isFinite(options.handshakeTimeoutMs) &&
       options.handshakeTimeoutMs > 0
         ? options.handshakeTimeoutMs
-        : DEFAULT_HANDSHAKE_TIMEOUT_MS;
+        : null;
+    this.handshakeTimeoutMs = validHandshake ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
+    this.mountLoadTimeoutMs =
+      options.mountLoadTimeoutMs !== undefined &&
+      Number.isFinite(options.mountLoadTimeoutMs) &&
+      options.mountLoadTimeoutMs > 0
+        ? options.mountLoadTimeoutMs
+        : (validHandshake ?? DEFAULT_MOUNT_LOAD_TIMEOUT_MS);
     this.handshakeRetryIntervalMs =
       options.handshakeRetryIntervalMs !== undefined &&
       Number.isFinite(options.handshakeRetryIntervalMs) &&
       options.handshakeRetryIntervalMs >= 0
         ? options.handshakeRetryIntervalMs
         : DEFAULT_HANDSHAKE_RETRY_MS;
-    this.cue = this.autoPlay ? 'complete' : 'waiting';
+    this.cue = autoPlay ? 'complete' : 'waiting';
   }
 
   get initialEmbedUrl(): string {
-    return buildYouTubeEmbedUrl({
-      videoId: this.videoId,
-      captionLanguage: this.captionLanguage,
-      host: this.host,
-      origin: this.origin,
-      autoPlay: this.autoPlay,
-    });
+    return this.embedUrl;
   }
 
   private clearHandshakeTimers(): void {
@@ -123,30 +129,26 @@ export class WebYouTubePort implements VideoPlayerPort {
     }
   }
 
-  private armHandshakeTimeout(): void {
-    if (
-      this.closed ||
-      this.ready ||
-      this.playback.state === 'failed' ||
-      this.handshakeTimeout !== null
-    ) {
+  private handleHandshakeTimeout(): void {
+    this.clearHandshakeTimers();
+    if (this.closed || this.ready || this.playback.state === 'failed') {
+      return;
+    }
+    this.emit({ ...this.playback, state: 'failed' });
+  }
+
+  private armTimeout(delayMs: number): void {
+    if (this.closed || this.ready || this.handshakeTimeout !== null) {
       return;
     }
     this.handshakeTimeout = setTimeout(() => {
       this.handshakeTimeout = null;
-      if (!this.closed && !this.ready) {
-        this.handleFrameError();
-      }
-    }, this.handshakeTimeoutMs);
+      this.handleHandshakeTimeout();
+    }, delayMs);
   }
 
   private armHandshakeRetry(): void {
-    if (
-      this.closed ||
-      this.ready ||
-      this.playback.state === 'failed' ||
-      this.handshakeRetryTimer !== null
-    ) {
+    if (this.closed || this.ready || this.handshakeRetryTimer !== null) {
       return;
     }
     if (
@@ -156,7 +158,7 @@ export class WebYouTubePort implements VideoPlayerPort {
       return;
     }
     this.handshakeRetryTimer = setInterval(() => {
-      if (this.closed || this.ready || this.playback.state === 'failed') {
+      if (this.closed || this.ready) {
         this.clearHandshakeTimers();
         return;
       }
@@ -165,12 +167,7 @@ export class WebYouTubePort implements VideoPlayerPort {
   }
 
   private postListening(): boolean {
-    if (
-      this.closed ||
-      this.ready ||
-      this.playback.state === 'failed' ||
-      this.iframeElement === null
-    ) {
+    if (this.closed || this.ready || this.iframeElement === null) {
       return false;
     }
     const win = this.iframeElement.contentWindow;
@@ -197,14 +194,19 @@ export class WebYouTubePort implements VideoPlayerPort {
       this.ready = false;
       this.clearHandshakeTimers();
     } else if (!this.closed && !this.ready && this.playback.state !== 'failed') {
-      this.armHandshakeTimeout();
+      this.armTimeout(this.mountLoadTimeoutMs);
     }
   }
 
-  private markReady(): void {
+  private markReady(emitRecovery = false): void {
     this.clearHandshakeTimers();
-    if (this.ready) return;
+    const wasFailed = this.playback.state === 'failed';
+    const becameReady = !this.ready;
     this.ready = true;
+    if (emitRecovery && wasFailed) {
+      this.emit({ ...this.playback, state: 'waiting' });
+    }
+    if (!becameReady) return;
     if (this.pendingVideoId !== null) {
       const nextVideo = this.pendingVideoId;
       this.pendingVideoId = null;
@@ -245,7 +247,7 @@ export class WebYouTubePort implements VideoPlayerPort {
 
     const eventName = readString(parsed['event']);
     if (eventName === 'onReady') {
-      this.markReady();
+      this.markReady(true);
       return;
     }
     if (eventName === 'onError') {
@@ -255,14 +257,15 @@ export class WebYouTubePort implements VideoPlayerPort {
     if (eventName === 'onStateChange') {
       const code = readFiniteNumber(parsed['info']);
       if (code === undefined) return;
-      this.markReady();
+      this.markReady(false);
       this.applyPlayerStateCode(code);
       return;
     }
     if (eventName === 'infoDelivery' || eventName === 'initialDelivery') {
       const info = parsed['info'];
       if (!isRecord(info)) return;
-      this.markReady();
+      const hasPlayerState = readFiniteNumber(info['playerState']) !== undefined;
+      this.markReady(!hasPlayerState);
       this.applyInfoDelivery(info);
     }
   }
@@ -349,16 +352,13 @@ export class WebYouTubePort implements VideoPlayerPort {
   }
 
   sendListeningHandshake(): void {
-    if (
-      this.closed ||
-      this.ready ||
-      this.playback.state === 'failed' ||
-      this.iframeElement === null
-    ) {
+    if (this.closed || this.iframeElement === null) {
       return;
     }
+    this.clearHandshakeTimers();
+    this.ready = false;
     if (!this.postListening()) return;
-    this.armHandshakeTimeout();
+    this.armTimeout(this.handshakeTimeoutMs);
     this.armHandshakeRetry();
   }
 
@@ -428,7 +428,6 @@ export class WebYouTubePort implements VideoPlayerPort {
 
   loadVideo(videoId: string): Promise<void> {
     if (this.closed) return Promise.resolve();
-    this.videoId = videoId;
     this.cue = 'complete';
     this.currentTimeSeconds = 0;
     const preservedRate = this.playback.rate;

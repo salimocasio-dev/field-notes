@@ -50,6 +50,7 @@ export {
 export {
   DEFAULT_HANDSHAKE_RETRY_MS,
   DEFAULT_HANDSHAKE_TIMEOUT_MS,
+  DEFAULT_MOUNT_LOAD_TIMEOUT_MS,
   WebYouTubePort,
   type WebYouTubePortOptions,
 } from './player/web-iframe-port.ts';
