@@ -64,7 +64,7 @@ class RealMapTests(unittest.TestCase):
         for lane in self.lm.lanes.values():
             kinds[lane.kind] = kinds.get(lane.kind, 0) + 1
         self.assertEqual(kinds["package"], 17)
-        self.assertEqual(kinds["ts_package"], 30)
+        self.assertEqual(kinds["ts_package"], 31)
         self.assertEqual(kinds["ts_workspace"], 1)
         self.assertEqual(self.lm.package_root_prefix, "coqui/packages/")
         self.assertEqual(len(self.lm.package_root_prefixes), 7)
@@ -348,6 +348,22 @@ class BranchTests(unittest.TestCase):
         stray = self.check("lane/next-ui/1", [ui, "coqui-next/packages/core/wiring/src/a.ts"])
         self.assertEqual(len(stray), 1)
         self.assertIn("may not modify 'coqui-next/packages/core/wiring/src/a.ts'", stray[0])
+
+    def test_quest_generator_and_call_relay_lanes_are_separate(self) -> None:
+        quest = "coqui-next/services/quest-generator/src/index.ts"
+        relay = "coqui-next/services/call-relay/src/index.ts"
+        quest_branch = "lane/next-quest-generator/1978"
+        relay_branch = "lane/next-call-relay/1604"
+
+        self.assertEqual(lanes.resolve_owner(self.lm, quest), ("next-quest-generator", None))
+        self.assertEqual(lanes.resolve_owner(self.lm, relay), ("next-call-relay", None))
+        self.assertEqual(self.check(quest_branch, [quest]), [])
+        self.assertEqual(self.check(relay_branch, [relay]), [])
+        for branch, stray_path in ((quest_branch, relay), (relay_branch, quest)):
+            with self.subTest(branch=branch, path=stray_path):
+                violations = self.check(branch, [stray_path])
+                self.assertEqual(len(violations), 1)
+                self.assertIn(f"may not modify '{stray_path}'", violations[0])
 
     def test_mixed_lane_branches_error(self) -> None:
         res = lanes.resolve_branch(self.lm, "lane/coqui_ui+next-ui/1")

@@ -613,6 +613,12 @@
         "coqui-next/services/call-relay/**"
       ]
     },
+    "next-quest-generator": {
+      "kind": "ts_package",
+      "paths": [
+        "coqui-next/services/quest-generator/**"
+      ]
+    },
     "next-town-scenes": {
       "kind": "ts_package",
       "paths": [
