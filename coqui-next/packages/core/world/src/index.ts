@@ -45,7 +45,7 @@ export {
 } from './quest-definition';
 export { compileQuest, type CompiledQuest, type QuestPlayerView, type QuestSnapshot } from './quest-machine';
 export { type QuestAction, type QuestEvent, type QuestObjective, type QuestProgress, type QuestState } from './quest-model';
-export { solveQuest, type QuestSolveError, type QuestSolveResult, type SolveQuestOptions } from './quest-solver';
+export { questProofKey, solveQuest, type QuestSolveError, type QuestSolveResult, type SolveQuestOptions } from './quest-solver';
 export {
   DeclarativeFamilyHouseAdapter, type DeclarativeFamilyHouseOptions, type DeclarativeFamilyHouseView,
 } from './declarative-family-house';

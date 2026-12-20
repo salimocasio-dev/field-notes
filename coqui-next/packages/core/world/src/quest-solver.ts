@@ -39,7 +39,8 @@ function entriesInKeyOrder(values: QuestState['fields']): readonly unknown[] {
   return Object.keys(values).sort().map((key) => [key, values[key]]);
 }
 
-function stateKey(state: QuestState): string {
+/** Identifies equivalent states for reachability within one compiled quest. Replay uses full snapshots. */
+export function questProofKey(state: QuestState): string {
   // Membership and dictionary order cannot produce different quest behavior.
   // Proof edges cover all draw choices and jump to the current time milestone. Absolute
   // clock and PRNG values are retained in replay snapshots instead of multiplying graph states.
@@ -74,7 +75,7 @@ export function solveQuest(compiled: CompiledQuest, { maxStates = 50_000 }: Solv
   const initial: SearchNode = { id: '0', snapshot: compiled.initial(), parent: null };
   const graph = new DirectedGraph();
   graph.addNode(initial.id);
-  const visited = new Map([[stateKey(initial.snapshot.context), initial]]);
+  const visited = new Map([[questProofKey(initial.snapshot.context), initial]]);
   const nodes = [initial];
   const completions: SearchNode[] = [];
   let firstAffordance: { readonly node: SearchNode; readonly issues: readonly string[] } | null = null;
@@ -94,7 +95,7 @@ export function solveQuest(compiled: CompiledQuest, { maxStates = 50_000 }: Solv
       affordanceFailureStates += 1;
       firstAffordance ??= { node, issues };
     }
-    const currentKey = stateKey(node.snapshot.context);
+    const currentKey = questProofKey(node.snapshot.context);
     for (const { event, anchors } of compiled.enabledActions(node.snapshot)) {
       for (const { event: recorded, snapshot } of compiled[questProofSteps](node.snapshot, event)) {
         // Charge alternate outcomes even when a later effect overwrites the draw and graph states merge.
@@ -105,7 +106,7 @@ export function solveQuest(compiled: CompiledQuest, { maxStates = 50_000 }: Solv
           }
           alternateDraws += 1;
         }
-        const key = stateKey(snapshot.context);
+        const key = questProofKey(snapshot.context);
         if (key === currentKey) continue;
         for (const anchor of anchors) {
           if (anchor.walkable !== undefined) continue;
