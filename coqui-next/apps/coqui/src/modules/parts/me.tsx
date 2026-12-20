@@ -44,6 +44,8 @@ export const meModule: AppModule = {
       ...(extras.dictionaryFileSaver === null ? {} : { dictionaryFileSaver: extras.dictionaryFileSaver }),
       offlinePacks: extras.media,
       licenseNotices: extras.licenseNotices,
+      // Level check recordings missing: the profile hides the row, as the check part would have nothing to run.
+      levelCheckAvailable: extras.check.levelCheck !== null,
     }).load();
     return {
       Screen: ({ route }) => (isAppRoute(route) ? <Screen route={route} services={services} /> : null),
