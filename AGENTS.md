@@ -138,8 +138,9 @@ Every agent must end its work with this exact status block at the **very top** o
   - Grooming: turning epics and Salim's notes into scoped single-lane stories with a "Done when", a lane, and an agent.
   - Moving a `status:blocked` story to `status:ready` once what it waits on is merged.
   - Releasing a claim that has sat for 24 hours with no new commit on its branch.
-- **Architecture & shared-package owner (Claude Opus 5.5 / Fable 5.2; or Antigravity Neon/Carbon under cross-model review when Claude Code quota is unavailable):**
-  - `lane:app` (the shell), `coqui/BUILD` (putting a build live), `docs/`, `.github/`, `coqui_contracts` sign-off, architecture trade-off debates, and this page.
+- **Architecture & shared-package owner (Claude Opus 5.5 / Fable 5.2):**
+  - `lane:app` (the shell), `coqui/BUILD` (putting a build live), `docs/`, `.github/`, architecture trade-off debates, and this page (when Claude Code quota is unavailable, Antigravity Neon/Carbon may cover these under cross-model review).
+  - `coqui_contracts` sign-off (or Salim's explicit approval if Claude Code quota is unavailable, per the no-auto-merge rule above — never substituted by Antigravity).
 - Salim: approves new epics, plays the builds, answers `status:needs-salim` questions.
 
 ## Never
