@@ -7,7 +7,26 @@ import { maxStarterBytes } from "../src/archive.ts";
 import { checkHouse } from "../src/house-pack.ts";
 import { motionId, motionKeys } from "../src/house-motion.ts";
 import { digest, encode, json, list, manifestRoot, object, releaseNoticeRoot, read, repo, string, write } from "../src/io.ts";
+import { isReleaseChunk } from "../src/release.ts";
 import { houseRuntimeComponents, runtimeNotices } from "../src/software.ts";
+
+void test("only the document worker and precompiled Ink may use dotted chunks in a house release", () => {
+  for (const houseMode of [false, true]) {
+    assert.equal(isReleaseChunk("assets/index-a123Bc.js", houseMode), true);
+    assert.equal(isReleaseChunk("assets/family-house-ink.generated-DHVp8pAF.js", houseMode), houseMode);
+    assert.equal(isReleaseChunk("assets/document-import.worker-BxaERK8K.js", houseMode), houseMode);
+    for (const path of [
+      "assets/unrelated.generated-DHVp8pAF.js",
+      "assets/family-house-ink.generated-extra.DHVp8pAF.js",
+      "assets/../assets/family-house-ink.generated-DHVp8pAF.js",
+      "../assets/document-import.worker-BxaERK8K.js",
+      "assets/family-house-ink.generated-DHVp8pAF.js.map",
+      "assets/document-import.worker-BxaERK8K.mjs",
+      "assets/family-house-ink.generated-.js",
+      "assets/document-import.worker-.js",
+    ]) assert.equal(isReleaseChunk(path, houseMode), false, path);
+  }
+});
 
 void test("workshop registration is disjoint, complete and independently pinned", () => {
   const manifest = object(json(read(repo, manifestRoot + "house-test.json")), "registration");

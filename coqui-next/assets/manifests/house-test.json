@@ -257,7 +257,7 @@
       "sha1": "3935327feebd091e0b46ee98cbdb6050cfc2708c"
     }
   ],
-  "entries": 2185,
+  "entries": 2186,
   "models": 88,
   "rooms": 6,
   "audio": 1606,
@@ -276,10 +276,10 @@
     }
   ],
   "maxStarterBytes": 140000000,
-  "baselineBytes": 39668182,
-  "compressedBytes": 45617733,
-  "deltaBytes": 5949551,
-  "sha256": "efb3646723a3e5ffac5fccb192fbd8fafba8e005975cef0fb336d3977728e051",
+  "baselineBytes": 39683416,
+  "compressedBytes": 45631373,
+  "deltaBytes": 5947957,
+  "sha256": "c3bc8674534c783bc08c5cef1c01fae126b598787e6e4b0098b70e3bff86979f",
   "profile": {
     "schemaVersion": 1,
     "mobile": {

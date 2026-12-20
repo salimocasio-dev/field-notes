@@ -24,6 +24,11 @@ const dictionary = "coqui/app/assets/dictionary/";
 const rawContent = /^(?:content\/(?:town|lines|games|check)\/.*\.json|historia\/(?:audio|cuentos|datos|libros)\/.*\.json|coqui\/app\/assets\/shell\/names\.json|coqui\/app\/assets\/dictionary\/(?:es-en\.tsv|NOTICE\.md))$/;
 const rawHouseContent = /^coqui-next\/packages\/core\/content\/quests\/family_house\/(?:(?:world|q(?:0\d|1[0-5]))\.json|family_house\.ink)$/u;
 const documentWorker = /^assets\/document-import\.worker-[\w-]+\.js$/;
+const familyHouseInk = /^assets\/family-house-ink\.generated-[\w-]+\.js$/;
+
+export function isReleaseChunk(path: string, houseMode: boolean): boolean {
+  return /^assets\/[\w-]+\.js$/.test(path) || (houseMode && (documentWorker.test(path) || familyHouseInk.test(path)));
+}
 const houseWorkshop = { id: "house-workshop", name: "Private Coquí workshop assets", license: "NOASSERTION",
   scope: "Private assets for the Family House test build" };
 const houseTextures = { id: "poly-haven-pbr", name: "Poly Haven PBR textures", license: "CC0-1.0",
@@ -114,8 +119,7 @@ export function verifyRelease(root: string, house?: readonly Asset[]) {
   checkReleaseEntries(root, entries);
   const byPath = new Map(entries.map((entry) => [entry.path, entry]));
   const bundled = new Map(Object.entries(object(receipt["bundled"], "Vite chunks")).map(([path, modules]) => {
-    const chunk = /^assets\/[\w-]+\.js$/.test(path) || (houseMode && documentWorker.test(path));
-    expect(byPath.get(path)?.component === "coqui-app" && chunk, `Invalid Vite chunk: ${path}`);
+    expect(byPath.get(path)?.component === "coqui-app" && isReleaseChunk(path, houseMode), `Invalid Vite chunk: ${path}`);
     return [path, list(modules, path).map((value) => string(value, path))] as const;
   }));
   expect(bundled.size > 0 && byPath.has("index.html"), "Missing app build output");
