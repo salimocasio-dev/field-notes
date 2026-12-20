@@ -422,5 +422,36 @@ describe('word-lookup: lookUpWord', () => {
         { headword: 'ser', meaning: 'to be' },
       ]),
     ).toBe('ir: to go / ser: to be');
+
+    // When an exact-headword entry's primary sense is blocked, autofill may fall back to another clean lemma entry.
+    expect(
+      formatDictionaryAutofill('mojada', [
+        { headword: 'mojada', meaning: 'wetback' },
+        { headword: 'mojado', meaning: 'wet' },
+      ]),
+    ).toBe('wet');
+    expect(
+      formatDictionaryMeanings('mojada', [
+        { headword: 'mojada', meaning: 'wetback' },
+        { headword: 'mojado', meaning: 'wet' },
+      ]),
+    ).toBe('mojado: wet');
+
+    expect(
+      formatDictionaryAutofill('juju', [
+        { headword: 'juju', meaning: 'pussy, cunt, snatch (vagina)' },
+      ]),
+    ).toBeNull();
+    expect(
+      formatDictionaryMeanings('juju', [
+        { headword: 'juju', meaning: 'pussy, cunt, snatch (vagina)' },
+      ]),
+    ).toBeNull();
+
+    expect(
+      formatDictionaryAutofill('acabadura', [
+        { headword: 'acabadura', meaning: 'cum, semen' },
+      ]),
+    ).toBe('semen');
   });
 });

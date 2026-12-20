@@ -241,10 +241,12 @@ const EDGE_NON_WORD = /^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu;
 const BLOCKED_CLAUSE_PATTERN = new RegExp(
   [
     '\\b(?:male homosexual|effeminate man|flirtatious homosexual|affected homosexual|to be queer)\\b',
-    '\\b(?:faggot|dyke|tranny|shemale)\\b',
+    '\\b(?:faggot|dyke|tranny|shemale|nigg(?:er|a)s?|spics?|kikes?|wetbacks?)\\b',
     '\\b(?:prostitut(?:e|ion)|whore(?:house)?|slut|brothel|pimp|cuckold)\\b',
-    '\\b(?:bitch(?:es)?|asshole|arsehole|bastard|fuck(?:ing|er|ed|s)?|shit(?:ty|ting|s)?|cunt|dick)\\b',
+    '\\b(?:bitch(?:es)?|asshole|arsehole|bastard|fuck(?:ing|er|ed|s)?|shit(?:ty|ting|s)?|cunt|dick|cum)\\b',
+    '\\bpussy\\b(?!\\s*cat)',
     '\\bcock\\s*\\(penis\\)',
+    '\\bsnatch\\s*\\(vagina\\)',
     '\\b(?:blowjob|suck off|tit\\s*fuck|titwank|titjob|mammary intercourse|boob(?:s|ies)|knockers|well-hung)\\b',
     '\\b(?:masturbat\\w*|ejaculat\\w*|fellatio|cunnilingus|dildo|porn(?:o|ography)?|horny|sodomy)\\b',
     '\\b(?:retarded|moron(?:ic)?)\\b',
@@ -325,25 +327,23 @@ export function formatDictionaryAutofill(
 ): string | null {
   if (meanings.length === 0) return null;
   const typedKey = cleanedTypedKey(typedWord);
-  let selected: DictionaryMeaning | null = null;
-  let fallback: DictionaryMeaning | null = null;
+  let fallback: string | null = null;
   for (const entry of meanings) {
-    if (entry.meaning.trim() === '') continue;
+    const firstRawSense = entry.meaning
+      .split(';')
+      .map((segment) => segment.trim())
+      .find((segment) => segment !== '');
+    if (firstRawSense === undefined) continue;
+    const cleaned = cleanDictionarySense(firstRawSense);
+    if (cleaned === null) continue;
     if (addedWordKey(entry.headword.trim()) === typedKey) {
-      selected = entry;
-      break;
+      return cleaned;
     }
     if (fallback === null) {
-      fallback = entry;
+      fallback = cleaned;
     }
   }
-  const target = selected ?? fallback;
-  if (target === null) return null;
-  const firstRawSense = target.meaning
-    .split(';')
-    .map((s) => s.trim())
-    .find((s) => s !== '');
-  return firstRawSense === undefined ? null : cleanDictionarySense(firstRawSense);
+  return fallback;
 }
 
 export async function lookupSingleWordMeaning(
