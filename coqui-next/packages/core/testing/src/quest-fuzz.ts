@@ -176,8 +176,11 @@ function execute(command: QuestFuzzCommand, model: Model, real: Real): void {
     case 'WalkThroughDoor':
     case 'LeaveRoomMidQuest': {
       const door = choose(frame.doors);
+      const event = { type: 'useDoor', doorId: door.doorId } as const;
+      const waiting = session.snapshot().context.wait !== null;
       session.walkTo(door.position, door.doorId);
-      session.send({ type: 'useDoor', doorId: door.doorId });
+      if (waiting && !session.enabledActions().some((action) => sameQuestEvent(action.event, event))) break;
+      session.send(event);
       const { roomId, spawnId, position, facingYawRadians } = session.pose;
       const arrival = door.arrival;
       equal([roomId, spawnId, position.x, position.y, position.z, facingYawRadians], [
@@ -212,7 +215,10 @@ function execute(command: QuestFuzzCommand, model: Model, real: Real): void {
         }
       } else {
         const target = choose(frame.activeTargets);
+        const waiting = session.snapshot().context.wait !== null;
         session.walkTo(target.position, target.stepId);
+        if (waiting && !observe(real, model.completed).activeTargets.some((active) =>
+          active.questId === target.questId && active.stepId === target.stepId && sameQuestEvent(active.event, target.event))) break;
         session.send(target.event);
         const next = session.view();
         if (target.trigger.kind === 'sleep') {

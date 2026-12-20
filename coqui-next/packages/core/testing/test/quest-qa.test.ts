@@ -221,6 +221,39 @@ it('does not tap a wrong prop that becomes the active target during the walk', (
   expect(replay.session.snapshot().context.heldPropIds).toEqual([]);
 });
 
+it('keeps a wait response intact when it opens during a walk to another quest’s tap', () => {
+  const harness = createQuestHarness(fixture({ quests: [
+    ...chapterWith({
+      ...takeKey, stepId: 'wait-for-response', trigger: { kind: 'wait', milliseconds: 50 }, effects: [], lines: [line],
+    }),
+    { questId: 'key-quest', startRoomId: 'hall', prerequisites: [], steps: [takeKey] },
+  ] }));
+  const tap = command('TapActiveTarget');
+  const waiting = replayQuestFuzz(harness, [tap]);
+  expect(waiting.trace).toEqual([tap]);
+  expect(waiting.session.pose.position).toMatchObject({ x: 10, z: 4 });
+  expect(waiting.session.view().playback).toMatchObject({ questId: 'timed-quest', stepId: 'wait-for-response', lineIndex: 0 });
+  expect(waiting.session.snapshot().context.heldPropIds).toEqual([]);
+
+  const trace = [tap, tap, tap];
+  const finished = replayQuestFuzz(harness, trace);
+  expect(finished.trace).toEqual(trace);
+  expect(finished.session.view().outcome).toBe('completed');
+  expect(finished.session.snapshot().context.heldPropIds).toEqual(['key']);
+});
+
+it('stops at the door when a wait locks it during the walk', () => {
+  const harness = createQuestHarness(fixture({ quests: chapterWith({
+    ...takeKey, trigger: { kind: 'wait', milliseconds: 50 }, effects: [{ kind: 'lockDoor', doorId: 'hall-side' }],
+  }) }));
+  const walk = command('WalkThroughDoor');
+  const replay = replayQuestFuzz(harness, [walk]);
+  expect(replay.trace).toEqual([walk]);
+  expect(replay.session.pose).toMatchObject({ roomId: 'hall', position: { x: 10, z: 6.5 } });
+  expect(replay.session.snapshot().context.lockedDoorIds).toContain('hall-side');
+  expect(replay.session.view().outcome).toBe('completed');
+});
+
 it('does not replay a completed tap that becomes active again during the walk', () => {
   const harness = createQuestHarness(fixture({ quests: chapterWith(takeKey, {
     ...takeKey, stepId: 'wait-for-lock', trigger: { kind: 'wait', milliseconds: 3_000 }, effects: [],
