@@ -53,3 +53,8 @@ export type { FamilyHouseQuestCues, QuestKnotContext } from './quest-definition'
 export type { QuestTraceEvent } from './quest-machine';
 export type { QuestPlayback } from './quest-model';
 export type { QuestCheck } from './quest-state';
+export { restoreMulberry32, townDraw, type Mulberry32Cursor, type TrackedMulberry32 } from './random-streams';
+export {
+  TOWN_WORLD_CHECKPOINT_VERSION, type TownWorldCheckpoint, type TownWorldCheckpointOptions,
+} from './world-checkpoint';
+export type { TownKernelCheckpoint } from './kernel-checkpoint';

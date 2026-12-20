@@ -18,6 +18,16 @@ export class LearningOutcomes {
 
   constructor(private readonly world: WorldState) {}
 
+  isActiveChallengeConsumed(): boolean {
+    const challenge = this.world.activeChallenge;
+    return challenge !== null && this.#consumed.has(challenge);
+  }
+
+  restoreActiveChallengeConsumed(consumed: boolean): void {
+    const challenge = this.world.activeChallenge;
+    if (consumed && challenge !== null) this.#consumed.add(challenge);
+  }
+
   recordWordMet(id: string): void {
     this.markTargetMet(this.resolve(id));
     this.world.syncA1StageProgress();

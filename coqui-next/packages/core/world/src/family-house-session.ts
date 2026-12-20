@@ -10,6 +10,7 @@ import { HOUSE_DRAWS, houseQuestNumber, type FamilyHouseStep } from './family-ho
 import { FAMILY_HOUSE_GRAPH, type HouseChoice } from './family-house-table';
 import type { LearningOutcomes } from './learning';
 import type { TownNavigation } from './navigation';
+import { copyCheckpointData } from './world-checkpoint';
 import type { WorldState } from './world-state';
 
 export interface FamilyHouseOptions extends FamilyHouseContent {
@@ -38,6 +39,11 @@ export interface FamilyHouseView {
   readonly needsSleep: boolean;
 }
 
+export interface FamilyHouseSessionCheckpoint {
+  readonly state: FamilyHouseState | null;
+  readonly speechAvailable: boolean;
+}
+
 export class FamilyHouseSession {
   #state: FamilyHouseState | null = null;
   #cue: object = Object.freeze({});
@@ -48,6 +54,16 @@ export class FamilyHouseSession {
     private readonly navigation: TownNavigation, private readonly learning: LearningOutcomes,
   ) {
     this.#speechAvailable = options.speechAvailable === true;
+  }
+
+  checkpoint(): FamilyHouseSessionCheckpoint {
+    return copyCheckpointData({ state: this.#state, speechAvailable: this.#speechAvailable });
+  }
+
+  restoreCheckpoint(checkpoint: FamilyHouseSessionCheckpoint): void {
+    this.#state = copyCheckpointData(checkpoint.state);
+    this.#speechAvailable = checkpoint.speechAvailable;
+    this.#cue = Object.freeze({});
   }
 
   get context(): FamilyHouseContext {
@@ -99,7 +115,7 @@ export class FamilyHouseSession {
     };
   }
 
-  get active(): boolean {
+  isActive(): boolean {
     const state = this.current(this.context);
     return state !== null && state.step !== 'q15Done';
   }

@@ -1,20 +1,26 @@
 import type {
   CharacterAppearance, LearningOutcome, LearningOutcomeTownEngine, NeedArea, Skill, Subscribable, TownActivePrompt,
-  TownCommand, TownEngine, TownEvent, TownItem, TownNpc, TownPlan, TownSave, TownSnapshot,
+  TownActionEvent, TownActionRequest, TownCommand, TownEngine, TownEvent, TownItem, TownNpc, TownPlan, TownSave, TownSnapshot,
 } from '@coqui/contracts';
 import {
   TownChallenges, type ListeningChallengeInput, type QuietBubblePromptInput, type SpeakingChallengeInput,
 } from './challenges';
+import { ownValue } from './data';
 import type { TownDailyState, TownNeedReport } from './daily';
 import { TownEncounters, WorldDialogue } from './encounters';
 import { WRONG_ITEM_CONFIRM_OPTION_ID, WRONG_ITEM_RETRY_OPTION_ID } from './interaction';
 import { FamilyHouseSession, type FamilyHouseView } from './family-house-session';
 import type { FamilyHouseInput } from './family-house';
 import { a1StageExamHandoff, mayMoveOut, moveOut, type A1StageExamHandoff, type TownMoveOut } from './graduation';
+import { TownKernel } from './kernel';
 import { LearningOutcomes } from './learning';
 import { TownNavigation, type CompleteStopInput, type SchedulePlanInput } from './navigation';
+import { captureMulberry32, restoreMulberry32 } from './random-streams';
 import { exportTownSave, loadTownSave } from './save';
 import { isA1GraduationReady, normalizeSituationId, type TownA1Stage, type TownRoomCastMember } from './unlocks';
+import {
+  captureWorldState, TOWN_WORLD_CHECKPOINT_VERSION, type TownWorldCheckpoint, type TownWorldCheckpointOptions,
+} from './world-checkpoint';
 import {
   copyAppearance, inventoryChanged, noOp, WorldState,
   type Command, type DayAdvanced, type PlanResolved, type TownWorldEngineOptions,
@@ -27,9 +33,16 @@ export interface PayExpenseInput {
   readonly advanceTownClock?: boolean;
 }
 
+const RESTORE = Symbol('Town world checkpoint');
+type EngineInit = TownWorldEngineOptions & { readonly [RESTORE]?: TownWorldCheckpoint };
+type WorldCommand = TownCommand | ({ readonly type: 'completeStop' } & CompleteStopInput);
+
+const isNonnegativeInteger = (value: number): boolean => Number.isSafeInteger(value) && value >= 0;
+
 // town_world_engine.dart: synchronous commands and state, with broadcast subscriptions.
 export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
   readonly #world: WorldState;
+  readonly #kernel: TownKernel;
   readonly #learning: LearningOutcomes;
   readonly #navigation: TownNavigation;
   readonly #challenges: TownChallenges;
@@ -37,8 +50,11 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
   readonly #house: FamilyHouseSession | null;
   readonly #unsubscribeProgress: () => void;
 
-  constructor(options: TownWorldEngineOptions) {
-    const world = new WorldState(options);
+  constructor(options: TownWorldEngineOptions);
+  constructor(options: EngineInit) {
+    const checkpoint = options[RESTORE];
+    const world = new WorldState(options, checkpoint?.world);
+    this.#kernel = new TownKernel(() => { world.refresh(true, false); }, checkpoint?.kernel);
     this.#world = world;
     const dialogue = new WorldDialogue(world);
     this.#learning = new LearningOutcomes(world);
@@ -47,12 +63,54 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
     this.#encounters = new TownEncounters(world, this.#navigation, this.#challenges, dialogue);
     this.#house = options.familyHouse === undefined ? null
       : new FamilyHouseSession(world, options.familyHouse, this.#navigation, this.#learning);
-    if (options.initialSave !== undefined) {
-      loadTownSave(world, this.#navigation, options.initialSave, false);
-      this.#house?.reload();
-    }
-    this.#unsubscribeProgress = world.progress.changes.subscribe(() => { world.refresh(true, false); });
+    this.#kernel.write(() => {
+      if (checkpoint !== undefined) {
+        this.#learning.restoreActiveChallengeConsumed(checkpoint.activeChallengeConsumed);
+        if (checkpoint.familyHouse !== null) this.#house?.restoreCheckpoint(checkpoint.familyHouse);
+      } else if (options.initialSave !== undefined) {
+        loadTownSave(world, this.#navigation, options.initialSave, false);
+        this.#house?.reload();
+      }
+    });
+    this.#unsubscribeProgress = world.progress.changes.subscribe(() => { this.#kernel.onProgressChanged(); });
   }
+
+  static fromCheckpoint(checkpoint: TownWorldCheckpoint, options: TownWorldCheckpointOptions): TownWorldEngine {
+    const { version }: { readonly version: number } = checkpoint;
+    if (version !== TOWN_WORLD_CHECKPOINT_VERSION) throw new TypeError('Unsupported Town checkpoint version.');
+    if (options.clock.nowMs() !== checkpoint.nowMs) throw new RangeError('Town checkpoint clock mismatch.');
+    if (options.progress.export() !== checkpoint.progressExport) throw new TypeError('Town checkpoint progress mismatch.');
+    if ((options.familyHouse === undefined) !== (checkpoint.familyHouse === null)) {
+      throw new TypeError('Town checkpoint Family House configuration mismatch.');
+    }
+    const init: EngineInit = {
+      ...options, rng: restoreMulberry32(checkpoint.rng.seed, checkpoint.rng.draws), [RESTORE]: checkpoint,
+    };
+    return new TownWorldEngine(init);
+  }
+
+  captureCheckpoint(): TownWorldCheckpoint {
+    return this.#kernel.write(() => {
+      const world = this.#world;
+      const rng = captureMulberry32(world.rng);
+      const nowMs = world.clock.nowMs();
+      if (!Number.isFinite(nowMs)) throw new RangeError('Town checkpoint clock must be finite.');
+      return {
+        version: TOWN_WORLD_CHECKPOINT_VERSION,
+        nowMs,
+        progressExport: world.progress.export(),
+        rng,
+        kernel: this.#kernel.checkpoint(),
+        world: captureWorldState(world),
+        activeChallengeConsumed: this.#learning.isActiveChallengeConsumed(),
+        familyHouse: this.#house?.checkpoint() ?? null,
+      };
+    });
+  }
+
+  openAction(request: TownActionRequest) { return this.#kernel.openAction(request); }
+  admitAction(event: TownActionEvent) { return this.#kernel.admitAction(event); }
+  actionStatus(actionId: string) { return this.#kernel.actionStatus(actionId); }
 
   get state(): TownSnapshot { return this.#world.snapshot; }
   get changes(): Subscribable<TownSnapshot> { return this.#world.changes; }
@@ -79,25 +137,35 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
   get a1Stage(): string | null { return this.#world.a1Stage; }
   get isA1GraduationReady(): boolean { return isA1GraduationReady(this.#world.pack, this.#world.progress); }
   get a1ExamHandoff(): A1StageExamHandoff | null { return a1StageExamHandoff(this.#world); }
-  get canMoveOut(): boolean { return mayMoveOut(this.#world, this.exportSave()); }
+  get canMoveOut(): boolean {
+    return this.#kernel.write(() => mayMoveOut(this.#world, exportTownSave(this.#world)));
+  }
 
   completeMoveOut(appearance?: CharacterAppearance): TownMoveOut | null {
-    const world = this.#world;
-    if (!moveOut(world, this.exportSave(), appearance) || world.currentRoomId === null) return null;
-    this.#house?.reload();
-    world.refresh();
-    return { kind: 'movedOut', buildingId: world.currentBuildingId, roomId: world.currentRoomId, save: this.exportSave() };
+    return this.#kernel.write(() => {
+      const world = this.#world;
+      if (!moveOut(world, exportTownSave(world), appearance) || world.currentRoomId === null) return null;
+      this.#house?.reload();
+      world.refresh();
+      return { kind: 'movedOut', buildingId: world.currentBuildingId, roomId: world.currentRoomId, save: exportTownSave(world) };
+    });
   }
 
-  get familyHouse(): FamilyHouseView | null { return this.#house?.view() ?? null; }
+  get familyHouse(): FamilyHouseView | null {
+    return this.#kernel.write(() => this.#house?.view() ?? null);
+  }
 
   dispatchFamilyHouse(cue: object, input: FamilyHouseInput): boolean {
-    return this.#house?.apply(cue, input) ?? false;
+    return this.#kernel.write(() => this.#house?.apply(cue, input) ?? false);
   }
 
-  setFamilyHouseSpeechAvailable(available: boolean): void { this.#house?.setSpeechAvailable(available); }
+  setFamilyHouseSpeechAvailable(available: boolean): void {
+    this.#kernel.write(() => { this.#house?.setSpeechAvailable(available); });
+  }
 
-  commitFamilyHouseSleep(cue: object): TownEvent | null { return this.#house?.sleep(cue) ?? null; }
+  commitFamilyHouseSleep(cue: object): TownEvent | null {
+    return this.#kernel.write(() => this.#house?.sleep(cue) ?? null);
+  }
 
   get companionNpc(): TownNpc | null { return this.#world.companionNpc; }
   get pendingA1ExtraIntroIds(): readonly string[] { return Object.freeze([...this.#world.a1ExtraIntroQueue]); }
@@ -114,93 +182,127 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
   eligibleSkillsFor(id: string): ReadonlySet<Skill> { return this.#world.eligibleSkillsFor(id); }
   priceOf(id: string): number { return this.#world.economy.priceFor(id); }
   inspectNeeds(): TownNeedReport { return this.#world.inspectNeeds(); }
-  syncClock(): DayAdvanced | null { return this.#navigation.syncClock(); }
-  setQuietMode(enabled: boolean): void {
+  syncClock(): DayAdvanced | null { return this.#kernel.write(() => this.#navigation.syncClock()); }
+  setQuietMode(enabled: boolean): void { this.#kernel.write(() => { this.#setQuietMode(enabled); }); }
+
+  #setQuietMode(enabled: boolean): void {
     if (enabled === this.#world.quietMode) return;
-    const current = this.familyHouse;
-    if (enabled && current?.canSpeak === true) this.dispatchFamilyHouse(current.cue, { kind: 'speechUnavailable' });
+    const current = this.#house?.view();
+    if (enabled && current?.canSpeak === true) this.#house?.apply(current.cue, { kind: 'speechUnavailable' });
     this.#challenges.setQuietMode(enabled);
     this.#house?.onQuietModeChanged();
   }
 
   startListeningChallenge(input: ListeningChallengeInput): TownActivePrompt {
-    return this.#challenges.startListeningChallenge(input);
+    return this.#kernel.write(() => this.#challenges.startListeningChallenge(input));
   }
 
   startSpeakingChallenge(input: SpeakingChallengeInput): TownActivePrompt {
-    return this.#challenges.startSpeakingChallenge(input);
+    return this.#kernel.write(() => this.#challenges.startSpeakingChallenge(input));
   }
 
   startQuietBubblePrompt(input: QuietBubblePromptInput): TownActivePrompt | null {
-    return this.#challenges.startQuietBubblePrompt(input);
+    return this.#kernel.write(() => this.#challenges.startQuietBubblePrompt(input));
   }
 
   startA1SessionRecheckPrompt(speakerId?: string): TownActivePrompt | null {
-    return this.#encounters.startA1SessionRecheckPrompt(speakerId);
+    return this.#kernel.write(() => this.#encounters.startA1SessionRecheckPrompt(speakerId));
   }
 
   submitA1SessionRecheck(prompt: TownActivePrompt, itemId: string): TownEvent {
-    if (this.#world.activePrompt !== prompt || this.#world.activeChallenge?.isSessionRecheck !== true) {
-      return noOp('stale_session_recheck');
-    }
-    return this.dispatch({ type: 'submitListeningPick', itemId });
+    return this.#kernel.write(() => {
+      if (this.#world.activePrompt !== prompt || this.#world.activeChallenge?.isSessionRecheck !== true) {
+        return noOp('stale_session_recheck');
+      }
+      return this.#dispatch({ type: 'submitListeningPick', itemId });
+    });
   }
 
   startA1DuePrompt(speakerId?: string, includeSessionRecheck = true): TownActivePrompt | null {
-    return this.#encounters.startA1DuePrompt(speakerId, includeSessionRecheck);
+    return this.#kernel.write(() => this.#encounters.startA1DuePrompt(speakerId, includeSessionRecheck));
   }
 
   nextA1ExtraIntroBatch(maxBatchSize?: number): readonly TownItem[] {
-    return this.#encounters.nextA1ExtraIntroBatch(maxBatchSize);
+    return this.#kernel.write(() => this.#encounters.nextA1ExtraIntroBatch(maxBatchSize));
   }
 
   startA1ExtraIntroPrompt(speakerId?: string, maxBatchSize?: number): TownActivePrompt | null {
-    return this.#encounters.startA1ExtraIntroPrompt(speakerId, maxBatchSize);
+    return this.#kernel.write(() => this.#encounters.startA1ExtraIntroPrompt(speakerId, maxBatchSize));
   }
 
-  confirmWrongSpokenItem(): TownEvent { return this.respondToWrongItem(WRONG_ITEM_CONFIRM_OPTION_ID); }
-  retrySpeakingPrompt(): TownEvent { return this.respondToWrongItem(WRONG_ITEM_RETRY_OPTION_ID); }
+  confirmWrongSpokenItem(): TownEvent { return this.#kernel.write(() => this.respondToWrongItem(WRONG_ITEM_CONFIRM_OPTION_ID)); }
+  retrySpeakingPrompt(): TownEvent { return this.#kernel.write(() => this.respondToWrongItem(WRONG_ITEM_RETRY_OPTION_ID)); }
 
   private respondToWrongItem(itemId: string): TownEvent {
-    if (this.state.activePrompt?.kind === 'wrongItemConfirm') return this.dispatch({ type: 'submitListeningPick', itemId });
+    if (this.state.activePrompt?.kind === 'wrongItemConfirm') return this.#dispatch({ type: 'submitListeningPick', itemId });
     const event = noOp('no_wrong_item_confirm');
     this.#world.events.emit(event);
     return event;
   }
 
   schedulePlan(input: SchedulePlanInput): TownPlan {
-    this.#world.armedBedTouchAreaId = null;
-    return this.#navigation.schedulePlan(input);
+    return this.#kernel.write(() => {
+      this.#world.armedBedTouchAreaId = null;
+      return this.#navigation.schedulePlan(input);
+    });
   }
 
-  resolvePlans(): readonly PlanResolved[] { return this.#navigation.resolvePlans(); }
+  resolvePlans(): readonly PlanResolved[] { return this.#kernel.write(() => this.#navigation.resolvePlans()); }
   completeStop(input: CompleteStopInput = {}): DayAdvanced {
-    this.#world.armedBedTouchAreaId = null;
-    return this.#navigation.completeStop(input);
+    return this.#kernel.write(() => {
+      const event = this.#completeStop(input);
+      return event.type === 'townDayAdvancedEvent' ? event : this.#navigation.dayEvent(false);
+    });
+  }
+
+  #completeStop(input: CompleteStopInput, dispatched = false): TownEvent {
+    const { stopId, rewardMoney = 0, clearedNeedArea = null, countsAsNeed = true } = input;
+    const world = this.#world;
+    if (stopId !== undefined) {
+      if (!stopId.trim()) return noOp('blank_stop_id');
+      if (this.#kernel.hasCompletedStop(stopId)) return noOp('duplicate_stop_id');
+    }
+    if (!isNonnegativeInteger(rewardMoney) || !isNonnegativeInteger(world.money) ||
+        !isNonnegativeInteger(world.money + rewardMoney)) return noOp('invalid_stop_reward');
+    if (!isNonnegativeInteger(world.stopsCompletedInTownDay) ||
+        world.stopsCompletedInTownDay === Number.MAX_SAFE_INTEGER) return noOp('invalid_stop_count');
+    const passOut = this.#syncForCommand(true, dispatched);
+    if (passOut !== null) return passOut;
+    const event = this.#navigation.completeStop({ rewardMoney, clearedNeedArea, countsAsNeed });
+    if (stopId !== undefined) this.#kernel.markCompletedStop(stopId);
+    return event;
   }
 
   recordLearningOutcome(outcome: LearningOutcome): boolean {
-    this.#navigation.syncClock({ deferSameTimestampRefresh: true });
-    const accepted = this.#learning.recordExternal(outcome);
-    if (accepted) {
-      this.#world.armedBedTouchAreaId = null;
-      this.#world.refresh();
-    }
-    return accepted;
+    return this.#kernel.write(() => {
+      this.#navigation.syncClock({ deferSameTimestampRefresh: true });
+      const accepted = this.#learning.recordExternal(outcome);
+      if (accepted) {
+        this.#world.armedBedTouchAreaId = null;
+        this.#world.refresh();
+      }
+      return accepted;
+    });
   }
 
   recordWordMet(wordId: string): void {
-    this.#navigation.syncClock({ deferSameTimestampRefresh: true });
-    this.#learning.recordWordMet(wordId);
-    this.#world.refresh(true, false);
+    this.#kernel.write(() => {
+      this.#navigation.syncClock({ deferSameTimestampRefresh: true });
+      this.#learning.recordWordMet(wordId);
+      this.#world.refresh(true, false);
+    });
   }
 
   payExpense(input: PayExpenseInput): TownEvent {
-    const world = this.#world;
-    world.armedBedTouchAreaId = null;
-    const passOut = this.#navigation.syncClock({ deferSameTimestampRefresh: true });
-    if (passOut !== null) return passOut;
+    return this.#kernel.write(() => this.#payExpense(input));
+  }
+
+  #payExpense(input: PayExpenseInput, dispatched = false): TownEvent {
     const { expenseId, amount, clearedNeedArea = null, advanceTownClock = true } = input;
+    if (!expenseId.trim()) return noOp('blank_expense_id');
+    const world = this.#world;
+    const passOut = this.#syncForCommand(true, dispatched);
+    if (passOut !== null) return passOut;
     if (!Number.isSafeInteger(amount) || amount <= 0) return noOp('invalid_amount');
     if (world.paidExpenses.includes(expenseId)) return noOp('already_paid');
     if (world.money < amount) return noOp('insufficient_funds');
@@ -213,25 +315,41 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
     return inventoryChanged(expenseId, world.money);
   }
 
-  dispatch(command: TownCommand): TownEvent {
-    const world = this.#world;
-    if (command.type !== 'tapObject') world.armedBedTouchAreaId = null;
-    const passOut = this.#navigation.syncClock({ deferSameTimestampRefresh: true });
-    if (passOut !== null && command.type === 'setQuietMode') this.setQuietMode(command.enabled);
-    const event = passOut ?? this.handleCommand(command);
-    world.events.emit(event);
+  dispatch(command: WorldCommand): TownEvent {
+    return this.#kernel.write(() => this.#dispatch(command));
+  }
+
+  #dispatch(command: WorldCommand): TownEvent {
+    const event = this.#runCommand(command);
+    this.#world.events.emit(event);
     return event;
   }
 
-  private handleCommand(cmd: TownCommand): TownEvent {
-    if (this.#house?.active === true &&
+  #runCommand(command: WorldCommand): TownEvent {
+    if (command.type === 'completeStop') return this.#completeStop(command, true);
+    if (command.type === 'payExpense') return this.#payExpense(command, true);
+    if (command.type === 'buyItem') return this.buyItem(command);
+    const passOut = this.#syncForCommand(command.type !== 'tapObject');
+    if (passOut !== null && command.type === 'setQuietMode') this.#setQuietMode(command.enabled);
+    return passOut ?? this.handleCommand(command);
+  }
+
+  #syncForCommand(clearBed: boolean, initializeHouse = false): DayAdvanced | null {
+    if (clearBed) this.#world.armedBedTouchAreaId = null;
+    const passOut = this.#navigation.syncClock({ deferSameTimestampRefresh: true });
+    // Economy commands bypass handleCommand, which normally initializes the lazy House session.
+    if (initializeHouse && passOut === null) this.#house?.isActive();
+    return passOut;
+  }
+
+  private handleCommand(cmd: Exclude<TownCommand, { type: 'completeStop' | 'payExpense' | 'buyItem' }>): TownEvent {
+    if (this.#house?.isActive() === true &&
         ['tapObject', 'tapPerson', 'travelTo', 'sleepAtHome', 'submitSpeech', 'submitQuietBubble'].includes(cmd.type)) {
       return noOp('family_house_action_requires_cue');
     }
     switch (cmd.type) {
       case 'travelTo': return this.#navigation.travel(cmd);
       case 'sleepAtHome': return this.#navigation.sleep();
-      case 'buyItem': return this.buyItem(cmd);
       case 'placeHomeItem': return this.placeItem(cmd);
       case 'updateAppearance': return this.updateAppearance(cmd);
       case 'walkAway': return this.#challenges.walkAway();
@@ -242,10 +360,8 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
       case 'submitSpeech': return this.#challenges.submitSpeech(cmd);
       case 'submitQuietBubble': return this.#challenges.submitQuietBubble(cmd.optionId);
       case 'setQuietMode':
-        this.setQuietMode(cmd.enabled);
+        this.#setQuietMode(cmd.enabled);
         return noOp(cmd.enabled ? 'quiet_mode_on' : 'quiet_mode_off');
-      case 'completeStop': return this.completeStop(cmd);
-      case 'payExpense': return cmd.expenseId.trim() ? this.payExpense(cmd) : noOp('blank_expense_id');
       case 'schedulePlan': return this.#navigation.handleSchedulePlan(cmd);
     }
   }
@@ -259,15 +375,29 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
     const homeItem = world.economy.isHomeItem(item);
     if (homeItem && count !== 1) return noOp('invalid_count');
     if (homeItem && world.ownedHomeItems.includes(itemId)) return noOp('already_owned');
+    const { itemPrices, defaultItemPrice } = world.economy.values;
+    const unitPrice = ownValue(itemPrices, itemId) ?? defaultItemPrice;
+    if (!isNonnegativeInteger(unitPrice)) return noOp('invalid_price');
+    const totalCost = unitPrice * count;
+    if (!isNonnegativeInteger(totalCost)) return noOp('invalid_total_cost');
+    if (!isNonnegativeInteger(world.money)) return noOp('invalid_balance');
+    const remaining = world.money - totalCost;
+    const stock = ownValue(world.purchasedConsumables, itemId) ?? 0;
+    const purchased = stock + count;
+    if (!homeItem && (!isNonnegativeInteger(stock) || !isNonnegativeInteger(purchased))) {
+      return noOp('invalid_inventory');
+    }
+
     if (world.dailyState.shopStock[world.currentBuildingId]?.includes(itemId) !== true) return noOp('out_of_stock');
-    const totalCost = this.priceOf(itemId) * count;
-    if (world.money < totalCost) return noOp('insufficient_funds');
-    world.money -= totalCost;
+    if (remaining < 0) return noOp('insufficient_funds');
+    const passOut = this.#syncForCommand(true, true);
+    if (passOut !== null) return passOut;
+    world.money = remaining;
     if (homeItem) {
       world.ownedHomeItems.push(itemId);
       world.homeItemStates[itemId] ??= false;
     } else {
-      world.purchasedConsumables[itemId] = (world.purchasedConsumables[itemId] ?? 0) + count;
+      world.purchasedConsumables = { ...world.purchasedConsumables, [itemId]: purchased };
     }
     this.#challenges.confirmWrongItemPurchase(itemId);
     world.refresh();
@@ -298,15 +428,21 @@ export class TownWorldEngine implements TownEngine, LearningOutcomeTownEngine {
     return { type: 'townAppearanceUpdatedEvent', appearance: world.appearance };
   }
 
-  exportSave(): TownSave { return exportTownSave(this.#world); }
+  exportSave(): TownSave { return this.#kernel.write(() => exportTownSave(this.#world)); }
+
   loadSave(save: TownSave): void {
-    loadTownSave(this.#world, this.#navigation, save, true);
-    this.#house?.reload();
+    this.#kernel.write(() => {
+      loadTownSave(this.#world, this.#navigation, save, true);
+      this.#kernel.resetCompletedStops();
+      this.#house?.reload();
+    });
   }
 
   dispose(): void {
-    this.#unsubscribeProgress();
-    this.#world.changes.close();
-    this.#world.events.close();
+    this.#kernel.write(() => {
+      this.#unsubscribeProgress();
+      this.#world.changes.close();
+      this.#world.events.close();
+    });
   }
 }
