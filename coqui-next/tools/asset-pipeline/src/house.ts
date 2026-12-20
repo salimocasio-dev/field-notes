@@ -34,14 +34,14 @@ export const houseSources = [
   ["house_para_papi", "scenes/para-papi", "output/town/para-papi.glb", "motion-reference", "optimize"],
 ] as const satisfies readonly Source[];
 
-function workshopFile(root: string, file: string): Buffer {
+export function workshopFile(root: string, file: string): Buffer {
   // Workshop filenames include spaces. Only the fixed report and allowlisted files reach this read.
   const path = join(root, file);
   expect(lstatSync(path).isFile() && realpathSync(path) === path, `Expected a regular workshop file without symlinks: ${file}`);
   return readFileSync(path);
 }
 
-function parseReport(bytes: Buffer) {
+export function parseReport(bytes: Buffer) {
   const report = object(json(bytes), "loader check");
   const byKey = new Map<string, Record<string, unknown>>();
   const paths = new Set<string>();
@@ -57,7 +57,7 @@ function parseReport(bytes: Buffer) {
   return byKey;
 }
 
-function verifySource(row: Record<string, unknown>, key: string, bytes: Buffer, mode: Source[4]) {
+export function verifySource(row: Record<string, unknown>, key: string, bytes: Buffer, mode: Source[4]) {
   expect(row["ok"] === true, `Unverified workshop source: ${key}`);
   const format = string(row["format"], "loader format result");
   expect(mode !== "passthrough" || format === "pass", `Workshop runtime format did not pass: ${key}`);
@@ -120,7 +120,7 @@ export function prepareHouse(workshopRoot: string, dest: string, optimizer: Hous
       expect(geometry.joints.length > 0, "Expected skinned workshop asset");
       expect(encode(geometry.tracks.map((track) => track.name)).equals(encode(clips)), "Workshop clips disagree with the loader check");
       const rig = inspectWorkshopRig(bytes, mode === "optimize");
-      if (id === "house_abuela") expect(rig.has("acc_glasses_round"), "Abuela is missing her glasses mesh");
+      if (id === "house_abuela") expect(rig.get("acc_glasses_round")?.mesh, "Abuela is missing her glasses mesh");
       return { id, key, file, kind, mode, bytes, source, geometry, rig };
     } catch (cause) {
       throw new Error(`Could not verify workshop source ${key}`, { cause });
@@ -135,7 +135,10 @@ export function prepareHouse(workshopRoot: string, dest: string, optimizer: Hous
         verifyPreserved(geometry, runtime);
         const bindings = inspectWorkshopRig(result, false);
         for (const [name, binding] of rig) {
-          expect(encode(bindings.get(name)).equals(encode(binding)), `Optimization changed mesh attachment or morph targets: ${name}`);
+          const after = bindings.get(name);
+          expect(after?.parent === binding.parent, `Optimization changed node attachment: ${String(name)}`);
+          expect(after.mesh?.skin === binding.mesh?.skin, `Optimization changed mesh skin binding: ${String(name)}`);
+          expect(encode(after.mesh).equals(encode(binding.mesh)), `Optimization changed morph targets or default weights: ${String(name)}`);
         }
       }
       const path = `${kind === "actor" ? "actors" : "motion-references"}/${id}.glb`;

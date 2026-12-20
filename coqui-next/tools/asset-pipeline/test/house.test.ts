@@ -15,6 +15,11 @@ interface ModelOptions {
   morph?: string;
   reverseJoints?: boolean;
   detach?: boolean;
+  socketParent?: "hip" | "root" | "unnamed";
+  secondSkin?: boolean;
+  meshSkin?: number;
+  meshWeights?: unknown[];
+  nodeWeights?: unknown[] | undefined;
   imageUri?: string;
 }
 
@@ -24,7 +29,7 @@ function causedBy(message: RegExp) {
 
 function fixtureGlb({
   runtime = false, nodeName = "mesh", clip = "Hold", morph = "Grip", reverseJoints = false,
-  detach = false, imageUri,
+  detach = false, socketParent = "hip", secondSkin = false, meshSkin = 0, meshWeights, nodeWeights, imageUri,
 }: ModelOptions = {}) {
   const meshopt = "EXT_meshopt_compression";
   const webp = "EXT_texture_webp";
@@ -50,13 +55,16 @@ function fixtureGlb({
     meshes: [{
       primitives: [{ attributes: { POSITION: 0, JOINTS_0: 1, WEIGHTS_0: 2 }, targets: [{ POSITION: 0 }] }],
       extras: { targetNames: [morph] },
+      weights: meshWeights,
     }],
-    nodes: [{ name: "Root", children: detach ? [1] : [1, 3] }, { name: "Hip", children: [2] },
-      { name: "Hand" }, { name: nodeName, mesh: 0, skin: 0 }],
-    skins: [{ joints: reverseJoints ? [2, 1] : [1, 2] }],
+    nodes: [{ name: "Root", children: detach ? [1] : [1, 3] },
+      { name: "Hip", children: socketParent === "hip" ? [2, 4] : [2] },
+      { name: "Hand" }, { name: nodeName, mesh: 0, skin: meshSkin, weights: nodeWeights },
+      { name: "PropSocket" }, { children: socketParent === "unnamed" ? [4] : undefined }],
+    skins: [{ joints: reverseJoints ? [2, 1] : [1, 2] }, ...(secondSkin ? [{ joints: [2] }] : [])],
     animations: [{ name: clip, samplers: [{ input: 3, output: 3 }],
       channels: [{ sampler: 0, target: { node: 3, path: "weights" } }] }],
-    scenes: [{ nodes: detach ? [0, 3] : [0] }],
+    scenes: [{ nodes: [0, ...(detach ? [3] : []), ...(socketParent === "root" ? [4] : []), 5] }],
   };
   const serialized = JSON.stringify(data);
   const jsonLength = Math.ceil(serialized.length / 4) * 4;
@@ -79,7 +87,7 @@ function fixtureGlb({
   return Buffer.concat([header, bin]);
 }
 
-function setup(t: TestContext) {
+function setup(t: TestContext, sourceOptions: ModelOptions = {}) {
   const root = mkdtempSync(join(tmpdir(), "coqui-house-test-"));
   t.after(() => { rmSync(root, { recursive: true, force: true }); });
   const workshop = join(root, "workshop");
@@ -87,7 +95,7 @@ function setup(t: TestContext) {
   const report = join(workshop, "checks/next-integration/loader-check.json");
   const optimized = new Map<string, ModelOptions>();
   const inventory = houseSources.map(([id, key, src, , mode]) => {
-    const options = { nodeName: id === "house_abuela" ? "acc_glasses_round" : id };
+    const options = { ...sourceOptions, nodeName: id === "house_abuela" ? "acc_glasses_round" : id };
     const bytes = fixtureGlb({ ...options, runtime: mode === "passthrough" });
     const path = join(workshop, src);
     mkdirSync(dirname(path), { recursive: true });
@@ -109,7 +117,9 @@ function setup(t: TestContext) {
       return fixtureGlb({ ...options, runtime: true, ...changes });
     },
   };
-  const run = () => prepareHouse(workshop, dest, optimizer);
+  const run = (changes?: ModelOptions) => prepareHouse(workshop, dest, changes === undefined ? optimizer : {
+    ...optimizer, optimize: (input) => optimizer.optimize(input, changes),
+  });
   return { root, workshop, dest, inventory, writeReport, optimizer, run, calls: () => calls };
 }
 
@@ -199,6 +209,42 @@ void test("prepare-house rejects optimization that changes named clips, joint or
     }), causedBy(/Optimization changed/));
     assert.equal(existsSync(house.dest), false);
   }
+});
+
+void test("prepare-house rejects switching a mesh between two retained skins", (t) => {
+  const house = setup(t, { secondSkin: true });
+  assert.throws(() => house.run({ meshSkin: 1 }), causedBy(/Optimization changed mesh skin binding/));
+  assert.equal(existsSync(house.dest), false);
+});
+
+void test("prepare-house checks non-mesh socket parents and distinguishes unnamed parents from scene roots", (t) => {
+  const attached = setup(t);
+  const root = setup(t, { socketParent: "root" });
+  assert.throws(() => attached.run({ socketParent: "root" }), causedBy(/Optimization changed node attachment: PropSocket/));
+  assert.throws(() => root.run({ socketParent: "unnamed" }), causedBy(/Optimization changed node attachment: PropSocket/));
+  assert.equal(existsSync(attached.dest), false);
+  assert.equal(existsSync(root.dest), false);
+});
+
+void test("prepare-house compares effective morph weights with node, mesh, then zero precedence", (t) => {
+  const defaults = setup(t);
+  assert.throws(() => defaults.run({ meshWeights: [0.25] }), causedBy(/Optimization changed morph targets or default weights/));
+  assert.equal(defaults.run({ meshWeights: [0] }).assets.length, 17);
+
+  const overridden = setup(t, { meshWeights: [0.25], nodeWeights: [0.75] });
+  assert.throws(() => overridden.run({ nodeWeights: undefined }), causedBy(/Optimization changed morph targets or default weights/));
+  assert.equal(overridden.run({ meshWeights: [0.75], nodeWeights: undefined }).assets.length, 17);
+});
+
+void test("prepare-house rejects malformed morph weight values and arity", (t) => {
+  const invalidSource = setup(t, { meshWeights: [] });
+  assert.throws(invalidSource.run, causedBy(/Invalid morph weight count: mesh defaults/));
+  assert.equal(invalidSource.calls(), 0);
+
+  const house = setup(t);
+  assert.throws(() => house.run({ meshWeights: [0, 0] }), causedBy(/Invalid morph weight count: mesh defaults/));
+  assert.throws(() => house.run({ nodeWeights: [null] }), causedBy(/Invalid morph weight: node defaults/));
+  assert.equal(existsSync(house.dest), false);
 });
 
 void test("prepare-house CLI rejects unpinned optimizer bytes", (t) => {
