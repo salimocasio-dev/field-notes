@@ -13,13 +13,17 @@ export interface ProfileAppModule {
 
 /** Renders the active `@coqui/feature-profile` screen for `route`. */
 export function ProfileScreen({ route, services, extras }: ProfileScreenProps) {
-  if (route.type === "languagesRoute") {
-    return <LanguagesSheet services={services} extras={extras} />;
-  }
   if (route.type === "plansRoute") {
     return <PlansScreen services={services} extras={extras} />;
   }
-  return <YoScreen services={services} extras={extras} />;
+  return (
+    <>
+      <YoScreen services={services} extras={extras} />
+      {route.type === "languagesRoute" && (
+        <LanguagesSheet services={services} extras={extras} />
+      )}
+    </>
+  );
 }
 
 /** Whether `route` belongs to `@coqui/feature-profile`. */

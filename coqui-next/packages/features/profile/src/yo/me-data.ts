@@ -24,9 +24,12 @@ import {
   meWeekChartLabel,
   meWeekdayInitials,
   pluralWord,
+  yoLevelCheckContinue,
   yoLevelCheckHelp,
   yoLevelCheckInProgress,
   yoLevelCheckNotDone,
+  yoLevelCheckView,
+  yoStart,
 } from "../wording.ts";
 import {
   CHECK_SKILLS,
@@ -40,7 +43,7 @@ import {
 } from "./checks-inspect.ts";
 import { resolveTownPlaceProgress } from "./town-place-progress.ts";
 
-export { isCountedWord } from "./checks-inspect.ts";
+export { hasReadyLevelCheck, isCountedWord } from "./checks-inspect.ts";
 
 /** Default minutes-a-day goal when `ajustes.min` is missing or non-positive. */
 export const DEFAULT_GOAL_MINUTES = 30;
@@ -83,6 +86,19 @@ export function levelCheckHelpText(progress: ProgressStore, resolvedLevel: strin
     return `${yoLevelCheckHelp} ${meLevelCheckDoneSuffix(resolvedLevel)}`;
   }
   return `${yoLevelCheckHelp} ${yoLevelCheckNotDone}`;
+}
+
+/** Computes the button label for the Me Level check row from `progress`. */
+export function levelCheckActionLabel(progress: ProgressStore): string {
+  const checks = progress.raw["checks"];
+  if (checkPlacementStageFromRaw(checks) !== null) return yoLevelCheckView;
+  if (skillCheckResultsFromRaw(checks).size > 0) return yoLevelCheckContinue;
+  if (hasInProgressCheckFromRaw(checks)) return yoLevelCheckContinue;
+  const rawHistorias = progress.levelResult?.["historias"];
+  if (typeof rawHistorias === "number" && Number.isFinite(rawHistorias)) {
+    return yoLevelCheckView;
+  }
+  return yoStart;
 }
 
 /** Formats a `CalendarDate` as `YYYY-MM-DD`. */
@@ -175,6 +191,7 @@ export interface MeViewData {
   readonly speakingFraction: number;
   readonly stageMax: number;
   readonly levelCheckHelp: string;
+  readonly levelCheckActionLabel: string;
 }
 
 function isPlaceDone(progress: ProgressStore, place: Place): boolean {
@@ -363,5 +380,6 @@ export function buildMeViewData(input: BuildMeViewDataInput): MeViewData {
     speakingFraction: totalWords <= 0 ? 0 : clampFraction(speakingGood / totalWords),
     stageMax: resolvedStageMax,
     levelCheckHelp: levelCheckHelpText(progress, resolvedLevel),
+    levelCheckActionLabel: levelCheckActionLabel(progress),
   };
 }

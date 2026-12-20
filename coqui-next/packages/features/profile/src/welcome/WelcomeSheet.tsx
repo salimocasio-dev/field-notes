@@ -9,7 +9,7 @@ import {
 } from "@coqui/ui";
 import type { CoquiServices } from "@coqui/wiring";
 import { useEffect, useState } from "react";
-import { jsTruthy } from "../yo/checks-inspect.ts";
+import { hasReadyLevelCheck, jsTruthy } from "../yo/checks-inspect.ts";
 import { MINUTE_PILLS } from "../yo/me-data.ts";
 import { MinutesSegmented } from "../yo/MinutesSegmented.tsx";
 import {
@@ -17,13 +17,13 @@ import {
   welcomeBack,
   welcomeDone,
   welcomeLevelCheck,
-  welcomeNew,
+  welcomeNewFor,
   welcomeNext,
   welcomeP1,
   welcomeP2,
   welcomeP3,
   welcomeP4,
-  welcomeSome,
+  welcomeSomeFor,
   welcomeStartHelp,
   welcomeStartTitle,
   welcomeTimeHelp,
@@ -40,12 +40,13 @@ export interface WelcomeSheetProps {
   readonly step?: number;
   readonly onStepChange?: (step: number) => void;
   readonly dismissible?: boolean;
+  readonly levelCheckAvailable?: boolean;
   readonly onNew?: () => void;
   readonly onClose: () => void;
 }
 
-function stepCount(seen: boolean): number {
-  return seen ? HOW_IT_WORKS_STEPS : WELCOME_STEPS;
+function stepCount(seen: boolean, levelCheckReady: boolean): number {
+  return seen || !levelCheckReady ? HOW_IT_WORKS_STEPS : WELCOME_STEPS;
 }
 
 function clampStep(step: number, totalSteps: number): number {
@@ -110,33 +111,41 @@ function WelcomeDoneFooter({
 function WelcomeChoiceFooter({
   count,
   step,
+  languageName,
   onUnderstandSome,
   onNew,
 }: {
   readonly count: number;
   readonly step: number;
+  readonly languageName: string;
   readonly onUnderstandSome: () => void;
   readonly onNew: () => void;
 }) {
   return (
     <div>
       <WelcomeDots count={count} index={step} />
-      <NocheOutlineButton label={welcomeSome} onPress={onUnderstandSome} />
+      <NocheOutlineButton label={welcomeSomeFor(languageName)} onPress={onUnderstandSome} />
       <div className="profile-welcome__primary">
-        <NocheNextButton label={welcomeNew} onPress={onNew} />
+        <NocheNextButton label={welcomeNewFor(languageName)} onPress={onNew} />
       </div>
     </div>
   );
 }
 
-function WelcomeStepOne({ seen }: { readonly seen: boolean }) {
+function WelcomeStepOne({
+  seen,
+  levelCheckReady,
+}: {
+  readonly seen: boolean;
+  readonly levelCheckReady: boolean;
+}) {
   return (
     <>
       <p className={`${typeClass("bodyLarge")} profile-text`}>{welcomeP1}</p>
       <p className={`${typeClass("bodyLarge")} profile-text`}>{welcomeP2}</p>
       <p className={`${typeClass("bodyLarge")} profile-text`}>{welcomeP3}</p>
       <p className={`${typeClass("body")} profile-muted`}>{welcomeP4}</p>
-      {seen && (
+      {seen && levelCheckReady && (
         <div className="profile-welcome__level-check">
           <h3 className={`${typeClass("sheetTitle")} profile-text`}>{welcomeLevelCheck}</h3>
           <p className={`${typeClass("bodyLarge")} profile-text`}>{levelCheckText}</p>
@@ -178,6 +187,7 @@ export function WelcomeSheet({
   step: controlledStep,
   onStepChange,
   dismissible = true,
+  levelCheckAvailable,
   onNew,
   onClose,
 }: WelcomeSheetProps) {
@@ -198,7 +208,13 @@ export function WelcomeSheet({
   }, [controlledStep]);
 
   const seen = jsTruthy(services.progressStore.setting("bienvenida"));
-  const totalSteps = stepCount(seen);
+  const levelCheckReady = hasReadyLevelCheck(
+    services.courseCatalog,
+    services.language,
+    levelCheckAvailable,
+  );
+  const languageName = services.language.englishName;
+  const totalSteps = stepCount(seen, levelCheckReady);
   const activeStep = clampStep(controlledStep ?? internalStep, totalSteps);
 
   const setStep = (nextStep: number): void => {
@@ -242,7 +258,7 @@ export function WelcomeSheet({
         )}
 
         <div className="profile-welcome__step">
-          {activeStep === 0 && <WelcomeStepOne seen={seen} />}
+          {activeStep === 0 && <WelcomeStepOne seen={seen} levelCheckReady={levelCheckReady} />}
           {activeStep === 1 && <WelcomeStepTwo progress={services.progressStore} />}
           {activeStep >= 2 && <WelcomeStepThree />}
         </div>
@@ -257,13 +273,16 @@ export function WelcomeSheet({
           />
         ) : seen ? (
           <WelcomeDoneFooter count={totalSteps} step={activeStep} onDone={onClose} />
-        ) : (
+        ) : levelCheckReady ? (
           <WelcomeChoiceFooter
             count={totalSteps}
             step={activeStep}
+            languageName={languageName}
             onUnderstandSome={handleUnderstandSome}
             onNew={handleNew}
           />
+        ) : (
+          <WelcomeDoneFooter count={totalSteps} step={activeStep} onDone={handleNew} />
         )}
       </div>
     </NocheSheet>

@@ -5,6 +5,7 @@ import { type BackupFileSaver, type Entitlements, type Plan } from "@coqui/contr
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  aboutExportDictionarySuccess,
   AboutSheet,
   BUNDLED_SPDX_NOTICES,
   DICTIONARY_BLOB_REVOKE_AFTER_MS,
@@ -359,7 +360,7 @@ describe("SPDX licenses & dictionary export", () => {
         await Promise.resolve();
       });
       expect(screen.getByTestId("dictionary-export-status")).toHaveTextContent(
-        "Exported es-en.tsv and NOTICE.md (your downloads, your downloads).",
+        "Exported es-en.tsv and NOTICE.md (your downloads).",
       );
       expect(clickedDownloads).toEqual([
         { fileName: "es-en.tsv", href: "blob:test-1" },
@@ -377,5 +378,16 @@ describe("SPDX licenses & dictionary export", () => {
       clickSpy.mockRestore();
       unmount();
     }
+  });
+
+  it("aboutExportDictionarySuccess deduplicates trimmed non-empty places preserving first-seen order", () => {
+    expect(aboutExportDictionarySuccess([])).toBe("Exported es-en.tsv and NOTICE.md.");
+    expect(aboutExportDictionarySuccess(["", "   "])).toBe("Exported es-en.tsv and NOTICE.md.");
+    expect(aboutExportDictionarySuccess(["your downloads", "your downloads"])).toBe(
+      "Exported es-en.tsv and NOTICE.md (your downloads).",
+    );
+    expect(
+      aboutExportDictionarySuccess(["  Files/es-en.tsv ", "Files/es-en.tsv", "  ", "Files/NOTICE.md"]),
+    ).toBe("Exported es-en.tsv and NOTICE.md (Files/es-en.tsv, Files/NOTICE.md).");
   });
 });

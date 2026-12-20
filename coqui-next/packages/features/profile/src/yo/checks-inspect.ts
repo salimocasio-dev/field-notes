@@ -1,7 +1,11 @@
 import {
   a1Done,
   cefrLevel,
+  levelCheckOf,
+  supportsCheckCatalog,
   supportsLevelProgress,
+  type CourseCatalog,
+  type Language,
   type ProgressStore,
   type WordRecord,
 } from "@coqui/contracts";
@@ -249,4 +253,22 @@ export function resolveEffectiveCefr(progress: ProgressStore, override?: string)
  */
 export function isCountedWord(word: WordRecord): boolean {
   return word.ear.etapa > 0 || word.mouth.etapa > 0 || (word.read?.etapa ?? 0) > 0;
+}
+
+/**
+ * Whether the active course has a ready level check.
+ * Precedence: explicit host flag -> `CheckCatalog.levelCheck` matching active `language.code` ->
+ * fallback `course.levelItems.length > 0` for non-CheckCatalog course catalogs.
+ */
+export function hasReadyLevelCheck(
+  course: CourseCatalog,
+  language: Language,
+  explicit?: boolean,
+): boolean {
+  if (explicit !== undefined) return explicit;
+  if (supportsCheckCatalog(course)) {
+    const check = levelCheckOf(course);
+    return check !== null && check.kind === "levelCheck" && check.languageCode === language.code;
+  }
+  return course.levelItems.length > 0;
 }

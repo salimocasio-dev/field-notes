@@ -1,6 +1,8 @@
 import {
+  makeLanguage,
   makeSkillRecord,
   makeTownSnapshot,
+  SPANISH,
   type LevelProgressStore,
   type Place,
 } from "@coqui/contracts";
@@ -9,8 +11,10 @@ import {
   activeTownMapBuildings,
   buildMeViewData,
   civilIsoDay,
+  hasReadyLevelCheck,
   isCountedWord,
   jsRound,
+  levelCheckActionLabel,
   levelCheckHelpText,
   readMinutesOn,
   resolveLevel,
@@ -24,7 +28,9 @@ import {
   FakeProgressStoreCollection,
   FakeTownEngine,
   makeBuilding,
+  makeReadyCheckCatalog,
   makeTestTownPack,
+  makeUnreadyCheckCatalog,
 } from "./fixtures.ts";
 
 function makePlace(id: string, n: number, stories: readonly string[] = []): Place {
@@ -304,5 +310,95 @@ describe("me-data & town-place-progress", () => {
     });
     expect(resolveLevel(levelStore)).toBe("B2");
     expect(view.level).toBe("B2");
+  });
+
+  it("levelCheckActionLabel covers all 5 states", () => {
+    const store = new FakeProgressStore();
+    expect(levelCheckActionLabel(store)).toBe("Start");
+
+    store.setLevelResult({ historias: 2, cefr: "A2" });
+    expect(levelCheckActionLabel(store)).toBe("View");
+
+    store.setLevelResult(null);
+    store.setRawChecks({
+      inProgress: {
+        reading: {
+          skill: "reading",
+          testId: "lvl-read-1",
+          taskIndex: 0,
+          itemIndex: 0,
+          answers: {},
+          elapsedSeconds: 5,
+          startedAtMs: 1000,
+          updatedAtMs: 2000,
+        },
+      },
+    });
+    expect(levelCheckActionLabel(store)).toBe("Continue");
+
+    store.setRawChecks({
+      skills: {
+        reading: { skill: "reading", points: 40, level: "a2", completedAtMs: 1000 },
+      },
+    });
+    expect(levelCheckActionLabel(store)).toBe("Continue");
+
+    store.setRawChecks({
+      skills: {
+        reading: { skill: "reading", points: 40, level: "a2", completedAtMs: 1000 },
+        listening: { skill: "listening", points: 45, level: "b1", completedAtMs: 2000 },
+        writing: { skill: "writing", points: 42, level: "a2", completedAtMs: 3000 },
+        speaking: { skill: "speaking", points: 48, level: "b1", completedAtMs: 4000 },
+      },
+    });
+    expect(levelCheckActionLabel(store)).toBe("View");
+  });
+
+  it("hasReadyLevelCheck follows explicit flag -> CheckCatalog -> levelItems fallback precedence", () => {
+    const french = makeLanguage({
+      code: "fr",
+      englishName: "French",
+      nativeName: "Français",
+      recognitionLocale: "fr-FR",
+      direction: "ltr",
+      script: "Latn",
+      partnerName: "Camille",
+      callAgentId: "agent_fr",
+      micWords: {
+        ready: "Parle",
+        listening: "J'écoute",
+        thinking: "Un instant",
+        theySpeak: "Écoute",
+        right: "Bien !",
+        notYet: "Encore",
+      },
+      tabNames: {
+        library: "Bibliothèque",
+        words: "Mots",
+        map: "Carte",
+        speak: "Parler",
+        me: "Moi",
+      },
+    });
+
+    const readyEs = makeReadyCheckCatalog(SPANISH);
+    const unreadyEs = makeUnreadyCheckCatalog(SPANISH);
+    const nonCheckEmpty = new FakeCourseCatalog(SPANISH, [], []);
+    const nonCheckWithItems = new FakeCourseCatalog(SPANISH, [], [
+      { word: "hola", step: 1, pictures: [["pic1"]] },
+    ]);
+
+    // Explicit flag wins over catalog inspection
+    expect(hasReadyLevelCheck(unreadyEs, SPANISH, true)).toBe(true);
+    expect(hasReadyLevelCheck(readyEs, SPANISH, false)).toBe(false);
+
+    // CheckCatalog matching language vs null vs wrong language
+    expect(hasReadyLevelCheck(readyEs, SPANISH)).toBe(true);
+    expect(hasReadyLevelCheck(unreadyEs, SPANISH)).toBe(false);
+    expect(hasReadyLevelCheck(readyEs, french)).toBe(false);
+
+    // Non-CheckCatalog fallback to levelItems.length > 0
+    expect(hasReadyLevelCheck(nonCheckEmpty, SPANISH)).toBe(false);
+    expect(hasReadyLevelCheck(nonCheckWithItems, SPANISH)).toBe(true);
   });
 });

@@ -10,6 +10,8 @@ import {
   offlinePacksCancelRemoveButton,
   offlinePacksConfirmRemoveButton,
   offlinePacksDownloadButton,
+  offlinePacksEmptyBody,
+  offlinePacksEmptyTitle,
   offlinePacksIntro,
   offlinePacksRemoveButton,
   offlinePacksTitle,
@@ -143,12 +145,22 @@ export function OfflinePacksSheet({ open, services, manager, onClose }: OfflineP
     <NocheSheet open={open} title={offlinePacksTitle} onClose={handleClose}>
       <div className="profile-stack" data-testid="offline-packs-sheet">
         <p className={`${typeClass("bodySmall")} profile-muted`}>{offlinePacksIntro}</p>
-        <p className={`${typeClass("body")} profile-text`} data-testid="offline-packs-total">
-          {offlinePacksTotalUsageLabel(totalBytes)}
-        </p>
+        {packs.length > 0 && (
+          <p className={`${typeClass("body")} profile-text`} data-testid="offline-packs-total">
+            {offlinePacksTotalUsageLabel(totalBytes)}
+          </p>
+        )}
 
         <div className="profile-stack profile-stack--tight">
-          {packs.map((pack) => {
+          {packs.length === 0 ? (
+            <div className="profile-pack-card" data-testid="offline-packs-empty">
+              <span className={`${typeClass("rowTitle")} profile-text`}>
+                {offlinePacksEmptyTitle}
+              </span>
+              <p className={`${typeClass("bodySmall")} profile-muted`}>{offlinePacksEmptyBody}</p>
+            </div>
+          ) : (
+            packs.map((pack) => {
             const isBusy =
               busyId === pack.id || pack.status === "downloading" || pack.status === "verifying";
             const localVerify = verifyStates.get(pack.id);
@@ -282,7 +294,8 @@ export function OfflinePacksSheet({ open, services, manager, onClose }: OfflineP
                 )}
               </div>
             );
-          })}
+          })
+          )}
         </div>
       </div>
     </NocheSheet>
