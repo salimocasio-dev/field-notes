@@ -51,6 +51,8 @@ export interface LoadedTownPack extends TownPack, RecordedClipsTownPack, HouseTu
 interface Manifest {
   readonly code: string;
   readonly parent: string | null;
+  /** Set townLife: true in this pack's manifest.json to load its town_life.json and fact_dictionary.json. */
+  readonly townLife: boolean;
   readonly language: Fields;
   readonly files: Fields;
   readonly rooms: readonly string[];
@@ -273,9 +275,19 @@ export class TownPackLoader {
       else skippedIds.push(id);
     }
     const selectedLanguage = parseLanguage(language, 'Town language');
-    const life = await loadTownLifePack(this.#read, code, selectedLanguage.code, selectedAudioManifest);
+    const selected = layers.at(-1);
+    let life: LoadedTownLifePack | undefined;
+    if (selected?.townLife === true) {
+      life = await loadTownLifePack(this.#read, code, selectedLanguage.code, selectedAudioManifest);
+      if (life === undefined) {
+        throw new TypeError(
+          `Town pack "${code}" enables townLife but is missing content/town/${code}/town_life.json ` +
+          `and content/town/${code}/fact_dictionary.json`,
+        );
+      }
+    }
     const pack: LoadedTownPack = {
-      packCode: code, extendsPackCode: layers.at(-1)?.parent ?? null,
+      packCode: code, extendsPackCode: selected?.parent ?? null,
       inheritanceChain: layers.map((layer) => layer.code), houseTurns, castVoices,
       language: selectedLanguage,
       ...(life === undefined ? {} : { life }),
@@ -305,6 +317,10 @@ export class TownPackLoader {
       if ((data['schemaVersion'] ?? 1) !== 1 || (data['packCode'] ?? next) !== next) {
         throw new TypeError(`Invalid manifest for Town pack ${next}`);
       }
+      const townLife = own(data, 'townLife');
+      if (Object.hasOwn(data, 'townLife') && typeof townLife !== 'boolean') {
+        throw new TypeError(`content/town/${next}/manifest.json.townLife must be a boolean`);
+      }
       const rawParent: unknown = data['extends'];
       const parent: string | null = rawParent == null ? null : segment(rawParent, 'Town manifest extends');
       const files = object(data['files'] ?? {}, 'Town manifest files');
@@ -319,7 +335,7 @@ export class TownPackLoader {
         return path;
       });
       layers.unshift({
-        code: next, parent, files,
+        code: next, parent, files, townLife: townLife === true,
         language: object(data['language'] ?? {}, 'Town manifest language'),
         signs: object(data['signs'] ?? {}, 'Town manifest signs'),
         rooms,

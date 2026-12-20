@@ -30,11 +30,13 @@ const clips = {
   clerk_answer: { path: 'audio/clerk.mp3', metadata: { recorded: true } },
 };
 
+const spanishManifest = {
+  language: { ...SPANISH, code: 'es-PR' }, files: { audioManifest: 'audio_manifest.json' },
+};
+
 function baseFiles() {
   return {
-    [`${spanish}/manifest.json`]: {
-      language: { ...SPANISH, code: 'es-PR' }, files: { audioManifest: 'audio_manifest.json' },
-    },
+    [`${spanish}/manifest.json`]: spanishManifest,
     [`${spanish}/places.json`]: { nodes: [], streets: [], buildings: [] },
     [`${spanish}/items.json`]: { items: [] },
     [`${spanish}/npcs.json`]: { npcs: [] },
@@ -51,6 +53,10 @@ function lifeFiles(prefix = spanish, code = 'es') {
   };
 }
 
+function enabledSpanishLifeFiles() {
+  return { ...lifeFiles(), [`${spanish}/manifest.json`]: { ...spanishManifest, townLife: true } };
+}
+
 function load(files: Readonly<Record<string, unknown>> = {}, code = 'es', requested: string[] = []) {
   return new TownPackLoader(memoryReader({ ...baseFiles(), ...files }, requested)).load(code);
 }
@@ -65,18 +71,46 @@ describe('optional Town life pack', () => {
   it.each([['es', 'es-PR'], ['fr', 'fr-FR'], ['ar', 'ar-XA']])(
     'keeps %s usable when both files are missing',
     async (code, language) => {
+      const requested: string[] = [];
       const pack = await load(code === 'es' ? {} : {
         [`content/town/${code}/manifest.json`]: { extends: 'es', language: { code: language } },
-      }, code);
+      }, code, requested);
       expect(pack.language.code).toBe(language);
       expect(pack).not.toHaveProperty('life');
       expect(pack.audioReport).toEqual({ total: 2, recorded: 2, skippedIds: [] });
+      expect(requested.filter((path) => /\/(town_life|fact_dictionary)\.json$/u.test(path))).toEqual([]);
     },
   );
 
+  it('treats both files as optional in the standalone loader', async () => {
+    const requested: string[] = [];
+    await expect(loadTownLifePack(memoryReader({}, requested), 'es', 'es-PR')).resolves.toBeUndefined();
+    expect(requested).toEqual([`${spanish}/town_life.json`, `${spanish}/fact_dictionary.json`]);
+  });
+
+  it('requires both paths for an explicitly enabled pack', async () => {
+    await expect(load({ [`${spanish}/manifest.json`]: { ...spanishManifest, townLife: true } })).rejects.toThrow(
+      `Town pack "es" enables townLife but is missing ${spanish}/town_life.json and ${spanish}/fact_dictionary.json`,
+    );
+  });
+
+  it.each([null, 1, 'true'])('rejects a nonboolean manifest flag %j', async (townLife) => {
+    const requested: string[] = [];
+    await expect(load({ [`${spanish}/manifest.json`]: { ...spanishManifest, townLife } }, 'es', requested))
+      .rejects.toThrow(`${spanish}/manifest.json.townLife must be a boolean`);
+    expect(requested).toEqual([`${spanish}/manifest.json`]);
+  });
+
+  it('validates a parent manifest flag when the child omits it', async () => {
+    await expect(load({
+      [`${spanish}/manifest.json`]: { ...spanishManifest, townLife: [] },
+      [`${french}/manifest.json`]: { extends: 'es', language: { code: 'fr-FR' } },
+    }, 'fr')).rejects.toThrow(`${spanish}/manifest.json.townLife must be a boolean`);
+  });
+
   it('loads and deeply freezes the pair through the pack and standalone loader', async () => {
     const files = {
-      ...lifeFiles(),
+      ...enabledSpanishLifeFiles(),
       [`${spanish}/audio_manifest.json`]: { schemaVersion: 1, languageCode: 'es-PR', dialect: 'es-PR', clips },
     };
     const requested: string[] = [];
@@ -104,32 +138,38 @@ describe('optional Town life pack', () => {
     expect(requested).toEqual([]);
   });
 
-  it('does not read or inherit Town life files from the parent', async () => {
-    const requested: string[] = [];
-    const pack = await load({
-      ...lifeFiles(),
-      [`${french}/manifest.json`]: { extends: 'es', language: { code: 'fr-FR' } },
-    }, 'fr', requested);
-    expect(pack).not.toHaveProperty('life');
-    expect(requested.filter((path) => /\/(town_life|fact_dictionary)\.json$/u.test(path))).toEqual([
-      `${french}/town_life.json`, `${french}/fact_dictionary.json`,
-    ]);
-  });
+  it.each([{}, { townLife: false }])(
+    'ignores life files for a child manifest with %j even if the parent enables life',
+    async (flag) => {
+      const requested: string[] = [];
+      const pack = await load({
+        ...enabledSpanishLifeFiles(),
+        ...lifeFiles(french, 'fr'),
+        [`${french}/manifest.json`]: { extends: 'es', language: { code: 'fr-FR' }, ...flag },
+      }, 'fr', requested);
+      expect(pack).not.toHaveProperty('life');
+      expect(requested.filter((path) => /\/(town_life|fact_dictionary)\.json$/u.test(path))).toEqual([]);
+    },
+  );
 
   it.each([
     ['town_life.json', catalog, 'fact_dictionary.json'],
     ['fact_dictionary.json', dictionary, 'town_life.json'],
   ] as const)('rejects a selected %s without its partner, even if the parent has one', async (present, data, missing) => {
+    const requested: string[] = [];
     await expect(load({
-      ...lifeFiles(),
-      [`${french}/manifest.json`]: { extends: 'es', language: { code: 'fr-FR' } },
+      ...enabledSpanishLifeFiles(),
+      [`${french}/manifest.json`]: { extends: 'es', language: { code: 'fr-FR' }, townLife: true },
       [`${french}/${present}`]: { ...data, locale: 'fr' },
-    }, 'fr')).rejects.toThrow(`missing file ${french}/${missing}`);
+    }, 'fr', requested)).rejects.toThrow(`missing file ${french}/${missing}`);
+    expect(requested.filter((path) => /\/(town_life|fact_dictionary)\.json$/u.test(path))).toEqual([
+      `${french}/town_life.json`, `${french}/fact_dictionary.json`,
+    ]);
   });
 
   it.each(['town_life.json', 'fact_dictionary.json'])('reports invalid JSON in %s', async (file) => {
     const path = `${spanish}/${file}`;
-    const read = memoryReader({ ...baseFiles(), ...lifeFiles() });
+    const read = memoryReader({ ...baseFiles(), ...enabledSpanishLifeFiles() });
     const loader = new TownPackLoader((requested) => requested === path ? Promise.resolve('{') : read(requested));
     await expect(loader.load('es')).rejects.toThrow(`${path} contains invalid JSON`);
   });
@@ -139,7 +179,7 @@ describe('optional Town life pack', () => {
     ['town_life.json', { ...catalog, locale: 'fr' }, 'fr'],
     ['fact_dictionary.json', { ...dictionary, locale: 'ar' }, 'ar'],
   ] as const)('rejects a %s with a different pack locale', async (file, data, locale) => {
-    await expect(load({ ...lifeFiles(), [`${spanish}/${file}`]: data })).rejects.toThrow(
+    await expect(load({ ...enabledSpanishLifeFiles(), [`${spanish}/${file}`]: data })).rejects.toThrow(
       `${spanish}/${file}.locale "${locale}" must match selected Town pack "es"`,
     );
   });
@@ -163,7 +203,7 @@ describe('optional Town life pack', () => {
     [withLine({ utterance: { act: 'tell', factId: 'bread.location' } }), 'lines[0].utterance.value must be a string'],
     [withLine({ onReply: null }), 'lines[0].onReply must be a string'],
   ] as const)('rejects a malformed catalog at %s (%s)', async (data, message) => {
-    await expect(load({ ...lifeFiles(), [`${spanish}/town_life.json`]: data })).rejects.toThrow(message);
+    await expect(load({ ...enabledSpanishLifeFiles(), [`${spanish}/town_life.json`]: data })).rejects.toThrow(message);
   });
 
   it.each([
@@ -175,13 +215,13 @@ describe('optional Town life pack', () => {
     [withFact({ priors: [{ ...prior, extra: true }] }), 'priors[0] has unknown keys: extra'],
     [withFact({ priors: [{ ...prior, actorIds: 'clerk' }] }), 'priors[0].actorIds must be an array'],
   ] as const)('rejects a malformed dictionary at %s (%s)', async (data, message) => {
-    await expect(load({ ...lifeFiles(), [`${spanish}/fact_dictionary.json`]: data })).rejects.toThrow(message);
+    await expect(load({ ...enabledSpanishLifeFiles(), [`${spanish}/fact_dictionary.json`]: data })).rejects.toThrow(message);
   });
 
   it('reports semantic violations from both contracts with the offending file path', async () => {
-    await expect(load({ ...lifeFiles(), [`${spanish}/fact_dictionary.json`]: withFact({ ttlDays: 0 }) }))
+    await expect(load({ ...enabledSpanishLifeFiles(), [`${spanish}/fact_dictionary.json`]: withFact({ ttlDays: 0 }) }))
       .rejects.toThrow(`${spanish}/fact_dictionary.json: fact "bread.location" ttlDays must be null or a safe integer >= 1`);
-    await expect(load({ ...lifeFiles(), [`${spanish}/town_life.json`]: withLine({ onReply: 'missing' }) }))
+    await expect(load({ ...enabledSpanishLifeFiles(), [`${spanish}/town_life.json`]: withLine({ onReply: 'missing' }) }))
       .rejects.toThrow(`${spanish}/town_life.json: storylet "find_bread": line "ask" replies to missing line "missing"`);
   });
 });
@@ -197,7 +237,7 @@ describe('Town life audio', () => {
     ['ask', 'model_ask', { ...clips, model_ask: { ...clips.model_ask, metadata: { recorded: null } } }, 'needs positive recording evidence in'],
   ] as const)('checks the selected recording for %s (%s) with entries %j', async (line, id, entries, reason) => {
     await expect(load({
-      ...lifeFiles(),
+      ...enabledSpanishLifeFiles(),
       [`${spanish}/audio_manifest.json`]: { schemaVersion: 1, clips: entries },
     })).rejects.toThrow(
       `${spanish}/town_life.json: storylet "find_bread" line "${line}" clip "${id}" ${reason} the selected audio manifest`,
@@ -207,7 +247,7 @@ describe('Town life audio', () => {
   it.each(['languageCode', 'dialect'])('rejects conflicting declared audio %s only when life is enabled', async (key) => {
     const audio = { [`${spanish}/audio_manifest.json`]: { schemaVersion: 1, clips, [key]: 'fr-FR' } };
     await expect(load(audio)).resolves.not.toHaveProperty('life');
-    await expect(load({ ...lifeFiles(), ...audio })).rejects.toThrow(
+    await expect(load({ ...enabledSpanishLifeFiles(), ...audio })).rejects.toThrow(
       `selected audioManifest.${key} must match Town language "es-PR"`,
     );
   });
@@ -220,7 +260,7 @@ describe('Town life audio', () => {
     await expect(load({
       ...lifeFiles(french, 'fr'),
       [`${french}/manifest.json`]: {
-        extends: 'es', language: { code: 'fr-FR' }, files: { audioManifest: 'custom_audio.json' },
+        extends: 'es', language: { code: 'fr-FR' }, files: { audioManifest: 'custom_audio.json' }, townLife: true,
       },
       [`${french}/custom_audio.json`]: {
         schemaVersion: 1, clips: { ...(overlay === undefined ? {} : { model_ask: overlay }), clerk_answer: clips.clerk_answer },
@@ -236,7 +276,7 @@ describe('Town life audio', () => {
         locale: 'fr',
       },
       [`${french}/manifest.json`]: {
-        extends: 'es', language: { code: 'fr-FR' }, files: { audioManifest: 'custom_audio.json' },
+        extends: 'es', language: { code: 'fr-FR' }, files: { audioManifest: 'custom_audio.json' }, townLife: true,
       },
       [`${french}/custom_audio.json`]: { schemaVersion: 1, dialect: 'fr-FR', clips },
     }, 'fr');
@@ -245,7 +285,7 @@ describe('Town life audio', () => {
   });
 
   it('does not use prototype properties as clips', async () => {
-    const files = { ...lifeFiles(), [`${spanish}/town_life.json`]: withLine({ clipId: 'constructor' }) };
+    const files = { ...enabledSpanishLifeFiles(), [`${spanish}/town_life.json`]: withLine({ clipId: 'constructor' }) };
     await expect(load(files)).rejects.toThrow('clip "constructor" is missing from the selected audio manifest');
   });
 
