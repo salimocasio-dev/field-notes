@@ -694,6 +694,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     this.evaluateSpatialTriggers(this.isReducedMotion());
     this.syncCamera(true);
     this.updateOcclusion();
+    this.living.kinetics.flushDeferred();
 
     return true;
   }
@@ -894,6 +895,7 @@ export class ThreeTownStage implements ThreeTownStageController {
     } else {
       this.scheduleLoopIfNeeded();
     }
+    this.living.kinetics.flushDeferred();
   }
 
   private settleActiveWalksForReducedMotion(): void {
@@ -1478,5 +1480,6 @@ export class ThreeTownStage implements ThreeTownStageController {
     this.canvas = null;
     this.camera = null;
     this.pendingStartupEvents.length = 0;
+    this.living.kinetics.flushDeferred();
   }
 }

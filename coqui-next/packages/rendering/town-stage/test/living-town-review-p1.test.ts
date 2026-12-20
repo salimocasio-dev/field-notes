@@ -108,20 +108,77 @@ describe('Codex P1 regressions (LT06)', () => {
     expect(repliesOf(h.events, 'C')[0]).toEqual({ type: 'completed', requestId: 'C' });
   });
 
-  it('P1-4: an apply that changes the heading during a pending turn is honoured to 1e-6', async () => {
+  for (const heading of [0.005, 5e-7]) {
+    it(`P1-4/B: an apply that changes the heading to ${String(heading)} during a pending turn is honoured to 1e-6`, async () => {
+      const h = await makeLivingHarness();
+      h.step(16, 3);
+      h.stage.send({ type: 'turnTo', requestId: 't', actorId: 'player', target: { kind: 'actor', id: 'mama' }, style: 'reactive' });
+      h.step(16, 2);
+      const snap = h.internals.snapshot;
+      h.stage.apply({ ...snap, actors: snap.actors.map((a) => (a.id === 'player' ? { ...a, heading } : a)) });
+      h.step(16, 20);
+      const player = h.internals.actors.get('player');
+      if (!player) throw new Error('no player');
+      expect(repliesOf(h.events, 't')).toHaveLength(1);
+      const expected = Math.PI / 2 + heading;
+      expect(Math.abs(player.rig.root.rotation.y - expected)).toBeLessThan(1e-6);
+      expect(Math.abs(player.yaw - expected)).toBeLessThan(1e-6);
+      h.stage.dispose();
+    });
+  }
+
+  it('P1-4/B: an unchanged-heading apply (HUD echo) keeps the yaw a settled turn gave', async () => {
     const h = await makeLivingHarness();
     h.step(16, 3);
     h.stage.send({ type: 'turnTo', requestId: 't', actorId: 'player', target: { kind: 'actor', id: 'mama' }, style: 'reactive' });
     h.step(16, 2);
-    const snap = h.internals.snapshot;
-    h.stage.apply({ ...snap, actors: snap.actors.map((a) => (a.id === 'player' ? { ...a, heading: 0.005 } : a)) });
+    h.stage.apply({ ...h.internals.snapshot });
     h.step(16, 20);
     const player = h.internals.actors.get('player');
     if (!player) throw new Error('no player');
+    expect(Math.abs(player.rig.root.rotation.y - Math.PI / 2)).toBeGreaterThan(0.1);
     expect(repliesOf(h.events, 't')).toHaveLength(1);
-    const expected = Math.PI / 2 + 0.005;
-    expect(Math.abs(player.rig.root.rotation.y - expected)).toBeLessThan(1e-6);
-    expect(Math.abs(player.yaw - expected)).toBeLessThan(1e-6);
     h.stage.dispose();
+  });
+
+  it('P1-A: a reply callback that targets a departing actor still gets one reply (snapshot removal)', async () => {
+    const h = await makeLivingHarness();
+    h.step(16, 3);
+    let sentB = false;
+    h.stage.subscribe((e) => {
+      if (e.type === 'completed' && e.requestId === 'A' && !sentB) {
+        sentB = true;
+        h.stage.send({ type: 'turnTo', requestId: 'B', actorId: 'mama', target: { kind: 'actor', id: 'player' }, style: 'reactive' });
+      }
+    });
+    h.stage.send({ type: 'turnTo', requestId: 'A', actorId: 'player', target: { kind: 'actor', id: 'mama' }, style: 'reactive' });
+    h.step(16, 2);
+    const snap = h.internals.snapshot;
+    h.stage.apply({ ...snap, actors: snap.actors.filter((a) => a.id !== 'mama') });
+    h.step(16, 150);
+    h.stage.dispose();
+    expect(repliesOf(h.events, 'A')).toHaveLength(1);
+    expect(repliesOf(h.events, 'B')).toEqual([{ type: 'rejected', requestId: 'B', reason: 'unknownActor' }]);
+  });
+
+  it('P1-A: the same through a room change (B sent from the unknownActor rejection)', async () => {
+    const h = await makeLivingHarness();
+    h.step(16, 3);
+    let sentB = false;
+    h.stage.subscribe((e) => {
+      if (e.type === 'rejected' && e.requestId === 'A' && !sentB) {
+        sentB = true;
+        h.stage.send({ type: 'turnTo', requestId: 'B', actorId: 'mama', target: { kind: 'actor', id: 'player' }, style: 'reactive' });
+      }
+    });
+    h.stage.send({ type: 'turnTo', requestId: 'A', actorId: 'mama', target: { kind: 'actor', id: 'player' }, style: 'reactive' });
+    h.step(16, 2);
+    const snap = h.internals.snapshot;
+    h.stage.apply({ ...snap, sceneId: 'other_room', roomId: 'other_room', actors: snap.actors.filter((a) => a.id !== 'mama') });
+    await new Promise((r) => setTimeout(r, 100));
+    h.step(16, 150);
+    h.stage.dispose();
+    expect(repliesOf(h.events, 'A')).toEqual([{ type: 'rejected', requestId: 'A', reason: 'unknownActor' }]);
+    expect(repliesOf(h.events, 'B')).toHaveLength(1);
   });
 });

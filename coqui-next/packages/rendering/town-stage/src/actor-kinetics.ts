@@ -168,6 +168,7 @@ export class ActorKinetics {
   private readonly ctx: ActorKineticsContext;
   private pulse: PulseRecord | null = null;
   private pulseCounter = 0;
+  private deferred: TownStageEvent[] = [];
   private readonly lookChoices = new WeakMap<TownStageTarget, GazeChoice>();
   private readonly speakerChoices = new Map<string, GazeChoice>();
 
@@ -239,6 +240,7 @@ export class ActorKinetics {
 
   /**
    * Before an `apply` reconciles: settle the pending turns of actors that stay, reject the rest.
+   * Replies are held until `flushDeferred`.
    * Returns the ids of the actors whose turn was settled (they stay on stage).
    */
   onApply(nextActorIds: ReadonlySet<string>): ReadonlySet<string> {
@@ -253,7 +255,7 @@ export class ActorKinetics {
         this.dropPending(actor, 'unknownActor', replies);
       }
     }
-    this.flush(replies);
+    this.deferred.push(...replies);
     return settled;
   }
 
@@ -261,6 +263,18 @@ export class ActorKinetics {
   rejectAll(reason: 'unknownActor' | 'disposed'): void {
     const replies: TownStageEvent[] = [];
     for (const actor of this.ctx.actors.values()) this.dropPending(actor, reason, replies);
+    this.deferred.push(...replies);
+  }
+
+  /**
+   * Sends the replies `onApply` and `rejectAll` held back. The stage calls this once the actor
+   * map is reconciled or cleared, so a subscriber that sends a command from such a reply sees
+   * the final stage (a removed actor is answered `unknownActor` at once).
+   */
+  flushDeferred(): void {
+    if (this.deferred.length === 0) return;
+    const replies = this.deferred;
+    this.deferred = [];
     this.flush(replies);
   }
 

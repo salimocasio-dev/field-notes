@@ -474,8 +474,11 @@ export function reconcileActorsState(
           actor.navOffMeshCrossing = null;
         }
         const prevYaw = actor.snapshotYaw;
-        const headingTolerance = settledTurns?.has(view.id) === true ? 1e-6 : 0.01;
-        if (alcove || reset || prevYaw === undefined || Math.abs(shortestAngleDiff(prevYaw, yaw)) > headingTolerance) {
+        // A settled turn took the rig to its target: any changed snapshot heading, however small, wins.
+        const headingChanged = settledTurns?.has(view.id) === true
+          ? prevYaw !== yaw
+          : prevYaw !== undefined && Math.abs(shortestAngleDiff(prevYaw, yaw)) > 0.01;
+        if (alcove || reset || prevYaw === undefined || headingChanged) {
           actor.yaw = yaw;
         }
       }
