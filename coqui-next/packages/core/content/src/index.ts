@@ -7,6 +7,7 @@ export {
   resolveTestedWord, SplitStoryLoader, type SplitStory, type SplitWordTable, type WordTableLayer,
 } from './split-story';
 export { StageExamLoader, type LoadedStageExam, type StageExamClip } from './stage-exam';
+export { loadTownLifePack, type LoadedTownLifePack } from './town-life-pack';
 export { TownPackLoader, type LoadedTownPack, type TownAudioEntry, type TownAudioReport } from './town-pack';
 export * from './town-overlays/index';
 export {

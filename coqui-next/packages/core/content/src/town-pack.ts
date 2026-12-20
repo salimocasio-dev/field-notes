@@ -6,6 +6,7 @@ import {
   checkKeys, freezeJson, isObject, list, nonempty, object, own, parseLanguage, readJson, readOptionalJson,
   relativePath, segment, string, strings, stringMap, type Fields, type ReadText,
 } from './read-text';
+import { loadTownLifePack, type LoadedTownLifePack } from './town-life-pack';
 
 const DEFAULT_FILES = {
   places: 'places.json',
@@ -44,6 +45,7 @@ export interface LoadedTownPack extends TownPack, RecordedClipsTownPack, HouseTu
   readonly audioManifest: Readonly<Record<string, TownAudioEntry>>;
   readonly audioReport: TownAudioReport;
   readonly castVoices: Fields | null;
+  readonly life?: LoadedTownLifePack;
 }
 
 interface Manifest {
@@ -222,6 +224,7 @@ export class TownPackLoader {
     let digitWords: Fields = {};
     let houseTurns: LoadedTownPack['houseTurns'] = null;
     let castVoices: Fields | null = null;
+    let selectedAudioManifest: Fields | undefined;
 
     for (const manifest of layers) {
       const base = manifest.parent === null;
@@ -256,6 +259,7 @@ export class TownPackLoader {
       signs = patchFields(signs, manifest.signs, true);
       signs = patchFields(signs, object(places?.['signs'] ?? {}, 'places.signs'), true);
       signs = patchFields(signs, fileSigns ?? {}, true);
+      if (manifest.code === code) selectedAudioManifest = audioManifest;
       if (audioManifest !== undefined) mergeAudio(audio, audioManifest, manifest.code);
       if (turns !== undefined) houseTurns = parseHouseTurns(turns);
       castVoices = voices ?? castVoices;
@@ -268,10 +272,13 @@ export class TownPackLoader {
       if (entry.metadata['recorded'] === true) recordedClipIds.add(id);
       else skippedIds.push(id);
     }
+    const selectedLanguage = parseLanguage(language, 'Town language');
+    const life = await loadTownLifePack(this.#read, code, selectedLanguage.code, selectedAudioManifest);
     const pack: LoadedTownPack = {
       packCode: code, extendsPackCode: layers.at(-1)?.parent ?? null,
       inheritanceChain: layers.map((layer) => layer.code), houseTurns, castVoices,
-      language: parseLanguage(language, 'Town language'),
+      language: selectedLanguage,
+      ...(life === undefined ? {} : { life }),
       items: Object.fromEntries([...items].map(([id, value]) => [id, parseTownItem(value)])),
       npcs: Object.fromEntries([...npcs].map(([id, value]) => [id, parseTownNpc(value)])),
       rooms: Object.fromEntries([...rooms].map(([id, value]) => [id, parseTownRoomLayout(value)])),
