@@ -30,7 +30,6 @@ class ChooseAgent(unittest.TestCase):
             self.assertLessEqual(a, known_lanes)
             for b in sets[i + 1:]:
                 self.assertFalse(a & b)
-        self.assertLessEqual(launch.OPTIMAL_FABLE_LANES, launch.OPTIMAL_CLAUDE_LANES)
 
     def test_every_next_lane_is_in_exactly_one_optimal_set(self):
         next_lanes = {l for l in board.load_lanes().lanes if l.startswith("next-")}
@@ -46,11 +45,12 @@ class ChooseAgent(unittest.TestCase):
     def test_next_lane_routing_table(self):
         table = {
             "claude": ["next-contracts", "next-ui", "next-platform", "next-app", "next-workspace",
-                       "next-caption-proxy", "next-call-relay", "next-release", "next-retirement"],
+                       "next-caption-proxy", "next-call-relay", "next-release", "next-retirement",
+                       "next-visual-qa", "next-town-stage", "next-feature-town"],
             "codex": ["next-progress", "next-content", "next-world", "next-wiring", "next-testing",
-                      "next-guardrails", "next-parity", "next-asset-pipeline", "next-visual-qa",
+                      "next-guardrails", "next-parity", "next-asset-pipeline",
                       "next-feature-review", "next-feature-check", "next-content-tools", "next-e2e"],
-            "gemini": ["next-town-stage", "next-town-scenes", "next-town-overlays", "next-feature-town",
+            "gemini": ["next-town-scenes", "next-town-overlays",
                        "next-feature-words", "next-feature-library", "next-feature-video",
                        "next-feature-profile", "next-feature-speaking"],
         }
@@ -60,39 +60,31 @@ class ChooseAgent(unittest.TestCase):
                 with self.subTest(lane=lane):
                     self.assertEqual(launch.choose_agent(story(1, [lane]), "optimal"), expected)
 
-    def test_fable_plans_ui_and_design_stories_in_optimal_only(self):
-        for lane in ("next-ui", "coqui_ui", "design"):
-            agent, runner = launch.choose_runner(story(1, [lane]), "optimal")
-            self.assertEqual((agent, runner["model"], runner["planner"]), ("claude", "claude-fable-5-2", "Fable"))
-            prompt = launch.render_prompt(agent, story(1, [lane]), "b", runner["planner"])
-            self.assertIn("Fable", prompt)
-            self.assertIn("Sonnet", prompt)
-            self.assertNotIn("Opus", prompt)
-            with patch.object(launch, "t3_bin", return_value="t3"):
-                cmd = launch.t3_start_command(agent, story(1, [lane]), "/repo", runner=runner)
-            joined = " ".join(cmd)
-            self.assertIn("--model claude-fable-5-2", joined)
-            self.assertIn("--option effort=high", joined)
-            self.assertEqual(cmd[cmd.index("--model") + 1], "claude-fable-5-2")
-            self.assertIn("--provider claudeAgent", joined)
-            self.assertIn("effort=high", cmd)
-
-    def test_opus_everywhere_else(self):
+    def test_opus_plans_ui_design_and_other_claude_stories(self):
         cases = (
             (story(1, ["next-app"]), "optimal"),
             (story(2, ["next-contracts"]), "optimal"),
-            (story(3, ["next-ui"]), "claude"),
-            (story(4, ["coqui_ui"]), "claude"),
-            (story(5, ["next-ui", "next-workspace"], extra=["multi-package-ok"]), "optimal"),
-            (story(6, ["docs"]), "optimal"),
+            (story(3, ["next-ui"]), "optimal"),
+            (story(4, ["coqui_ui"]), "optimal"),
+            (story(5, ["design"]), "optimal"),
+            (story(6, ["next-ui"]), "claude"),
+            (story(7, ["coqui_ui"]), "claude"),
+            (story(8, ["next-ui", "next-workspace"], extra=["multi-package-ok"]), "optimal"),
+            (story(9, ["next-visual-qa"]), "optimal"),
+            (story(10, ["next-town-stage", "next-feature-town"], extra=["multi-package-ok"]), "optimal"),
+            (story(11, ["docs"]), "optimal"),
         )
         for item, mode in cases:
             with self.subTest(n=item["number"]):
                 agent, runner = launch.choose_runner(item, mode)
                 self.assertEqual((agent, runner["model"], runner["planner"]), ("claude", "claude-opus-5-5", "Opus"))
-        agent, runner = launch.choose_runner(story(7, ["next-ui"]), "codex")
+                with patch.object(launch, "t3_bin", return_value="t3"):
+                    cmd = launch.t3_start_command(agent, item, "/repo", runner=runner)
+                self.assertIn("claude-opus-5-5", cmd)
+                self.assertIn("effort=high", cmd)
+        agent, runner = launch.choose_runner(story(12, ["next-ui"]), "codex")
         self.assertEqual(agent, "codex")
-        self.assertEqual(launch.choose_runner(story(8, ["next-ui"], agent="gemini"), "optimal")[0], "gemini")
+        self.assertEqual(launch.choose_runner(story(13, ["next-ui"], agent="gemini"), "optimal")[0], "gemini")
 
     def test_no_auto_merge_paragraph_in_every_agent_prompt(self):
         lane_map = board.load_lanes()
@@ -278,10 +270,16 @@ class Prompts(unittest.TestCase):
         gemini = launch.render_prompt("gemini", issue, "b")
         self.assertIn("Opus", claude)
         self.assertIn("Sonnet", claude)
+        self.assertIn("never `max`", claude)
         self.assertIn("Astra", codex)
         self.assertIn("Sol", codex)
+        self.assertIn("explicitly disclose", codex)
         self.assertIn("Neon", gemini)
-        self.assertIn("Hydrogen", gemini)
+        self.assertIn("Helium", gemini)
+        self.assertIn("gemini-helium", gemini)
+        self.assertIn("`low` for short mechanical transforms", gemini)
+        self.assertNotIn("minimal", gemini)
+        self.assertNotIn("Hydrogen", gemini)
 
     def test_selective_and_full_check_commands(self):
         issue = story(1630, ["tool"])

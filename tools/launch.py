@@ -8,19 +8,21 @@
 Options:
   --agent claude|codex|gemini|optimal
                            who works the wave. claude (default): Opus high plans and decides,
-                           a Sonnet executor does the work. codex: GPT-6.3 Astra high plans
-                           and decides, a GPT-6.2 Sol executor does the work. gemini: Neon
-                           high plans and decides, a Hydrogen high executor does the work.
+                           a Sonnet executor (low/medium, never max) does the work. codex:
+                           GPT-6.3 Astra high plans and decides, a GPT-6.2 Sol executor does
+                           the work. gemini: Neon high plans and decides, a Gemini Helium
+                           executor (high for scoped coding/tests, low for short
+                           transforms, never xhigh) does the work.
                            optimal: route each story to its optimal runner across all three
                            vendors (respect explicit agent:<runner> labels; else claude for
                            contracts/platform/github/app/docs/design/UI lanes and the
-                           next-contracts/ui/platform/app/workspace/services/release/retirement
-                           lanes, codex for engines/data/testing/wiring/tool/check/review lanes
-                           and the next-* engine, guardrail, parity, pipeline and QA lanes, and
-                           gemini for feature/content/scene lanes and the next-* town, asset
-                           and feature lanes). In optimal mode a story whose lanes are all
-                           next-ui, coqui_ui or design runs its planner on Fable 5.2 (Opus
-                           stays the planner for --agent claude).
+                           next-contracts/ui/platform/app/workspace/services/release/retirement/
+                           visual-qa/town-stage/feature-town lanes, codex for engines/data/
+                           testing/wiring/tool/check/review lanes and the next-* engine,
+                           guardrail, parity, asset-pipeline and E2E lanes, and gemini for
+                           feature/content/scene lanes and the remaining next-* scene,
+                           overlay and feature lanes). Routine UI/design stories stay on
+                           Opus high to protect Fable 5.2's 50% weekly cap.
   --max N                  start at most N stories
   --only 355,366           only these stories (still one per lane)
   --skip 371,373           leave these out
@@ -62,20 +64,18 @@ RUNNERS = {
     "gemini": {"provider": "antigravity", "model": "gemini-4-neon", "options": ["thought_level=high"], "planner": "Neon"},
 }
 
-# Optimal mode only: UI and design stories plan on Fable (the board agent stays `claude`).
-CLAUDE_UI_RUNNER = {
-    "provider": "claudeAgent", "model": "claude-fable-5-2", "options": ["effort=high"], "planner": "Fable",
-}
-OPTIMAL_FABLE_LANES = {"next-ui", "coqui_ui", "design"}
-
 # Three-vendor optimal routing (--agent optimal):
-# - Claude (Opus + Sonnet): architecture, contracts, platform/security boundaries, CODEOWNERS/CI, app/docs owners (AGENTS.md), Noche UI.
-# - Codex (GPT-6.3 Astra + Sol): deterministic engines, data/validators, testing, wiring, tooling.
-# - Gemini (Neon + Hydrogen): default fallback for UI feature packages, content, and scenes.
+# - Claude (Opus high + Sonnet low/medium): architecture, contracts, platform/security boundaries,
+#   CODEOWNERS/CI, app/docs owners (AGENTS.md), UI/design (Opus default to preserve Fable 5.2's
+#   50% weekly cap), static screenshot visual QA, and multi-file 3D Town stage/feature slices.
+# - Codex (GPT-6.3 Astra + Sol): deterministic engines, data/validators, testing, wiring, tooling,
+#   and Blender/GLB asset pipelines.
+# - Gemini (Neon + Helium): default fallback for scoped feature packages, content, and scenes.
 OPTIMAL_CLAUDE_LANES = {
     "coqui_contracts", "coqui_platform", "github", "app", "docs", "design", "coqui_ui",
     "next-contracts", "next-ui", "next-platform", "next-app", "next-workspace",
     "next-caption-proxy", "next-call-relay", "next-release", "next-retirement",
+    "next-visual-qa", "next-town-stage", "next-feature-town",
 }
 OPTIMAL_CODEX_LANES = {
     "coqui_progress",
@@ -94,17 +94,14 @@ OPTIMAL_CODEX_LANES = {
     "next-guardrails",
     "next-parity",
     "next-asset-pipeline",
-    "next-visual-qa",
     "next-feature-review",
     "next-feature-check",
     "next-content-tools",
     "next-e2e",
 }
 OPTIMAL_GEMINI_LANES = {
-    "next-town-stage",
     "next-town-scenes",
     "next-town-overlays",
-    "next-feature-town",
     "next-feature-words",
     "next-feature-library",
     "next-feature-video",
@@ -212,9 +209,6 @@ def choose_agent(issue, mode):
 def choose_runner(issue, mode):
     """Return `(agent, runner)`: the board agent and the T3 runner for its planner thread."""
     agent = choose_agent(issue, mode)
-    lanes = set(board.lane_ids_of(issue))
-    if mode == "optimal" and agent == "claude" and lanes and lanes <= OPTIMAL_FABLE_LANES:
-        return agent, CLAUDE_UI_RUNNER
     return agent, RUNNERS[agent]
 
 
