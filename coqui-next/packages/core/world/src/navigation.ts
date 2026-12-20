@@ -18,6 +18,7 @@ export interface SchedulePlanInput {
 }
 
 export interface CompleteStopInput {
+  readonly stopId?: string;
   readonly clearedNeedArea?: NeedArea | null;
   readonly rewardMoney?: number;
   readonly countsAsNeed?: boolean;
@@ -155,11 +156,8 @@ export class TownNavigation {
   }
 
   completeStop(input: CompleteStopInput = {}): DayAdvanced {
-    const passOut = this.syncClock({ deferSameTimestampRefresh: true });
-    if (passOut !== null) return passOut;
     const world = this.world;
-    const reward = input.rewardMoney ?? 0;
-    if (Number.isSafeInteger(reward) && reward > 0) world.money += reward;
+    world.money += input.rewardMoney ?? 0;
     if (input.countsAsNeed ?? true) world.creditNeedClearedIfActive(input.clearedNeedArea ?? null);
     this.advanceStopClock();
     world.recordStreakDayIfMet();
@@ -249,7 +247,7 @@ export class TownNavigation {
     return Object.freeze([...duringSync, ...resolved]);
   }
 
-  private dayEvent(passedOut: boolean): DayAdvanced {
+  dayEvent(passedOut: boolean): DayAdvanced {
     return { type: 'townDayAdvancedEvent', townDay: this.world.townDay, timeBlock: this.world.timeBlock, passedOut };
   }
 

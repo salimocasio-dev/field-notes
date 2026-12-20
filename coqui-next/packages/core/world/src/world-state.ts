@@ -18,6 +18,7 @@ import {
 import type { FamilyHouseOptions } from './family-house-session';
 import { DialogueSelector } from './dialogue';
 import { equalValues, ownValue } from './data';
+import { restoreWorldState, type TownWorldCheckpoint } from './world-checkpoint';
 import { TownInteractionConfig, type TownInteractionOptions } from './interaction';
 
 export type DayAdvanced = Extract<TownEvent, { type: 'townDayAdvancedEvent' }>;
@@ -153,26 +154,32 @@ export class WorldState {
   lastSnapshotAtMs = -1;
   snapshot: TownSnapshot;
 
-  constructor(options: TownWorldEngineOptions) {
+  constructor(options: TownWorldEngineOptions, checkpoint?: TownWorldCheckpoint['world']) {
     this.pack = options.pack;
     this.progress = options.progress;
     this.clock = options.clock;
     this.rng = options.rng;
     this.calendar = new TownCalendar(options.utcOffsetMinutes);
-    this.lastRealDayUtc = this.calendar.dayKey(this.clock.nowMs());
+    this.lastRealDayUtc = checkpoint?.lastRealDayUtc ?? this.calendar.dayKey(this.clock.nowMs());
     this.explicitHome = options.homeBuildingId !== undefined;
     this.homeBuildingId = options.homeBuildingId ?? (
       buildingById(this.pack.layout, 'home')?.id ?? this.pack.layout.buildings[0]?.id ?? 'home'
     );
-    this.money = options.initialMoney ?? 0;
-    this.appearance = copyAppearance(options.initialAppearance ?? DEFAULT_APPEARANCE);
-    this.normalDailyNeedTarget = Math.max(1, options.normalDailyNeedTarget ?? DEFAULT_NORMAL_DAILY_NEED_TARGET);
+    this.money = checkpoint?.money ?? options.initialMoney ?? 0;
+    this.appearance = copyAppearance(checkpoint?.appearance ?? options.initialAppearance ?? DEFAULT_APPEARANCE);
+    this.normalDailyNeedTarget = checkpoint?.normalDailyNeedTarget ??
+      Math.max(1, options.normalDailyNeedTarget ?? DEFAULT_NORMAL_DAILY_NEED_TARGET);
     this.initialLearnerLevel = options.initialLearnerLevel ?? 'a1';
-    this.quietMode = options.quietMode ?? false;
+    this.quietMode = checkpoint?.quietMode ?? options.quietMode ?? false;
     this.economy = new TownEconomyConfig(options.economyConfig);
     this.interactions = new TownInteractionConfig(options.interactionConfig);
     this.dialogue = new DialogueSelector(this.pack, { progress: this.progress });
     this.a1Stages = extractA1Stages(this.pack);
+    if (checkpoint !== undefined) {
+      this.currentBuildingId = checkpoint.currentBuildingId;
+      this.snapshot = restoreWorldState(this, checkpoint);
+      return;
+    }
     if (this.learnerLevel !== 'a1') {
       this.lifeStage = 'a2_adult';
       this.movedOutFlag = true;
