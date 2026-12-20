@@ -277,6 +277,8 @@ class Prompts(unittest.TestCase):
         self.assertIn("Neon", gemini)
         self.assertIn("Helium", gemini)
         self.assertIn("gemini-helium", gemini)
+        self.assertIn("`low` for short mechanical transforms", gemini)
+        self.assertNotIn("minimal", gemini)
         self.assertNotIn("Hydrogen", gemini)
 
     def test_selective_and_full_check_commands(self):

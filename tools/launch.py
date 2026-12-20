@@ -11,7 +11,7 @@ Options:
                            a Sonnet executor (low/medium, never max) does the work. codex:
                            GPT-6.3 Astra high plans and decides, a GPT-6.2 Sol executor does
                            the work. gemini: Neon high plans and decides, a Gemini Helium
-                           executor (high for scoped coding/tests, minimal/low for short
+                           executor (high for scoped coding/tests, low for short
                            transforms, never xhigh) does the work.
                            optimal: route each story to its optimal runner across all three
                            vendors (respect explicit agent:<runner> labels; else claude for
