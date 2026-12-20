@@ -14,6 +14,8 @@ or the script itself are broken (exit 2); the failure decision is the `failed` o
 Test hooks (used only by test_quest_ci.py): env QUEST_CI_VERIFY_CMD / QUEST_CI_FLOWCHART_CMD
 hold a JSON list that replaces the verifier / flowchart command. The quest id (verify) or the
 absolute quest.json path (flowchart) is appended as the last argument.
+
+`plan` discovers the legacy packs in QUESTS_DIR and the canonical `family_house` pack (#1988).
 """
 
 from __future__ import annotations
@@ -31,9 +33,16 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 QUESTS_DIR = "coqui-next/tools/content-verification/quests"
+# Authored packs that live outside QUESTS_DIR, keyed by the exact selector the verifier accepts
+# (#1862, #1988). They are discovered only when their directory exists.
+CANONICAL_PACKS = {"family_house": "coqui-next/packages/core/content/quests/family_house"}
 # Mirrors the verifier (content-verification dev/quest/pack.ts): lowercase kebab case, <= 80 chars.
 QUEST_ID_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # always use fullmatch
 QUEST_ID_MAX = 80
+FLOWCHART_UNSUPPORTED = (
+    "no diagram yet: quest-flowchart.mjs reads one QF02 quest.json, and this pack keeps its "
+    "extended quests in q00.json to q15.json"
+)
 INVALID_REASON = "directory name must be lowercase kebab case (<=80 chars) to be verified"
 MARKER = "<!-- coqui-quest-flowchart -->"
 COMMENT_LIMIT = 60_000
@@ -95,21 +104,32 @@ def valid_quest_id(name: str) -> bool:
     return len(name) <= QUEST_ID_MAX and QUEST_ID_RE.fullmatch(name) is not None
 
 
-def discover_packs(repo_root: Path) -> tuple[list[str], list[str]]:
-    """Return (valid quest ids, invalid directory names): every directory directly in quests/.
+def pack_dir(quest_id: str) -> str:
+    return CANONICAL_PACKS.get(quest_id, f"{QUESTS_DIR}/{quest_id}")
 
-    A valid name is verified whether or not it has quest.json (the verifier reports what is
-    missing). Plain files are ignored.
+
+def known_quest_id(name: str) -> bool:
+    return name in CANONICAL_PACKS or valid_quest_id(name)
+
+
+def discover_packs(repo_root: Path) -> tuple[list[str], list[str]]:
+    """Return (valid quest ids, invalid directory names) for legacy and canonical packs.
+
+    Legacy: every directory directly in QUESTS_DIR. A valid name is verified whether or not it
+    has quest.json (the verifier reports what is missing). Plain files are ignored.
+    Canonical: each CANONICAL_PACKS id whose directory exists, even without QUESTS_DIR.
     """
     base = repo_root / QUESTS_DIR
-    if not base.is_dir():
-        return [], []
     valid, invalid = [], []
-    for child in base.iterdir():
-        if not child.is_dir():
-            continue
-        (valid if valid_quest_id(child.name) else invalid).append(child.name)
-    return sorted(valid), sorted(invalid)
+    if base.is_dir():
+        for child in base.iterdir():
+            if not child.is_dir():
+                continue
+            (valid if valid_quest_id(child.name) else invalid).append(child.name)
+    for quest_id, path in CANONICAL_PACKS.items():
+        if (repo_root / path).is_dir():
+            valid.append(quest_id)
+    return sorted(set(valid)), sorted(invalid)
 
 
 def discover_quests(repo_root: Path) -> list[str]:
@@ -162,7 +182,7 @@ def plan(repo_root: Path, base: str, event: str) -> dict[str, object]:
         run = bool(matched)
         changed = [
             q for q in quests
-            if any(p.startswith(f"{QUESTS_DIR}/{q}/") for p in paths)
+            if any(p.startswith(f"{pack_dir(q)}/") for p in paths)
         ]
         invalid_changed = any(
             p.startswith(f"{QUESTS_DIR}/{d}/") for p in paths for d in invalid_dirs
@@ -250,7 +270,9 @@ def verify_quest(repo_root: Path, quest_id: str, out: Path) -> dict:
 
 
 def flowchart(repo_root: Path, quest_id: str) -> tuple[str | None, str]:
-    source = (repo_root / QUESTS_DIR / quest_id / "quest.json").resolve()
+    source = (repo_root / pack_dir(quest_id) / "quest.json").resolve()
+    if quest_id in CANONICAL_PACKS and not source.is_file():
+        return None, FLOWCHART_UNSUPPORTED
     cmd = _command(
         "QUEST_CI_FLOWCHART_CMD",
         ["node", "coqui-next/tools/guardrails/quest-flowchart.mjs", "--source"],
@@ -386,7 +408,7 @@ def run(repo_root: Path, plan_data: dict, out: Path) -> dict[str, object]:
     changed = list(plan_data.get("changed_quests") or [])
     invalid = list(plan_data.get("invalid") or [])
     for quest_id in quests + changed:
-        if not isinstance(quest_id, str) or not valid_quest_id(quest_id):
+        if not isinstance(quest_id, str) or not known_quest_id(quest_id):
             raise ValueError(f"invalid quest id: {quest_id!r}")
     if not quests and not invalid:
         message = "### Quest Factory: verify:quest\n\nNo quest packs were found, so nothing could be verified.\n"

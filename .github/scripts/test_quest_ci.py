@@ -23,6 +23,7 @@ import quest_ci  # noqa: E402
 
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "coqui.yml"
 QUESTS = "coqui-next/tools/content-verification/quests"
+FAMILY_HOUSE = "coqui-next/packages/core/content/quests/family_house"
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -316,6 +317,74 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("comment=false", out.read_text(encoding="utf-8"))
 
+    def test_discovers_canonical_family_house(self) -> None:
+        _write(self.root / FAMILY_HOUSE / "q00.json", "{}\n")
+        self.assertEqual(
+            quest_ci.discover_packs(self.root),
+            (["alpha", "beta", "family_house", "nomanifest"], ["Bad_Name"]),
+        )
+
+    def test_canonical_pack_absent_is_not_discovered(self) -> None:
+        self.assertNotIn("family_house", quest_ci.discover_packs(self.root)[0])
+
+    def test_canonical_pack_found_without_legacy_dir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bare = Path(tmp)
+            _write(bare / FAMILY_HOUSE / "q00.json", "{}\n")
+            self.assertEqual(quest_ci.discover_packs(bare), (["family_house"], []))
+
+    def test_family_house_change_plans_mermaid_comment(self) -> None:
+        _write(self.root / FAMILY_HOUSE / "q00.json", "{}\n")
+        _write(self.root / FAMILY_HOUSE / "world.json", "{}\n")
+        self._commit()
+        result = quest_ci.plan(self.root, "main", "pull_request")
+        self.assertTrue(result["run"])
+        self.assertIn("family_house", result["quests"])
+        self.assertEqual(result["changed_quests"], ["family_house"])
+        self.assertTrue(result["comment"])
+
+    def _family_house_on_main(self) -> None:
+        _git(self.root, "checkout", "-q", "main")
+        _write(self.root / FAMILY_HOUSE / "q00.json", "{}\n")
+        _git(self.root, "add", "-A")
+        _git(self.root, "commit", "-q", "-m", "family house")
+        _git(self.root, "checkout", "-q", "-B", "feature")
+
+    def test_family_house_edit_only_changes_family_house(self) -> None:
+        self._family_house_on_main()
+        _write(self.root / FAMILY_HOUSE / "q00.json", '{"edited": true}\n')
+        self._commit()
+        result = quest_ci.plan(self.root, "main", "pull_request")
+        self.assertEqual(result["changed_quests"], ["family_house"])
+        self.assertNotIn("alpha", result["changed_quests"])
+        self.assertTrue(result["comment"])
+
+    def test_legacy_change_with_family_house_present(self) -> None:
+        self._family_house_on_main()
+        _write(self.root / QUESTS / "alpha" / "quest.json", '{"edited": true}\n')
+        self._commit()
+        result = quest_ci.plan(self.root, "main", "pull_request")
+        self.assertEqual(result["changed_quests"], ["alpha"])
+
+    def test_non_pr_event_includes_family_house(self) -> None:
+        _write(self.root / FAMILY_HOUSE / "q00.json", "{}\n")
+        self.assertIn("family_house", quest_ci.plan(self.root, "main", "push")["changed_quests"])
+
+    def test_known_quest_id_and_pack_dir(self) -> None:
+        self.assertTrue(quest_ci.known_quest_id("family_house"))
+        for name in ("family_house2", "Bad_Name", ""):
+            self.assertFalse(quest_ci.known_quest_id(name), name)
+        self.assertFalse(quest_ci.valid_quest_id("family_house"))
+        self.assertEqual(quest_ci.pack_dir("family_house"), FAMILY_HOUSE)
+        self.assertEqual(quest_ci.pack_dir("alpha"), f"{QUESTS}/alpha")
+
+
+class RealRepoDiscoveryTests(unittest.TestCase):
+    def test_real_repo_discovers_both_pack_kinds(self) -> None:
+        valid = quest_ci.discover_packs(REPO_ROOT)[0]
+        self.assertIn("family_house", valid)
+        self.assertIn("qa-kitchen-tour", valid)
+
 
 class MarkdownTests(unittest.TestCase):
     def _result(self, quest_id: str, report: dict | None, ok: bool, error: str = "") -> dict:
@@ -460,6 +529,28 @@ else:
         path = self.root / "plan_in.json"
         path.write_text(json.dumps(data), encoding="utf-8")
         return str(path)
+
+    def test_run_family_house_verifies_and_reports_no_diagram(self) -> None:
+        _write(self.root / FAMILY_HOUSE / "q00.json", "{}\n")
+        seen = self.root / "seen_arg.txt"
+        report = json.dumps(_good_report("family_house"))
+        verifier = self.root / "fake_verify_all.py"
+        _write(verifier, f"import sys\nopen({str(seen)!r}, 'w').write(sys.argv[-1])\nprint({report!r})\n")
+        os.environ["QUEST_CI_VERIFY_CMD"] = json.dumps([sys.executable, str(verifier)])
+        out = self.root / "out_fh"
+        outcome = quest_ci.run(self.root, {"quests": ["family_house"], "changed_quests": ["family_house"]}, out)
+        self.assertFalse(outcome["failed"])
+        self.assertEqual(seen.read_text(encoding="utf-8"), "family_house")
+        self.assertTrue((out / "family_house.json").exists())
+        body = outcome["body"]
+        self.assertIn("#### `family_house` quest flow", body)
+        self.assertIn("Mermaid export failed.", body)
+        self.assertIn(quest_ci.FLOWCHART_UNSUPPORTED, body)
+        self.assertNotIn("```mermaid", body)
+
+    def test_run_rejects_unknown_underscore_id(self) -> None:
+        with self.assertRaises(ValueError):
+            quest_ci.run(self.root, {"quests": ["other_pack"], "changed_quests": []}, self.root / "out_x")
 
     def test_invalid_only_plan_fails_with_row(self) -> None:
         plan = {"quests": [], "changed_quests": [], "invalid": [{"dir": "A|b", "reason": quest_ci.INVALID_REASON}]}
