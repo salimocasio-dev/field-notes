@@ -315,42 +315,100 @@ describe('word-lookup: lookUpWord', () => {
     expect(await lookupSingleWordMeaning(dict, SPANISH, 'fue')).toBe('ir: to go / ser: to be');
   });
 
-  it('sanitizes pejorative/vulgar senses and returns concise primary autofill', () => {
+  it('sanitizes pejorative/vulgar clauses and returns primary autofill without jumping to secondary senses', () => {
     expect(
-      sanitizeDictionarySenses('butterfly; butterfly stroke; effeminate man; male homosexual'),
+      sanitizeDictionarySenses('butterfly; male homosexual; butterfly stroke'),
     ).toEqual(['butterfly', 'butterfly stroke']);
     expect(
       formatDictionaryMeanings('mariposa', [
-        { headword: 'mariposa', meaning: 'butterfly; butterfly stroke; effeminate man' },
+        { headword: 'mariposa', meaning: 'butterfly; male homosexual; butterfly stroke' },
       ]),
     ).toBe('butterfly; butterfly stroke');
     expect(
       formatDictionaryAutofill('mariposa', [
-        { headword: 'mariposa', meaning: 'butterfly; butterfly stroke; effeminate man' },
+        { headword: 'mariposa', meaning: 'butterfly; male homosexual; butterfly stroke' },
       ]),
     ).toBe('butterfly');
 
+    // Plain anatomical/medical terms remain intact.
+    expect(
+      formatDictionaryAutofill('pene', [
+        { headword: 'pene', meaning: 'penis; penny (1 cent coin)' },
+      ]),
+    ).toBe('penis');
     expect(
       formatDictionaryMeanings('bollo', [
-        { headword: 'bollo', meaning: 'bun; puff, tuft; dyke' },
+        { headword: 'bollo', meaning: 'vulva; bun; puff, tuft' },
       ]),
-    ).toBe('bun; puff, tuft');
-    expect(
-      formatDictionaryAutofill('bollo', [
-        { headword: 'bollo', meaning: 'bun; puff, tuft; dyke' },
-      ]),
-    ).toBe('bun');
+    ).toBe('vulva; bun; puff, tuft');
 
+    // Clause-level filtering preserves clean comma clauses inside a primary sense.
+    expect(
+      formatDictionaryAutofill('perra', [
+        { headword: 'perra', meaning: 'bitch, female dog; prostitute, whore, slut; cash, dosh, dough (money)' },
+      ]),
+    ).toBe('female dog');
+    expect(
+      formatDictionaryMeanings('perra', [
+        { headword: 'perra', meaning: 'bitch, female dog; prostitute, whore, slut; cash, dosh, dough (money)' },
+      ]),
+    ).toBe('female dog; cash, dosh, dough (money)');
+    expect(
+      formatDictionaryAutofill('quejarse', [
+        { headword: 'quejarse', meaning: 'to complain, to whine, to gripe, to grouse, to fuss, to bitch, to beef' },
+      ]),
+    ).toBe('to complain, to whine, to gripe, to grouse, to fuss, to beef');
+    expect(
+      formatDictionaryAutofill('retrasado', [
+        { headword: 'retrasado', meaning: 'delayed, retarded; retarded, moronic, dumb; moron' },
+      ]),
+    ).toBe('delayed');
+
+    // Ambiguous ordinary English words ("chink", "retard") are not blocked, and original spacing is preserved.
+    expect(
+      formatDictionaryAutofill('grieta', [
+        { headword: 'grieta', meaning: 'crack, chink, crevice; chap (cleft in the skin)' },
+      ]),
+    ).toBe('crack, chink, crevice');
+    expect(
+      formatDictionaryAutofill('retrasar', [
+        { headword: 'retrasar', meaning: 'to delay, to set back, to slow down, to postpone, to retard, to hold up, to…' },
+      ]),
+    ).toBe('to delay, to set back, to slow down, to postpone, to retard, to hold up, to…');
+
+    // Parenthesized commas stay intact when splitting clauses.
+    expect(
+      sanitizeDictionarySenses('bitch, helper (small, quick); other'),
+    ).toEqual(['helper (small, quick)', 'other']);
+
+    // Fully blocked entries return null.
     expect(
       formatDictionaryMeanings('rusa', [
-        { headword: 'rusa', meaning: 'mammary intercourse; titwank; tit fuck' },
+        { headword: 'rusa', meaning: 'tit fuck, titwank, titjob (mammary intercourse)' },
       ]),
     ).toBeNull();
     expect(
       formatDictionaryAutofill('rusa', [
-        { headword: 'rusa', meaning: 'mammary intercourse; titwank; tit fuck' },
+        { headword: 'rusa', meaning: 'tit fuck, titwank, titjob (mammary intercourse)' },
       ]),
     ).toBeNull();
+    expect(
+      formatDictionaryAutofill('loca', [
+        { headword: 'loca', meaning: 'an effeminate man or boy; a very flirtatious homosexual man or boy' },
+      ]),
+    ).toBeNull();
+
+    // When the primary sense is completely blocked, autofill returns null instead of jumping to a later sense.
+    expect(
+      formatDictionaryAutofill('mandado', [
+        { headword: 'mandado', meaning: 'cock (penis); errand; shopping, act of buying' },
+      ]),
+    ).toBeNull();
+    expect(
+      formatDictionaryMeanings('mandado', [
+        { headword: 'mandado', meaning: 'cock (penis); errand; shopping, act of buying' },
+      ]),
+    ).toBe('errand; shopping, act of buying');
 
     expect(
       formatDictionaryAutofill('fue', [
@@ -358,5 +416,11 @@ describe('word-lookup: lookUpWord', () => {
         { headword: 'ser', meaning: 'to be' },
       ]),
     ).toBe('to go');
+    expect(
+      formatDictionaryMeanings('fue', [
+        { headword: 'ir', meaning: 'to go' },
+        { headword: 'ser', meaning: 'to be' },
+      ]),
+    ).toBe('ir: to go / ser: to be');
   });
 });

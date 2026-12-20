@@ -238,27 +238,59 @@ export function dictionaryForCourse(
 
 const EDGE_NON_WORD = /^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu;
 
-const BLOCKED_SENSE_PATTERN = new RegExp(
+const BLOCKED_CLAUSE_PATTERN = new RegExp(
   [
     '\\b(?:male homosexual|effeminate man|flirtatious homosexual|affected homosexual|to be queer)\\b',
-    '\\b(?:faggot|dyke|tranny|shemale|nigg(?:er|a)|spic|chink|kike|wetback)\\b',
+    '\\b(?:faggot|dyke|tranny|shemale)\\b',
     '\\b(?:prostitut(?:e|ion)|whore(?:house)?|slut|brothel|pimp|cuckold)\\b',
     '\\b(?:bitch(?:es)?|asshole|arsehole|bastard|fuck(?:ing|er|ed|s)?|shit(?:ty|ting|s)?|cunt|dick)\\b',
-    '\\bcock\\s*\\(penis\\)|\\bcock\\b(?![^;]*(?:chicken|rooster|bird|gun|tap))',
-    '\\bpussy\\b(?![^;]*cat)',
+    '\\bcock\\s*\\(penis\\)',
     '\\b(?:blowjob|suck off|tit\\s*fuck|titwank|titjob|mammary intercourse|boob(?:s|ies)|knockers|well-hung)\\b',
-    '\\b(?:sexual intercourse|masturbat\\w*|ejaculat\\w*|semen|fellatio|cunnilingus|dildo|porn(?:o|ography)?|horny|erection|sodomy|rap(?:e|ist|ing))\\b',
-    '\\b(?:penis|vagina|vulva|scrotum|testicle\\w*|anus|condom|buttocks)\\b',
-    '\\b(?:retard(?:ed)?|moron(?:ic)?)\\b',
+    '\\b(?:masturbat\\w*|ejaculat\\w*|fellatio|cunnilingus|dildo|porn(?:o|ography)?|horny|sodomy)\\b',
+    '\\b(?:retarded|moron(?:ic)?)\\b',
   ].join('|'),
   'i',
 );
+
+function splitTopLevelCommas(sense: string): string[] {
+  const clauses: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < sense.length; i += 1) {
+    const ch = sense[i];
+    if (ch === '(') {
+      depth += 1;
+    } else if (ch === ')' && depth > 0) {
+      depth -= 1;
+    } else if (ch === ',' && depth === 0) {
+      const clause = sense.slice(start, i).trim();
+      if (clause !== '') clauses.push(clause);
+      start = i + 1;
+    }
+  }
+  const tail = sense.slice(start).trim();
+  if (tail !== '') clauses.push(tail);
+  return clauses;
+}
+
+function cleanDictionarySense(sense: string): string | null {
+  const trimmed = sense.trim();
+  if (trimmed === '') return null;
+  const clauses = splitTopLevelCommas(trimmed);
+  if (clauses.length === 0) return null;
+  const kept = clauses.filter((clause) => !BLOCKED_CLAUSE_PATTERN.test(clause));
+  if (kept.length === 0) return null;
+  if (kept.length === clauses.length) return trimmed;
+  return kept.join(', ');
+}
 
 export function sanitizeDictionarySenses(meaning: string): readonly string[] {
   return meaning
     .split(';')
     .map((segment) => segment.trim())
-    .filter((segment) => segment !== '' && !BLOCKED_SENSE_PATTERN.test(segment));
+    .filter((segment) => segment !== '')
+    .map(cleanDictionarySense)
+    .filter((sense): sense is string => sense !== null);
 }
 
 function cleanedTypedKey(typedWord: string): string {
@@ -293,19 +325,25 @@ export function formatDictionaryAutofill(
 ): string | null {
   if (meanings.length === 0) return null;
   const typedKey = cleanedTypedKey(typedWord);
-  let fallback: string | null = null;
+  let selected: DictionaryMeaning | null = null;
+  let fallback: DictionaryMeaning | null = null;
   for (const entry of meanings) {
-    const senses = sanitizeDictionarySenses(entry.meaning);
-    const primary = senses[0];
-    if (primary === undefined) continue;
+    if (entry.meaning.trim() === '') continue;
     if (addedWordKey(entry.headword.trim()) === typedKey) {
-      return primary;
+      selected = entry;
+      break;
     }
     if (fallback === null) {
-      fallback = primary;
+      fallback = entry;
     }
   }
-  return fallback;
+  const target = selected ?? fallback;
+  if (target === null) return null;
+  const firstRawSense = target.meaning
+    .split(';')
+    .map((s) => s.trim())
+    .find((s) => s !== '');
+  return firstRawSense === undefined ? null : cleanDictionarySense(firstRawSense);
 }
 
 export async function lookupSingleWordMeaning(

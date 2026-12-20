@@ -143,7 +143,12 @@ export function AddBoxSheetBody({
     }
 
     const nextDictKey = `${lang.code}:${addedWordKey(unknownWord)}`;
-    if (nextDictKey === lastDictKeyRef.current) return;
+    if (nextDictKey === lastDictKeyRef.current) {
+      if (meaningEditedRef.current) {
+        setSettledDictKey(nextDictKey);
+      }
+      return;
+    }
     lastDictKeyRef.current = nextDictKey;
     dictReqRef.current += 1;
     if (meaningFromDictRef.current) {
@@ -151,7 +156,10 @@ export function AddBoxSheetBody({
       setMeaningText('');
     }
     const isMeaningEdited = (): boolean => meaningEditedRef.current;
-    if (isMeaningEdited()) return;
+    if (isMeaningEdited()) {
+      setSettledDictKey(nextDictKey);
+      return;
+    }
 
     const courseDict = dictionaryForCourse(wordDictionary, lang);
     if (courseDict === null) return;
@@ -211,6 +219,7 @@ export function AddBoxSheetBody({
     setMeaningEdited(true);
     meaningFromDictRef.current = false;
     dictReqRef.current += 1;
+    if (dictKey !== null) setSettledDictKey(dictKey);
     setMeaningText(next);
   };
 

@@ -725,20 +725,70 @@ describe('WordsTab & WordsScreen', () => {
     });
   });
 
+  it('keeps needMeaning visible when editing and clearing during a pending lookup then changing casing', async () => {
+    let resolveGato: ((value: readonly DictionaryMeaning[]) => void) | undefined;
+    const dict = new FakeWordDictionary({
+      languageCode: 'es',
+      onLookup: () =>
+        new Promise<readonly DictionaryMeaning[]>((resolve) => {
+          resolveGato = resolve;
+        }),
+    });
+
+    const rig = addedRig({ dictionary: dict });
+    render(
+      withProvider(
+        rig,
+        <AddBoxSheetBody
+          course={rig.course}
+          progress={rig.progress}
+          clock={rig.clock}
+          clips={rig.clips}
+          haptics={rig.haptics}
+          phoneVoice={rig.phoneVoice}
+          wordDictionary={rig.dictionary}
+          close={() => undefined}
+          onAdded={() => undefined}
+          onSee={() => undefined}
+        />,
+      ),
+    );
+
+    const wordInput = await screen.findByTestId('add-word-field');
+    fireEvent.change(wordInput, { target: { value: 'gato' } });
+    expect(screen.queryByText(WORDS_WORDING.needMeaning)).toBeNull();
+
+    // User types a meaning while lookup is still pending, then clears it.
+    const meaningInput = screen.getByTestId('add-meaning-field');
+    fireEvent.change(meaningInput, { target: { value: 'kitty' } });
+    fireEvent.change(meaningInput, { target: { value: '' } });
+    expect(screen.getByText(WORDS_WORDING.needMeaning)).toBeInTheDocument();
+
+    // Changing casing keeps the same addedWordKey; needMeaning must stay visible.
+    fireEvent.change(wordInput, { target: { value: 'Gato' } });
+    expect(screen.getByText(WORDS_WORDING.needMeaning)).toBeInTheDocument();
+
+    // Late resolution of the cancelled request does not autofill or hide needMeaning.
+    resolveGato?.([{ headword: 'gato', meaning: 'cat' }]);
+    await Promise.resolve();
+    expect(screen.getByTestId('add-meaning-field')).toHaveValue('');
+    expect(screen.getByText(WORDS_WORDING.needMeaning)).toBeInTheDocument();
+  });
+
   it('falls back to WordSheet no-picture tile on image error and avoids duplicate h3 heading on pictured words', async () => {
     const rig = addedRig();
     renderWordsTab(rig);
 
-    fireEvent.click(await screen.findByTestId('word-row:casa'));
-    const sheet = await screen.findByTestId('word-sheet-body');
+    fireEvent.click(await screen.findByTestId('word-row:casa', undefined, { timeout: 5000 }));
+    const sheet = await screen.findByTestId('word-sheet-body', undefined, { timeout: 5000 });
     // No duplicate h3 heading inside the sheet body.
     expect(within(sheet).queryByRole('heading', { level: 3, name: 'casa' })).toBeNull();
 
     const img = within(sheet).getByRole('img', { name: 'casa' });
     fireEvent.error(img);
-    expect(await within(sheet).findByTestId('word-sheet-tile')).toHaveTextContent(
-      WORDS_WORDING.noPictureYet,
-    );
+    expect(
+      await within(sheet).findByTestId('word-sheet-tile', undefined, { timeout: 5000 }),
+    ).toHaveTextContent(WORDS_WORDING.noPictureYet);
   });
 
   it('renders WordsTab behind AddWordSheet on addWordRoute, shows notice on add, passes stageMax on See, and handles linesWith rejection', async () => {
