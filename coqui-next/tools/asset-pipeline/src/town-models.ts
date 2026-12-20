@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { runInNewContext } from "node:vm";
 import { DataTexture, Mesh, SkinnedMesh, Texture } from "three";
@@ -41,8 +41,7 @@ interface BasisModule {
 }
 
 async function basisDecoder() {
-  const require = createRequire(import.meta.url);
-  const script = require.resolve("three/addons/libs/basis/basis_transcoder.js");
+  const script = fileURLToPath(import.meta.resolve("three/addons/libs/basis/basis_transcoder.js"));
   const factory = runInNewContext(readFileSync(script, "utf8") + "\nBASIS", {
     Uint8Array, ArrayBuffer, WebAssembly, TextDecoder, TextEncoder, console, setTimeout, clearTimeout,
   }) as (config: { wasmBinary: Buffer }) => Promise<BasisModule>;
