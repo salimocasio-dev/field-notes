@@ -163,6 +163,8 @@ export const LibraryWording = {
   untitledBook: "Untitled text",
 
   webPageTile: "Web page",
+  webPagePhoneOnlyNote: "Phone app",
+  webPageUnavailableNote: "Unavailable",
   webPageScreenTitle: "Web page",
   webPageAddressLabel: "Page address",
   webPageAddressHint: "https://",

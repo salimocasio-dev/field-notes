@@ -32,14 +32,14 @@ import "./import.css";
 
 export interface ImportScreenProps {
   readonly store: ReadingStore;
-  readonly isWeb?: boolean;
+  readonly isWeb?: boolean | undefined;
   readonly onOpenBook: (bookId: string) => void;
   readonly onClose: () => void;
 }
 
 export function ImportScreen({
   store,
-  isWeb = false,
+  isWeb,
   onOpenBook,
   onClose,
 }: ImportScreenProps): ReactElement {
@@ -48,6 +48,7 @@ export function ImportScreen({
     language,
     progressStore,
     clock,
+    appInfo,
     appNavigator,
     filePicker,
     webPageFetcher,
@@ -55,6 +56,8 @@ export function ImportScreen({
     shareInbox,
     documentParser,
   } = useLibraryServices();
+  const resolvedIsWeb = isWeb ?? appInfo.isWeb;
+  const webPageUnavailable = webPageFetcher === null;
   const course = courseLanguage(courseCatalog);
   const uiCourse = useMemo(
     () => ({ lang: course.code, script: course.script }),
@@ -70,6 +73,8 @@ export function ImportScreen({
   const pasteTileRef = useRef<HTMLButtonElement | null>(null);
   const webTileRef = useRef<HTMLButtonElement | null>(null);
   const returnFocusTargetRef = useRef<"paste" | "web" | null>(null);
+  const newestErrorRef = useRef<HTMLDivElement | null>(null);
+  const pendingScrollErrorIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (subScreen !== "main") return;
@@ -79,6 +84,17 @@ export function ImportScreen({
     if (target === "paste") pasteTileRef.current?.focus();
     else webTileRef.current?.focus();
   }, [subScreen]);
+
+  useEffect(() => {
+    if (subScreen !== "main") return;
+    const pendingId = pendingScrollErrorIdRef.current;
+    if (pendingId === null || errors[0]?.id !== pendingId) return;
+    pendingScrollErrorIdRef.current = null;
+    const card = newestErrorRef.current;
+    if (card !== null && typeof card.scrollIntoView === "function") {
+      card.scrollIntoView({ block: "nearest", behavior: "auto" });
+    }
+  }, [errors, subScreen]);
 
   const jobSeqRef = useRef(0);
   const nextJobId = useCallback((): string => {
@@ -94,10 +110,10 @@ export function ImportScreen({
         language,
         clock,
         scannedPageReader,
-        isWeb,
+        isWeb: resolvedIsWeb,
         documentParser,
       }),
-    [clock, documentParser, isWeb, language, progressStore, scannedPageReader, store],
+    [clock, documentParser, language, progressStore, resolvedIsWeb, scannedPageReader, store],
   );
 
   const upsertJob = useCallback((state: ImportJobState): void => {
@@ -115,6 +131,7 @@ export function ImportScreen({
   }, []);
 
   const pushFailure = useCallback((jobId: string, fileName: string, err: unknown): void => {
+    pendingScrollErrorIdRef.current = jobId;
     if (err instanceof ImportFailure) {
       setErrors((prev) => [
         { id: jobId, fileName, reason: err.message, locked: err.locked },
@@ -226,9 +243,11 @@ export function ImportScreen({
 
   const handleChooseFiles = useCallback(async (): Promise<void> => {
     if (!filePicker) {
+      const jobId = nextJobId();
+      pendingScrollErrorIdRef.current = jobId;
       setErrors((prev) => [
         {
-          id: nextJobId(),
+          id: jobId,
           fileName: LibraryWording.chooseFileButton,
           reason: LibraryWording.errorPickerUnavailable,
         },
@@ -265,7 +284,7 @@ export function ImportScreen({
     );
   }
 
-  if (subScreen === "web") {
+  if (subScreen === "web" && webPageFetcher !== null) {
     return (
       <WebPageScreen
         courseDir={courseDir}
@@ -334,7 +353,7 @@ export function ImportScreen({
                   key={item.book.id}
                   item={item}
                   course={uiCourse}
-                  isWeb={isWeb}
+                  isWeb={resolvedIsWeb}
                   onOpen={() => {
                     onOpenBook(item.book.id);
                   }}
@@ -349,10 +368,11 @@ export function ImportScreen({
               data-gap={ready.length > 0 || jobs.length > 0 ? "small" : "large"}
               aria-live="polite"
             >
-              {errors.map((err) => (
+              {errors.map((err, index) => (
                 <ImportErrorCard
                   key={err.id}
                   error={err}
+                  cardRef={index === 0 ? newestErrorRef : undefined}
                   onDismiss={() => {
                     setErrors((prev) => prev.filter((item) => item.id !== err.id));
                   }}
@@ -376,7 +396,23 @@ export function ImportScreen({
               buttonRef={webTileRef}
               icon="link"
               label={LibraryWording.webPageTile}
+              disabled={webPageUnavailable}
+              note={
+                webPageUnavailable
+                  ? resolvedIsWeb
+                    ? LibraryWording.webPagePhoneOnlyNote
+                    : LibraryWording.webPageUnavailableNote
+                  : undefined
+              }
+              title={
+                webPageUnavailable
+                  ? resolvedIsWeb
+                    ? LibraryWording.errorWebPageOnWeb
+                    : LibraryWording.errorWebPageUnavailable
+                  : undefined
+              }
               onPress={() => {
+                if (!webPageFetcher) return;
                 setWebAddressError(null);
                 setSubScreen("web");
               }}

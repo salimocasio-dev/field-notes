@@ -58,6 +58,62 @@ function overlaps(range: { readonly start: number; readonly end: number } | null
   return range !== null && start < range.end && end > range.start;
 }
 
+type InlinePiece =
+  | {
+      readonly kind: "whitespace" | "text";
+      readonly from: number;
+      readonly to: number;
+      readonly key: string;
+    }
+  | {
+      readonly kind: "button";
+      readonly from: number;
+      readonly to: number;
+      readonly key: string;
+      readonly element: ReactElement;
+    };
+
+const SEGMENT_RE = /\s+|\S+/g;
+const SLASH_SPLIT_RE = /[^/]*\/+|[^/]+/g;
+const MAX_WORD_GROUP_CHARS = 40;
+
+function splitRunBySlash(
+  run: readonly InlinePiece[],
+  paragraphText: string,
+): readonly (readonly InlinePiece[])[] {
+  const subRuns: InlinePiece[][] = [];
+  let current: InlinePiece[] = [];
+  for (const piece of run) {
+    if (piece.kind !== "text") {
+      current.push(piece);
+      continue;
+    }
+    const text = paragraphText.slice(piece.from, piece.to);
+    if (!text.includes("/")) {
+      current.push(piece);
+      continue;
+    }
+    SLASH_SPLIT_RE.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = SLASH_SPLIT_RE.exec(text)) !== null) {
+      const segFrom = piece.from + match.index;
+      const segTo = segFrom + match[0].length;
+      current.push({
+        kind: "text",
+        from: segFrom,
+        to: segTo,
+        key: `t${String(segFrom)}`,
+      });
+      if (match[0].endsWith("/")) {
+        subRuns.push(current);
+        current = [];
+      }
+    }
+  }
+  if (current.length > 0) subRuns.push(current);
+  return subRuns;
+}
+
 /** A run of one paragraph, `[start, end)`: words are buttons, the rest is plain text. */
 function TextBlock({
   context,
@@ -73,24 +129,32 @@ function TextBlock({
   readonly fontClass: string;
 }): ReactElement {
   const { paragraphText, tokens, litRange, selected } = context;
-  const parts: ReactElement[] = [];
+  const pieces: InlinePiece[] = [];
   let cursor = start;
-  const plain = (from: number, to: number): void => {
+  const pushPlain = (from: number, to: number): void => {
     if (from >= to) return;
-    parts.push(
-      <span key={`t${String(from)}`} className={overlaps(litRange, from, to) ? "library-word--lit" : undefined}>
-        {paragraphText.slice(from, to)}
-      </span>,
-    );
+    const slice = paragraphText.slice(from, to);
+    SEGMENT_RE.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = SEGMENT_RE.exec(slice)) !== null) {
+      const segFrom = from + match.index;
+      const segTo = segFrom + match[0].length;
+      pieces.push({
+        kind: /^\s/.test(match[0]) ? "whitespace" : "text",
+        from: segFrom,
+        to: segTo,
+        key: `t${String(segFrom)}`,
+      });
+    }
   };
   tokens.forEach((token, index) => {
     if (token.end <= start || token.start >= end) return;
-    plain(cursor, Math.max(cursor, token.start));
+    pushPlain(cursor, Math.max(cursor, token.start));
     const from = Math.max(token.start, start);
     const to = Math.min(token.end, end);
     const mark = context.earIndex.markForTokenAt(tokens, index);
     if (mark === "none") {
-      plain(from, to);
+      pushPlain(from, to);
       cursor = to;
       return;
     }
@@ -99,31 +163,104 @@ function TextBlock({
       selected.chapterIndex === context.chapterIndex &&
       selected.paragraphIndex === context.paragraphIndex &&
       selected.offset === token.start;
-    parts.push(
-      <button
-        key={`w${String(token.start)}:${String(from)}`}
-        type="button"
-        className={wordClass(mark, context.underlineWords, isSelected, overlaps(litRange, from, to))}
-        aria-label={token.text}
-        onClick={(event) => {
-          context.onTapWord(
-            token.text,
-            context.paragraph,
-            {
-              chapterIndex: context.chapterIndex,
-              paragraphIndex: context.paragraphIndex,
-              offset: token.start,
-            },
-            event.currentTarget,
-          );
-        }}
-      >
-        {paragraphText.slice(from, to)}
-      </button>,
-    );
+    const key = `w${String(token.start)}:${String(from)}`;
+    pieces.push({
+      kind: "button",
+      from,
+      to,
+      key,
+      element: (
+        <button
+          key={key}
+          type="button"
+          className={wordClass(mark, context.underlineWords, isSelected, overlaps(litRange, from, to))}
+          aria-label={token.text}
+          onClick={(event) => {
+            context.onTapWord(
+              token.text,
+              context.paragraph,
+              {
+                chapterIndex: context.chapterIndex,
+                paragraphIndex: context.paragraphIndex,
+                offset: token.start,
+              },
+              event.currentTarget,
+            );
+          }}
+        >
+          {paragraphText.slice(from, to)}
+        </button>
+      ),
+    });
     cursor = to;
   });
-  plain(cursor, end);
+  pushPlain(cursor, end);
+
+  const renderPiece = (piece: InlinePiece): ReactElement =>
+    piece.kind === "button" ? (
+      piece.element
+    ) : (
+      <span
+        key={piece.key}
+        className={overlaps(litRange, piece.from, piece.to) ? "library-word--lit" : undefined}
+      >
+        {paragraphText.slice(piece.from, piece.to)}
+      </span>
+    );
+
+  const parts: ReactElement[] = [];
+  let run: InlinePiece[] = [];
+  const flushRun = (): void => {
+    if (run.length === 0) return;
+    const currentRun = run;
+    run = [];
+    if (currentRun.length === 1) {
+      const single = currentRun[0];
+      if (single !== undefined) parts.push(renderPiece(single));
+      return;
+    }
+    if (!currentRun.some((piece) => piece.kind === "button")) {
+      for (const piece of currentRun) parts.push(renderPiece(piece));
+      return;
+    }
+    const totalLength = currentRun.reduce((sum, piece) => sum + (piece.to - piece.from), 0);
+    const hasSlash =
+      totalLength > MAX_WORD_GROUP_CHARS &&
+      currentRun.some(
+        (piece) => piece.kind === "text" && paragraphText.slice(piece.from, piece.to).includes("/"),
+      );
+    const subRuns = hasSlash ? splitRunBySlash(currentRun, paragraphText) : [currentRun];
+    for (const subRun of subRuns) {
+      const subLength = subRun.reduce((sum, piece) => sum + (piece.to - piece.from), 0);
+      const hasButton = subRun.some((piece) => piece.kind === "button");
+      const firstPiece = subRun[0];
+      if (
+        subRun.length > 1 &&
+        hasButton &&
+        subLength <= MAX_WORD_GROUP_CHARS &&
+        firstPiece !== undefined
+      ) {
+        parts.push(
+          <span key={`g${String(firstPiece.from)}`} className="library-word-group">
+            {subRun.map(renderPiece)}
+          </span>,
+        );
+      } else {
+        for (const piece of subRun) parts.push(renderPiece(piece));
+      }
+    }
+  };
+
+  for (const piece of pieces) {
+    if (piece.kind === "whitespace") {
+      flushRun();
+      parts.push(renderPiece(piece));
+    } else {
+      run.push(piece);
+    }
+  }
+  flushRun();
+
   return (
     <p
       className={`library-reader-paragraph ${fontClass}`}

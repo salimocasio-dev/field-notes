@@ -3,7 +3,7 @@ import type { AppRoute } from "@coqui/contracts";
 import { NocheOutlineButton, NocheScreen, typeClass } from "@coqui/ui";
 import type { LibraryExtraServices } from "./contracts.ts";
 import { ReaderDocument } from "./reader-model.ts";
-import { ReadingStore } from "./reading.ts";
+import { PERSONAL_BOOK_PREFIX, ReadingStore } from "./reading.ts";
 import { LibraryServicesProvider, useLibraryServices } from "./services.ts";
 import { ImportScreen } from "./ui/ImportScreen.tsx";
 import { ReadingHome } from "./ui/ReadingHome.tsx";
@@ -35,6 +35,7 @@ function LibraryRouteSwitch({ route }: { readonly route: AppRoute }): ReactEleme
   const {
     courseCatalog,
     appNavigator,
+    appInfo,
     bibliotecaStorage,
     bookFileStore,
   } = useLibraryServices();
@@ -63,9 +64,21 @@ function LibraryRouteSwitch({ route }: { readonly route: AppRoute }): ReactEleme
         doc: ReaderDocument.fromPersonal(syncPersonal),
         isCourseBook: false,
       });
+      return;
     }
 
     void (async () => {
+      if (bookRouteId.startsWith(PERSONAL_BOOK_PREFIX)) {
+        const loadedText = await store.loadText(bookRouteId);
+        if (isAborted()) return;
+        setLoaded({
+          bookId: bookRouteId,
+          doc: loadedText ? ReaderDocument.fromPersonal(loadedText) : null,
+          isCourseBook: false,
+        });
+        return;
+      }
+
       const courseBook = await courseCatalog.book(bookRouteId);
       if (isAborted()) return;
       if (courseBook) {
@@ -94,6 +107,7 @@ function LibraryRouteSwitch({ route }: { readonly route: AppRoute }): ReactEleme
     return (
       <ImportScreen
         store={store}
+        isWeb={appInfo.isWeb}
         onOpenBook={(bookId) => {
           appNavigator.go({ type: "bookRoute", id: bookId });
         }}

@@ -1,8 +1,11 @@
-import type { Language } from "@coqui/contracts";
+import { type Language, languageTokens } from "@coqui/contracts";
 import { estimateBookPagesFromText, makePreviewReadingText } from "../reader-pagination.ts";
 import type { ReadingChapter } from "../reading.ts";
-import type { PlainTextDocumentAst } from "./document-ast.ts";
+import { LibraryWording } from "../wording.ts";
+import { ImportFailure, type PlainTextDocumentAst } from "./document-ast.ts";
 import { parsePastedToAst } from "./text-parser.ts";
+
+const LEXICAL_LETTER_RE = /\p{L}/u;
 
 export interface ParsedBook {
   readonly title: string;
@@ -39,6 +42,13 @@ export function astToParsedBook(
         paragraphs,
       });
     }
+  }
+
+  const hasLexicalToken = flatParagraphs.some((paragraph) =>
+    languageTokens(language, paragraph).some((token) => LEXICAL_LETTER_RE.test(token.text)),
+  );
+  if (!hasLexicalToken) {
+    throw new ImportFailure(LibraryWording.errorEmptyText);
   }
 
   const chapters = readingChapters.length > 1 ? readingChapters : null;

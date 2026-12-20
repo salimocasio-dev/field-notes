@@ -6,9 +6,11 @@ import { describe, expect, it, vi } from "vitest";
 import { SPANISH } from "@coqui/contracts";
 import {
   ImportFailure,
+  LibraryWording,
   WorkerPolicyViolationError,
   WorkerUnavailableError,
   assertPlainTextDocumentAst,
+  astToParsedBook,
   createDefaultDocumentParser,
   createInProcessIsolatedDocumentParser,
   createWebWorkerDocumentParser,
@@ -20,6 +22,7 @@ import {
 import { PDF_MAX_STREAM_BYTES } from "../src/parsers/pdf-content.ts";
 import { ZIP_LIMITS } from "../src/parsers/safe-zip.ts";
 import { decodeHtmlEntities } from "../src/parsers/text-encodings.ts";
+import { parsePastedToAst, parseTxtToAst } from "../src/parsers/text-parser.ts";
 
 const UTF8 = new TextEncoder();
 
@@ -731,5 +734,29 @@ describe("Document parsers, worker policy & isolation security", () => {
     expect(parseWebPageAddress("https://example.com/story")?.hostname).toBe("example.com");
     expect(sharedWebAddress("Mira esto https://example.com/a")).toBe("https://example.com/a");
     expect(SPANISH.code).toBe("es");
+  });
+
+  it("rejects zero-word punctuation-only and digits-only documents with ImportFailure", () => {
+    for (const sample of ["... --- !!!", "123 --- 456", "   \n\n  999 \t ... "]) {
+      expect(() => parsePastedToAst(sample)).toThrow(ImportFailure);
+      expect(() => parsePastedToAst(sample)).toThrow(LibraryWording.errorEmptyText);
+
+      const txtInput = { name: "empty-words.txt", bytes: UTF8.encode(sample) };
+      expect(() => parseTxtToAst(txtInput)).toThrow(ImportFailure);
+      expect(() => parseTxtToAst(txtInput)).toThrow(LibraryWording.errorEmptyText);
+
+      const syntheticAst = {
+        kind: "plain-text-document" as const,
+        format: "PDF" as const,
+        title: "Empty",
+        author: null,
+        chapters: [{ label: null, title: "Empty", blocks: [{ kind: "paragraph" as const, text: sample }] }],
+        byteSize: sample.length,
+        skippedScannedPages: 0,
+        scannedPageIndexes: [],
+      };
+      expect(() => astToParsedBook(syntheticAst, SPANISH)).toThrow(ImportFailure);
+      expect(() => astToParsedBook(syntheticAst, SPANISH)).toThrow(LibraryWording.errorEmptyText);
+    }
   });
 });

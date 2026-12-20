@@ -31,12 +31,15 @@ import {
   createFakeHost,
 } from "@coqui/testing";
 import { CoquiProvider, type CoquiServices } from "@coqui/wiring";
-import { nocheType } from "@coqui/ui";
+import { nocheColors, nocheType } from "@coqui/ui";
 import {
   ImportScreen,
   type LibraryExtraServices,
   LibraryScreen,
+  LibraryServicesProvider,
   ReaderDocument,
+  ReaderEarIndex,
+  ReaderSettings,
   ReaderTexts,
   ReaderWordBubble,
   ReadingHome,
@@ -45,6 +48,8 @@ import {
   TextReader,
   createInProcessIsolatedDocumentParser,
 } from "../src/index.ts";
+import { LibraryRemoveSheetBody, WriteStorySheet } from "../src/ui/LibraryShelfWidgets.tsx";
+import { ReaderPageView } from "../src/ui/ReaderPage.tsx";
 import type * as DomMeasurerModule from "../src/ui/reader-dom-measurer.ts";
 import { areReaderFontsReady, createDomMeasurer, readerFontSpecs } from "../src/ui/reader-dom-measurer.ts";
 import { ReaderParagraph } from "../src/reading.ts";
@@ -2679,7 +2684,16 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
   it("moves focus into settings on open, navigates all 3 radiogroups via arrows, and suppresses reader page arrows while a sheet is open", async () => {
     const h = makeHarness();
     const store = new ReadingStore(h.kv, h.bookFiles);
-    const saved = await store.add({ now: 100, title: "Una Página", body: "Hola casa.", generated: false });
+    const saved = await store.add({
+      now: 100,
+      title: "Una Página",
+      body: "Hola casa.\n\nAdiós.",
+      chapters: [
+        { title: "Capítulo 1", paragraphs: ["Hola casa."] },
+        { title: "Capítulo 2", paragraphs: ["Adiós."] },
+      ],
+      generated: false,
+    });
     const doc = ReaderDocument.fromPersonal(saved);
 
     render(
@@ -3276,6 +3290,439 @@ describe("Library React UI (ReadingHome, TextReader, ReaderSettingsSheet, Import
     } finally {
       if (savedMatchMedia) Object.defineProperty(window, "matchMedia", savedMatchMedia);
       else Reflect.deleteProperty(window, "matchMedia");
+    }
+  });
+
+  it("groups opening and closing punctuation with adjacent words without wrapping bare words or long slash URLs", async () => {
+    const readerCss = readFileSync(resolve(process.cwd(), "src/ui/reader.css"), "utf8");
+    expect(readerCss).toMatch(/\.library-reader-paragraph\s*\{[^}]*overflow-wrap:\s*break-word;/);
+    expect(readerCss).toMatch(/\.library-word-group\s*\{[^}]*white-space:\s*nowrap;/);
+
+    const h = makeHarness();
+    const spanishText = "¿Cómo estás? ¡Hola, mundo! Dijo: «Sí.»";
+    const spanishStore = new ReadingStore(h.kv, h.bookFiles);
+    const spanishBook = await spanishStore.add({
+      now: 10,
+      title: "Puntuación",
+      body: spanishText,
+      generated: false,
+    });
+    const spanishDoc = ReaderDocument.fromPersonal(spanishBook);
+    const spanishParagraph = spanishDoc.chapters[0]?.paragraphs[0];
+    expect(spanishParagraph).toBeDefined();
+    if (!spanishParagraph) return;
+
+    const { container } = render(
+      <ReaderPageView
+        document={spanishDoc}
+        page={{
+          pageIndex: 0,
+          chapterIndex: 0,
+          isChapterStart: true,
+          slices: [
+            {
+              chapterIndex: 0,
+              paragraphIndex: 0,
+              charStart: 0,
+              charEnd: spanishParagraph.text.length,
+              hasIndent: false,
+              hasDropCap: false,
+              dropCapBesideEnd: null,
+            },
+          ],
+          wordsRemainingInChapter: 6,
+          minutesLeftInChapter: 1,
+        }}
+        settings={new ReaderSettings()}
+        language={SPANISH}
+        course={{ lang: "es", script: "Latn" }}
+        earIndex={new ReaderEarIndex(h.services.progressStore.words, SPANISH)}
+        fontClass="noche-type-book-body"
+        litSentence={null}
+        selected={null}
+        onTapWord={vi.fn()}
+      />,
+    );
+
+    const groups = Array.from(container.querySelectorAll(".library-word-group")).map(
+      (el) => el.textContent,
+    );
+    expect(groups).toEqual(["¿Cómo", "estás?", "¡Hola,", "mundo!", "Dijo:", "«Sí.»"]);
+
+    const buttonLabels = Array.from(container.querySelectorAll("button.library-word")).map((btn) =>
+      btn.getAttribute("aria-label"),
+    );
+    expect(buttonLabels).toEqual(["Cómo", "estás", "Hola", "mundo", "Dijo", "Sí"]);
+
+    // Bare words (no adjacent punctuation) and long slash URLs split cleanly.
+    const urlParagraphText = "Visita https://example.com/verylongpath/segment/alpha/beta ahora";
+    const urlBook = await spanishStore.add({
+      now: 11,
+      title: "URL",
+      body: urlParagraphText,
+      generated: false,
+    });
+    const urlDoc = ReaderDocument.fromPersonal(urlBook);
+    const urlParagraph = urlDoc.chapters[0]?.paragraphs[0];
+    expect(urlParagraph).toBeDefined();
+    if (!urlParagraph) return;
+
+    const urlView = render(
+      <ReaderPageView
+        document={urlDoc}
+        page={{
+          pageIndex: 0,
+          chapterIndex: 0,
+          isChapterStart: false,
+          slices: [
+            {
+              chapterIndex: 0,
+              paragraphIndex: 0,
+              charStart: 0,
+              charEnd: urlParagraph.text.length,
+              hasIndent: false,
+              hasDropCap: false,
+              dropCapBesideEnd: null,
+            },
+          ],
+          wordsRemainingInChapter: 9,
+          minutesLeftInChapter: 1,
+        }}
+        settings={new ReaderSettings()}
+        language={SPANISH}
+        course={{ lang: "es", script: "Latn" }}
+        earIndex={new ReaderEarIndex(h.services.progressStore.words, SPANISH)}
+        fontClass="noche-type-book-body"
+        litSentence={null}
+        selected={null}
+        onTapWord={vi.fn()}
+      />,
+    );
+
+    const urlGroups = Array.from(urlView.container.querySelectorAll(".library-word-group")).map(
+      (el) => el.textContent,
+    );
+    expect(urlGroups).toEqual([
+      "https://",
+      "example.com/",
+      "verylongpath/",
+      "segment/",
+      "alpha/",
+    ]);
+    // Bare words "Visita", "beta", "ahora" must not have a redundant .library-word-group wrapper.
+    expect(urlGroups).not.toContain("Visita");
+    expect(urlGroups).not.toContain("beta");
+    expect(urlGroups).not.toContain("ahora");
+
+    // Arabic punctuation grouping.
+    const arabicLanguage = { ...SPANISH, code: "ar", englishName: "Arabic", direction: "rtl" as const, script: "Arab" };
+    const arabicH = makeHarness({ language: arabicLanguage });
+    const arabicStore = new ReadingStore(arabicH.kv, arabicH.bookFiles);
+    const arabicBook = await arabicStore.add({
+      now: 12,
+      title: "سؤال",
+      body: "مرحبا؟ أهلا",
+      generated: false,
+    });
+    const arabicDoc = ReaderDocument.fromPersonal(arabicBook);
+    const arabicParagraph = arabicDoc.chapters[0]?.paragraphs[0];
+    expect(arabicParagraph).toBeDefined();
+    if (!arabicParagraph) return;
+
+    const arabicView = render(
+      <ReaderPageView
+        document={arabicDoc}
+        page={{
+          pageIndex: 0,
+          chapterIndex: 0,
+          isChapterStart: false,
+          slices: [
+            {
+              chapterIndex: 0,
+              paragraphIndex: 0,
+              charStart: 0,
+              charEnd: arabicParagraph.text.length,
+              hasIndent: false,
+              hasDropCap: false,
+              dropCapBesideEnd: null,
+            },
+          ],
+          wordsRemainingInChapter: 2,
+          minutesLeftInChapter: 1,
+        }}
+        settings={new ReaderSettings()}
+        language={arabicLanguage}
+        course={{ lang: "ar", script: "Arab" }}
+        earIndex={new ReaderEarIndex(arabicH.services.progressStore.words, arabicLanguage)}
+        fontClass="noche-type-book-body"
+        litSentence={null}
+        selected={null}
+        onTapWord={vi.fn()}
+      />,
+    );
+
+    const arabicGroups = Array.from(arabicView.container.querySelectorAll(".library-word-group")).map(
+      (el) => el.textContent,
+    );
+    expect(arabicGroups).toEqual(["مرحبا؟"]);
+    const arabicButtons = Array.from(arabicView.container.querySelectorAll("button.library-word")).map(
+      (btn) => btn.getAttribute("aria-label"),
+    );
+    expect(arabicButtons).toEqual(["مرحبا", "أهلا"]);
+  });
+
+  it("uses --noche-on-accent on --noche-listening for selected words and drop caps with >= 7:1 WCAG contrast", () => {
+    const readerCss = readFileSync(resolve(process.cwd(), "src/ui/reader.css"), "utf8");
+    const dropcapRule = readerCss.match(/\.library-dropcap\[data-selected="true"\]\s*\{([^}]*)\}/)?.[1] ?? "";
+    const wordRule = readerCss.match(/\.library-word--selected\s*\{([^}]*)\}/)?.[1] ?? "";
+
+    expect(dropcapRule).toContain("background-color: var(--noche-listening);");
+    expect(dropcapRule).toContain("color: var(--noche-on-accent);");
+    expect(wordRule).toContain("background-color: var(--noche-listening);");
+    expect(wordRule).toContain("color: var(--noche-on-accent);");
+
+    const relativeLuminance = (hex: string): number => {
+      const clean = hex.replace("#", "");
+      const r = Number.parseInt(clean.slice(0, 2), 16) / 255;
+      const g = Number.parseInt(clean.slice(2, 4), 16) / 255;
+      const b = Number.parseInt(clean.slice(4, 6), 16) / 255;
+      const linear = (channel: number): number =>
+        channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+      return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    };
+    const l1 = relativeLuminance(nocheColors.listening);
+    const l2 = relativeLuminance(nocheColors.onAccent);
+    const contrast = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    expect(contrast).toBeGreaterThanOrEqual(7);
+  });
+
+  it("rejects zero-word paste imports in ImportScreen with LibraryWording.errorEmptyText", async () => {
+    const h = makeHarness();
+    const store = new ReadingStore(h.kv, h.bookFiles);
+
+    render(
+      <CoquiProvider services={h.services}>
+        <LibraryServicesProvider extras={{ documentParser: createInProcessIsolatedDocumentParser() }}>
+          <ImportScreen store={store} onOpenBook={vi.fn()} onClose={vi.fn()} />
+        </LibraryServicesProvider>
+      </CoquiProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: LibraryWording.pasteTextTile }));
+    const textarea = screen.getByPlaceholderText(LibraryWording.pasteBodyHint);
+    fireEvent.change(textarea, { target: { value: "123 --- ... !!!" } });
+    fireEvent.click(screen.getByRole("button", { name: LibraryWording.pasteAddButton }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(LibraryWording.errorEmptyText);
+    expect(store.texts()).toHaveLength(0);
+  });
+
+  it("skips courseCatalog.book for sync and file-backed personal books while still calling it for course books", async () => {
+    const courseBook: Book = {
+      id: "cafe-story",
+      title: "En el café",
+      readable: true,
+      pages: [{ clips: ["clip-hola"] }],
+    } as unknown as Book;
+    const h = makeHarness({ books: [courseBook] });
+    const bookSpy = vi.spyOn(h.services.courseCatalog, "book");
+
+    const syncSeed = new ReadingStore(createPrefixedKeyValueStore(h.kv, "coqui.biblioteca."), null);
+    const syncBook = await syncSeed.add({
+      now: 100,
+      title: "Sync Personal",
+      body: "Hola casa.",
+      generated: false,
+    });
+
+    const fileSeed = new ReadingStore(createPrefixedKeyValueStore(h.kv, "coqui.biblioteca."), h.bookFiles);
+    const fileBook = await fileSeed.add({
+      now: 200,
+      title: "File Personal",
+      body: "Buenos días.",
+      generated: false,
+    });
+
+    const { rerender } = render(
+      <CoquiProvider services={h.services}>
+        <LibraryScreen route={{ type: "bookRoute", id: syncBook.id }} />
+      </CoquiProvider>,
+    );
+    expect(await screen.findByTestId(`book:${syncBook.id}`)).toBeInTheDocument();
+    expect(bookSpy).not.toHaveBeenCalled();
+
+    rerender(
+      <CoquiProvider services={h.services}>
+        <LibraryScreen route={{ type: "bookRoute", id: fileBook.id }} />
+      </CoquiProvider>,
+    );
+    expect(await screen.findByTestId(`book:${fileBook.id}`)).toBeInTheDocument();
+    expect(bookSpy).not.toHaveBeenCalled();
+
+    rerender(
+      <CoquiProvider services={h.services}>
+        <LibraryScreen route={{ type: "bookRoute", id: "cafe-story" }} />
+      </CoquiProvider>,
+    );
+    expect(await screen.findByTestId("book:cafe-story")).toBeInTheDocument();
+    expect(bookSpy).toHaveBeenCalledWith("cafe-story");
+  });
+
+  it("passes appInfo.isWeb into ImportScreen, reports errorScannedOnWeb, and disables the Web page tile when webPageFetcher is null", async () => {
+    const h = makeHarness();
+    const webServices: CoquiServices = {
+      ...h.services,
+      appInfo: { ...h.services.appInfo, isWeb: true },
+    };
+    const extras: LibraryExtraServices = {
+      webPageFetcher: null,
+      scannedPageReader: null,
+      filePicker: {
+        pick: vi.fn().mockResolvedValue({
+          name: "scanned.pdf",
+          bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+        }),
+      },
+      documentParser: {
+        parse: vi.fn().mockResolvedValue({
+          kind: "plain-text-document",
+          format: "PDF",
+          title: "scanned",
+          author: null,
+          chapters: [],
+          byteSize: 4,
+          skippedScannedPages: 0,
+          scannedPageIndexes: [0],
+        }),
+      },
+    };
+
+    render(
+      <CoquiProvider services={webServices}>
+        <LibraryScreen route={{ type: "importRoute" }} extras={extras} />
+      </CoquiProvider>,
+    );
+
+    const webTile = screen.getByRole("button", {
+      name: new RegExp(LibraryWording.webPageTile),
+    });
+    expect(webTile).toBeDisabled();
+    expect(webTile.textContent).toContain(LibraryWording.webPagePhoneOnlyNote);
+    fireEvent.click(webTile);
+    expect(screen.queryByTestId("web-page-screen")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: LibraryWording.chooseFileButton }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(LibraryWording.errorScannedOnWeb);
+  });
+
+  it("enforces reader landmark, sheet labels/layout, 48px touch tokens, 1-chapter hide, and ImportErrorCard scroll behavior", async () => {
+    const h = makeHarness();
+    const store = new ReadingStore(h.kv, h.bookFiles);
+    const singleChapter = await store.add({
+      now: 100,
+      title: "Un Capítulo",
+      body: "Hola mundo.",
+      generated: false,
+    });
+    const singleDoc = ReaderDocument.fromPersonal(singleChapter);
+
+    const { container, rerender, unmount } = render(
+      <CoquiProvider services={h.services}>
+        <TextReader document={singleDoc} store={store} onClose={vi.fn()} />
+      </CoquiProvider>,
+    );
+    expect(container.querySelectorAll("main")).toHaveLength(1);
+    expect(screen.queryByTestId("reader-chapters-button")).toBeNull();
+
+    const twoChapters = await store.add({
+      now: 101,
+      title: "Dos Capítulos",
+      body: "Uno.\n\nDos.",
+      chapters: [
+        { title: "Uno", paragraphs: ["Uno."] },
+        { title: "Dos", paragraphs: ["Dos."] },
+      ],
+      generated: false,
+    });
+    const twoDoc = ReaderDocument.fromPersonal(twoChapters);
+    rerender(
+      <CoquiProvider services={h.services}>
+        <TextReader document={twoDoc} store={store} onClose={vi.fn()} />
+      </CoquiProvider>,
+    );
+    expect(screen.getByTestId("reader-chapters-button")).toBeInTheDocument();
+    unmount();
+
+    // Remove and Write Story sheets use distinct "Close" vs "Cancel" labels.
+    const removeView = render(
+      <LibraryRemoveSheetBody
+        open
+        isStory={false}
+        busy={false}
+        error={null}
+        onConfirm={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(removeView.getByRole("button", { name: LibraryWording.importClose })).toBeInTheDocument();
+    expect(removeView.getByRole("button", { name: LibraryWording.cancel })).toBeInTheDocument();
+    removeView.unmount();
+
+    const storyView = render(
+      <WriteStorySheet
+        open
+        writing={false}
+        error={null}
+        onSubmit={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(storyView.getByRole("button", { name: LibraryWording.importClose })).toBeInTheDocument();
+    expect(storyView.getByRole("button", { name: LibraryWording.cancel })).toBeInTheDocument();
+    storyView.unmount();
+
+    // CSS checks for balanced 2-col grid and 48px touch targets.
+    const libraryCss = readFileSync(resolve(process.cwd(), "src/ui/library.css"), "utf8");
+    const importCss = readFileSync(resolve(process.cwd(), "src/ui/import.css"), "utf8");
+    const readerCss = readFileSync(resolve(process.cwd(), "src/ui/reader.css"), "utf8");
+    expect(libraryCss).toMatch(/\.library-remove-actions\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/);
+    expect(importCss).toMatch(/\.library-import-error-close\s*\{[^}]*min-width:\s*var\(--noche-size-touch\);[^}]*min-height:\s*var\(--noche-size-touch\);/s);
+    expect(readerCss).toMatch(/\.library-bubble-pill\s*\{[^}]*min-height:\s*var\(--noche-size-touch\);/s);
+    expect(readerCss).toMatch(/\.library-bubble-link\s*\{[^}]*min-width:\s*var\(--noche-size-touch\);[^}]*min-height:\s*var\(--noche-size-touch\);/s);
+
+    // ImportErrorCard scrolls newest error into view on creation, not on dismiss.
+    const scrollIntoViewSpy = vi.fn();
+    const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value: scrollIntoViewSpy,
+    });
+    try {
+      const importView = render(
+        <CoquiProvider services={h.services}>
+          <ImportScreen store={store} onOpenBook={vi.fn()} onClose={vi.fn()} />
+        </CoquiProvider>,
+      );
+
+      fireEvent.click(importView.getByRole("button", { name: LibraryWording.chooseFileButton }));
+      await waitFor(() => {
+        expect(scrollIntoViewSpy).toHaveBeenCalledWith({ block: "nearest", behavior: "auto" });
+      });
+      expect(scrollIntoViewSpy).toHaveBeenCalledTimes(1);
+
+      const dismissButton = importView.getAllByRole("button", { name: LibraryWording.importClose })[1];
+      expect(dismissButton).toBeDefined();
+      if (dismissButton) fireEvent.click(dismissButton);
+      expect(scrollIntoViewSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      if (originalScrollIntoView) {
+        Object.defineProperty(Element.prototype, "scrollIntoView", originalScrollIntoView);
+      } else {
+        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+      }
     }
   });
 });

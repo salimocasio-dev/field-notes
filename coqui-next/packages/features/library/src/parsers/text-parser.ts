@@ -16,6 +16,11 @@ const BLANK_LINE_SPLIT_RE = /\n[ \t]*\n+/;
 const HORIZONTAL_SPACES_RE = /[ \t]+/g;
 const WHITESPACE_SPLIT_RE = /\s+/;
 const PATH_SEPARATOR_RE = /[/\\]/;
+const LEXICAL_LETTER_RE = /\p{L}/u;
+
+export function hasLexicalText(paragraphs: readonly string[]): boolean {
+  return paragraphs.some((p) => LEXICAL_LETTER_RE.test(p));
+}
 
 export function extensionOfFileName(fileName: string): string {
   let base = fileName.trim();
@@ -123,7 +128,7 @@ function paragraphsToBlocks(paragraphs: readonly string[]): PlainTextBlockNode[]
 export function parseTxtToAst(file: RawTextFileInput): PlainTextDocumentAst {
   const decoded = decodeTxtBytes(file);
   const paragraphs = parsePlainTextParagraphs(decoded);
-  if (paragraphs.length === 0) {
+  if (paragraphs.length === 0 || !hasLexicalText(paragraphs)) {
     throw new ImportFailure(LibraryWording.errorEmptyText);
   }
   const title = deriveBookTitleFromFileName(file.name);
@@ -144,7 +149,7 @@ export function parsePastedToAst(
   title?: string | null,
 ): PlainTextDocumentAst {
   const paragraphs = parsePlainTextParagraphs(rawText);
-  if (paragraphs.length === 0) {
+  if (paragraphs.length === 0 || !hasLexicalText(paragraphs)) {
     throw new ImportFailure(LibraryWording.errorEmptyText);
   }
   const resolvedTitle = deriveBookTitleFromText(title, paragraphs);
