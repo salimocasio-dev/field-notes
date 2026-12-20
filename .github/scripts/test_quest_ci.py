@@ -386,6 +386,46 @@ class RealRepoDiscoveryTests(unittest.TestCase):
         self.assertIn("qa-kitchen-tour", valid)
 
 
+class ArtifactFlowchartTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.base = Path(self._tmp.name)
+        self.dir = self.base / "art"
+        self.dir.mkdir()
+        self.none = (None, quest_ci.NO_ARTIFACT_FLOWCHART)
+
+    def _report(self, path: Path | str) -> dict:
+        return {"artifacts": {"directory": str(self.dir), "flowchart": str(path)}}
+
+    def test_missing_or_non_dict(self) -> None:
+        for report in (None, [], "x", {}, {"artifacts": "x"}, {"artifacts": {"directory": str(self.dir)}},
+                       {"artifacts": {"directory": "", "flowchart": "x"}}):
+            self.assertEqual(quest_ci.artifact_flowchart(report), self.none, report)
+
+    def test_path_outside_directory(self) -> None:
+        sibling = self.base / "other"
+        _write(sibling / "quest.mmd", "flowchart TD\n")
+        self.assertEqual(quest_ci.artifact_flowchart(self._report(sibling / "quest.mmd")), self.none)
+        _write(self.base / "up.mmd", "flowchart TD\n")
+        self.assertEqual(quest_ci.artifact_flowchart(self._report(self.dir / ".." / "up.mmd")), self.none)
+
+    def test_not_a_flowchart(self) -> None:
+        _write(self.dir / "quest.mmd", "graph TD\n")
+        self.assertEqual(quest_ci.artifact_flowchart(self._report(self.dir / "quest.mmd")), self.none)
+
+    def test_too_large(self) -> None:
+        _write(self.dir / "quest.mmd", "flowchart TD\n" + "x" * quest_ci.ARTIFACT_FLOWCHART_MAX)
+        self.assertEqual(quest_ci.artifact_flowchart(self._report(self.dir / "quest.mmd")), self.none)
+
+    def test_path_is_the_directory(self) -> None:
+        self.assertEqual(quest_ci.artifact_flowchart(self._report(self.dir)), self.none)
+
+    def test_valid_file(self) -> None:
+        _write(self.dir / "quest.mmd", "flowchart TD\n  a --> b\n")
+        self.assertEqual(quest_ci.artifact_flowchart(self._report(self.dir / "quest.mmd")), ("flowchart TD\n  a --> b\n", ""))
+
+
 class MarkdownTests(unittest.TestCase):
     def _result(self, quest_id: str, report: dict | None, ok: bool, error: str = "") -> dict:
         return {"id": quest_id, "exit": 0 if ok else 1, "report": report, "ok": ok, "error": error}
@@ -530,23 +570,43 @@ else:
         path.write_text(json.dumps(data), encoding="utf-8")
         return str(path)
 
-    def test_run_family_house_verifies_and_reports_no_diagram(self) -> None:
+    def test_run_family_house_uses_verifier_flowchart_artifact(self) -> None:
         _write(self.root / FAMILY_HOUSE / "q00.json", "{}\n")
         seen = self.root / "seen_arg.txt"
-        report = json.dumps(_good_report("family_house"))
+        tmp = self.root / "verifier_tmp"
+        mmd = tmp / "quest.mmd"
+        report = _good_report("family_house")
+        report["artifacts"] = {"directory": str(tmp), "flowchart": str(mmd)}
         verifier = self.root / "fake_verify_all.py"
-        _write(verifier, f"import sys\nopen({str(seen)!r}, 'w').write(sys.argv[-1])\nprint({report!r})\n")
+        _write(verifier, (
+            "import sys, pathlib\n"
+            f"open({str(seen)!r}, 'w').write(sys.argv[-1])\n"
+            f"pathlib.Path({str(tmp)!r}).mkdir(parents=True, exist_ok=True)\n"
+            f"pathlib.Path({str(mmd)!r}).write_text('flowchart TD\\n  q0s0[\"q0SayMami\"] --> q0end\\n  bad[\"```\"]\\n')\n"
+            f"print({json.dumps(report)!r})\n"
+        ))
         os.environ["QUEST_CI_VERIFY_CMD"] = json.dumps([sys.executable, str(verifier)])
         out = self.root / "out_fh"
         outcome = quest_ci.run(self.root, {"quests": ["family_house"], "changed_quests": ["family_house"]}, out)
         self.assertFalse(outcome["failed"])
         self.assertEqual(seen.read_text(encoding="utf-8"), "family_house")
-        self.assertTrue((out / "family_house.json").exists())
         body = outcome["body"]
         self.assertIn("#### `family_house` quest flow", body)
-        self.assertIn("Mermaid export failed.", body)
-        self.assertIn(quest_ci.FLOWCHART_UNSUPPORTED, body)
-        self.assertNotIn("```mermaid", body)
+        self.assertIn('```mermaid\nflowchart TD\n  q0s0["q0SayMami"] --> q0end\n```', body)
+        self.assertNotIn('bad["```"]', body)
+        self.assertEqual(body.count("```mermaid"), 1)
+        self.assertNotIn("a --> b", body)
+
+    def test_run_family_house_without_artifact_reports_failure_not_error(self) -> None:
+        _write(self.root / FAMILY_HOUSE / "q00.json", "{}\n")
+        report = json.dumps(_good_report("family_house"))
+        verifier = self.root / "fake_verify_all.py"
+        _write(verifier, f"print({report!r})\n")
+        os.environ["QUEST_CI_VERIFY_CMD"] = json.dumps([sys.executable, str(verifier)])
+        outcome = quest_ci.run(self.root, {"quests": ["family_house"], "changed_quests": ["family_house"]}, self.root / "out_na")
+        self.assertFalse(outcome["failed"])
+        self.assertIn("Mermaid export failed.", outcome["body"])
+        self.assertIn(quest_ci.NO_ARTIFACT_FLOWCHART, outcome["body"])
 
     def test_run_rejects_unknown_underscore_id(self) -> None:
         with self.assertRaises(ValueError):

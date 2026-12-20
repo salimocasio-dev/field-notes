@@ -15,7 +15,8 @@ Test hooks (used only by test_quest_ci.py): env QUEST_CI_VERIFY_CMD / QUEST_CI_F
 hold a JSON list that replaces the verifier / flowchart command. The quest id (verify) or the
 absolute quest.json path (flowchart) is appended as the last argument.
 
-`plan` discovers the legacy packs in QUESTS_DIR and the canonical `family_house` pack (#1988).
+`plan` discovers legacy packs and the canonical `family_house` pack; for canonical packs the
+Mermaid diagram comes from the verifier's `artifacts.flowchart` file (#1988).
 """
 
 from __future__ import annotations
@@ -39,10 +40,8 @@ CANONICAL_PACKS = {"family_house": "coqui-next/packages/core/content/quests/fami
 # Mirrors the verifier (content-verification dev/quest/pack.ts): lowercase kebab case, <= 80 chars.
 QUEST_ID_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")  # always use fullmatch
 QUEST_ID_MAX = 80
-FLOWCHART_UNSUPPORTED = (
-    "no diagram yet: quest-flowchart.mjs reads one QF02 quest.json, and this pack keeps its "
-    "extended quests in q00.json to q15.json"
-)
+ARTIFACT_FLOWCHART_MAX = 512 * 1024  # bytes
+NO_ARTIFACT_FLOWCHART = "the verifier wrote no usable flowchart artifact"
 INVALID_REASON = "directory name must be lowercase kebab case (<=80 chars) to be verified"
 MARKER = "<!-- coqui-quest-flowchart -->"
 COMMENT_LIMIT = 60_000
@@ -269,10 +268,38 @@ def verify_quest(repo_root: Path, quest_id: str, out: Path) -> dict:
     return result
 
 
-def flowchart(repo_root: Path, quest_id: str) -> tuple[str | None, str]:
+def _strip_fences(text: str) -> str:
+    lines = [line for line in text.splitlines() if "```" not in line]
+    return "\n".join(lines).strip("\n") + "\n"
+
+
+def artifact_flowchart(report: object) -> tuple[str | None, str]:
+    """Read the Mermaid file the verifier names in report["artifacts"]["flowchart"], if usable."""
+    artifacts = report.get("artifacts") if isinstance(report, dict) else None
+    if not isinstance(artifacts, dict):
+        return None, NO_ARTIFACT_FLOWCHART
+    directory, path = artifacts.get("directory"), artifacts.get("flowchart")
+    if not (isinstance(directory, str) and directory and isinstance(path, str) and path):
+        return None, NO_ARTIFACT_FLOWCHART
+    try:
+        root = Path(directory).resolve()
+        file = Path(path).resolve()
+        if not file.is_relative_to(root) or file == root or not file.is_file():
+            return None, NO_ARTIFACT_FLOWCHART
+        if file.stat().st_size > ARTIFACT_FLOWCHART_MAX:
+            return None, NO_ARTIFACT_FLOWCHART
+        text = file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None, NO_ARTIFACT_FLOWCHART
+    if not text.startswith("flowchart "):
+        return None, NO_ARTIFACT_FLOWCHART
+    return _strip_fences(text), ""
+
+
+def flowchart(repo_root: Path, quest_id: str, report: object = None) -> tuple[str | None, str]:
+    if quest_id in CANONICAL_PACKS:
+        return artifact_flowchart(report)
     source = (repo_root / pack_dir(quest_id) / "quest.json").resolve()
-    if quest_id in CANONICAL_PACKS and not source.is_file():
-        return None, FLOWCHART_UNSUPPORTED
     cmd = _command(
         "QUEST_CI_FLOWCHART_CMD",
         ["node", "coqui-next/tools/guardrails/quest-flowchart.mjs", "--source"],
@@ -283,8 +310,7 @@ def flowchart(repo_root: Path, quest_id: str) -> tuple[str | None, str]:
         return None, str(error)
     if res.returncode != 0 or not res.stdout.startswith("flowchart "):
         return None, res.stderr
-    lines = [line for line in res.stdout.splitlines() if "```" not in line]
-    return "\n".join(lines).strip("\n") + "\n", ""
+    return _strip_fences(res.stdout), ""
 
 
 def code_span(text: str, limit: int | None = None) -> str:
@@ -417,7 +443,8 @@ def run(repo_root: Path, plan_data: dict, out: Path) -> dict[str, object]:
         return {"failed": True, "body": "", "results": []}
     results = [verify_quest(repo_root, q, out) for q in quests]
     results += [invalid_result(e) for e in invalid if isinstance(e, dict)]
-    diagrams = {q: flowchart(repo_root, q) for q in changed if q in quests}
+    reports = {r["id"]: r["report"] for r in results}
+    diagrams = {q: flowchart(repo_root, q, reports.get(q)) for q in changed if q in quests}
     body, summary = build_markdown(results, diagrams, [q for q in changed if q in quests])
     (out / "comment.md").write_text(body, encoding="utf-8")
     append_summary(summary)
