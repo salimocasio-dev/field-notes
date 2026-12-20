@@ -21,6 +21,7 @@ import {
   isDressedPresetBody,
   normalizeGearIds,
 } from '../src/character-models.ts';
+import { isMesh } from '../src/types.ts';
 import { collectSceneAssetIds, reconcileActorsState, type ActorState } from '../src/stage-helpers.ts';
 import { DEFAULT_APPEARANCE, makeTestSceneDescriptor, makeTestSnapshot } from './helpers.ts';
 import { makeDressedRigGltf, makeFaceRigGltf, makeHairGltf } from './rig-fixtures.ts';
@@ -177,7 +178,7 @@ function makeStage(rigFor: (id: string) => ReturnType<typeof makeFaceRigGltf> = 
 
 const named = (root: THREE.Object3D, name: string): THREE.Mesh[] => {
   const found: THREE.Mesh[] = [];
-  root.traverse((obj) => { if (obj.name === name && obj instanceof THREE.Mesh) found.push(obj); });
+  root.traverse((obj) => { if (obj.name === name && isMesh(obj)) found.push(obj); });
   return found;
 };
 const hairGroups = (root: THREE.Object3D): THREE.Object3D[] => {
@@ -231,7 +232,9 @@ describe('cast gear renders on NPCs without an appearance', () => {
       expect(mustache.userData['hitDisabled']).toBe(true);
       const expected = resolveHairColor(hairColor);
       const actual = vertexColor(mustache);
-      expect([actual.r, actual.g, actual.b]).toEqual([expected.r, expected.g, expected.b].map((v) => expect.closeTo(v, 5)));
+      expect(actual.r).toBeCloseTo(expected.r, 5);
+      expect(actual.g).toBeCloseTo(expected.g, 5);
+      expect(actual.b).toBeCloseTo(expected.b, 5);
       expect(named(rig(id).root, 'gear:acc_glasses')).toHaveLength(0);
       expect(hairGroups(rig(id).root)).toHaveLength(1);
       mustaches[id] = mustache;
@@ -289,7 +292,7 @@ describe('cast gear renders on NPCs without an appearance', () => {
 
   it('still adds a requested cap to a dressed body, sized from the bare skull', () => {
     const registry = new DisposableRegistry();
-    disposers.push(() => registry.disposeAll());
+    disposers.push(() => { registry.disposeAll(); });
     const rig = buildRiggedCharacter(makeDressedRigGltf(), makeHairGltf(), 'hair_bun', null, registry,
       false, null, 'house_abuela', ['acc_glasses_round', 'acc_cap', 'acc_mustache']);
     expect(named(rig.root, 'gear:acc_glasses')).toHaveLength(0);
@@ -317,7 +320,7 @@ describe('combined gear follows its bone and stays per actor', () => {
       if (!rig) throw new Error(id);
       const meshes: THREE.Mesh[] = [];
       rig.root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh && obj.name.startsWith('gear:')) meshes.push(obj);
+        if (isMesh(obj) && obj.name.startsWith('gear:')) meshes.push(obj);
       });
       return { rig, meshes };
     };

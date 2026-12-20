@@ -10,6 +10,7 @@ import {
   updateCharacterAnimation,
 } from '../src/index.ts';
 import type { TownStageSnapshot } from '@coqui/contracts';
+import { isMesh } from '../src/types.ts';
 import { measureHead, type HeadMetrics } from '../src/face-gear.ts';
 import { reconcileActorsState, type ActorState } from '../src/stage-helpers.ts';
 import { DEFAULT_APPEARANCE, makeTestSnapshot } from './helpers.ts';
@@ -97,7 +98,7 @@ function actorVertices(rig: { root: THREE.Object3D }, mesh: THREE.Mesh): THREE.V
 function bodyMeshes(root: THREE.Object3D): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];
   root.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
+    if (!isMesh(obj) || !obj.visible) return;
     for (let p: THREE.Object3D | null = obj; p; p = p.parent) {
       if (p.name.startsWith('gear:') || p.name.startsWith('hair_') || p.userData['isHitProxy'] === true ||
           p.userData['hitDisabled'] === true) return;
@@ -116,7 +117,7 @@ function surfaceZ(rig: { root: THREE.Object3D }, meshes: THREE.Mesh[], x: number
   return hit ? hit.point.clone().applyMatrix4(toActor.copy(rig.root.matrixWorld).invert()).z : null;
 }
 
-const bounds = (vertices: readonly THREE.Vector3[]) => new THREE.Box3().setFromPoints(vertices);
+const bounds = (vertices: THREE.Vector3[]) => new THREE.Box3().setFromPoints(vertices);
 
 function probe(subject: Subject, actor: ActorState, pose: 'rest' | 'walk'): CastProbe {
   const rig = actor.rig;

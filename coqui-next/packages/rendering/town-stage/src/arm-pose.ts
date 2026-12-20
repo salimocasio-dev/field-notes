@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import type * as THREE from 'three';
 
 /**
  * Last pose the animation mixer wrote to the arm and forearm bones.
