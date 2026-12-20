@@ -87,7 +87,7 @@ export function Shell({ run, host, router, modules }: ShellProps) {
   return (
     <CoquiProvider services={run.services}>
       <div className="coqui-interface" dir="ltr" lang="en">
-        <WelcomeGate services={run.services}>
+        <WelcomeGate services={run.services} levelCheckAvailable={run.extras.check.levelCheck !== null}>
           <div className="coqui-shell">
             {module !== null ? (
               <main
