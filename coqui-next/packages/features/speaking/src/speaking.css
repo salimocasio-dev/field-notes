@@ -43,9 +43,10 @@
 }
 
 .coqui-minutes-pill[data-low="true"] {
-  border-color: var(--noche-bar);
+  border-color: var(--noche-sepia-rule);
   background: var(--noche-call-halo);
-  color: var(--noche-text);
+  box-shadow: 0 0 0 3px var(--noche-call-halo);
+  color: var(--noche-sepia-page);
 }
 
 /* The stretch between the dashboard and the footer. Locked: the gate sits in the middle of it. */
@@ -396,6 +397,42 @@
   color: color-mix(in srgb, var(--noche-right) 82%, var(--noche-text));
 }
 
+.coqui-call-picture-slot {
+  margin-block-start: 20px;
+}
+
+.coqui-call-picture {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--noche-lesson-border);
+  border-radius: var(--noche-size-tile-radius, 16px);
+  background: var(--noche-lesson-panel);
+  color: var(--noche-text);
+}
+
+.coqui-call-picture__img {
+  inline-size: 56px;
+  block-size: 56px;
+  object-fit: contain;
+  border-radius: 8px;
+  flex: none;
+}
+
+.coqui-call-picture__label {
+  color: var(--noche-text);
+}
+
+.coqui-call-note-slot {
+  margin-block-start: 16px;
+}
+
+.coqui-call-note {
+  margin: 0;
+  color: var(--noche-lesson-label);
+}
+
 /* Flutter `CallRisingLine` and `CallErrorArrival`: rise by `row` and fade in over `move`. */
 @media (prefers-reduced-motion: no-preference) {
   @keyframes coqui-call-rise {
@@ -565,7 +602,7 @@
   flex-direction: column;
   inline-size: 100%;
   max-inline-size: 480px;
-  min-block-size: 100%;
+  min-block-size: 100dvh;
   margin-inline: auto;
   padding: 16px 16px 24px;
   gap: 16px;
@@ -641,6 +678,10 @@
   margin-block-start: 10px;
 }
 
+.coqui-voice-feedback[data-visible="false"] {
+  visibility: hidden;
+}
+
 .coqui-voice-mark {
   display: inline-flex;
   align-items: center;
@@ -665,15 +706,23 @@
   color: var(--noche-text);
 }
 
-.coqui-voice-heard[data-ok="true"] {
+.coqui-voice-heard [data-ok="true"] {
   color: var(--noche-right);
 }
 
 .coqui-voice-footer {
   display: flex;
+  flex: none;
   flex-direction: column;
   align-items: center;
   gap: 14px;
+}
+
+.coqui-voice-mic-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 136px;
 }
 
 .coqui-voice-status {

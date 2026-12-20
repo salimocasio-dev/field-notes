@@ -23,7 +23,7 @@ export interface MinutesPillProps {
   readonly variant?: 'dashboard' | 'call';
 }
 
-/** Flutter `MinutesPill`: orange (icon, text, border) on the call halo when 5 minutes or fewer. */
+/** Warm call-halo + sepia border/text highlight when 5 minutes or fewer (respects Noche's single `--noche-next` action rule). */
 export function MinutesPill({ minutes, variant = 'dashboard' }: MinutesPillProps) {
   const low = minutes <= 5;
   return (

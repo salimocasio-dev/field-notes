@@ -15,6 +15,7 @@ import {
   rememberSpeakingUnlocked,
   ReplyFit,
   requestCallLaunch,
+  SPEAK_WORDING,
   SPEAKING_UNLOCKED_KEY,
   takeCallLaunch,
   WebCallSession,
@@ -724,5 +725,106 @@ describe('CallController, CallPlan, CallMinutesMeter, ReplyFit & CallReview', ()
 
     controller2.dispose();
     expect(convB2.ended).toBe(1);
+  });
+
+  it('enters err with errorBack=true when open() is called with invalid placeId, invalid callId, or missing calls entitlement (#1920)', () => {
+    const course = new FakeCourseCatalog();
+
+    // 1. Missing 'calls' entitlement
+    const noCallsEnt = new FakeEntitlements();
+    noCallsEnt.setFeatures([]);
+    const p1 = new FakeProgressStore();
+    p1.seedUnlockedWords(20);
+    const cNoEnt = new CallController({
+      session: new FakeCallSession(true),
+      clock: new FakeClock(0),
+      course,
+      progress: p1,
+      placeId: 'casa',
+      entitlements: noCallsEnt,
+    });
+    cNoEnt.open();
+    expect(cNoEnt.state).toBe('err');
+    expect(cNoEnt.errorBack).toBe(true);
+    expect(cNoEnt.errorLine).toBe(SPEAK_WORDING.callsNotOpenForYou(SPANISH.partnerName));
+    cNoEnt.dispose();
+
+    // 2. Invalid placeId
+    const p2 = new FakeProgressStore();
+    p2.seedUnlockedWords(20);
+    const cBadPlace = new CallController({
+      session: new FakeCallSession(true),
+      clock: new FakeClock(0),
+      course,
+      progress: p2,
+      placeId: 'unknown_place',
+      entitlements: ALLOW_ALL_ENTITLEMENTS,
+    });
+    cBadPlace.open();
+    expect(cBadPlace.state).toBe('err');
+    expect(cBadPlace.errorBack).toBe(true);
+    expect(cBadPlace.errorLine).toBe(SPEAK_WORDING.callsLaterFor(SPANISH.partnerName));
+    cBadPlace.dispose();
+
+    // 3. Invalid callId
+    const p3 = new FakeProgressStore();
+    p3.seedUnlockedWords(20);
+    const cBadCall = new CallController({
+      session: new FakeCallSession(true),
+      clock: new FakeClock(0),
+      course,
+      progress: p3,
+      placeId: 'casa',
+      callId: 'missing_call_id',
+      entitlements: ALLOW_ALL_ENTITLEMENTS,
+    });
+    cBadCall.open();
+    expect(cBadCall.state).toBe('err');
+    expect(cBadCall.errorBack).toBe(true);
+    expect(cBadCall.errorLine).toBe(SPEAK_WORDING.callsLaterFor(SPANISH.partnerName));
+    cBadCall.dispose();
+  });
+
+  it('sets errorBack=true on microphone denial and pre-connect mic drop (#1920)', async () => {
+    // 1. CallStartError('microphone', ...)
+    const sMicDenied = new FakeCallSession(true);
+    sMicDenied.startError = new CallStartError('microphone', 'PermissionDenied');
+    const p1 = new FakeProgressStore();
+    p1.seedUnlockedWords(20);
+    const cMicDenied = new CallController({
+      session: sMicDenied,
+      clock: new FakeClock(0),
+      course: new FakeCourseCatalog(),
+      progress: p1,
+      placeId: 'casa',
+    });
+    cMicDenied.open();
+    await flushMicrotasks();
+    await cMicDenied.start();
+    expect(cMicDenied.state).toBe('err');
+    expect(cMicDenied.errorLine).toBe(CALL_TEXTS.micOff);
+    expect(cMicDenied.errorBack).toBe(true);
+    cMicDenied.dispose();
+
+    // 2. Pre-connect mic drop via callError + ended before connected
+    const sMicDrop = new FakeCallSession(true);
+    const p2 = new FakeProgressStore();
+    p2.seedUnlockedWords(20);
+    const cMicDrop = new CallController({
+      session: sMicDrop,
+      clock: new FakeClock(0),
+      course: new FakeCourseCatalog(),
+      progress: p2,
+      placeId: 'casa',
+    });
+    cMicDrop.open();
+    await flushMicrotasks();
+    await cMicDrop.start();
+    sMicDrop.emit({ type: 'callError', message: 'microphone permission denied' });
+    sMicDrop.emit({ type: 'ended', reason: 'error' });
+    expect(cMicDrop.state).toBe('err');
+    expect(cMicDrop.errorLine).toBe(CALL_TEXTS.micOff);
+    expect(cMicDrop.errorBack).toBe(true);
+    cMicDrop.dispose();
   });
 });

@@ -61,10 +61,13 @@ export function CallMicStage({
 }: CallMicStageProps) {
   const systemReduced = useReducedMotion();
   const reduced = reduceMotion || systemReduced;
-  const words =
-    language.code === SPANISH.code && state === 'you'
-      ? { ...language.micWords, listening: CALL_TEXTS.yourTurn }
-      : language.micWords;
+  const usingEnglishWord = language.code === SPANISH.code && state === 'you';
+  const words = usingEnglishWord
+    ? { ...language.micWords, listening: CALL_TEXTS.yourTurn }
+    : language.micWords;
+  const micCourse = usingEnglishWord
+    ? { lang: 'en', dir: 'ltr' as const, script: 'Latn' }
+    : toCourseLanguage(language);
   const level = reduced ? 0 : callMicLevel(state, ring, wave);
 
   return (
@@ -76,7 +79,7 @@ export function CallMicStage({
       <NocheMic
         state={nocheMicStateForCall(state)}
         words={words}
-        course={toCourseLanguage(language)}
+        course={micCourse}
         level={level}
         compactLabel={compactLabel}
         labelGap={labelGap}
