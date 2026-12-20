@@ -329,3 +329,44 @@ and a compressed file no larger than 140,000,000 bytes. The separate
 simulator check verifies its Xcode signature, simulator Mach-O and embedded
 files. It produces no device-size or device-signing evidence. See
 [Apple's code-signing guidance](https://developer.apple.com/documentation/technotes/tn3161-inside-code-signing-certificates).
+
+## Optional Town Workshop archive
+
+Use the local workshop, the M16 model files, the workshop's Town exterior
+originals, a pinned House test tree and the pinned gltfpack 1.0 executable.
+Create both private destinations outside the checkout and workshop. Run from
+`coqui-next/tools/asset-pipeline`.
+
+```sh
+node src/cli.ts assemble-town-workshop \
+  --workshop "$WORKSHOP_SOURCE" --models "$PRIVATE_MODELS" \
+  --originals "$TOWN_ORIGINALS" --house "$HOUSE_TEST" \
+  --gltfpack "$GLTFPACK" --dest "$PRIVATE_PACKS"
+
+node src/cli.ts install-pack --id town_workshop \
+  --file "$PRIVATE_PACKS/town_workshop.tar.gz" --dest "$OPTIONAL_MEDIA"
+```
+
+`generate-town-workshop` takes the same options and regenerates the public
+`assets/packs/town-workshop.json` evidence for an intentional pin update.
+`assemble-town-workshop` verifies the regenerated evidence against Git.
+Keep the archive and full catalog private. The catalog records ordered GLB
+slices and exact shared media pointers, ride configuration and attachment
+nodes, and separate joint, root, morph and prop destinations. Track sample
+blobs are keyed by their content across every actor and motion. The archived
+catalog, SPDX inventory and notices travel with those blobs. The standalone
+catalog written beside the archive is for inspection.
+
+Resolve a model by its catalog `id`. For an `assembly`, concatenate
+`glb-slices/<sha256>` in the listed order and verify the result against the
+assembly fingerprint. For a `shared` model, resolve its `pack` and `id` through
+the existing starter, `town_extended`, or House test inventory and verify
+the referenced bytes. Each motion track pairs its target `name` with a
+`hash` of the JSON samples in `track-samples/<sha256>`. Use the motion's
+`playback` and keep actor root, joint, morph and prop bindings in their
+cataloged scopes.
+
+The installer checks the expected compressed size and digest on a staged
+copy, then atomically replaces the archive. A corrupt download leaves the
+previous archive available. The optional archive is independent of the
+starter, legacy optional pack pins and the House verification receipt.

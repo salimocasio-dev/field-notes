@@ -7,9 +7,10 @@ import { encodeManifest, expect, outsideRepo, repo, write } from "./io.ts";
 import { modelLedgerPath, optimize, parseLedger } from "./models.ts";
 import { verifyAndroid, verifyIos } from "./native.ts";
 import { checkSceneParity, verifyOfflineLoop } from "./offline.ts";
-import { checkPackInventory, generatePacks, installMediaPack, mediaId, trustedPacks } from "./packs.ts";
+import { checkPackInventory, generatePacks, installMediaPack, mediaId, townPackId, trustedPacks, trustedTownPack } from "./packs.ts";
 import { check, generate, stage } from "./pipeline.ts";
 import { assemble, verifyRelease } from "./release.ts";
+import { buildTownPack } from "./town-pack.ts";
 
 const [command, ...args] = process.argv.slice(2);
 const options = {
@@ -18,6 +19,7 @@ const options = {
   workshop: { type: "string" },
   spike: { type: "string" },
   models: { type: "string" },
+  house: { type: "string" },
   stage: { type: "string" },
   archive: { type: "string" },
   artifact: { type: "string" },
@@ -116,10 +118,18 @@ async function run() {
       console.log(await generatePacks(pathArg(models, "models"), pathArg(dest, "dest")));
       break;
     }
+    case "generate-town-workshop":
+    case "assemble-town-workshop": {
+      const { workshop, models, originals, house, gltfpack, dest } = argumentsFor("workshop", "models", "originals", "house", "gltfpack", "dest");
+      console.log(await buildTownPack(pathArg(workshop, "workshop"), pathArg(models, "models"),
+        pathArg(originals, "originals"), pathArg(house, "house"), pathArg(gltfpack, "gltfpack"),
+        pathArg(dest, "dest"), command === "generate-town-workshop"));
+      break;
+    }
     case "install-pack": {
       const { id, file, dest } = argumentsFor("id", "file", "dest");
       const media = mediaId(id);
-      const pin = trustedPacks().entries.find((entry) => entry.id === media);
+      const pin = media === townPackId ? trustedTownPack() : trustedPacks().entries.find((entry) => entry.id === media);
       expect(pin, `Missing trusted media pin: ${media}`);
       await installMediaPack(media, pathArg(file, "file"), pathArg(dest, "dest"), pin);
       console.log(`Installed verified optional media archive ${media}`);
@@ -146,7 +156,7 @@ async function run() {
       break;
     }
     default:
-      throw new Error("Usage: cli.ts prepare-house | generate-house | assemble-house | check-house | optimize | generate | stage | check | assemble | check-release | generate-packs | install-pack | verify-pack | verify-android | verify-ios | verify-ios-simulator");
+      throw new Error("Usage: cli.ts prepare-house | generate-house | assemble-house | check-house | optimize | generate | stage | check | assemble | check-release | generate-packs | generate-town-workshop | assemble-town-workshop | install-pack | verify-pack | verify-android | verify-ios | verify-ios-simulator");
   }
 }
 
