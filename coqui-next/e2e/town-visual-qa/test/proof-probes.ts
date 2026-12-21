@@ -664,7 +664,7 @@ export async function pbrReading(ctx: ProbeContext, requested: readonly { file: 
   const { scene } = sceneAndCamera(ctx);
   const decoded = await Promise.all(pbrFiles().map(async (file) => {
     try {
-      const response = await fetch(`${PBR_ROUTE}/${file}`, { cache: 'no-store' });
+      const response = await fetch(`${PBR_ROUTE}/${file}?probe=decode`, { cache: 'no-store' });
       if (!response.ok) return { file, ok: false, width: 0, height: 0 };
       const bitmap = await createImageBitmap(await response.blob());
       const result = { file, ok: true, width: bitmap.width, height: bitmap.height };

@@ -175,7 +175,9 @@ const pbrRequests: { file: string; status: number }[] = [];
 if ([...ALL_PBR_TEXTURE_KEYS].sort().join() !== [...PBR_KEYS].sort().join()) throw new Error(`The stage's PBR keys ${ALL_PBR_TEXTURE_KEYS.join(',')} differ from the proof's list ${PBR_KEYS.join(',')}`);
 new PerformanceObserver((list) => {
   for (const entry of list.getEntries() as PerformanceResourceTiming[]) {
-    const file = new URL(entry.name).pathname.startsWith(`${PBR_ROUTE}/`) ? new URL(entry.name).pathname.slice(PBR_ROUTE.length + 1) : null;
+    const url = new URL(entry.name);
+    // The probe's own decode fetch carries a query; only the stage's plain requests count as the stage asking.
+    const file = url.search === '' && url.pathname.startsWith(`${PBR_ROUTE}/`) ? url.pathname.slice(PBR_ROUTE.length + 1) : null;
     if (file !== null && pbrFiles().includes(file)) pbrRequests.push({ file, status: entry.responseStatus });
   }
 }).observe({ type: 'resource', buffered: true });
