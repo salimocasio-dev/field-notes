@@ -10,7 +10,7 @@ import type { AssetMode } from './proof-cases.ts';
 import { eventsFor, type ScenarioResult } from './proof-flows.ts';
 import { command, openProof, read, type Proof } from './proof-page.ts';
 import type { PoseCheck } from './proof-probes.ts';
-import { judgeAction, judgeOwner, judgeOwnerAtContact, judgeRelease, judgeStillHolding, unlistedRequests, type ExpectedAction } from './proof-outcome.ts';
+import { judgeAction, judgeDrinkRequests, judgeHeld, judgeOwner, judgeOwnerAtContact, judgeRelease, judgeStillHolding, unlistedRequests, type ExpectedAction } from './proof-outcome.ts';
 import { floatingFindings, missingGrounding, saveBeats, tapAtCentre, tapRow, worstVisibility, type BeatShot, type GroundRow, type StageTargetRef } from './proof-ui.ts';
 import { WATER_FLOW, WATER_TRANSFERS } from './proof-cases.ts';
 
@@ -39,6 +39,8 @@ interface Input {
   /** The owner of these props read from the owners logged with this contact of the (single) planned action: a hand-over to Abuela is hers only until the action ends. */
   readonly ownerAtContact?: { readonly props: readonly string[]; readonly contact: string; readonly is: string | null };
   readonly nextStep: string;
+  /** The item the engine says the kid holds once the input is done (an item id, or null for empty hands), written by hand per input. */
+  readonly held: string | null;
   /** The sustained actions (hand-written action and actor), still holding before this input, that it lets go of: each gets exactly one new `ended` (finished, or superseded by a walkTo/turnTo for that actor). Any other action holding must still hold. */
   readonly releases?: readonly { readonly action: string; readonly actor: string }[];
   readonly script?: { key: string; value: string };
@@ -58,58 +60,62 @@ export interface ActionCase {
   readonly inputs: readonly Input[];
 }
 
-const pick = (id: string, row: RegExp, expect: Input['expect'], nextStep: string, rest: Partial<Input> = {}): Input =>
-  ({ via: 'tap', target: { kind: 'item', id }, row, expect, nextStep, ...rest });
+const pick = (id: string, row: RegExp, expect: Input['expect'], nextStep: string, held: string | null, rest: Partial<Input> = {}): Input =>
+  ({ via: 'tap', target: { kind: 'item', id }, row, expect, nextStep, held, ...rest });
 
 /** The glass the kid lifts and sets down: the stage owner of these (watched by the host) is the kid after the pick-up and nobody after the put-down. */
 const GLASS_PROPS = ['ta_fh_front_drinking_glass', 'porch_chair_empty_glass'] as const;
 
 const BASE_CASES: readonly ActionCase[] = [
   { id: 'pick-water', room: 'front', step: 'q3PickWater1', script: PORCH,
-    inputs: [pick('ta_fh_front_water', /agua|water/i, [{ action: 'pickUp', actor: 'player', mode: 'oneShot', contacts: ['grab'] }], 'q3GiveAbuela1')] },
+    inputs: [pick('ta_fh_front_water', /agua|water/i, [{ action: 'pickUp', actor: 'player', mode: 'oneShot', contacts: ['grab'] }], 'q3GiveAbuela1', 'item_water')] },
   { id: 'give-abuela', room: 'front', step: 'q3GiveAbuela1', held: 'item_water', script: PORCH,
-    inputs: [{ via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [{ action: 'handOff', actor: 'player', partner: 'abuela', mode: 'oneShot', contacts: ['transfer'] }], ownerAtContact: { props: WATER_FLOW.waterProps, contact: 'transfer', is: 'abuela' }, nextStep: 'q3PickWater2' }] },
+    inputs: [{ via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [{ action: 'handOff', actor: 'player', partner: 'abuela', mode: 'oneShot', contacts: ['transfer'] }], ownerAtContact: { props: WATER_FLOW.waterProps, contact: 'transfer', is: 'abuela' },
+      // The vessel goes back to the world when the hand-over ends (town-action-runner.ts:1090-1114): nobody owns it afterwards.
+      owner: { props: WATER_FLOW.waterProps, is: null }, held: null, nextStep: 'q3PickWater2' }] },
   { id: 'water-plant', room: 'front', step: 'q5WaterBig', held: 'item_water', script: PORCH,
-    inputs: [pick('decor_porch_plant', /planta|plant/i, [{ action: 'water', actor: 'player', mode: 'oneShot', contacts: ['pour'] }], 'q5TapSmall')] },
+    inputs: [pick('decor_porch_plant', /planta|plant/i, [{ action: 'water', actor: 'player', target: 'item:decor_porch_plant', mode: 'oneShot', contacts: ['pour'] }], 'q5TapSmall', null)] },
   { id: 'juice-yes-and-drink', room: WATER_FLOW.start.room, step: WATER_FLOW.start.step, script: WATER_FLOW.start.script,
     inputs: [
       // The real flow from q6NeedThirst, so the kid has walked to Abuela by the time of the juice.
-      { via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [], nextStep: 'q6DrinkWater',
+      { via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [], nextStep: 'q6DrinkWater', held: 'item_water',
         // Today the feature plans a pick-up by the kid; the request asks it to plan Abuela's handOff. Either transfer passes, once, and the kid ends up owning the water.
         oneOf: WATER_TRANSFERS, owner: { props: WATER_FLOW.waterProps, is: 'player' } },
-      { via: 'pill', expect: [{ action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'] }], nextStep: 'q6JuiceOffer' },
-      { via: 'choice', choice: 'yes', expect: [{ action: 'handOff', actor: 'abuela', partner: 'player', mode: 'oneShot', contacts: ['transfer'] }], nextStep: 'q6DrinkJuice' },
-      { via: 'pill', expect: [{ action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'] }], nextStep: 'q7PickGlass' },
+      { via: 'pill', expect: [{ action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'] }], nextStep: 'q6JuiceOffer', held: null },
+      // The juice is the player's at the hand-over and afterwards, and in the kid's hand before the drink.
+      { via: 'choice', choice: 'yes', expect: [{ action: 'handOff', actor: 'abuela', partner: 'player', mode: 'oneShot', contacts: ['transfer'] }], nextStep: 'q6DrinkJuice', held: 'item_juice',
+        ownerAtContact: { props: WATER_FLOW.juiceProps, contact: 'transfer', is: 'player' }, owner: { props: WATER_FLOW.juiceProps, is: 'player' } },
+      { via: 'pill', expect: [{ action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'] }], nextStep: 'q7PickGlass', held: null },
     ] },
   { id: 'glass-up-and-down', room: 'front', step: 'q7PickGlass', script: { ...PORCH, porchChairEmptyGlass: 'on_chair' },
     inputs: [
-      pick('ta_fh_front_drinking_glass', /vaso|glass/i, [{ action: 'pickUp', actor: 'player', mode: 'oneShot', contacts: ['grab'] }], 'q7PutGlass', { owner: { props: GLASS_PROPS, is: 'player' } }),
-      pick('ta_fh_front_table', /mesa|table/i, [{ action: 'place', actor: 'player', mode: 'oneShot', contacts: ['setDown'] }], 'q7Goodbye', { owner: { props: GLASS_PROPS, is: null } }),
+      pick('ta_fh_front_drinking_glass', /vaso|glass/i, [{ action: 'pickUp', actor: 'player', mode: 'oneShot', contacts: ['grab'] }], 'q7PutGlass', 'item_drinking_glass', { owner: { props: GLASS_PROPS, is: 'player' } }),
+      pick('ta_fh_front_table', /mesa|table/i, [{ action: 'place', actor: 'player', target: 'item:ta_fh_front_table', mode: 'oneShot', contacts: ['setDown'] }], 'q7Goodbye', null, { owner: { props: GLASS_PROPS, is: null } }),
     ] },
   { id: 'window', room: 'front', step: 'q7CloseWindow', script: { ...PORCH, porchShutters: 'open', abuelaAt: 'at_window' },
     inputs: [
-      pick('ta_fh_front_window', /ventana|window|persiana/i, null, 'q7OpenWindow', { script: { key: 'porchShutters', value: 'closed' } }),
-      pick('ta_fh_front_window', /ventana|window|persiana/i, null, 'q7CloseWindowFinal', { script: { key: 'porchShutters', value: 'open' } }),
+      pick('ta_fh_front_window', /ventana|window|persiana/i, null, 'q7OpenWindow', null, { script: { key: 'porchShutters', value: 'closed' } }),
+      pick('ta_fh_front_window', /ventana|window|persiana/i, null, 'q7CloseWindowFinal', null, { script: { key: 'porchShutters', value: 'open' } }),
     ] },
   { id: 'eat-banana', room: 'kitchen', step: 'q9EatGuineo', held: 'item_banana', drinkable: true, script: { ...LIVING, kitchenGuineo: 'held' },
-    inputs: [{ via: 'pill', expect: [{ action: 'eat', actor: 'player', mode: 'oneShot', contacts: ['bite'] }], nextStep: 'q9AnotherGuineo' }] },
+    inputs: [{ via: 'pill', expect: [{ action: 'eat', actor: 'player', mode: 'oneShot', contacts: ['bite'] }], nextStep: 'q9AnotherGuineo', held: null }] },
   { id: 'sit-chair', room: 'living', step: 'q11SitKidChair', script: LIVING,
     inputs: [
-      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'player', mode: 'sustained', contacts: ['seat'] }], 'q11MamaChair', { pose: [{ actor: 'player', prop: 'ta_fh_living_chair' }] }),
-      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'mama', mode: 'sustained', contacts: ['seat'] }], 'q11KidSofa', { releases: [{ action: 'sit', actor: 'player' }], pose: [{ actor: 'mama', prop: 'ta_fh_living_chair' }] }),
+      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'player', target: 'spot:living_chair_seat', mode: 'sustained', contacts: ['seat'] }], 'q11MamaChair', null, { pose: [{ actor: 'player', prop: 'ta_fh_living_chair' }] }),
+      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'mama', target: 'spot:living_chair_seat', mode: 'sustained', contacts: ['seat'] }], 'q11KidSofa', null, { releases: [{ action: 'sit', actor: 'player' }], pose: [{ actor: 'mama', prop: 'ta_fh_living_chair' }] }),
     ] },
   { id: 'sit-sofa', room: 'living', step: 'q11KidSofa', script: LIVING,
-    inputs: [pick('ta_fh_living_sofa', /sof[aá]|couch/i, [{ action: 'sit', actor: 'player', mode: 'sustained', contacts: ['seat'] }, { action: 'sit', actor: 'papa', mode: 'sustained', contacts: ['seat'] }], 'q12GoFrontWater', { pose: [{ actor: 'player', prop: 'ta_fh_living_sofa' }, { actor: 'papa', prop: 'ta_fh_living_sofa' }] })] },
+    inputs: [pick('ta_fh_living_sofa', /sof[aá]|couch/i, [{ action: 'sit', actor: 'player', target: 'spot:living_sofa', mode: 'sustained', contacts: ['seat'] }, { action: 'sit', actor: 'papa', target: 'spot:living_papa_sofa_seat', mode: 'sustained', contacts: ['seat'] }], 'q12GoFrontWater', null, { pose: [{ actor: 'player', prop: 'ta_fh_living_sofa' }, { actor: 'papa', prop: 'ta_fh_living_sofa' }] })] },
   { id: 'balls', room: 'patio', step: 'q12Ball1', script: { porchDoor: 'closed', q12Draw: 'GG' },
     inputs: [
-      pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player', mode: 'oneShot', contacts: ['kick'] }], 'q12Ball2'),
-      pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player', mode: 'oneShot', contacts: ['kick'] }], 'q12Ball3'),
-      pick('patio_ball_small', /pelota|ball/i, [{ action: 'playBall', actor: 'player', mode: 'oneShot', contacts: ['kick'] }], 'q12Goodbye'),
+      pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player', target: 'item:ta_fh_patio_ball', mode: 'oneShot', contacts: ['kick'] }], 'q12Ball2', null),
+      pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player', target: 'item:ta_fh_patio_ball', mode: 'oneShot', contacts: ['kick'] }], 'q12Ball3', null),
+      pick('patio_ball_small', /pelota|ball/i, [{ action: 'playBall', actor: 'player', target: 'item:patio_ball_small', mode: 'oneShot', contacts: ['kick'] }], 'q12Goodbye', null),
     ] },
   { id: 'wash-hands', room: 'bathroom', step: 'q13WashHands', script: { porchDoor: 'closed' },
-    inputs: [pick('ta_fh_bathroom_soap', /lavabo|sink|fregadero/i, [{ action: 'washHands', actor: 'player', mode: 'oneShot', contacts: ['wash'] }], 'q13NeedHungry')] },
+    inputs: [pick('ta_fh_bathroom_soap', /lavabo|sink|fregadero/i, [{ action: 'washHands', actor: 'player', target: 'spot:bathroom_sink', mode: 'oneShot', contacts: ['wash'] }], 'q13NeedHungry', null)] },
   { id: 'bed', room: 'bedroom', step: 'q15SleepBed', script: { porchDoor: 'closed' },
-    inputs: [pick('ta_fh_bedroom_bed', /cama|bed/i, [{ action: 'bedtime', actor: 'player', mode: 'sustained', contacts: ['tuckIn'] }], 'q15SleepBed', { script: { key: 'bedroomBed', value: 'tucked_in' }, pose: [{ actor: 'player', prop: 'ta_fh_bedroom_bed' }] })] },
+    inputs: [pick('ta_fh_bedroom_bed', /cama|bed/i, [{ action: 'bedtime', actor: 'player', target: 'spot:bedroom_bed', mode: 'sustained', contacts: ['tuckIn'] }], 'q15SleepBed', null, { script: { key: 'bedroomBed', value: 'tucked_in' }, pose: [{ actor: 'player', prop: 'ta_fh_bedroom_bed' }] })] },
 ];
 
 export const ACTION_CASES: readonly ActionCase[] = [
@@ -145,7 +151,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
   const morphMeshes: Record<string, string[]> = {};
   for (const entry of ACTION_CASES.filter((item) => (!only || only.includes(item.id)) && (!item.control || mode === 'enhanced'))) {
     const scope = `S6-${mode}-${entry.id}`;
-    const { page, errors } = await openProof(browser, base, scope, {
+    const { page } = await openProof(browser, base, scope, {
       room: entry.room, profile: 'a', assets: mode, camera: 'follow', idle: 'pin', step: entry.step, script: entry.script,
       ...entry.held ? { held: entry.held } : {}, ...entry.drinkable ? { drinkable: true } : {}, ...(() => { const control = entry.control ?? FORCED_CONTROL; return control ? { motionControl: control } : {}; })(),
     }, PHONE, { scale: 2 });
@@ -257,6 +263,9 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
           const problem = judgeOwner(state.heldBy, input.owner.props, input.owner.is);
           if (problem) failed(problem);
         }
+        const heldProblem = judgeHeld(state.heldItemId, input.held, 'after the input');
+        if (heldProblem) failed(heldProblem);
+        if ((input.oneOf ?? input.expect ?? []).some((item) => item.action === 'drink')) for (const problem of judgeDrinkRequests(newRequests(), 'this input')) failed(problem);
         if (input.ownerAtContact) {
           const first = planned[0];
           const request = first ? newRequests().find((candidate) => candidate.action === first.action && candidate.actor === first.actor) : undefined;
@@ -368,7 +377,6 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
         // A rejected action still lets the story move on, so the next input (the other ball throws) is driven.
         if (row.result !== 'ok' && !(flags.rejected && state.step === input.nextStep)) break;
       }
-      failures.push(...errors.map((error) => `${scope}: ${error}`));
     } catch (error) {
       failures.push(`${scope}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
     } finally {

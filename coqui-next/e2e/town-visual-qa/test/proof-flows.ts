@@ -8,8 +8,8 @@ import type { Browser, Page } from 'playwright';
 import { settle, type Viewport } from './browser.ts';
 import { CAT_FLOW, WATER_FLOW, WATER_TRANSFERS, type AssetMode } from './proof-cases.ts';
 import { command, openProof, read, waitProof, type Proof } from './proof-page.ts';
-import { compress, containsInOrder, judgeCat, sampleGaps } from './proof-cat.ts';
-import { judgeAction, judgeAfterDecline, judgeOwner, unlistedRequests } from './proof-outcome.ts';
+import { compress, containsInOrder, judgeCatCycle, sampleGaps } from './proof-cat.ts';
+import { judgeAction, judgeAfterDecline, judgeDrinkRequests, judgeOwner, unlistedRequests } from './proof-outcome.ts';
 import { floatingFindings, saveBeats, worstVisibility, type BeatShot } from './proof-ui.ts';
 
 export interface ScenarioResult {
@@ -35,15 +35,16 @@ export class UntilTimeout extends Error {}
 export async function until(page: Page, label: string, test: (state: Proof) => boolean, timeoutMs = 60_000) {
   const deadline = Date.now() + timeoutMs;
   let state = await read(page);
-  while (!test(state)) {
+  for (;;) {
+    // A stage error fails the wait even when the predicate is already true.
     if (state.errors.length) throw new Error(`${label}: stage errors ${state.errors.join('; ')}`);
+    if (test(state)) return state;
     if (Date.now() > deadline) {
       throw new UntilTimeout(`${label}: timed out at step ${String(state.step)} held ${String(state.heldItemId)} caption "${String(state.caption)}" actions ${String(state.actions.length)}`);
     }
     await page.waitForTimeout(150);
     state = await read(page);
   }
-  return state;
 }
 
 interface Pointed { target: { kind: string; id: string }; point: { x: number; y: number; visible: boolean } | null; pick: { kind: string; id: string } | null }
@@ -72,7 +73,7 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
   const failures: string[] = [];
   const evidence: Record<string, unknown> = {};
   const name = `S1-${mode}`;
-  const { page, errors } = await openProof(browser, base, name, {
+  const { page } = await openProof(browser, base, name, {
     room: WATER_FLOW.start.room, profile: 'a', assets: mode, camera: 'follow', idle: 'live', step: WATER_FLOW.start.step,
     script: WATER_FLOW.start.script,
   }, PHONE);
@@ -169,9 +170,9 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
     const afterDecline = state.requests.slice(requestsAtDecline);
     evidence['requestsAfterDecline'] = afterDecline.map((request) => `${request.actionId}: ${request.action} by ${request.actor}${request.partner ? ` to ${request.partner}` : ''} [${request.mode}]`);
     for (const problem of judgeAfterDecline(afterDecline)) failures.push(`after the decline: ${problem}`);
-    const drinks = state.requests.filter((request) => request.action === 'drink').length;
-    evidence['drinkRequestsTotal'] = drinks;
-    if (drinks !== 1) failures.push(`expected one drink action, saw ${String(drinks)}`);
+    evidence['drinkRequestsTotal'] = state.requests.filter((request) => request.action === 'drink').length;
+    // Exactly one drink was requested in the whole flow, and by the player.
+    failures.push(...judgeDrinkRequests(state.requests, 'S1'));
     if (state.heldItemId !== null) failures.push(`still holding ${state.heldItemId} after declining`);
     const juice = WATER_FLOW.juiceProps.map((id) => state.heldBy[id]).find((value) => value !== null && value !== undefined) ?? null;
     if (juice === 'player') failures.push('the kid holds the juice after declining it');
@@ -183,8 +184,6 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
     failures.push(error instanceof Error ? error.message : String(error));
     evidence['state'] = await read(page).then((state) => ({ step: state.step, held: state.heldItemId, caption: state.caption, actions: state.actions.length })).catch(() => null);
   } finally {
-    // Page errors are failures on every path, including a throw above.
-    failures.push(...errors.filter((error) => !failures.includes(error)));
     await page.close();
   }
   return { scenario: 'S1', findings, failures, evidence };
@@ -194,9 +193,9 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
  * One strip of the cat's phases: the follow camera at device scale 3 (the capture frame is drawn at pixel ratio 3), about
  * 90 x 90 CSS px around the cat scaled up to 540 px, one tile per new clip, stitched left to right.
  */
-async function catStrip(browser: Browser, base: string, mode: AssetMode, out: string, evidence: Record<string, unknown>, failures: string[]) {
+async function catStrip(browser: Browser, base: string, mode: AssetMode, out: string, evidence: Record<string, unknown>) {
   const name = `S2-${mode}-strip`;
-  const { page, errors } = await openProof(browser, base, name, { room: CAT_FLOW.room, profile: 'a', assets: mode, camera: 'follow', idle: 'pin' }, PHONE, { scale: 3 });
+  const { page } = await openProof(browser, base, name, { room: CAT_FLOW.room, profile: 'a', assets: mode, camera: 'follow', idle: 'pin' }, PHONE, { scale: 3 });
   try {
     const away = await command<Record<string, unknown>>(page, { kind: 'awayFromCat' });
     evidence['stripPlacement'] = { spot: away['spot'], cameraKeepsCat: away['cameraKeepsCat'] };
@@ -228,9 +227,6 @@ async function catStrip(browser: Browser, base: string, mode: AssetMode, out: st
     let index = 0;
     for (const tile of tiles) { index += 1; await writeFile(join(out, 'shots', `${name}-${String(index).padStart(2, '0')}.jpg`), Buffer.from(tile.crop.split(',')[1] ?? '', 'base64')); }
   } finally {
-    // Page errors and the stage's own final errors are failures on every path: the early return and a throw included.
-    const stage = await read(page).then((state) => state.errors, (error: unknown) => [`strip: the final stage state could not be read: ${error instanceof Error ? error.message : String(error)}`]);
-    for (const error of [...errors, ...stage]) if (!failures.includes(`S2 strip: ${error}`)) failures.push(`S2 strip: ${error}`);
     await page.close();
   }
 }
@@ -239,7 +235,7 @@ async function catStrip(browser: Browser, base: string, mode: AssetMode, out: st
  * The pictures of the cat's cycle on a fresh page, taken in 1 s chunks and never judged: the real animation-frame loop runs between
  * chunks here, which is why nothing about this pass is a measurement (the judged timeline is runCat's single advance).
  */
-async function catShots(browser: Browser, base: string, mode: AssetMode, out: string, failures: string[]) {
+async function catShots(browser: Browser, base: string, mode: AssetMode, out: string) {
   const name = `S2-${mode}`;
   const { page, errors } = await openProof(browser, base, `${name}-pictures`, { room: CAT_FLOW.room, profile: 'a', assets: mode, camera: 'overview', idle: 'pin' }, PHONE, { scale: 1 });
   try {
@@ -265,8 +261,6 @@ async function catShots(browser: Browser, base: string, mode: AssetMode, out: st
       }
     }
   } finally {
-    const stage = await read(page).then((state) => state.errors, () => []);
-    for (const error of [...errors, ...stage]) if (!failures.includes(`S2 pictures: ${error}`)) failures.push(`S2 pictures: ${error}`);
     await page.close();
   }
 }
@@ -305,7 +299,7 @@ export async function runCat(browser: Browser, base: string, mode: AssetMode, ou
       else findings.push({ code, message });
     };
     const cat = animals.find((animal) => animal.kind === 'cat');
-    if (cat) await catStrip(browser, base, mode, out, evidence, failures);
+    if (cat) await catStrip(browser, base, mode, out, evidence);
     if (!cat) {
       report('E_NO_CAT_CONTROLLER', `${mode}: the living room has no cat animal controller`);
       return { scenario: 'S2', findings, failures, evidence };
@@ -330,8 +324,12 @@ export async function runCat(browser: Browser, base: string, mode: AssetMode, ou
     // Every frame the renderer drew during the command was one of the command's own steps: the real animation-frame loop did not run in between.
     evidence['advanceFrames'] = { steps: run.steps, drawn: run.drawn };
     if (run.drawn !== run.steps) failures.push(`E_CAT_HARNESS: the renderer drew ${String(run.drawn)} frames during ${String(run.steps)} sampled steps`);
-    // Movement inside each walk leg and stillness inside each contiguous stand (a round trip ends where it began).
-    const verdict = judgeCat(timeline);
+    // A harness fault is the whole verdict: no product verdict is given on a timeline that was not measured properly.
+    if (failures.some((failure) => failure.startsWith('E_CAT_HARNESS'))) return { scenario: 'S2', findings, failures, evidence };
+    // Movement inside each walk leg and stillness inside each contiguous stand (a round trip ends where it began), judged from the start of the
+    // matched cycle: a cat that is mid-walk when the page opens is not part of the cycle under test.
+    const verdict = judgeCatCycle(timeline, CAT_FLOW.expectedOrder);
+    evidence['cycleStart'] = verdict.start === null ? 'no cycle matched: the whole timeline was judged' : { sample: verdict.start, seconds: timeline[verdict.start]?.t, droppedSamples: verdict.dropped };
     evidence['catLegs'] = verdict.legs.map((leg) => `${leg.kind} ${leg.from.toFixed(1)}-${leg.to.toFixed(1)}s n=${String(leg.samples)} path ${(leg.path * 100).toFixed(1)}cm extent ${(leg.extent * 100).toFixed(1)}cm`);
     evidence['moveWhileWalking'] = verdict.moved;
     evidence['stillWhenStopped'] = verdict.stillWhenStopped;
@@ -340,11 +338,10 @@ export async function runCat(browser: Browser, base: string, mode: AssetMode, ou
     }
     if (!verdict.moved) report('E_CAT_NO_MOVE', `the cat did not move through each walk leg: ${verdict.problems.filter((item) => !item.startsWith('stand')).join('; ')}`);
     if (!verdict.stillWhenStopped) report('E_CAT_SLIDES', `the cat moved while its stand clip was playing: ${verdict.problems.filter((item) => item.startsWith('stand')).join('; ')}`);
-    await catShots(browser, base, mode, out, failures);
+    await catShots(browser, base, mode, out);
   } catch (error) {
     failures.push(error instanceof Error ? error.message : String(error));
   } finally {
-    failures.push(...errors);
     await page.close();
   }
   return { scenario: 'S2', findings, failures, evidence };

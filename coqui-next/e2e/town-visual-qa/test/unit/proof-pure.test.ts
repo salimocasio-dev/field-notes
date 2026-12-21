@@ -1,13 +1,17 @@
 // Unit tests of the pure parts of the proof harness. Run by the default `test` with `node --test`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { containsInOrder, judgeCat, orderTracker, sampleGaps, type CatSample } from '../proof-cat.ts';
+import { containsInOrder, cycleStart, judgeCat, judgeCatCycle, orderTracker, sampleGaps, type CatSample } from '../proof-cat.ts';
 import { bodyTracks, morphTracks, type MotionTrack } from '../proof-motion-tracks.ts';
 import { cameraSettled, type CameraReading } from '../proof-settle.ts';
 import { parseSelection } from '../proof-select.ts';
 import { judgeCoverage, type PageAssets } from '../proof-coverage.ts';
-import { mapContacts, pickRequest, type AuthoredContact } from '../proof-contacts.ts';
-import { judgeAction, judgeOwner, judgeAfterDecline, judgeOwnerAtContact, judgeRelease, judgeStillHolding, unlistedRequests, type EventFact, type ExpectedAction, type RequestFact } from '../proof-outcome.ts';
+import { cuesFor, mapContacts, pickRequest, targetLabel, type AuthoredContact } from '../proof-contacts.ts';
+import { judgeStream } from '../proof-stream.ts';
+import { judgeWordAdded, judgeWordsKept } from '../proof-words.ts';
+import { judgePbr, pbrFiles, type PbrReading } from '../proof-textures.ts';
+import { scrubJson, scrubPaths } from '../proof-scrub.ts';
+import { judgeAction, judgeCancel, judgeDrinkRequests, judgeHeld, lateEvents, judgeOwner, judgeAfterDecline, judgeOwnerAtContact, judgeRelease, judgeStillHolding, unlistedRequests, type EventFact, type ExpectedAction, type RequestFact } from '../proof-outcome.ts';
 
 const sample = (t: number, clip: string, x: number, z = 0): CatSample => ({ t, clip, x, z });
 /** stand at 0, walk out to 0.6, stand at 0.6, walk back to 0, stand at 0 (a correct round trip). */
@@ -380,4 +384,154 @@ void test('cat: a timeline with no measurable stand interval is not "still"', ()
   const verdict = judgeCat(walkOnly);
   assert.equal(verdict.stillWhenStopped, false);
   assert.match(verdict.problems.join(' '), /no stand interval/);
+});
+
+const CYCLE = ['idle', 'stand_up', 'walk', 'stand', 'sit_down', 'idle'] as const;
+/** A complete good cycle: idle, stand up, walk 0.6 m (still while standing), stand, sit down, idle. */
+const goodCycle = (from: number): CatSample[] => [
+  sample(from, 'idle', 0), sample(from + 1, 'stand_up', 0),
+  ...[0, 1, 2, 3].map((i) => sample(from + 2 + i, 'walk', 0.15 * i)),
+  sample(from + 6, 'stand', 0.45), sample(from + 7, 'stand', 0.45), sample(from + 8, 'sit_down', 0.45), sample(from + 9, 'idle', 0.45),
+];
+/** The cat is mid-walk when the page opens: 3.5 cm of a walk that began before the first sample. */
+const partialWalk = (): CatSample[] => [sample(0, 'walk', 0), sample(1, 'walk', 0.035)];
+
+void test('cat cycle: a 3.5 cm partial walk before a complete good cycle passes (the cycle starts at its first idle)', () => {
+  const timeline = [...partialWalk(), ...goodCycle(2)];
+  assert.equal(cycleStart(timeline, CYCLE), 2);
+  const verdict = judgeCatCycle(timeline, CYCLE);
+  assert.deepEqual(verdict.problems, []);
+  assert.equal(verdict.dropped, 2);
+  assert.equal(judgeCat(timeline).moved, false, 'judged whole, the partial walk would have failed (negative control)');
+});
+
+void test('cat cycle: a short walk inside the cycle still fails', () => {
+  const short = goodCycle(2).map((item) => (item.clip === 'walk' ? { ...item, x: item.x * 0.1 } : item));
+  const verdict = judgeCatCycle([...partialWalk(), ...short], CYCLE);
+  assert.equal(verdict.moved, false);
+  assert.match(verdict.problems.join(' '), /walk leg/);
+});
+
+void test('cat cycle: a slide inside the cycle still fails', () => {
+  const sliding = goodCycle(2).map((item) => (item.t === 8 ? { ...item, x: 0.52 } : item));
+  const verdict = judgeCatCycle([...partialWalk(), ...sliding], CYCLE);
+  assert.equal(verdict.stillWhenStopped, false);
+  assert.match(verdict.problems.join(' '), /stand interval/);
+});
+
+void test('cat cycle: with no matching cycle the whole timeline is judged, so the known failures still show', () => {
+  const noCycle = [...partialWalk(), sample(2, 'idle', 0.035), sample(3, 'stand_up', 0.035)];
+  const verdict = judgeCatCycle(noCycle, CYCLE);
+  assert.equal(verdict.start, null);
+  assert.equal(verdict.moved, false);
+});
+
+const stream = (types: string[], contacts: string[] = ['sip']) => ({
+  requests: [{ actionId: 'a1', action: 'drink', contacts }],
+  events: types.map((type) => ({ type: type.startsWith('contact:') ? 'contact' : type, actionId: 'a1', ...type.startsWith('contact:') ? { contactId: type.slice(8) } : {} })),
+});
+const streamProblems = (types: string[], contacts?: string[]) => { const { requests, events } = stream(types, contacts); return judgeStream(requests, events); };
+
+void test('stream: a good stream and a plain rejection are valid', () => {
+  assert.deepEqual(streamProblems(['accepted', 'contact:sip', 'ended']), []);
+  assert.deepEqual(streamProblems(['rejected']), []);
+  assert.deepEqual(streamProblems(['accepted', 'holding']), []);
+});
+
+void test('stream: a wrong first event, anything after rejected or ended, two ends, a repeated or unrequested contact all fail', () => {
+  assert.match(streamProblems(['contact:sip', 'ended']).join(' '), /first event is contact/);
+  assert.match(streamProblems(['rejected', 'accepted']).join(' '), /after rejected/);
+  assert.match(streamProblems(['accepted', 'ended', 'contact:sip']).join(' '), /after ended/);
+  assert.match(streamProblems(['accepted', 'ended', 'ended']).join(' '), /more than one ended/);
+  assert.match(streamProblems(['accepted', 'contact:sip', 'contact:sip', 'ended']).join(' '), /more than once/);
+  assert.match(streamProblems(['accepted', 'contact:bite', 'ended']).join(' '), /was not asked for/);
+  assert.match(streamProblems(['accepted', 'contact:sip', 'accepted']).join(' '), /accepted arrived again/);
+});
+
+void test('stream: an event for a request nobody logged fails', () => {
+  assert.match(judgeStream([], [{ type: 'accepted', actionId: 'ghost' }]).join(' '), /no logged request started/);
+});
+
+void test('outcome: the wrong action, the wrong actor and the wrong target each fail', () => {
+  const expected: ExpectedAction = { action: 'playBall', actor: 'player', target: 'item:patio_ball_small', mode: 'oneShot', contacts: ['kick'] };
+  const request: RequestFact = { action: 'playBall', actor: 'player', partner: null, target: 'item:patio_ball_small', mode: 'oneShot', contacts: ['kick'] };
+  const events: EventFact[] = [{ type: 'accepted' }, { type: 'contact', contactId: 'kick' }, { type: 'ended', outcome: 'finished' }];
+  assert.deepEqual(judgeAction(expected, request, events), []);
+  assert.match(judgeAction(expected, { ...request, actor: 'mama' }, events).join(' '), /actor is mama/);
+  assert.match(judgeAction(expected, { ...request, action: 'sit' }, events).join(' '), /action is sit/);
+  assert.match(judgeAction(expected, { ...request, target: 'item:ta_fh_patio_ball' }, events).join(' '), /target is item:ta_fh_patio_ball/);
+  assert.match(judgeAction(expected, { action: 'playBall', actor: 'player', partner: null, mode: 'oneShot', contacts: ['kick'] }, events).join(' '), /target is null/);
+});
+
+void test('ball: each ball plays its own cue, an unknown ball plays none, other actions keep the step cues', () => {
+  const step = ['house_la_bola_grande', 'house_la_bola_pequena'];
+  assert.deepEqual(cuesFor('playBall', 'item:ta_fh_patio_ball', step), ['house_la_bola_grande']);
+  assert.deepEqual(cuesFor('playBall', 'item:patio_ball_small', step), ['house_la_bola_pequena']);
+  assert.deepEqual(cuesFor('playBall', 'item:something_else', step), []);
+  assert.deepEqual(cuesFor('playBall', null, step), []);
+  assert.deepEqual(cuesFor('playBall', 'item:patio_ball_small', ['house_la_bola_grande']), []);
+  assert.deepEqual(cuesFor('sit', null, step), step);
+  assert.equal(targetLabel({ kind: 'item', id: 'x' }), 'item:x');
+  assert.equal(targetLabel({ kind: 'point' }), 'point');
+  assert.equal(targetLabel(null), null);
+});
+
+const dump = (palabras: object) => ({ 'coqui.palabras.v1': JSON.stringify({ palabras, v: 1 }) });
+
+void test('words: toma added or changed passes; empty, unchanged, missing or a different word fails', () => {
+  assert.deepEqual(judgeWordAdded(dump({}), dump({ toma: { stage: 1 } })), []);
+  assert.deepEqual(judgeWordAdded(dump({ toma: { stage: 1 } }), dump({ toma: { stage: 2 } })), []);
+  assert.match(judgeWordAdded(dump({}), dump({})).join(' '), /empty/);
+  assert.match(judgeWordAdded(dump({ toma: { stage: 1 } }), dump({ toma: { stage: 1 } })).join(' '), /did not change/);
+  assert.match(judgeWordAdded(dump({}), dump({ agua: { stage: 1 } })).join(' '), /no entry for "toma"/);
+  assert.match(judgeWordAdded({}, dump({ toma: {} })).join(' '), /no coqui.palabras.v1 key/);
+  assert.match(judgeWordAdded(dump({}), { 'coqui.palabras.v1': 'not json' }).join(' '), /not JSON/);
+});
+
+void test('words: the same map after a restart or a repeat passes; any change fails', () => {
+  assert.deepEqual(judgeWordsKept(dump({ toma: { stage: 1 } }), dump({ toma: { stage: 1 } }), 'restart'), []);
+  assert.match(judgeWordsKept(dump({ toma: { stage: 1 } }), dump({ toma: { stage: 2 } }), 'repeat').join(' '), /changed/);
+});
+
+const goodPbr = (): PbrReading => ({
+  requested: pbrFiles().map((file) => ({ file, status: 200 })),
+  decoded: pbrFiles().map((file) => ({ file, ok: true, width: 512, height: 512 })),
+  visibleMeshes: 3, maxEdge: 512,
+});
+
+void test('textures: every map requested, answered and decoded with a visible user passes; a missing, 404, undecodable or unused one fails', () => {
+  assert.equal(pbrFiles().length, 18);
+  assert.deepEqual(judgePbr(goodPbr(), true), []);
+  const good = goodPbr();
+  assert.match(judgePbr({ ...good, requested: good.requested.filter((item) => item.file !== 'stucco_nor.webp') }, true).join(' '), /stucco_nor.webp was never requested/);
+  assert.match(judgePbr({ ...good, requested: good.requested.map((item) => (item.file === 'wood_dark_diff.webp' ? { ...item, status: 404 } : item)) }, true).join(' '), /wood_dark_diff.webp was answered 404/);
+  assert.match(judgePbr({ ...good, decoded: good.decoded.map((item) => (item.file === 'cobblestone_rough.webp' ? { ...item, ok: false } : item)) }, true).join(' '), /cobblestone_rough.webp does not decode/);
+  assert.match(judgePbr({ ...good, visibleMeshes: 0 }, true).join(' '), /no visible mesh/);
+  assert.deepEqual(judgePbr({ ...good, visibleMeshes: 0 }, false), []);
+});
+
+void test('scrub: absolute local paths leave failure text; relative names and routes stay', () => {
+  assert.equal(scrubPaths('failed at /Users/someone/work/repo/a.ts:12:3 and /qa-pbr/x.webp'), 'failed at <local path> and /qa-pbr/x.webp');
+  assert.equal(scrubPaths('open file:///private/tmp/x/y.png now'), 'open <local path> now');
+  assert.equal(scrubPaths('in /opt/build here', ['/opt/build']), 'in <local> here');
+  assert.doesNotMatch(scrubJson({ failures: ['at /home/a/b.ts:1\nnext'] }), /\/home/);
+});
+
+void test('cancel: a proper cancel passes; two ends, a late sip, a wrong outcome or events after the end fail; a late event shows', () => {
+  const ok: EventFact[] = [{ type: 'accepted' }, { type: 'ended', outcome: 'cancelled' }];
+  assert.deepEqual(judgeCancel(ok), []);
+  assert.match(judgeCancel([{ type: 'accepted' }, { type: 'ended', outcome: 'finished' }]).join(' '), /not cancelled or interrupted/);
+  assert.match(judgeCancel([...ok, { type: 'ended', outcome: 'cancelled' }]).join(' '), /exactly once/);
+  assert.match(judgeCancel([...ok, { type: 'contact', contactId: 'sip' }]).join(' '), /continue after|sip landed/);
+  assert.match(lateEvents(ok, [...ok, { type: 'contact', contactId: 'sip' }]).join(' '), /changed after the first read/);
+  assert.deepEqual(lateEvents(ok, ok), []);
+});
+
+void test('drink and held: exactly one drink by the player; the engine holds exactly the hand-written item', () => {
+  assert.deepEqual(judgeDrinkRequests([{ action: 'drink', actor: 'player' }], 'x'), []);
+  assert.match(judgeDrinkRequests([], 'x').join(' '), /0 drink requests/);
+  assert.match(judgeDrinkRequests([{ action: 'drink', actor: 'player' }, { action: 'drink', actor: 'player' }], 'x').join(' '), /2 drink requests/);
+  assert.match(judgeDrinkRequests([{ action: 'drink', actor: 'abuela' }], 'x').join(' '), /requested by abuela/);
+  assert.equal(judgeHeld('item_water', 'item_water', 'x'), null);
+  assert.match(judgeHeld(null, 'item_water', 'x') ?? '', /holding null, expected item_water/);
 });

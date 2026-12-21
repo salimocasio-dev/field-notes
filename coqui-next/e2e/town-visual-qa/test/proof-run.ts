@@ -1,5 +1,5 @@
-import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import type { Viewport } from './browser.ts';
@@ -13,8 +13,10 @@ import { parseSelection } from './proof-select.ts';
 import { runIntegrity } from './proof-integrity.ts';
 import { runCat, runWaterFlow, type ScenarioResult } from './proof-flows.ts';
 import { framingDifferences, runTaps, tapTable, type TapResult } from './proof-taps.ts';
-import { command, drainAudits, openProof, read, sameSettledView, settleCamera, waitProof, type PageAudit, type Proof } from './proof-page.ts';
+import { command, drainAudits, drainCloseFailures, openProof, read, sameSettledView, settleCamera, waitProof, type PageAudit, type Proof } from './proof-page.ts';
 import type { PeakWindow } from './proof-probes.ts';
+import { scrubJson } from './proof-scrub.ts';
+import { judgePbr, type PbrReading } from './proof-textures.ts';
 import type { CameraReading } from './proof-settle.ts';
 
 export interface ProofFinding { readonly code: string; readonly scope: string; readonly message: string }
@@ -47,6 +49,8 @@ export interface RoomRun {
   readonly appearance: Proof['appearance'];
   readonly hair: Record<string, string[]>;
   readonly occlusionChecked: string[];
+  /** The shipped architectural maps on this view: visible meshes that really use one, and the largest edge among them. */
+  readonly pbr: { visibleMeshes: number; maxEdge: number };
 }
 
 /** The real-time window of drawn frames read before the budget (longer than the room's idle animation period, about 5.4 s on the porch). */
@@ -89,6 +93,9 @@ async function runRoom(browser: Browser, base: string, mode: AssetMode, profile:
           // shipped-art modes; the procedural fallback records them (see BUDGET_GATED_MODES).
           record(code, label, violation, camera === 'overview' && BUDGET_GATED_MODES.includes(mode));
         }
+        // The shipped architectural maps, in every mode: each must have been requested, answered, and decode, and the whole-room view must draw with one.
+        const pbr = await command<PbrReading>(page, { kind: 'pbr' });
+        for (const problem of judgePbr(pbr, camera === 'overview')) record('E_TEXTURE_MISSING', label, problem, true);
         const duplicates = await command<Duplicates>(page, { kind: 'probe', name: 'duplicates' });
         if (mode === 'enhanced') {
           // The companion mother where she is not a scene npc resolves to the starter skirt body plus a separate hair piece.
@@ -122,16 +129,14 @@ async function runRoom(browser: Browser, base: string, mode: AssetMode, profile:
           record('E_CAMERA_UNSETTLED', label, `the frame at the screenshot (${String(again.measured.frameDraws)} draws, ${String(again.measured.frameTriangles)} triangles) is outside the measured window (draws ${String(peak.minDraws)}-${String(peak.maxDraws)}, triangles ${String(peak.minTriangles)}-${String(peak.maxTriangles)})`, true);
         }
         const state = await read(page);
-        assert.deepEqual(state.errors, [], `${label} stage errors`);
         const lightingStats = Object.fromEntries(Object.entries(lighting).filter(([key]) => key !== 'findings')) as Omit<Lighting, 'findings'>;
         runs.push({
           mode, profile, room: room.room, viewport, camera, shot, budget: budget.measured, lighting: lightingStats,
           coverage, assets: state.assets, assetCoverage: judgeCoverage(state.assets, mode), appearance: state.appearance, hair: duplicates.hair,
-          occlusionChecked: occlusion.checked,
+          occlusionChecked: occlusion.checked, pbr: { visibleMeshes: pbr.visibleMeshes, maxEdge: pbr.maxEdge },
         });
       }
     }
-    assert.deepEqual(errors, [], `${scope} browser errors`);
   } finally {
     await page.close();
   }
@@ -226,7 +231,11 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
   const executed: Record<AssetMode, string[]> = { procedural: [], starter: [], enhanced: [] };
   const notRun: Record<string, string> = {};
   const audits: (PageAudit & { scenario: string })[] = [];
-  const collect = (scenario: string) => { for (const audit of drainAudits()) audits.push({ ...audit, scenario }); };
+  // Whatever every closed page owes (no stage or page error, a sound action stream) joins the failures, once per exact text.
+  const collect = (scenario: string) => {
+    for (const audit of drainAudits()) audits.push({ ...audit, scenario });
+    for (const failure of drainCloseFailures()) if (!failures.includes(failure)) failures.push(failure);
+  };
   await mkdir(join(options.out, 'shots'), { recursive: true });
   for (const mode of chosen.modes) {
     const reason = available[mode];
@@ -350,7 +359,7 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
   if (Object.keys(modes).length === 0) failures.push(`The selection ran nothing (selected modes ${chosen.modes.join(',')}; ${Object.entries(notRun).map(([mode, why]) => `${mode} ${why}`).join('; ') || 'every selected scenario skipped'})`);
   const coverage = audits.map((audit) => ({ scope: audit.scope, scenario: audit.scenario, mode: audit.mode, ...audit.coverage ? { state: audit.coverage.state, requested: audit.coverage.requested, decoded: audit.coverage.decoded, missing: audit.coverage.missing, failed: audit.coverage.failed, neverDecoded: audit.coverage.neverDecoded } : { state: 'unreadable' } }));
   const report = { modes, notRun, executed, narrowed, sheets, rooms, budgets: budgetTable(rooms), coverage, scenarios, taps, actions, findings, failures };
-  await writeFile(join(options.out, 'proof-report.json'), JSON.stringify(report, null, 2) + '\n');
+  await writeFile(join(options.out, 'proof-report.json'), scrubJson(report, [process.cwd(), homedir(), tmpdir()]) + '\n');
   return report;
 }
 
@@ -383,6 +392,8 @@ export async function runProofCi(browser: Browser, base: string, out: string) {
     } catch (error) {
       failures.push(`${name}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
     }
+    drainAudits();
+    for (const failure of drainCloseFailures()) if (!failures.includes(failure)) failures.push(failure);
   }
   let taps: TapResult | null = null;
   try {
@@ -395,9 +406,11 @@ export async function runProofCi(browser: Browser, base: string, out: string) {
   } catch (error) {
     failures.push(`S5: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
   }
+  drainAudits();
+  for (const failure of drainCloseFailures()) if (!failures.includes(failure)) failures.push(failure);
   const seconds = Math.round((Date.now() - started) / 1000);
   const report = { subset: 'procedural/a/390x844', seconds, timings, scenarios: results, taps, findings, failures };
-  await writeFile(join(out, 'proof-ci-report.json'), JSON.stringify(report, null, 2) + '\n');
+  await writeFile(join(out, 'proof-ci-report.json'), scrubJson(report, [process.cwd(), homedir(), tmpdir()]) + '\n');
   console.log(`Proof CI subset: ${String(seconds)} s ${JSON.stringify(timings)}; ${String(findings.length)} recorded findings; ${failures.length ? 'FAILED' : 'ok'}`);
   return report;
 }

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { bindActionClipToRig, type TownActionClipResolver } from '@coqui/town-stage';
 import type { HouseProfile } from './proof-assets.ts';
-import { mapContacts, type UnmappedContact } from './proof-contacts.ts';
+import { cuesFor, mapContacts, type UnmappedContact } from './proof-contacts.ts';
 import { bodyTracks, morphTracks, type MotionTrack } from './proof-motion-tracks.ts';
 
 interface MotionActor { readonly role: string; readonly prefix: string; readonly tracks: readonly MotionTrack[]; readonly morphs: readonly MotionTrack[] }
@@ -80,7 +80,7 @@ export function roleOf(actorId: string, profile: HouseProfile): string | null {
 export function createClipResolver(
   profile: HouseProfile, motions: ReadonlyMap<string, MotionJson>, currentSteps: () => readonly string[],
   log: MotionChoice[], rigOf: (actorId: string) => THREE.Object3D | null,
-  requestOf: (action: string, actorId: string) => { readonly contacts: readonly string[] } | null, control: MotionControl = null,
+  requestOf: (action: string, actorId: string) => { readonly contacts: readonly string[]; readonly target: string | null } | null, control: MotionControl = null,
 ): TownActionClipResolver {
   return (action, actorId) => {
     // The request is claimed once per call, before any motion is chosen, so a call that plays no motion still uses up its own request.
@@ -90,7 +90,8 @@ export function createClipResolver(
     const step = steps[0] ?? '';
     // Only the cues of the step whose input caused the action (the host puts that step first, because
     // the engine has already moved on when the action starts). A cue of any other step is never played.
-    const candidates = profile.cues[step] ?? [];
+    // A ball is played by its own cue: the small ball never plays the large-ball motion.
+    const candidates = cuesFor(action, request?.target ?? null, profile.cues[step] ?? []);
     // A motion is used only when it belongs to the action being played: a pick-up that starts just
     // before a drink step must not play the drink motion.
     const family = ACTION_MOTION[action];

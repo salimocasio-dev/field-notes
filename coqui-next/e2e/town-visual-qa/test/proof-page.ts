@@ -3,6 +3,7 @@ import type { Browser, Page } from 'playwright';
 import { monitorPage, settle, type Viewport } from './browser.ts';
 import { PROOF_DEVICE_SCALE, proofUrl, type AssetMode } from './proof-cases.ts';
 import { judgeCoverage, type Coverage } from './proof-coverage.ts';
+import { judgeStream } from './proof-stream.ts';
 import { cameraSettled, sameView, type CameraReading } from './proof-settle.ts';
 
 export type Proof = NonNullable<Window['__HOUSE_PROOF__']>;
@@ -13,6 +14,35 @@ export interface PageAudit { readonly scope: string; readonly mode: AssetMode; r
 const audits: PageAudit[] = [];
 /** The audits of every page closed since the last call. A scenario's runner drains them into its failures. */
 export function drainAudits(): PageAudit[] { return audits.splice(0); }
+
+/**
+ * What every proof page owes, whichever scenario opened it and in every mode (procedural included): no stage error, no page error,
+ * a readable final state, and an action stream with the shape judgeStream requires. The failures are kept here, keyed by exact
+ * text, and drained by whoever runs the scenarios.
+ */
+const closeFailures = new Set<string>();
+export function drainCloseFailures(): string[] { const found = [...closeFailures]; closeFailures.clear(); return found; }
+const watched = new WeakMap<Page, { scope: string; errors: readonly string[] }>();
+
+/** The universal check, on the page as it is now. Called when a page closes, and before a reload wipes its logs. */
+export async function checkPage(page: Page, scope: string, errors: readonly string[]): Promise<void> {
+  let state: Proof;
+  try { state = await read(page); } catch (error) {
+    closeFailures.add(`E_PAGE_UNREADABLE ${scope}: the final stage state could not be read: ${String(error).split('\n')[0] ?? ''}`);
+    for (const message of errors) closeFailures.add(`E_PAGE_ERROR ${scope}: ${message}`);
+    return;
+  }
+  for (const message of state.errors) closeFailures.add(`E_STAGE_ERROR ${scope}: ${message}`);
+  for (const message of errors) closeFailures.add(`E_PAGE_ERROR ${scope}: ${message}`);
+  for (const problem of judgeStream(state.requests, state.actions.map(({ event }) => event))) closeFailures.add(`E_ACTION_STREAM ${scope}: ${problem}`);
+}
+
+/** The same check, before a page is reloaded (a reload empties the host's logs). */
+export async function checkBeforeReload(page: Page): Promise<void> {
+  const entry = watched.get(page);
+  if (!entry) throw new Error('checkBeforeReload: this page was not opened by openProof');
+  await checkPage(page, entry.scope, entry.errors);
+}
 
 export async function openProof(browser: Browser, base: string, scope: string, params: Parameters<typeof proofUrl>[1],
   viewport: Viewport, { reducedMotion = 'no-preference', scale = PROOF_DEVICE_SCALE }: {
@@ -26,7 +56,9 @@ export async function openProof(browser: Browser, base: string, scope: string, p
     // With reduced motion the stage stops its frame loop once settled, so it draws few frames.
     await waitProof(page, scope, viewport, errors, reducedMotion === 'reduce' ? 0 : 2);
     // Every page that is closed is audited for silent fallback (the coverage of its models), whichever scenario opened it.
+    watched.set(page, { scope, errors });
     page.close = async (options) => {
+      await checkPage(page, scope, errors);
       if (params.assets !== 'procedural') {
         try {
           audits.push({ scope, mode: params.assets, coverage: judgeCoverage((await read(page)).assets, params.assets), unreadable: null });

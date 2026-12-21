@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import type { ServerResponse } from 'node:http';
 import { build, createServer, type Plugin } from 'vite';
 import type * as QuestRunner from './quest-run.ts';
+import { PBR_FILE, PBR_ROUTE, pbrFiles } from './proof-textures.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const repo = resolve(root, '../../..');
@@ -39,9 +40,30 @@ async function findHouseBuild() {
   return { directory, models: await names('models', '.glb'), motion: await names('motion', '.json') };
 }
 
+// The shipped architectural maps, read-only from the app's own public folder and served from this loopback server in every mode.
+const PBR_DIRECTORY = resolve(repo, 'coqui-next/apps/coqui/public/textures/pbr');
+
+/** Debug only (a negative control): COQUI_NEG_PBR_404=<file> answers that one shipped map with a 404. */
+function brokenPbr() {
+  const name = process.env['COQUI_NEG_PBR_404'];
+  if (name === undefined || name === '') return null;
+  if (!pbrFiles().includes(name)) throw new Error(`COQUI_NEG_PBR_404 names no shipped map (known: ${pbrFiles().join(', ')})`);
+  return name;
+}
+
 export async function startHost() {
   const models = await findModels();
   const houseBuild = await findHouseBuild();
+  const broken = brokenPbr();
+  function servePbr(file: string, response: ServerResponse) {
+    const filename = resolve(PBR_DIRECTORY, file);
+    if (!pbrFiles().includes(file) || !filename.startsWith(PBR_DIRECTORY + sep)) { response.statusCode = 400; response.end(); return; }
+    if (file === broken) { response.statusCode = 404; response.end(); return; }
+    void readFile(filename).then((bytes) => {
+      response.setHeader('Content-Type', 'image/webp');
+      response.end(bytes);
+    }).catch(() => { response.statusCode = 404; response.end(); });
+  }
   function serveHouseBuild(path: string, response: ServerResponse) {
     const reject = (status: number) => {
       response.statusCode = status;
@@ -77,6 +99,12 @@ export async function startHost() {
         if (path === '/qa-model-index') {
           response.setHeader('Content-Type', 'application/json');
           response.end(JSON.stringify([...models.keys()]));
+          return;
+        }
+        const pbr = path.startsWith(`${PBR_ROUTE}/`) ? path.slice(PBR_ROUTE.length + 1) : null;
+        if (pbr !== null) {
+          if (!PBR_FILE.test(pbr)) { response.statusCode = 400; response.end(); return; }
+          servePbr(pbr, response);
           return;
         }
         if (path === '/qa-house-index' || path.startsWith('/qa-house/')) {
@@ -164,7 +192,7 @@ export async function buildRelease(outDir: string) {
     else process.env['NODE_ENV'] = previous;
   }
   const devMarkers = [
-    '__HOUSE_QA__', '__HOUSE_AUDIT__', '__HOUSE_PROOF__', '__HOUSE_PROOF_CMD__', 'qa-house', '__COQUI_QA__', 'coqui-qa-command', 'Expected one kitchen mug hit proxy', '__GAME_QA__',
+    '__HOUSE_QA__', '__HOUSE_AUDIT__', 'qa-pbr', '__HOUSE_PROOF__', '__HOUSE_PROOF_CMD__', 'qa-house', '__COQUI_QA__', 'coqui-qa-command', 'Expected one kitchen mug hit proxy', '__GAME_QA__',
     'auditRaycastHitbox', 'auditSpatialLayout', 'auditBeaconAlignment', 'auditRenderHealth',
     'qa-kitchen-tour', 'qa-focus-objective', 'town-quest-overlay', 'quest-host', 'quest-fixture',
   ];

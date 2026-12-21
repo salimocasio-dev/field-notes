@@ -26,6 +26,8 @@ export interface TapRow {
   readonly glassSteals: number;
   readonly player: { x: number; y: number; visible: boolean } | null;
   readonly cameraState: unknown;
+  /** Who owned each glass prop on the stage when this row was measured (null for a prop nobody holds; null for the whole field when no glass is in play). */
+  readonly glassOwner: Record<string, string | null> | null;
 }
 
 export interface TapResult {
@@ -65,7 +67,7 @@ function judge(row: TapRow, findings: TapResult['findings']) {
   if (measure.covered > 0) add('E_TAP_COVERED', `${String(measure.covered)} px2 of ${measure.target} sit under the HUD`);
 }
 
-function rowsFrom(raw: Raw[], set: TapSet, viewport: Viewport, camera: ProofCamera, placement: 'entry' | 'approach', glass: Glass): TapRow[] {
+function rowsFrom(raw: Raw[], set: TapSet, viewport: Viewport, camera: ProofCamera, placement: 'entry' | 'approach', glass: Glass, glassOwner: Record<string, string | null> | null): TapRow[] {
   return raw.map((item) => {
     const stealers = item.measure?.stealers ?? {};
     return {
@@ -73,7 +75,7 @@ function rowsFrom(raw: Raw[], set: TapSet, viewport: Viewport, camera: ProofCame
       error: item.error ?? null, approach: item.approach ?? null, measure: item.measure ?? null,
       playerSteals: stealers['actor:player'] ?? 0,
       glassSteals: Object.entries(stealers).filter(([name]) => /glass|vaso/i.test(name)).reduce((sum, [, count]) => sum + count, 0),
-      player: item.player ?? null, cameraState: item.camera ?? null,
+      player: item.player ?? null, cameraState: item.camera ?? null, glassOwner,
     };
   });
 }
@@ -100,6 +102,18 @@ async function attachGlass(page: Page, scope: string, failures: string[]): Promi
   return null;
 }
 
+/** The story's glass: waited for until the kid's hand holds it (engine and stage agree), and a failure if it never does. */
+async function waitStoryGlass(page: Page, scope: string, failures: string[]): Promise<boolean> {
+  const owners = () => command<Record<string, string | null>>(page, { kind: 'heldOwner', ids: GLASS_IDS });
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    if (Object.values(await owners()).includes('player') && (await read(page)).heldItemId === 'item_drinking_glass') return true;
+    await page.waitForTimeout(250);
+  }
+  const state = await read(page);
+  failures.push(`${scope}: the story's glass never reached the player's hand before the taps (engine holds ${String(state.heldItemId)}; stage owners ${JSON.stringify(await owners())})`);
+  return false;
+}
+
 /** S5/D7 for one asset mode and profile. `cameras`, `viewports` and `glass` narrow it (the CI subset runs entry and approach without the glass). */
 export async function runTaps(browser: Browser, base: string, mode: AssetMode, profile: ProofProfile, options: {
   viewports?: readonly Viewport[]; cameras?: readonly ProofCamera[]; sets?: readonly TapSet[]; framing?: boolean; glass?: boolean;
@@ -122,33 +136,24 @@ export async function runTaps(browser: Browser, base: string, mode: AssetMode, p
         for (const condition of conditions) {
           const scope = `${base_}-glass-${condition.glass}`;
           try {
-            const { page, errors } = await openProof(browser, base, scope, {
+            const { page } = await openProof(browser, base, scope, {
               room: set.room, profile, assets: mode, camera, idle: 'pin', step: set.step, script: set.script,
               ...set.held ? { held: set.held } : {}, ...condition.withGlass ? { held: 'item_drinking_glass' } : {},
             }, viewport, { reducedMotion: 'reduce', scale: 1 });
             try {
               let glass: Glass | null = condition.glass;
               if (condition.withGlass) glass = await attachGlass(page, scope, failures);
+              // The story's own glass is attached by the stage's restore: wait until the kid's hand really holds it BEFORE any tap is measured.
+              if (set.glass) glass = await waitStoryGlass(page, scope, failures) ? glass : null;
               if (glass !== null) {
                 for (const placement of condition.placements) {
                   const raw = await command<Raw[]>(page, { kind: 'tapProbe', targets: [...set.targets], placement });
+                  const owners = glass === 'none' ? null : await command<Record<string, string | null>>(page, { kind: 'heldOwner', ids: GLASS_IDS });
                   // One row per named target: a probe that answers for fewer is a harness failure, never a clean pass.
                   if (raw.length !== set.targets.length) failures.push(`${scope}: the tap probe answered for ${String(raw.length)} of ${String(set.targets.length)} targets (${placement})`);
-                  for (const row of rowsFrom(raw, set, viewport, camera, placement, glass)) { rows.push(row); judge(row, findings); }
-                }
-                if (set.glass) {
-                  // The story's own glass is attached by the stage's restore; wait for the hand to hold it before reading it.
-                  for (let attempt = 0; attempt < 40; attempt += 1) {
-                    if (Object.values(await command<Record<string, string | null>>(page, { kind: 'heldOwner', ids: GLASS_IDS })).includes('player')) break;
-                    await page.waitForTimeout(250);
-                  }
-                  const state = await read(page);
-                  if (state.heldItemId !== 'item_drinking_glass') failures.push(`${scope}: the glass is not held (held ${String(state.heldItemId)})`);
-                  const owners = await command<Record<string, string | null>>(page, { kind: 'heldOwner', ids: GLASS_IDS });
-                  if (!Object.values(owners).includes('player')) failures.push(`${scope}: the stage shows no glass in the player's hand (${JSON.stringify(owners)})`);
+                  for (const row of rowsFrom(raw, set, viewport, camera, placement, glass, owners)) { rows.push(row); judge(row, findings); }
                 }
               }
-              failures.push(...errors.map((error) => `${scope}: ${error}`), ...(await read(page)).errors.map((error) => `${scope}: stage ${error}`));
             } finally {
               await page.close();
             }
@@ -161,7 +166,7 @@ export async function runTaps(browser: Browser, base: string, mode: AssetMode, p
         for (const neighbour of FLOW_STATES.neighbours) {
           const scope = `S5-framing-${mode}-${key(viewport)}-${camera}-from-${neighbour.from}`;
           try {
-            framing.push(await enterLiving(browser, base, mode, profile, viewport, camera, neighbour, scope, findings, failures));
+            framing.push(await enterLiving(browser, base, mode, profile, viewport, camera, neighbour, scope, findings));
           } catch (error) {
             failures.push(`${scope}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
           }
@@ -174,10 +179,10 @@ export async function runTaps(browser: Browser, base: string, mode: AssetMode, p
 
 type Neighbour = (typeof FLOW_STATES.neighbours)[number];
 
-/** Enters the living room by tapping the neighbour's doorway for real, then records the camera and the exits. Page and stage errors fail on every path. */
+/** Enters the living room by tapping the neighbour's doorway for real, then records the camera and the exits. Page and stage errors fail on every path (the page-close check). */
 async function enterLiving(browser: Browser, base: string, mode: AssetMode, profile: ProofProfile, viewport: Viewport,
-  camera: ProofCamera, from: Neighbour, scope: string, findings: TapResult['findings'], failures: string[]) {
-  const { page, errors } = await openProof(browser, base, scope, {
+  camera: ProofCamera, from: Neighbour, scope: string, findings: TapResult['findings']) {
+  const { page } = await openProof(browser, base, scope, {
     room: from.from, profile, assets: mode, camera, idle: 'pin', step: from.step, script: from.script,
   }, viewport, { scale: 1 });
   try {
@@ -209,8 +214,6 @@ async function enterLiving(browser: Browser, base: string, mode: AssetMode, prof
     const frame = await command<unknown>(page, { kind: 'frame' });
     return { from: from.from, viewportKey: key(viewport), cameraMode: camera, entered: true, ...(frame as object) };
   } finally {
-    const state = await read(page).catch((error: unknown) => ({ errors: [`could not read the stage at the end: ${String(error)}`] }));
-    failures.push(...errors.map((error) => `${scope}: ${error}`), ...state.errors.map((error) => `${scope}: ${error}`));
     await page.close();
   }
 }

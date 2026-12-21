@@ -109,3 +109,23 @@ export function judgeCat(timeline: readonly CatSample[], walkMin = CAT_WALK_MIN,
   }
   return { legs, measuredWalks: walks.length, measuredStands, moved, stillWhenStopped, problems };
 }
+
+/**
+ * The index of the first sample of the matched cycle: the earliest sample of the wanted first clip from which the rest of the
+ * timeline still shows the whole wanted order. A cat that is mid-walk when the page opens is not part of that cycle. Null when
+ * no cycle matches (the caller then judges the whole timeline, so the cycle failure still shows).
+ */
+export function cycleStart(timeline: readonly CatSample[], wanted: readonly string[]): number | null {
+  for (let index = 0; index < timeline.length; index += 1) {
+    const sample = timeline[index];
+    if (sample && matches(sample.clip, wanted[0]) && containsInOrder(compress(timeline.slice(index)), wanted)) return index;
+  }
+  return null;
+}
+
+/** judgeCat on the matched cycle only (everything before its first sample is dropped), or on the whole timeline when no cycle matches. */
+export function judgeCatCycle(timeline: readonly CatSample[], wanted: readonly string[], walkMin = CAT_WALK_MIN, standMax = CAT_STAND_MAX): CatVerdict & { readonly start: number | null; readonly dropped: number } {
+  const start = cycleStart(timeline, wanted);
+  const verdict = judgeCat(start === null ? timeline : timeline.slice(start), walkMin, standMax);
+  return { ...verdict, start, dropped: start ?? 0 };
+}

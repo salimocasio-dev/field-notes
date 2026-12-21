@@ -55,3 +55,25 @@ export function pickRequest<T extends { readonly actionId: string; readonly acti
 ): T | null {
   return requests.find((entry) => entry.action === action && entry.actor === actorId && !claimed.has(entry.actionId) && !closed.has(entry.actionId)) ?? null;
 }
+
+/** The stage target as a `kind:id` label (a point has no id), or null for an action with no target. */
+export function targetLabel(target: { readonly kind: string; readonly id?: string } | null): string | null {
+  if (target === null) return null;
+  return target.id === undefined ? target.kind : `${target.kind}:${target.id}`;
+}
+
+/** Which authored cue plays for which ball: the small ball never plays the large-ball motion. */
+export const BALL_CUES: Readonly<Record<string, string>> = {
+  'item:ta_fh_patio_ball': 'house_la_bola_grande',
+  'item:patio_ball_small': 'house_la_bola_pequena',
+};
+
+/**
+ * The cues a resolver may play for one request. A `playBall` plays only the cue of the requested ball, and nothing when the
+ * ball is unknown or its cue is not among the step's cues; every other action keeps the step's cues.
+ */
+export function cuesFor(action: string, target: string | null, candidates: readonly string[]): readonly string[] {
+  if (action !== 'playBall') return candidates;
+  const cue = target === null ? undefined : BALL_CUES[target];
+  return cue !== undefined && candidates.includes(cue) ? [cue] : [];
+}

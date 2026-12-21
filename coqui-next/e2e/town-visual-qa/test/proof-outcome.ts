@@ -6,12 +6,14 @@ export interface ExpectedAction {
   readonly action: string;
   readonly actor: string;
   readonly partner?: string;
+  /** The stage target as `kind:id`, written by hand per case. Left out only where the case does not pin one. */
+  readonly target?: string;
   /** The ending rule, written by hand per case: a one-shot must end `finished`, a sustained action must hold. */
   readonly mode: 'oneShot' | 'sustained';
   /** The contacts this action must request and emit, in order. Written by hand per case. */
   readonly contacts: readonly string[];
 }
-export interface RequestFact { readonly action: string; readonly actor: string; readonly partner: string | null; readonly mode: string; readonly contacts: readonly string[] }
+export interface RequestFact { readonly action: string; readonly actor: string; readonly partner: string | null; readonly target?: string | null; readonly mode: string; readonly contacts: readonly string[] }
 export interface EventFact { readonly type: string; readonly contactId?: string; readonly outcome?: string; readonly reason?: string | null; /** Position in the host's shared sequence (events, requests and stage commands). */ readonly seq?: number }
 export interface CommandFact { readonly seq: number; readonly type: string; readonly actorId: string | null }
 
@@ -21,6 +23,9 @@ export function judgeAction(expected: ExpectedAction, request: RequestFact, even
   const problems: string[] = [];
   // The ending rule comes from the case, never from the request under test: a feature that turns a one-shot into a sustained action is a mismatch, not a pass.
   const mode = expected.mode;
+  if (request.action !== expected.action) problems.push(`action is ${request.action}, expected ${expected.action}`);
+  if (request.actor !== expected.actor) problems.push(`actor is ${request.actor}, expected ${expected.actor}`);
+  if (expected.target !== undefined && request.target !== expected.target) problems.push(`target is ${String(request.target ?? null)}, expected ${expected.target}`);
   if (expected.partner !== undefined && request.partner !== expected.partner) problems.push(`partner is ${String(request.partner)}, expected ${expected.partner}`);
   if (request.mode !== expected.mode) problems.push(`mode is ${request.mode}, expected ${expected.mode}`);
   if (!same(request.contacts, expected.contacts)) problems.push(`the request's contacts [${request.contacts.join(',')}] are not the required [${expected.contacts.join(',')}]`);
@@ -136,4 +141,38 @@ export function judgeOwnerAtContact(
   if (!entry) return `no ${contactId} contact of ${actionId} was logged, so the owner at that moment cannot be read`;
   const problem = judgeOwner(entry.heldBy, props, is);
   return problem === null ? null : `at ${contactId}: ${problem}`;
+}
+
+/** A drink is requested exactly once, by the player (never by anyone else, never twice). */
+export function judgeDrinkRequests(requests: readonly { readonly action: string; readonly actor: string }[], label: string): string[] {
+  const drinks = requests.filter((request) => request.action === 'drink');
+  if (drinks.length !== 1) return [`${label}: ${String(drinks.length)} drink requests (${drinks.map((request) => request.actor).join(', ') || 'none'}), expected exactly one`];
+  return drinks[0]?.actor === 'player' ? [] : [`${label}: the drink was requested by ${String(drinks[0]?.actor)}, expected player`];
+}
+
+/** The engine's held item against the hand-written expectation (an item id, or null for empty hands). */
+export function judgeHeld(actual: string | null, expected: string | null, label: string): string | null {
+  return actual === expected ? null : `${label}: the kid is holding ${String(actual)}, expected ${String(expected)}`;
+}
+
+/** A drink cancelled by a room change: accepted first, exactly one `ended` (cancelled or interrupted) that comes last, and no sip after it. */
+export function judgeCancel(events: readonly EventFact[]): string[] {
+  const problems: string[] = [];
+  if (events[0]?.type !== 'accepted') problems.push(`the cancelled drink's first event is ${String(events[0]?.type)}, not accepted`);
+  const ends = events.filter((event) => event.type === 'ended');
+  if (ends.length !== 1) problems.push(`the cancelled drink must end exactly once (it ended ${String(ends.length)} times)`);
+  if (events.at(-1)?.type !== 'ended') problems.push(`events continue after the cancelled drink ended (${events.map((event) => event.type).join(',')})`);
+  const end = ends[0];
+  if (end && end.outcome !== 'cancelled' && end.outcome !== 'interrupted') problems.push(`the drink ended as ${String(end.outcome)}, not cancelled or interrupted`);
+  const endAt = events.findIndex((event) => event.type === 'ended');
+  if (endAt >= 0 && events.some((event, index) => index > endAt && event.type === 'contact' && event.contactId === 'sip')) problems.push('a sip landed after the cancel');
+  return problems;
+}
+
+/** What arrived after a first read of an action: the later read must hold exactly the events of the first (nothing late, nothing lost). */
+export function lateEvents(first: readonly EventFact[], later: readonly EventFact[]): string[] {
+  const name = (event: EventFact) => `${event.type}${event.contactId ? `:${event.contactId}` : ''}${event.outcome ? `:${event.outcome}` : ''}`;
+  const a = first.map(name);
+  const b = later.map(name);
+  return a.length === b.length && a.every((value, index) => value === b[index]) ? [] : [`the events changed after the first read: [${a.join(',')}] then [${b.join(',')}]`];
 }

@@ -7,6 +7,7 @@ import { checkSpatial, requireValue, type NamedTarget } from './fixture.ts';
 import { bounds, named } from './house-audits.ts';
 import type { RenderObserver } from './observe.ts';
 import { PROOF_BUDGET } from './proof-cases.ts';
+import { PBR_ROUTE, pbrFiles, type PbrReading } from './proof-textures.ts';
 import { data, firstVisible, projected, visibleMeshes, visualRay } from './quest-audits.ts';
 
 export interface ProbeContext {
@@ -566,7 +567,7 @@ export function grounding(ctx: ProbeContext, actors: readonly string[]): Groundi
     let disc: THREE.Object3D | null = null;
     for (const child of root.children) if (child instanceof THREE.Mesh && (child.geometry as THREE.BufferGeometry).type === 'CircleGeometry') disc = child;
     const meshes = skinned(root);
-    let points = meshes.flatMap((mesh) => posedPoints(mesh, 2));
+    let points = meshes.flatMap((mesh) => posedPoints(mesh));
     if (!points.length) points = plainPoints(root, disc);
     if (!points.length) return [];
     let lowest = Infinity;
@@ -653,4 +654,42 @@ export function poseCheck(ctx: ProbeContext, actor: string, propId: string): Pos
     })() : null,
     hipsAboveTop: p ? round(p.y - box.maxY) : null,
   };
+}
+
+/**
+ * The shipped architectural maps (E): what the stage asked the loopback host for (recorded by the host as it happened), a
+ * fetch and decode of every needed file, and the visible meshes of this settled view whose materials really hold one of them.
+ */
+export async function pbrReading(ctx: ProbeContext, requested: readonly { file: string; status: number }[]): Promise<PbrReading> {
+  const { scene } = sceneAndCamera(ctx);
+  const decoded = await Promise.all(pbrFiles().map(async (file) => {
+    try {
+      const response = await fetch(`${PBR_ROUTE}/${file}`, { cache: 'no-store' });
+      if (!response.ok) return { file, ok: false, width: 0, height: 0 };
+      const bitmap = await createImageBitmap(await response.blob());
+      const result = { file, ok: true, width: bitmap.width, height: bitmap.height };
+      bitmap.close();
+      return result;
+    } catch {
+      return { file, ok: false, width: 0, height: 0 };
+    }
+  }));
+  let visibleMeshes = 0;
+  let maxEdge = 0;
+  scene.traverseVisible((node) => {
+    if (!(node instanceof THREE.Mesh)) return;
+    let uses = false;
+    for (const material of (Array.isArray(node.material) ? node.material : [node.material]) as THREE.Material[]) {
+      for (const value of Object.values(material)) {
+        if (!(value instanceof THREE.Texture)) continue;
+        const image = (value as THREE.Texture).image as { src?: string; currentSrc?: string; complete?: boolean; naturalWidth?: number; width?: number; height?: number } | null;
+        const source = image?.currentSrc || image?.src || '';
+        if (!source.includes(`${PBR_ROUTE}/`) || image?.complete !== true || (image.naturalWidth ?? 0) <= 0) continue;
+        uses = true;
+        maxEdge = Math.max(maxEdge, image.width ?? 0, image.height ?? 0);
+      }
+    }
+    if (uses) visibleMeshes += 1;
+  });
+  return { requested, decoded, visibleMeshes, maxEdge };
 }

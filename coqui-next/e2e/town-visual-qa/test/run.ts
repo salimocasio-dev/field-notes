@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import type { Browser } from 'playwright';
@@ -15,6 +15,7 @@ import { buildRelease, startHost } from './vite-host.ts';
 import { houseViewports, runHouse } from './house-run.ts';
 import { PROOF_VIEWPORTS } from './proof-cases.ts';
 import { runProofCi, runProofPass } from './proof-run.ts';
+import { scrubJson, scrubPaths } from './proof-scrub.ts';
 import { capture, reportVisual } from './visual.ts';
 import type { runQuest } from './quest-run.ts';
 
@@ -42,8 +43,10 @@ interface RoomResult {
   boot: { frames: number; stats: State['stats'] };
 }
 
+// Tracked changes under coqui-next only (an untracked build folder or a change elsewhere in the repo is not this code).
+const dirtyTree = () => execFileSync('git', ['status', '--porcelain', '--untracked-files=no', '--', ':/coqui-next'], { encoding: 'utf-8' }).trim().length > 0;
 const report = {
-  runId, commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf-8' }).trim(),
+  runId, commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf-8' }).trim(), dirty: dirtyTree(),
   house: null as Awaited<ReturnType<typeof runHouse>> | null,
   proof: null as Awaited<ReturnType<typeof runProofPass>> | null,
   mode: faultArg ?? (proofOnly ? 'proof' : houseOnly ? 'house' : questOnly ? 'quest' : visual ? 'visual' : 'test'),
@@ -298,14 +301,19 @@ try {
 } finally {
   await browser?.close();
   await server?.close();
-  await writeFile(join(directory, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+  // A report carries no path from this machine.
+  const here = [process.cwd(), homedir(), tmpdir()];
+  await writeFile(join(directory, 'report.json'), scrubJson(report, here) + '\n');
   const failures = [
     ...report.failures, ...report.browserErrors,
     ...report.findings.map(({ code, sceneId, targetId, message }) =>
       `${code} ${sceneId}/${targetId ?? '*'} ${message}`),
-  ];
+  ].map((failure) => scrubPaths(failure, here));
   const houseShots = report.house?.results.filter(({ shot }) => shot).length ?? 0;
-  const intro = `Town QA ${runId} (${report.mode}): ${String(report.rooms.length)} room boots, ${String(shots.length + houseShots)} captures, ${String(report.faults.length)} fault/control runs, ${String(failures.length)} failures`;
+  // The proof's own rooms and pictures count too (one boot per mode, profile and room; one picture per measured view).
+  const proofRooms = report.proof?.rooms ?? [];
+  const proofBoots = new Set(proofRooms.map((run) => `${run.mode}/${run.profile}/${run.room}`)).size;
+  const intro = `Town QA ${runId} (${report.mode}): ${String(report.rooms.length + proofBoots)} room boots, ${String(shots.length + houseShots + proofRooms.length)} captures, ${String(report.faults.length)} fault/control runs, ${String(failures.length)} failures`;
   const visualRows = report.visual?.images.map(({ key, file, metrics, flags }) =>
     `| [${key}](${file}) | ${metrics.meanLuma.toFixed(2)} | ${metrics.p5Luma.toFixed(2)}–${metrics.p95Luma.toFixed(2)} | ${flags.join(', ') || '—'} |`) ?? [];
   const markdown = [

@@ -7,7 +7,7 @@ import {
 import { PalabrasStore } from '@coqui/progress';
 import { createFakeHost } from '@coqui/testing';
 import {
-  MOBILE_STAGE_LIMITS, resolveCharacterBodyModelId, resolveCharacterHairModelId, ThreeTownStage, worldPointToLayout,
+  ALL_PBR_TEXTURE_KEYS, MOBILE_STAGE_LIMITS, resolveCharacterBodyModelId, resolveCharacterHairModelId, ThreeTownStage, worldPointToLayout,
 } from '@coqui/town-stage';
 import { NocheRoot, NocheTabBar } from '@coqui/ui';
 import { CoquiProvider, type CoquiServices } from '@coqui/wiring';
@@ -21,7 +21,8 @@ import { fixture, modelIds } from './local-pack.ts';
 import { RenderObserver } from './observe.ts';
 import { createAssetKit, loadHouseProfile, summarizeDecodes } from './proof-assets.ts';
 import { orderTracker } from './proof-cat.ts';
-import { pickRequest } from './proof-contacts.ts';
+import { pickRequest, targetLabel } from './proof-contacts.ts';
+import { PBR_KEYS, PBR_ROUTE, pbrFiles } from './proof-textures.ts';
 import { createClipResolver, preloadMotion, type MotionChoice, type MotionControl } from './proof-motion.ts';
 import { ASSET_MODES, CAMERAS, PROFILES, PROOF_BUDGET, roomCase, type AssetMode, type ProofCamera,
   type ProofProfile } from './proof-cases.ts';
@@ -168,6 +169,17 @@ const currentSteps = () => {
   return cause !== null && performance.now() - cause.at < 2000 ? [cause.step, ...recent.filter((name) => name !== cause?.step)] : recent;
 };
 
+// The shipped architectural maps the stage asks the loopback host for, recorded as they are requested (the browser's own
+// resource buffer is small and would drop them). The hand-written list must be exactly the stage's own list.
+const pbrRequests: { file: string; status: number }[] = [];
+if ([...ALL_PBR_TEXTURE_KEYS].sort().join() !== [...PBR_KEYS].sort().join()) throw new Error(`The stage's PBR keys ${ALL_PBR_TEXTURE_KEYS.join(',')} differ from the proof's list ${PBR_KEYS.join(',')}`);
+new PerformanceObserver((list) => {
+  for (const entry of list.getEntries() as PerformanceResourceTiming[]) {
+    const file = new URL(entry.name).pathname.startsWith(`${PBR_ROUTE}/`) ? new URL(entry.name).pathname.slice(PBR_ROUTE.length + 1) : null;
+    if (file !== null && pbrFiles().includes(file)) pbrRequests.push({ file, status: entry.responseStatus });
+  }
+}).observe({ type: 'resource', buffered: true });
+
 const render = new RenderObserver();
 let stage: ThreeTownStage | undefined;
 let snapshot: TownStageSnapshot | undefined;
@@ -181,7 +193,7 @@ const actionLog: { t: number; seq: number; at: number; event: TownActionEvent; h
 const motionLog: MotionChoice[] = [];
 const motionParam = new URLSearchParams(location.search).get('motionControl');
 const motionControl: MotionControl = motionParam === 'rebase-hips' || motionParam === 'prefix' ? motionParam : null;
-const requestLog: { actionId: string; action: string; mode: string; actor: string; partner: string | null; contacts: string[]; step: string | null; usedClip: boolean | null }[] = [];
+const requestLog: { actionId: string; action: string; mode: string; actor: string; partner: string | null; target: string | null; contacts: string[]; step: string | null; usedClip: boolean | null }[] = [];
 // The request that caused a resolver call: the host logs each request before it forwards it to the stage, so the earliest
 // logged request of that action and actor that no earlier call claimed, and that is not already rejected or ended, is the one
 // being resolved. The resolver claims it once for every call, whether or not a motion is then selected.
@@ -295,7 +307,7 @@ const services: CoquiServices = {
       const live = new ThreeTownStage(mount, options, {
         sceneResolver: (id) => { const scene = scenes[id]; return scene ? kit.rewriteScene(scene) : null; },
         allowFallbackScene: false, createRenderer: render.createRenderer, loadGltf: kit.loadGltf,
-        sfxEnabled: false, texturesBaseUrl: null,
+        sfxEnabled: false, texturesBaseUrl: PBR_ROUTE,
         // Outside the enhanced pass the stage keeps its own clips (D5).
         ...house && motions ? { actionClipResolver: createClipResolver(house.profile, motions, currentSteps, motionLog, (id) => (render.scene ? probes.actorRoots(render.scene).get(id) ?? null : null), requestOf, motionControl) } : {},
       });
@@ -340,7 +352,7 @@ const services: CoquiServices = {
       const startAction = live.startAction.bind(live);
       live.startAction = (request) => {
         requestLog.push({ actionId: request.actionId, action: request.action, mode: request.mode, actor: request.actor.id,
-          partner: request.partner?.id ?? null, contacts: request.contacts.map(({ id }) => id), step: townEngine.familyHouse?.step ?? null, usedClip: null });
+          partner: request.partner?.id ?? null, target: targetLabel(request.target), contacts: request.contacts.map(({ id }) => id), step: townEngine.familyHouse?.step ?? null, usedClip: null });
         startAction(request);
       };
       if (camera === 'overview') live.setZoomStep(1);
@@ -418,6 +430,7 @@ type Command =
   | { kind: 'grounding'; actors: string[] }
   | { kind: 'cues'; step: string }
   | { kind: 'kv' }
+  | { kind: 'pbr' }
   | { kind: 'awayFromCat' }
   | { kind: 'frame' }
   | { kind: 'camera' }
@@ -494,6 +507,7 @@ async function command(cmd: Command): Promise<unknown> {
       };
     }
     case 'kv': return kvDump();
+    case 'pbr': return probes.pbrReading(context(), pbrRequests);
     case 'takeBeats': return beatLog.splice(0);
     case 'visibility': return probes.visibility(context(), cmd.actors);
     case 'pose': return probes.poseCheck(context(), cmd.actor, cmd.prop);
