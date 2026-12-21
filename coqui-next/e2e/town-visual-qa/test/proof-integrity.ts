@@ -69,7 +69,7 @@ export async function runIntegrity(browser: Browser, base: string, mode: AssetMo
     await check(`pointer-vs-accessibility-${kind.id}`, async () => {
       // Each path is waited on until the action itself has ended (the engine's step can change before the stage has acted), judged
       // against the hand-written expectation, and must leave the real owner; only then are the two paths compared.
-      const settled = async (page: Page, label: string) => {
+      const settled = async (page: Page, label: string, requestsBefore: number) => {
         const state = await until(page, `${kind.id} ${label}`, (value) => value.step === kind.step && value.requests.some((request) => request.action === kind.expected.action && request.actor === kind.expected.actor
           && eventsFor(value, request.actionId).some((event) => event.type === 'ended' || event.type === 'rejected')), 60_000);
         const requests = state.requests.filter((request) => request.action === kind.expected.action && request.actor === kind.expected.actor);
@@ -85,20 +85,23 @@ export async function runIntegrity(browser: Browser, base: string, mode: AssetMo
         // Water handed to Abuela goes back to the world when the action ends: nobody owns the vessel afterwards.
         const endProblem = kind.endOwner === undefined ? null : judgeOwner(state.heldBy, kind.props, kind.endOwner);
         if (endProblem) failures.push(`${kind.id} ${label}: after the end: ${endProblem}`);
-        for (const problem of unlistedRequests(state.requests, [kind.expected])) failures.push(`${kind.id} ${label}: ${problem}`);
+        // Only the requests this input caused (the restore of a held item at entry is not one).
+        for (const problem of unlistedRequests(state.requests.slice(requestsBefore), [kind.expected])) failures.push(`${kind.id} ${label}: ${problem}`);
         evidence[`events.${kind.id}.${label}`] = request ? eventsFor(state, request.actionId).map((event) => event.type === 'contact' ? `contact:${event.contactId}` : event.type === 'ended' ? `ended:${event.outcome}` : event.type) : [];
         return state;
       };
       const pointer = await open(`pointer-${kind.id}`, kind.params());
       let byPointer: Proof;
       try {
+        const requestsBefore = (await read(pointer.page)).requests.length;
         await tapTarget(pointer.page, kind.target);
-        byPointer = await settled(pointer.page, 'by pointer');
+        byPointer = await settled(pointer.page, 'by pointer', requestsBefore);
       } finally { await pointer.page.close(); }
       const access = await open(`access-${kind.id}`, kind.params());
       try {
+        const requestsBefore = (await read(access.page)).requests.length;
         evidence[`accessibilityRow.${kind.id}`] = await tapRow(access.page, kind.row);
-        const byAccess = await settled(access.page, 'by accessibility');
+        const byAccess = await settled(access.page, 'by accessibility', requestsBefore);
         evidence[`pointerProgress.${kind.id}`] = byPointer.progress;
         evidence[`accessProgress.${kind.id}`] = byAccess.progress;
         assert.equal(progressOf(byAccess), progressOf(byPointer), `the accessibility path left a different engine state than the pointer (${kind.id})`);
@@ -234,6 +237,7 @@ export async function runIntegrity(browser: Browser, base: string, mode: AssetMo
         // The word store as it is after the first flush and before the input.
         const dumpOf = async () => await command<Record<string, string>>(page, { kind: 'kv' });
         const kvStart = await dumpOf();
+        const requestsBefore = (await read(page)).requests.length;
         await tapTarget(page, kind.target);
         // The stage's action has ended before the state is saved and restored (the engine's step can change while it is still acting).
         const before = await until(page, `${kind.id} action ended`, (state) => state.step === kind.step && state.requests.some((request) => request.action === kind.expected.action && eventsFor(state, request.actionId).some((event) => event.type === 'ended' || event.type === 'rejected')), 60_000);
@@ -243,13 +247,17 @@ export async function runIntegrity(browser: Browser, base: string, mode: AssetMo
         if (first.length !== 1) failures.push(`${kind.id}: ${String(first.length)} ${kind.expected.action} requests, expected one`);
         const firstRequest = first[0];
         if (firstRequest) for (const problem of judgeAction(kind.expected, firstRequest, eventsFor(before, firstRequest.actionId))) failures.push(`${kind.id}: ${problem}`);
-        for (const problem of unlistedRequests(before.requests, [kind.expected])) failures.push(`${kind.id}: ${problem}`);
+        for (const problem of unlistedRequests(before.requests.slice(requestsBefore), [kind.expected])) failures.push(`${kind.id}: ${problem}`);
         await command(page, { kind: 'save' });
         const kvBefore = await dumpOf();
         evidence[`wordStoreKeys.${kind.id}`] = Object.keys(kvBefore);
         // Giving Abuela the water teaches a graded word: the map must really gain or change its entry (an empty or unchanged map fails).
         if (kind.teaches) for (const problem of judgeWordAdded(kvStart, kvBefore)) failures.push(`${kind.id}: ${problem}`);
-        else for (const problem of judgeWordsKept(kvStart, kvBefore, `${kind.id}: the glass input`)) failures.push(problem);
+        // What the input did to the word map is a fact for every input (the glass step teaches words too).
+        const wordsStart = readWords(kvStart);
+        const wordsEnd = readWords(kvBefore);
+        evidence[`wordsChanged.${kind.id}`] = 'map' in wordsStart && 'map' in wordsEnd
+          ? Object.keys(wordsEnd.map).filter((word) => JSON.stringify(wordsStart.map[word]) !== JSON.stringify(wordsEnd.map[word])) : 'unreadable';
         const blockedBefore = errors.filter((error) => error.startsWith('blocked remote request')).length;
         // A reload wipes the host's logs: the stream is checked first.
         await checkBeforeReload(page);

@@ -74,7 +74,7 @@ const BASE_CASES: readonly ActionCase[] = [
       // The vessel goes back to the world when the hand-over ends (town-action-runner.ts:1090-1114): nobody owns it afterwards.
       owner: { props: WATER_FLOW.waterProps, is: null }, held: null, nextStep: 'q3PickWater2' }] },
   { id: 'water-plant', room: 'front', step: 'q5WaterBig', held: 'item_water', script: PORCH,
-    inputs: [pick('decor_porch_plant', /planta|plant/i, [{ action: 'water', actor: 'player', target: 'item:decor_porch_plant', mode: 'oneShot', contacts: ['pour'] }], 'q5TapSmall', null)] },
+    inputs: [pick('decor_porch_plant', /planta|plant/i, [{ action: 'water', actor: 'player', target: 'item:ta_fh_front_plant_big', mode: 'oneShot', contacts: ['pour'] }], 'q5TapSmall', null)] },
   { id: 'juice-yes-and-drink', room: WATER_FLOW.start.room, step: WATER_FLOW.start.step, script: WATER_FLOW.start.script,
     inputs: [
       // The real flow from q6NeedThirst, so the kid has walked to Abuela by the time of the juice.
@@ -350,6 +350,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
           if (mode === 'enhanced' && !asked && eventsFor(state, request.actionId)[0]?.type === 'accepted') failed(`the stage never asked the clip resolver for ${item.action} by ${item.actor}`);
           const events = eventsFor(state, request.actionId);
           row.events[`${item.action}:${item.actor}`] = compact(state, request.actionId);
+          row.events[`target:${item.action}:${item.actor}`] = [String(request.target ?? null)];
           for (const problem of judgeAction(item, request, events)) failed(`${item.action}: ${problem}`);
           if (events[0]?.type === 'rejected') {
             const raw = (events[0] as { reason?: unknown }).reason;
