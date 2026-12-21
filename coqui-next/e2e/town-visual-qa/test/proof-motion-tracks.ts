@@ -40,7 +40,7 @@ export interface MorphConversion {
 /**
  * One NumberKeyframeTrack per morph target. `targetsOf(mesh)` returns the mesh's target names in index
  * order, or null when the rig has no such mesh; a track is converted only where those names equal the
- * exported `morphs` list in the same order (a flat weights array is meaningless over any other layout).
+ * `morphs` list of the motion file in the same order (a flat weights array is meaningless over any other layout).
  */
 export function morphTracks(sources: readonly MotionTrack[], targetsOf: (mesh: string) => readonly string[] | null): MorphConversion {
   const tracks: THREE.KeyframeTrack[] = [];
