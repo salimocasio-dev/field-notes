@@ -132,9 +132,16 @@ export async function runTaps(browser: Browser, base: string, mode: AssetMode, p
               if (glass !== null) {
                 for (const placement of condition.placements) {
                   const raw = await command<Raw[]>(page, { kind: 'tapProbe', targets: [...set.targets], placement });
+                  // One row per named target: a probe that answers for fewer is a harness failure, never a clean pass.
+                  if (raw.length !== set.targets.length) failures.push(`${scope}: the tap probe answered for ${String(raw.length)} of ${String(set.targets.length)} targets (${placement})`);
                   for (const row of rowsFrom(raw, set, viewport, camera, placement, glass)) { rows.push(row); judge(row, findings); }
                 }
                 if (set.glass) {
+                  // The story's own glass is attached by the stage's restore; wait for the hand to hold it before reading it.
+                  for (let attempt = 0; attempt < 40; attempt += 1) {
+                    if (Object.values(await command<Record<string, string | null>>(page, { kind: 'heldOwner', ids: GLASS_IDS })).includes('player')) break;
+                    await page.waitForTimeout(250);
+                  }
                   const state = await read(page);
                   if (state.heldItemId !== 'item_drinking_glass') failures.push(`${scope}: the glass is not held (held ${String(state.heldItemId)})`);
                   const owners = await command<Record<string, string | null>>(page, { kind: 'heldOwner', ids: GLASS_IDS });

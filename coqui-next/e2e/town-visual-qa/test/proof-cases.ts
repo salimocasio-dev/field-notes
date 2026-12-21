@@ -3,6 +3,7 @@
 // coqui-next/assets/town-scenes/src/rooms/family-house-*.ts or the Family House step table.
 import type { FamilyHouseStep } from '@coqui/world';
 import { FRONT, KITCHEN } from './cases.ts';
+import type { ExpectedAction } from './proof-outcome.ts';
 
 export const LIVING = 'family_house_living';
 export const BEDROOM = 'family_house_bedroom';
@@ -67,6 +68,16 @@ export const WATER_FLOW = {
   juiceProps: ['ta_fh_front_juice', 'front_juice', 'porch_table_juice'],
   steps: ['q6NeedThirst', 'q6AskWater', 'q6DrinkWater', 'q6JuiceOffer', 'q7PickGlass'],
 } as const;
+
+/**
+ * The two ways the water reaches the kid, written by hand and shared by S1 and S6: today the learner's pick-up of a restored
+ * drink (no contacts: packages/features/town/src/use-house-action-controller.ts:279-291 -> house-actions.ts:409-428, contacts: [] at :426),
+ * or Abuela's hand-over to the kid. Exactly one of them is requested.
+ */
+export const WATER_TRANSFERS: readonly ExpectedAction[] = [
+  { action: 'pickUp', actor: 'player', mode: 'oneShot', contacts: [] },
+  { action: 'handOff', actor: 'abuela', partner: 'player', mode: 'oneShot', contacts: ['transfer'] },
+];
 
 /** S2: the living room's cat. Phases are the animal controller's own clip names. */
 export const CAT_FLOW = {

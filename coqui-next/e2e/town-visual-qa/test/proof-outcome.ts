@@ -36,13 +36,15 @@ export function judgeAction(expected: ExpectedAction, request: RequestFact, even
   const ended = events.filter((event) => event.type === 'ended');
   const holding = events.filter((event) => event.type === 'holding');
   if (mode === 'sustained') {
+    // At its own checkpoint a sustained action holds, after its last contact, and has not ended whatever the outcome:
+    // its end belongs to the later release (judgeRelease).
     if (holding.length !== 1) problems.push(`${String(holding.length)} holding events, expected one`);
     else {
       const heldAt = events.findIndex((event) => event.type === 'holding');
       const lastContact = events.reduce((last, event, index) => (event.type === 'contact' ? index : last), -1);
       if (heldAt < lastContact) problems.push('holding came before the last contact');
     }
-    if (ended.length > 1) problems.push(`${String(ended.length)} ended events`);
+    if (ended.length > 0) problems.push(`ended (${ended.map((event) => String(event.outcome)).join(',')}) while it should still hold`);
   } else {
     if (ended.length !== 1) problems.push(`${String(ended.length)} ended events, expected exactly one`);
     else {
@@ -51,4 +53,54 @@ export function judgeAction(expected: ExpectedAction, request: RequestFact, even
     }
   }
   return problems;
+}
+
+/**
+ * The release of a sustained action: from the events it had when an input began to the events it has after that input,
+ * exactly one new event arrives and it is `ended` with outcome `finished`. An end that was already there fails.
+ */
+export function judgeRelease(eventsBefore: readonly EventFact[], eventsAfter: readonly EventFact[]): string[] {
+  const problems: string[] = [];
+  if (eventsBefore.some((event) => event.type === 'ended')) problems.push('the action had already ended before the input');
+  const fresh = eventsAfter.slice(eventsBefore.length);
+  if (fresh.length === 0) problems.push('no new event arrived: the release never ended it');
+  else if (fresh.length !== 1) problems.push(`${String(fresh.length)} new events arrived (${fresh.map((event) => event.type).join(',')}), expected exactly one ended`);
+  const end = fresh[0];
+  if (end && (end.type !== 'ended' || end.outcome !== 'finished')) problems.push(`the new event is ${end.type}${end.outcome === undefined ? '' : `:${end.outcome}`}${end.reason ? ` (${end.reason})` : ''}, not ended:finished`);
+  return problems;
+}
+
+/**
+ * The stage owner of a prop group against a hand-written expectation. A prop the host does not watch is absent from the map
+ * and is never read as nobody: "nobody owns it" needs every listed prop present and null.
+ */
+export function judgeOwner(heldBy: Readonly<Record<string, string | null | undefined>>, props: readonly string[], is: string | null): string | null {
+  const watched = props.filter((id) => heldBy[id] !== undefined);
+  if (watched.length === 0) return `none of ${props.join('/')} is watched, so no owner can be read (not watched)`;
+  if (is === null) {
+    const held = watched.filter((id) => heldBy[id] !== null);
+    return held.length === 0 && watched.length === props.length ? null : `${held.length ? held.map((id) => `${id} is owned by ${String(heldBy[id])}` ).join(', ') : `${props.filter((id) => heldBy[id] === undefined).join(', ')} not watched`}, expected nobody`;
+  }
+  const owner = watched.map((id) => heldBy[id]).find((value) => value !== null) ?? null;
+  return owner === is ? null : `the stage owner of ${props.join('/')} is ${String(owner)}, expected ${is}`;
+}
+
+/** Every request logged after an input must match an entry of that input's expectations (or its chosen alternatives). */
+export function unlistedRequests(requests: readonly { readonly action: string; readonly actor: string }[], allowed: readonly { readonly action: string; readonly actor: string }[]): string[] {
+  return requests.filter((request) => !allowed.some((entry) => entry.action === request.action && entry.actor === request.actor))
+    .map((request) => `unlisted request ${request.action} by ${request.actor}`);
+}
+
+/**
+ * The stage owner of a prop group at the moment one contact of an action arrived (the host snapshots the owners with every event).
+ * A hand-over to Abuela is owned by her only until the action ends: a refillable vessel then goes back to the world.
+ */
+export function judgeOwnerAtContact(
+  entries: readonly { readonly event: { readonly type: string; readonly actionId: string; readonly contactId?: string }; readonly heldBy: Readonly<Record<string, string | null | undefined>> }[],
+  actionId: string, contactId: string, props: readonly string[], is: string | null,
+): string | null {
+  const entry = entries.find(({ event }) => event.actionId === actionId && event.type === 'contact' && event.contactId === contactId);
+  if (!entry) return `no ${contactId} contact of ${actionId} was logged, so the owner at that moment cannot be read`;
+  const problem = judgeOwner(entry.heldBy, props, is);
+  return problem === null ? null : `at ${contactId}: ${problem}`;
 }

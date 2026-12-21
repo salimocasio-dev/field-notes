@@ -99,4 +99,3 @@ export function command<T>(page: Page, cmd: ProofCommand): Promise<T> {
     return await run(input);
   }, cmd) as Promise<T>;
 }
-

@@ -10,9 +10,9 @@ import type { AssetMode } from './proof-cases.ts';
 import { eventsFor, type ScenarioResult } from './proof-flows.ts';
 import { command, openProof, read, type Proof } from './proof-page.ts';
 import type { PoseCheck } from './proof-probes.ts';
-import { judgeAction, type ExpectedAction } from './proof-outcome.ts';
+import { judgeAction, judgeOwner, judgeOwnerAtContact, judgeRelease, unlistedRequests, type ExpectedAction } from './proof-outcome.ts';
 import { floatingFindings, missingGrounding, saveBeats, tapAtCentre, tapRow, worstVisibility, type BeatShot, type GroundRow, type StageTargetRef } from './proof-ui.ts';
-import { WATER_FLOW } from './proof-cases.ts';
+import { WATER_FLOW, WATER_TRANSFERS } from './proof-cases.ts';
 
 /** Debug only (marks the run narrowed): COQUI_PROOF_MOTION_CONTROL=prefix re-adds the cast prefix to every joint track, the negative control of E_MOTION_NOT_BOUND. */
 const forced = process.env['COQUI_PROOF_MOTION_CONTROL'];
@@ -34,10 +34,12 @@ interface Input {
   readonly expect: readonly Expected[] | null;
   /** The transfer is accepted either way: exactly one of these actions is requested (the feature may pick up or hand over). */
   readonly oneOf?: readonly Expected[];
-  /** After the input, the first stage owner among these props must be this actor. */
-  readonly owner?: { readonly props: readonly string[]; readonly is: string };
+  /** After the input (once its actions ended), the stage owner of these props must be this actor, or nobody (`null`: every prop watched and free). */
+  readonly owner?: { readonly props: readonly string[]; readonly is: string | null };
+  /** The owner of these props read from the owners logged with this contact of the (single) planned action: a hand-over to Abuela is hers only until the action ends. */
+  readonly ownerAtContact?: { readonly props: readonly string[]; readonly contact: string; readonly is: string | null };
   readonly nextStep: string;
-  /** Actions of earlier inputs that this one lets go of (a sustained sit or hold): each must end once now. */
+  /** Kinds of the sustained actions, still holding before this input, that it lets go of: each gets exactly one new event, `ended:finished`. */
   readonly releases?: readonly string[];
   readonly script?: { key: string; value: string };
   /** After the input: the head and hips of these actors against this furniture's footprint (sustained sit and bed). */
@@ -59,11 +61,14 @@ export interface ActionCase {
 const pick = (id: string, row: RegExp, expect: Input['expect'], nextStep: string, rest: Partial<Input> = {}): Input =>
   ({ via: 'tap', target: { kind: 'item', id }, row, expect, nextStep, ...rest });
 
+/** The glass the kid lifts and sets down: the stage owner of these (watched by the host) is the kid after the pick-up and nobody after the put-down. */
+const GLASS_PROPS = ['ta_fh_front_drinking_glass', 'porch_chair_empty_glass'] as const;
+
 const BASE_CASES: readonly ActionCase[] = [
   { id: 'pick-water', room: 'front', step: 'q3PickWater1', script: PORCH,
     inputs: [pick('ta_fh_front_water', /agua|water/i, [{ action: 'pickUp', actor: 'player', mode: 'oneShot', contacts: ['grab'] }], 'q3GiveAbuela1')] },
   { id: 'give-abuela', room: 'front', step: 'q3GiveAbuela1', held: 'item_water', script: PORCH,
-    inputs: [{ via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [{ action: 'handOff', actor: 'player', partner: 'abuela', mode: 'oneShot', contacts: ['transfer'] }], nextStep: 'q3PickWater2' }] },
+    inputs: [{ via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [{ action: 'handOff', actor: 'player', partner: 'abuela', mode: 'oneShot', contacts: ['transfer'] }], ownerAtContact: { props: WATER_FLOW.waterProps, contact: 'transfer', is: 'abuela' }, nextStep: 'q3PickWater2' }] },
   { id: 'water-plant', room: 'front', step: 'q5WaterBig', held: 'item_water', script: PORCH,
     inputs: [pick('decor_porch_plant', /planta|plant/i, [{ action: 'water', actor: 'player', mode: 'oneShot', contacts: ['pour'] }], 'q5TapSmall')] },
   { id: 'juice-yes-and-drink', room: WATER_FLOW.start.room, step: WATER_FLOW.start.step, script: WATER_FLOW.start.script,
@@ -71,15 +76,15 @@ const BASE_CASES: readonly ActionCase[] = [
       // The real flow from q6NeedThirst, so the kid has walked to Abuela by the time of the juice.
       { via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [], nextStep: 'q6DrinkWater',
         // Today the feature plans a pick-up by the kid; the request asks it to plan Abuela's handOff. Either transfer passes, once, and the kid ends up owning the water.
-        oneOf: [{ action: 'pickUp', actor: 'player', mode: 'oneShot', contacts: [] /* the carried-drink restore sends no contacts: packages/features/town/src/use-house-action-controller.ts:279-291 -> house-actions.ts:409-428 (contacts: [] at :426) */ }, { action: 'handOff', actor: 'abuela', partner: 'player', mode: 'oneShot', contacts: ['transfer'] }], owner: { props: WATER_FLOW.waterProps, is: 'player' } },
+        oneOf: WATER_TRANSFERS, owner: { props: WATER_FLOW.waterProps, is: 'player' } },
       { via: 'pill', expect: [{ action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'] }], nextStep: 'q6JuiceOffer' },
       { via: 'choice', choice: 'yes', expect: [{ action: 'handOff', actor: 'abuela', partner: 'player', mode: 'oneShot', contacts: ['transfer'] }], nextStep: 'q6DrinkJuice' },
       { via: 'pill', expect: [{ action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'] }], nextStep: 'q7PickGlass' },
     ] },
   { id: 'glass-up-and-down', room: 'front', step: 'q7PickGlass', script: { ...PORCH, porchChairEmptyGlass: 'on_chair' },
     inputs: [
-      pick('ta_fh_front_drinking_glass', /vaso|glass/i, [{ action: 'pickUp', actor: 'player', mode: 'oneShot', contacts: ['grab'] }], 'q7PutGlass'),
-      pick('ta_fh_front_table', /mesa|table/i, [{ action: 'place', actor: 'player', mode: 'oneShot', contacts: ['setDown'] }], 'q7Goodbye', { releases: ['pickUp'] }),
+      pick('ta_fh_front_drinking_glass', /vaso|glass/i, [{ action: 'pickUp', actor: 'player', mode: 'oneShot', contacts: ['grab'] }], 'q7PutGlass', { owner: { props: GLASS_PROPS, is: 'player' } }),
+      pick('ta_fh_front_table', /mesa|table/i, [{ action: 'place', actor: 'player', mode: 'oneShot', contacts: ['setDown'] }], 'q7Goodbye', { owner: { props: GLASS_PROPS, is: null } }),
     ] },
   { id: 'window', room: 'front', step: 'q7CloseWindow', script: { ...PORCH, porchShutters: 'open', abuelaAt: 'at_window' },
     inputs: [
@@ -94,7 +99,7 @@ const BASE_CASES: readonly ActionCase[] = [
       pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'mama', mode: 'sustained', contacts: ['seat'] }], 'q11KidSofa', { releases: ['sit'], pose: [{ actor: 'mama', prop: 'ta_fh_living_chair' }] }),
     ] },
   { id: 'sit-sofa', room: 'living', step: 'q11KidSofa', script: LIVING,
-    inputs: [pick('ta_fh_living_sofa', /sof[aá]|couch/i, [{ action: 'sit', actor: 'player', mode: 'sustained', contacts: ['seat'] }], 'q12GoFrontWater', { pose: [{ actor: 'player', prop: 'ta_fh_living_sofa' }, { actor: 'papa', prop: 'ta_fh_living_sofa' }] })] },
+    inputs: [pick('ta_fh_living_sofa', /sof[aá]|couch/i, [{ action: 'sit', actor: 'player', mode: 'sustained', contacts: ['seat'] }, { action: 'sit', actor: 'papa', mode: 'sustained', contacts: ['seat'] }], 'q12GoFrontWater', { pose: [{ actor: 'player', prop: 'ta_fh_living_sofa' }, { actor: 'papa', prop: 'ta_fh_living_sofa' }] })] },
   { id: 'balls', room: 'patio', step: 'q12Ball1', script: { porchDoor: 'closed', q12Draw: 'GG' },
     inputs: [
       pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player', mode: 'oneShot', contacts: ['kick'] }], 'q12Ball2'),
@@ -113,7 +118,7 @@ export const ACTION_CASES: readonly ActionCase[] = [
 ];
 
 const compact = (state: Proof, actionId: string) => eventsFor(state, actionId).map((event) =>
-  event.type === 'contact' ? `contact:${event.contactId}` : event.type === 'ended' ? `ended:${event.outcome}` : event.type === 'rejected' ? `rejected:${String((event as { reason?: unknown }).reason)}` : event.type);
+  event.type === 'contact' ? `contact:${event.contactId}` : event.type === 'ended' ? `ended:${event.outcome}${event.reason ? `:${event.reason}` : ''}` : event.type === 'rejected' ? `rejected:${String((event as { reason?: unknown }).reason)}` : event.type);
 
 interface StepRow {
   case: string; input: number; step: string; via: string; target: string | null; tap: string; action: string;
@@ -168,6 +173,11 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
         };
         rows.push(row);
         const failed = (message: string) => { failures.push(`${scope}#${String(inputNumber)}: ${message}`); row.result = `FAILED: ${message}`; };
+        // The sustained actions still holding as the input begins: the ones this input lets go of are judged on their new events alone.
+        const stillHolding = before.requests.filter((request) => request.mode === 'sustained' && eventsFor(before, request.actionId).some((event) => event.type === 'holding')
+          && !eventsFor(before, request.actionId).some((event) => event.type === 'ended'));
+        const releasing = stillHolding.filter((request) => (input.releases ?? []).includes(request.action)).map((request) => ({ id: request.actionId, action: request.action, events: eventsFor(before, request.actionId) }));
+        for (const name of input.releases ?? []) if (!releasing.some((item) => item.action === name)) failed(`this input releases a ${name} action, but none was holding before it`);
         await command(page, { kind: 'takeBeats' });
         const motionBefore = before.motion.length;
         // The input, by the real UI.
@@ -216,7 +226,8 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
           state = await read(page);
           if (state.errors.length) { failed(`stage errors ${state.errors.join('; ')}`); break; }
           const planned = plannedNow();
-          const settled = !(input.oneOf && planned.length === 0) && planned.every((item) => {
+          const released = releasing.every((item) => eventsFor(state, item.id).some((event) => event.type === 'ended'));
+          const settled = released && !(input.oneOf && planned.length === 0) && planned.every((item) => {
             const request = newRequests().find((candidate) => candidate.action === item.action && candidate.actor === item.actor);
             if (!request) return false;
             const types = eventsFor(state, request.actionId).map((event) => event.type);
@@ -239,8 +250,21 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
           if (!planned.some((item) => item.action === 'handOff')) findings.push({ code: 'E_NO_HANDOFF_ACTION', message: `${scope}#${String(inputNumber)}: the water changed hands without a stage handOff from Abuela (${planned.map((item) => item.action).join(', ') || 'no transfer'})` });
         }
         if (input.owner) {
-          const owner = input.owner.props.map((id) => state.heldBy[id]).find((value) => value !== null && value !== undefined) ?? null;
-          if (owner !== input.owner.is) failed(`the stage owner of ${input.owner.props.join('/')} is ${String(owner)}, expected ${input.owner.is}`);
+          const problem = judgeOwner(state.heldBy, input.owner.props, input.owner.is);
+          if (problem) failed(problem);
+        }
+        if (input.ownerAtContact) {
+          const first = planned[0];
+          const request = first ? newRequests().find((candidate) => candidate.action === first.action && candidate.actor === first.actor) : undefined;
+          const problem = request ? judgeOwnerAtContact(state.actions, request.actionId, input.ownerAtContact.contact, input.ownerAtContact.props, input.ownerAtContact.is) : 'no request to read the owner at its contact from';
+          if (problem) failed(problem);
+        }
+        // Every request this input caused must be one its expectations list (the chosen alternatives when it has some).
+        if (input.expect !== null) for (const problem of unlistedRequests(newRequests(), input.oneOf ?? input.expect)) failed(problem);
+        // The release of earlier sustained actions: exactly one new event for each, ended:finished.
+        for (const item of releasing) {
+          for (const problem of judgeRelease(item.events, eventsFor(state, item.id))) failed(`${item.action} ${item.id}: ${problem}`);
+          row.events[`release:${item.action}:${item.id}`] = compact(state, item.id);
         }
         row.nextStep = state.step;
         row.held.after = { item: state.heldItemId, owners: state.heldBy };
@@ -270,14 +294,12 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
           }
         }
         for (const check of input.pose ?? []) {
-          // The pose is read once the actor's own sustained action holds. A companion (papa beside the kid) is not one of the planned
-          // actions, so his request is waited for, then his `holding`: reading him mid-walk would measure a pose he has not reached.
-          const companion = !planned.some((item) => item.actor === check.actor);
+          // The pose is read once the actor's own sustained action holds (every sustained actor is one of the case's expectations).
           const mine = () => state.requests.slice(before.requests.length).filter((request) => request.actor === check.actor && request.mode === 'sustained');
-          const holds = () => mine().every((request) => eventsFor(state, request.actionId).some((event) => event.type === 'holding' || event.type === 'ended'));
+          const holds = () => mine().length > 0 && mine().every((request) => eventsFor(state, request.actionId).some((event) => event.type === 'holding' || event.type === 'ended'));
           const poseDeadline = Date.now() + 60_000;
-          while ((companion ? mine().length === 0 || !holds() : !holds()) && Date.now() < poseDeadline) { await page.waitForTimeout(250); state = await read(page); }
-          if (mine().length === 0 && companion) { failed(`${check.actor} never requested a sustained action to pose-check`); continue; }
+          while (!holds() && Date.now() < poseDeadline) { await page.waitForTimeout(250); state = await read(page); }
+          if (mine().length === 0) { failed(`${check.actor} never requested a sustained action to pose-check`); continue; }
           if (!holds()) { failed(`${check.actor}'s sustained action never reached holding`); continue; }
           const pose = await command<PoseCheck | null>(page, { kind: 'pose', actor: check.actor, prop: check.prop });
           row.pose.push(pose ?? { actor: check.actor, furniture: check.prop, error: 'no actor or furniture found' });

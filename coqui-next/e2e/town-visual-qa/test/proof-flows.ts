@@ -6,10 +6,10 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, Page } from 'playwright';
 import { settle, type Viewport } from './browser.ts';
-import { CAT_FLOW, WATER_FLOW, type AssetMode } from './proof-cases.ts';
+import { CAT_FLOW, WATER_FLOW, WATER_TRANSFERS, type AssetMode } from './proof-cases.ts';
 import { command, openProof, read, waitProof, type Proof } from './proof-page.ts';
-import { judgeCat } from './proof-cat.ts';
-import { judgeAction } from './proof-outcome.ts';
+import { compress, containsInOrder, judgeCat, sampleGaps } from './proof-cat.ts';
+import { judgeAction, judgeOwner, unlistedRequests } from './proof-outcome.ts';
 import { floatingFindings, saveBeats, worstVisibility, type BeatShot } from './proof-ui.ts';
 
 export interface ScenarioResult {
@@ -87,29 +87,56 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
       evidence['abuelaRendered'] = actors.actors['abuela'];
     }
 
+    const requestsBefore = state.requests.length;
     await tapTarget(page, WATER_FLOW.abuela);
     state = await until(page, 'ask water', (value) => value.step !== 'q6NeedThirst');
     evidence['afterTapAbuela'] = state.step;
     await shot(page, out, `${name}-2-ask-water`);
 
-    state = await until(page, 'water in hand', (value) => value.step === 'q6DrinkWater', 90_000);
-    assert.equal(state.heldItemId, WATER_FLOW.waterItem, 'the kid is not holding the water from Abuela');
-    const owner = WATER_FLOW.waterProps.map((id) => state.heldBy[id]).find((value) => value !== null && value !== undefined) ?? null;
-    evidence['waterOwner'] = owner;
-    if (owner !== 'player') failures.push(`stage held-prop owner of the water is ${String(owner)}, not player`);
-    // Either transfer is accepted: Abuela's handOff to the kid, or today's pick-up by the kid. Exactly one must happen, and the owner above must be the kid.
-    const handOffs = state.requests.filter((request) => request.action === 'handOff' && request.actor === 'abuela' && request.partner === 'player');
-    const pickUps = state.requests.filter((request) => request.action === 'pickUp' && request.actor === 'player');
-    evidence['handOffRequests'] = handOffs.length;
-    evidence['transfers'] = { handOffFromAbuela: handOffs.length, pickUpByPlayer: pickUps.length };
-    if (handOffs.length + pickUps.length !== 1) failures.push(`the water changed hands ${String(handOffs.length + pickUps.length)} times (handOff ${String(handOffs.length)}, pickUp ${String(pickUps.length)}), expected once`);
-    if (handOffs.length === 0) {
+    // Wait for exactly one allowed transfer of the water to have been requested AND to have ended, judge it, and read the owner,
+    // all before the drink: the engine's step and the first request can arrive well before the water is in the kid's hand.
+    const transferRequests = (value: Proof) => value.requests.slice(requestsBefore).filter((request) => WATER_TRANSFERS.some((alt) => alt.action === request.action && alt.actor === request.actor));
+    const endedOrRejected = (value: Proof, actionId: string) => eventsFor(value, actionId).some((event) => event.type === 'ended' || event.type === 'rejected');
+    try {
+      state = await until(page, 'water transfer', (value) => {
+        const found = transferRequests(value);
+        return found.length > 0 && found.every((request) => endedOrRejected(value, request.actionId));
+      }, 90_000);
+    } catch (error) {
+      if (!(error instanceof UntilTimeout)) throw error;
+      const last = await read(page);
+      const found = transferRequests(last);
+      throw new Error(`${error.message}; ${found.length === 0 ? 'no allowed transfer (pickUp by player or handOff by Abuela) was ever requested' : `the transfer ${found.map((request) => `${request.action}:${request.actor}`).join(',')} was requested but never ended (events ${found.map((request) => eventsFor(last, request.actionId).map((event) => event.type).join('>')).join(' | ')})`}`, { cause: error });
+    }
+    const transfers = transferRequests(state);
+    evidence['transfers'] = transfers.map((request) => `${request.action}:${request.actor}`);
+    evidence['handOffRequests'] = transfers.filter((request) => request.action === 'handOff').length;
+    if (transfers.length !== 1) failures.push(`the water changed hands ${String(transfers.length)} times (${transfers.map((request) => `${request.action}:${request.actor}`).join(', ') || 'none'}), expected exactly one of ${WATER_TRANSFERS.map((alt) => `${alt.action}:${alt.actor}`).join(' or ')}`);
+    for (const request of transfers) {
+      const alt = WATER_TRANSFERS.find((item) => item.action === request.action && item.actor === request.actor);
+      if (alt) for (const problem of judgeAction(alt, request, eventsFor(state, request.actionId))) failures.push(`water transfer ${request.action}: ${problem}`);
+    }
+    for (const problem of unlistedRequests(state.requests.slice(requestsBefore), WATER_TRANSFERS)) failures.push(`water transfer: ${problem}`);
+    const ownerProblem = judgeOwner(state.heldBy, WATER_FLOW.waterProps, 'player');
+    evidence['waterOwner'] = WATER_FLOW.waterProps.map((id) => state.heldBy[id]).find((value) => value !== null && value !== undefined) ?? null;
+    if (ownerProblem) failures.push(ownerProblem);
+    if (!transfers.some((request) => request.action === 'handOff')) {
       findings.push({ code: 'E_NO_HANDOFF_ACTION', message: `no stage handOff action fired from Abuela while the water changed hands (requests: ${state.requests.map((r) => `${r.action}:${r.actor}`).join(', ') || 'none'})` });
     }
+    // The pictures of the transfer (accept, each contact, end), kept with the other beats instead of being discarded.
+    const transferBeats = await saveBeats(out, `${name}-3-transfer`, await command<BeatShot[]>(page, { kind: 'takeBeats' }));
+    evidence['transferVisibility'] = transferBeats;
+    findings.push(...floatingFindings('S1 water transfer', transferBeats, () => 'transfer'));
+    const transferWorst = worstVisibility(transferBeats);
+    if (transferWorst && transferWorst.player < 0.5) {
+      findings.push({ code: 'E_PLAYER_HIDDEN', message: `S1 water transfer at ${transferWorst.label}: the kid is ${String(Math.round(transferWorst.player * 100))}% visible, hidden by ${JSON.stringify(transferWorst.hiders)}` });
+    }
+
+    state = await until(page, 'water in hand', (value) => value.step === 'q6DrinkWater', 90_000);
+    assert.equal(state.heldItemId, WATER_FLOW.waterItem, 'the kid is not holding the water from Abuela');
     await shot(page, out, `${name}-3-holding-water`);
 
     const before = state.requests.filter((request) => request.action === 'drink').length;
-    await command(page, { kind: 'takeBeats' });
     await page.getByTestId('town-held-pill').getByRole('button').click();
     state = await until(page, 'drink action ended', (value) => value.requests.filter((r) => r.action === 'drink').length > before &&
       value.actions.some(({ event }) => event.type === 'ended' && value.requests.some((r) => r.action === 'drink' && r.actionId === event.actionId)), 60_000);
@@ -154,22 +181,6 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
     await page.close();
   }
   return { scenario: 'S1', findings, failures, evidence };
-}
-
-/** The distinct clip names in order, with consecutive repeats removed. */
-function compress(timeline: readonly { clip: string }[]) {
-  const names: string[] = [];
-  for (const { clip } of timeline) if (names[names.length - 1] !== clip) names.push(clip);
-  return names;
-}
-
-function containsInOrder(seen: readonly string[], wanted: readonly string[]) {
-  let at = 0;
-  for (const name of seen) {
-    const want = wanted[at];
-    if (name === want || (want === 'walk' && /^(walk|trot)/.test(name))) at += 1;
-  }
-  return at === wanted.length;
 }
 
 /**
@@ -217,6 +228,42 @@ async function catStrip(browser: Browser, base: string, mode: AssetMode, out: st
   }
 }
 
+/**
+ * The pictures of the cat's cycle on a fresh page, taken in 1 s chunks and never judged: the real animation-frame loop runs between
+ * chunks here, which is why nothing about this pass is a measurement (the judged timeline is runCat's single advance).
+ */
+async function catShots(browser: Browser, base: string, mode: AssetMode, out: string, failures: string[]) {
+  const name = `S2-${mode}`;
+  const { page, errors } = await openProof(browser, base, `${name}-pictures`, { room: CAT_FLOW.room, profile: 'a', assets: mode, camera: 'overview', idle: 'pin' }, PHONE, { scale: 1 });
+  try {
+    await command(page, { kind: 'awayFromCat' });
+    await page.setViewportSize(TINY);
+    await waitProof(page, name, TINY, errors);
+    const seenClips: string[] = [];
+    let last = '';
+    let shots = 0;
+    for (let second = 0; second < CAT_FLOW.maxSeconds && shots < 10 && !containsInOrder(seenClips, CAT_FLOW.expectedOrder); second += 1) {
+      const chunk = await command<{ timeline: { clip: string }[] }>(page, { kind: 'advance', seconds: 1, stepMs: 100, sample: true });
+      for (const sample of chunk.timeline) if (seenClips.at(-1) !== sample.clip) seenClips.push(sample.clip);
+      const clip = chunk.timeline.at(-1)?.clip ?? '';
+      if (clip && clip !== last) {
+        last = clip; shots += 1;
+        const label = `${name}-${String(second + 1).padStart(3, '0')}s-${clip}`;
+        await page.setViewportSize(PHONE);
+        await waitProof(page, name, PHONE, errors);
+        await shot(page, out, label);
+        await saveBeats(out, `${label}-cat`, await command<BeatShot[]>(page, { kind: 'captureNow', label: 'cat', actors: ['player'], animals: true }));
+        await page.setViewportSize(TINY);
+        await waitProof(page, name, TINY, errors);
+      }
+    }
+  } finally {
+    const stage = await read(page).then((state) => state.errors, () => []);
+    for (const error of [...errors, ...stage]) if (!failures.includes(`S2 pictures: ${error}`)) failures.push(`S2 pictures: ${error}`);
+    await page.close();
+  }
+}
+
 /** S2: the living-room cat goes through its whole cycle; in the procedural pass nothing animates. */
 export async function runCat(browser: Browser, base: string, mode: AssetMode, out: string): Promise<ScenarioResult> {
   const findings: ScenarioResult['findings'] = [];
@@ -227,14 +274,6 @@ export async function runCat(browser: Browser, base: string, mode: AssetMode, ou
     PHONE, { scale: 1 });
   try {
     const start = await read(page);
-    const phoneShot = async (label: string) => {
-      await page.setViewportSize(PHONE);
-      await waitProof(page, name, PHONE, errors);
-      await shot(page, out, label);
-      if (animals.length) await saveBeats(out, `${label}-cat`, await command<BeatShot[]>(page, { kind: 'captureNow', label: 'cat', actors: ['player'], animals: true }));
-      await page.setViewportSize(TINY);
-      await waitProof(page, name, TINY, errors);
-    };
     const animals = start.animals;
     evidence['animalsAtStart'] = animals.map(({ id, kind, phase, clipName, canTravel, supportAnchored }) =>
       ({ id, kind, phase, clipName, canTravel, supportAnchored }));
@@ -264,24 +303,26 @@ export async function runCat(browser: Browser, base: string, mode: AssetMode, ou
       report('E_NO_CAT_CONTROLLER', `${mode}: the living room has no cat animal controller`);
       return { scenario: 'S2', findings, failures, evidence };
     }
-    const timeline: { t: number; phase: string; clip: string; x: number; z: number }[] = [];
-    let elapsed = 0;
-    let lastShot = '';
-    let shots = 0;
-    while (elapsed < CAT_FLOW.maxSeconds && !containsInOrder(compress(timeline), CAT_FLOW.expectedOrder)) {
-      const chunk = await command<{ timeline: typeof timeline }>(page, { kind: 'advance', seconds: 1, stepMs: 100, sample: true });
-      for (const sample of chunk.timeline) timeline.push({ ...sample, t: elapsed + sample.t });
-      elapsed += 1;
-      const clip = chunk.timeline.at(-1)?.clip ?? '';
-      if (clip && clip !== lastShot) {
-        lastShot = clip;
-        if (shots < 10) { shots += 1; await phoneShot(`${name}-${String(elapsed).padStart(3, '0')}s-${clip}`); }
-      }
-    }
+    // The judged timeline is ONE uninterrupted `advance`: the page steps the stage in a single synchronous loop and stops itself the
+    // moment the expected order has been seen, so the stage's real animation-frame loop cannot move the cat between two samples.
+    // Pictures are taken afterwards on a fresh page and never judged (catShots).
+    const STEP_MS = 100;
+    const run = await command<{ timeline: { t: number; phase: string; clip: string; x: number; z: number }[]; stepSeconds: number; orderSeen: boolean | null; steps: number; drawn: number }>(page,
+      { kind: 'advance', seconds: CAT_FLOW.maxSeconds, stepMs: STEP_MS, sample: true, until: CAT_FLOW.expectedOrder });
+    const timeline = run.timeline;
+    const elapsed = timeline.at(-1)?.t ?? 0;
     const seen = compress(timeline);
     evidence['clipSequence'] = seen;
     evidence['phases'] = [...new Set(timeline.map(({ phase }) => phase))];
     evidence['virtualSeconds'] = elapsed;
+    evidence['samples'] = timeline.length;
+    const gaps = sampleGaps(timeline, STEP_MS / 1000);
+    // A gap or an empty timeline is a fault of the harness, never a verdict on the cat.
+    if (timeline.length === 0) failures.push('E_CAT_HARNESS: the advance recorded no cat sample');
+    for (const gap of gaps) failures.push(`E_CAT_HARNESS: ${gap}`);
+    // Every frame the renderer drew during the command was one of the command's own steps: the real animation-frame loop did not run in between.
+    evidence['advanceFrames'] = { steps: run.steps, drawn: run.drawn };
+    if (run.drawn !== run.steps) failures.push(`E_CAT_HARNESS: the renderer drew ${String(run.drawn)} frames during ${String(run.steps)} sampled steps`);
     // Movement inside each walk leg and stillness inside each contiguous stand (a round trip ends where it began).
     const verdict = judgeCat(timeline);
     evidence['catLegs'] = verdict.legs.map((leg) => `${leg.kind} ${leg.from.toFixed(1)}-${leg.to.toFixed(1)}s n=${String(leg.samples)} path ${(leg.path * 100).toFixed(1)}cm extent ${(leg.extent * 100).toFixed(1)}cm`);
@@ -292,6 +333,7 @@ export async function runCat(browser: Browser, base: string, mode: AssetMode, ou
     }
     if (!verdict.moved) report('E_CAT_NO_MOVE', `the cat did not move through each walk leg: ${verdict.problems.filter((item) => !item.startsWith('stand')).join('; ')}`);
     if (!verdict.stillWhenStopped) report('E_CAT_SLIDES', `the cat moved while its stand clip was playing: ${verdict.problems.filter((item) => item.startsWith('stand')).join('; ')}`);
+    await catShots(browser, base, mode, out, failures);
   } catch (error) {
     failures.push(error instanceof Error ? error.message : String(error));
   } finally {

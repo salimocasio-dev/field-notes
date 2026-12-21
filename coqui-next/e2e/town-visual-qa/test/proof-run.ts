@@ -81,6 +81,8 @@ async function runRoom(browser: Browser, base: string, mode: AssetMode, profile:
         // The camera keeps easing during the window; stop it again so the numbers, the probes and the picture are one view.
         const settled = await settleCamera(page, label, step);
         const budget = await command<Budget>(page, { kind: 'probe', name: 'budgets', peak });
+        // A page that drew nothing would pass every ceiling: the window must have seen real draws and triangles (a harness failure in every mode).
+        if (budget.measured.draws <= 0 || budget.measured.triangles <= 0) record('E_BUDGET_EMPTY', label, `the settled view measured ${String(budget.measured.draws)} draws and ${String(budget.measured.triangles)} triangles, so no budget was actually checked`, true);
         for (const violation of budget.violations) {
           const code = BUDGET_CODES[Object.keys(BUDGET_CODES).find((key) => violation.startsWith(key)) ?? ''] ?? 'E_BUDGET';
           // The story's budgets are hard gates in the overview camera (whole room on screen) for the

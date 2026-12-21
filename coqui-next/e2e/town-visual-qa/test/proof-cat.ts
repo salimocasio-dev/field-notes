@@ -47,10 +47,47 @@ export function catLegs(timeline: readonly CatSample[]): CatLeg[] {
   return legs;
 }
 
+/** The distinct clip names in order, with consecutive repeats removed. */
+export function compress(timeline: readonly { clip: string }[]): string[] {
+  const names: string[] = [];
+  for (const { clip } of timeline) if (names[names.length - 1] !== clip) names.push(clip);
+  return names;
+}
+
+const matches = (name: string, want: string | undefined) => name === want || (want === 'walk' && /^(walk|trot)/.test(name));
+
+/** Whether the wanted clips appear in this order (as a subsequence) among the seen ones. */
+export function containsInOrder(seen: readonly string[], wanted: readonly string[]): boolean {
+  let at = 0;
+  for (const name of seen) if (matches(name, wanted[at])) at += 1;
+  return at === wanted.length;
+}
+
+/** The same test, one clip at a time (the page stops sampling the moment the order has been seen). */
+export function orderTracker(wanted: readonly string[]) {
+  let at = 0;
+  return {
+    push(clip: string) { if (at < wanted.length && matches(clip, wanted[at])) at += 1; },
+    get done() { return at === wanted.length; },
+  };
+}
+
+/** Sample times must be contiguous: a gap larger than one step means frames were drawn that the timeline never recorded (a harness error, not a cat fault). */
+export function sampleGaps(timeline: readonly CatSample[], stepSec: number): string[] {
+  const gaps: string[] = [];
+  timeline.forEach((sample, index) => {
+    const before = timeline[index - 1];
+    if (before && sample.t - before.t > stepSec + 1e-6) gaps.push(`samples at ${before.t.toFixed(2)} s and ${sample.t.toFixed(2)} s are more than one ${stepSec.toFixed(2)} s step apart`);
+  });
+  return gaps;
+}
+
 export interface CatVerdict {
   readonly legs: readonly CatLeg[];
   /** Walk legs with at least two samples (a one-sample leg cannot show movement either way). */
   readonly measuredWalks: number;
+  /** Stand intervals with at least two samples (a one-sample stand cannot show stillness). */
+  readonly measuredStands: number;
   readonly moved: boolean;
   readonly stillWhenStopped: boolean;
   readonly problems: readonly string[];
@@ -64,9 +101,11 @@ export function judgeCat(timeline: readonly CatSample[], walkMin = CAT_WALK_MIN,
   const moved = walks.length > 0 && walks.every((leg) => leg.extent >= walkMin);
   if (walks.length === 0) problems.push('no walk leg with two or more samples');
   for (const leg of walks) if (leg.extent < walkMin) problems.push(`walk leg ${leg.from.toFixed(1)}-${leg.to.toFixed(1)} s moved ${(leg.extent * 100).toFixed(1)} cm (needs ${(walkMin * 100).toFixed(0)})`);
-  let stillWhenStopped = true;
+  const measuredStands = stands.filter((leg) => leg.samples >= 2).length;
+  let stillWhenStopped = measuredStands > 0;
+  if (measuredStands === 0) problems.push('stand: no stand interval with two or more samples to measure stillness on');
   for (const leg of stands) {
     if (leg.extent > standMax) { stillWhenStopped = false; problems.push(`stand interval ${leg.from.toFixed(1)}-${leg.to.toFixed(1)} s drifted ${(leg.extent * 100).toFixed(1)} cm (allows ${(standMax * 100).toFixed(0)})`); }
   }
-  return { legs, measuredWalks: walks.length, moved, stillWhenStopped, problems };
+  return { legs, measuredWalks: walks.length, measuredStands, moved, stillWhenStopped, problems };
 }

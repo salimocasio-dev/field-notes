@@ -1,13 +1,13 @@
 // Unit tests of the pure parts of the proof harness. Run by the default `test` with `node --test`.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { judgeCat, type CatSample } from '../proof-cat.ts';
+import { containsInOrder, judgeCat, orderTracker, sampleGaps, type CatSample } from '../proof-cat.ts';
 import { bodyTracks, morphTracks, type MotionTrack } from '../proof-motion-tracks.ts';
 import { cameraSettled, type CameraReading } from '../proof-settle.ts';
 import { parseSelection } from '../proof-select.ts';
 import { judgeCoverage, type PageAssets } from '../proof-coverage.ts';
 import { mapContacts, pickRequest, type AuthoredContact } from '../proof-contacts.ts';
-import { judgeAction, type EventFact, type ExpectedAction, type RequestFact } from '../proof-outcome.ts';
+import { judgeAction, judgeOwner, judgeOwnerAtContact, judgeRelease, unlistedRequests, type EventFact, type ExpectedAction, type RequestFact } from '../proof-outcome.ts';
 
 const sample = (t: number, clip: string, x: number, z = 0): CatSample => ({ t, clip, x, z });
 /** stand at 0, walk out to 0.6, stand at 0.6, walk back to 0, stand at 0 (a correct round trip). */
@@ -260,4 +260,84 @@ void test('outcome: a rejected action still reports the rejection', () => {
   const ball: ExpectedAction = { action: 'playBall', actor: 'player', mode: 'oneShot', contacts: ['kick'] };
   const problems = judgeAction(ball, { action: 'playBall', actor: 'player', partner: null, mode: 'oneShot', contacts: ['kick'] }, [{ type: 'rejected', reason: 'unsupportedAction' }]);
   assert.equal(problems[0], 'first event is rejected (unsupportedAction), not accepted');
+});
+
+const sitExpected: ExpectedAction = { action: 'sit', actor: 'player', mode: 'sustained', contacts: ['seat'] };
+const sitRequest: RequestFact = { action: 'sit', actor: 'player', partner: null, mode: 'sustained', contacts: ['seat'] };
+
+void test('outcome: a sustained action that ended at its checkpoint fails whatever the outcome', () => {
+  for (const outcome of ['cancelled', 'finished', 'interrupted']) {
+    const problems = judgeAction(sitExpected, sitRequest, ev('accepted', ['contact', 'seat'], 'holding', ['ended', outcome])).join(';');
+    assert.match(problems, /ended \(.*\) while it should still hold/, outcome);
+  }
+});
+
+void test('release: ended:finished as the one new event passes', () => {
+  const before = ev('accepted', ['contact', 'seat'], 'holding');
+  assert.deepEqual(judgeRelease(before, [...before, ...ev(['ended', 'finished'])]), []);
+});
+
+void test('release: cancelled, interrupted, no end, two ends and an end already present all fail', () => {
+  const before = ev('accepted', ['contact', 'seat'], 'holding');
+  assert.match(judgeRelease(before, [...before, ...ev(['ended', 'cancelled'])]).join(';'), /not ended:finished/);
+  assert.match(judgeRelease(before, [...before, ...ev(['ended', 'interrupted'])]).join(';'), /not ended:finished/);
+  assert.match(judgeRelease(before, before).join(';'), /no new event/);
+  assert.match(judgeRelease(before, [...before, ...ev(['ended', 'finished'], ['ended', 'finished'])]).join(';'), /2 new events/);
+  const already = [...before, ...ev(['ended', 'finished'])];
+  assert.match(judgeRelease(already, already).join(';'), /already ended before the input/);
+  assert.match(judgeRelease(already, [...already, ...ev(['ended', 'finished'])]).join(';'), /already ended before the input/);
+  assert.match(judgeRelease(before, [...before, ...ev('contact')]).join(';'), /not ended:finished/);
+});
+
+void test('owner: a named owner, nobody, and a prop the host does not watch', () => {
+  assert.equal(judgeOwner({ a: 'player', b: null }, ['a', 'b'], 'player'), null);
+  assert.match(judgeOwner({ a: 'abuela', b: null }, ['a', 'b'], 'player') ?? '', /expected player/);
+  assert.equal(judgeOwner({ a: null, b: null }, ['a', 'b'], null), null);
+  assert.match(judgeOwner({ a: 'player', b: null }, ['a', 'b'], null) ?? '', /expected nobody/);
+  // Absent from the map (not watched) is never read as nobody.
+  assert.match(judgeOwner({}, ['a', 'b'], null) ?? '', /is watched|not watched/);
+  assert.match(judgeOwner({ a: null }, ['a', 'b'], null) ?? '', /expected nobody/);
+  assert.match(judgeOwner({}, ['a'], 'player') ?? '', /watched/);
+});
+
+void test('requests: one that no expectation lists is named with its action and actor', () => {
+  const allowed = [{ action: 'sit', actor: 'player' }, { action: 'sit', actor: 'papa' }];
+  assert.deepEqual(unlistedRequests([{ action: 'sit', actor: 'player' }, { action: 'sit', actor: 'papa' }], allowed), []);
+  assert.deepEqual(unlistedRequests([{ action: 'sit', actor: 'player' }, { action: 'handOff', actor: 'mama' }], allowed), ['unlisted request handOff by mama']);
+  assert.deepEqual(unlistedRequests([{ action: 'sit', actor: 'player' }], []), ['unlisted request sit by player']);
+});
+
+void test('cat: a gap larger than one step between samples is reported', () => {
+  const at = (t: number): CatSample => ({ t, clip: 'stand', x: 0, z: 0 });
+  assert.deepEqual(sampleGaps([at(0.1), at(0.2), at(0.3)], 0.1), []);
+  assert.equal(sampleGaps([at(0.1), at(0.2), at(0.5)], 0.1).length, 1);
+  assert.deepEqual(sampleGaps([], 0.1), []);
+});
+
+void test('cat: the incremental order tracker agrees with the whole-list test', () => {
+  const wanted = ['idle', 'stand_up', 'walk', 'stand'];
+  const seen = ['idle', 'stand_up', 'trot', 'stand'];
+  const tracker = orderTracker(wanted);
+  for (const clip of seen) tracker.push(clip);
+  assert.equal(tracker.done, containsInOrder(seen, wanted));
+  assert.equal(orderTracker(wanted).done, false);
+});
+
+void test('owner at contact: read from the owners logged with the contact, not from the end', () => {
+  const log = [
+    { event: { type: 'accepted', actionId: 'x' }, heldBy: { w: 'player' } },
+    { event: { type: 'contact', actionId: 'x', contactId: 'transfer' }, heldBy: { w: 'abuela' } },
+    { event: { type: 'ended', actionId: 'x' }, heldBy: { w: null } },
+  ];
+  assert.equal(judgeOwnerAtContact(log, 'x', 'transfer', ['w'], 'abuela'), null);
+  assert.match(judgeOwnerAtContact(log, 'x', 'transfer', ['w'], 'player') ?? '', /at transfer: .*abuela|expected player/);
+  assert.match(judgeOwnerAtContact(log, 'y', 'transfer', ['w'], 'abuela') ?? '', /no transfer contact/);
+  assert.match(judgeOwnerAtContact(log.slice(2), 'x', 'transfer', ['w'], 'abuela') ?? '', /no transfer contact/);
+});
+
+void test('cat: a timeline with no measurable stand interval is not "still"', () => {
+  const walkOnly: CatSample[] = [0, 0.1, 0.2].map((t, index) => ({ t, clip: 'walk', x: index * 0.1, z: 0 }));
+  const verdict = judgeCat(walkOnly);
+  assert.equal(verdict.stillWhenStopped, false);
+  assert.match(verdict.problems.join(' '), /no stand interval/);
 });

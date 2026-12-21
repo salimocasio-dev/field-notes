@@ -20,6 +20,7 @@ import { requireValue, targetAnchors } from './fixture.ts';
 import { fixture, modelIds } from './local-pack.ts';
 import { RenderObserver } from './observe.ts';
 import { createAssetKit, loadHouseProfile, summarizeDecodes } from './proof-assets.ts';
+import { orderTracker } from './proof-cat.ts';
 import { pickRequest } from './proof-contacts.ts';
 import { createClipResolver, preloadMotion, type MotionChoice, type MotionControl } from './proof-motion.ts';
 import { ASSET_MODES, CAMERAS, PROFILES, PROOF_BUDGET, roomCase, type AssetMode, type ProofCamera,
@@ -317,9 +318,9 @@ const services: CoquiServices = {
         }
         if (event.type === 'contact' || event.type === 'holding' || event.type === 'ended' || event.type === 'accepted') {
           const request = requestLog.find((entry) => entry.actionId === event.actionId);
-          const partner = request?.partner ?? (request?.actor !== 'player' ? request?.actor : null);
-          pendingBeats.push({ label: `${event.type}${event.type === 'contact' ? `:${event.contactId}` : ''}`, actionId: event.actionId,
-            actors: ['player', ...partner && partner !== 'player' ? [partner] : []] });
+          // The player, the acting actor and the partner, once each: Abuela is measured when she gives the juice.
+          const actors = [...new Set(['player', request?.actor, request?.partner].filter((id): id is string => typeof id === 'string'))];
+          pendingBeats.push({ label: `${event.type}${event.type === 'contact' ? `:${event.contactId}` : ''}`, actionId: event.actionId, actors });
         }
         actionLog.push({
           t: Math.round(performance.now()), event, heldItemId: townEngine.familyHouse?.heldItemId ?? null,
@@ -414,7 +415,7 @@ type Command =
   | { kind: 'rigMorphs'; id: string }
   | { kind: 'save' }
   | { kind: 'project'; targets: { kind: 'actor' | 'item' | 'doorway'; id: string }[] }
-  | { kind: 'advance'; seconds: number; stepMs: number; sample: boolean };
+  | { kind: 'advance'; seconds: number; stepMs: number; sample: boolean; until?: readonly string[] };
 
 let virtualNow = 0;
 async function command(cmd: Command): Promise<unknown> {
@@ -611,20 +612,28 @@ async function command(cmd: Command): Promise<unknown> {
         return { target, point, pick: point?.visible ? live.pickTargetAtScreenPos(point.x, point.y) : null };
       });
     case 'advance': {
+      // One synchronous loop: the stage's real animation-frame loop cannot run between two samples of it. `until` stops it inside the page
+      // once the cat's clips have shown that order, so the sampled timeline is one uninterrupted stretch of animation history.
       virtualNow = Math.max(virtualNow, performance.now());
       const timeline: { t: number; phase: string; clip: string; x: number; z: number }[] = [];
+      const order = cmd.until ? orderTracker(cmd.until) : null;
+      const framesBefore = render.frames;
+      let steps = 0;
       for (let elapsed = 0; elapsed < cmd.seconds * 1000; elapsed += cmd.stepMs) {
         virtualNow += cmd.stepMs;
         live.stepFrameForTest(virtualNow);
+        steps += 1;
         if (cmd.sample) {
           for (const animal of live.getAnimalStates()) {
             if (animal.kind !== 'cat') continue;
-            timeline.push({ t: elapsed / 1000, phase: animal.phase, clip: animal.clipName,
+            timeline.push({ t: (elapsed + cmd.stepMs) / 1000, phase: animal.phase, clip: animal.clipName,
               x: animal.worldPosition.x, z: animal.worldPosition.z });
+            order?.push(animal.clipName);
           }
         }
+        if (order?.done) break;
       }
-      return { timeline, animals: live.getAnimalStates() };
+      return { timeline, animals: live.getAnimalStates(), stepSeconds: cmd.stepMs / 1000, orderSeen: order?.done ?? null, steps, drawn: render.frames - framesBefore };
     }
     case 'probe':
       switch (cmd.name) {

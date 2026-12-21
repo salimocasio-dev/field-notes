@@ -5,8 +5,9 @@
 import assert from 'node:assert/strict';
 import type { Browser, Page } from 'playwright';
 import type { Viewport } from './browser.ts';
-import { FLOW_STATES, type AssetMode } from './proof-cases.ts';
+import { FLOW_STATES, WATER_FLOW, type AssetMode } from './proof-cases.ts';
 import { eventsFor, tapTarget, until, UntilTimeout, type ScenarioResult } from './proof-flows.ts';
+import { judgeAction, judgeOwner, judgeOwnerAtContact, type ExpectedAction } from './proof-outcome.ts';
 import { command, openProof, read, type Proof } from './proof-page.ts';
 import { tapRow } from './proof-ui.ts';
 
@@ -19,6 +20,10 @@ const glassState = (extra: Partial<Params> = {}): Params => ({ room: FLOW_STATES
   idle: 'pin', step: FLOW_STATES.glass.step, script: FLOW_STATES.glass.script, ...extra });
 const drinkState = (extra: Partial<Params> = {}): Params => ({ room: FLOW_STATES.drink.room, profile: 'a', assets: 'procedural', camera: 'follow',
   idle: 'pin', step: FLOW_STATES.drink.step, held: FLOW_STATES.drink.held, script: FLOW_STATES.drink.script, drinkable: true, ...extra });
+
+/** The kid's drink, written by hand: one sip, a one-shot, ended `finished` (in the animated and the reduced-motion path alike). */
+const DRINK: ExpectedAction = { action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'] };
+const GLASS_PROPS = ['ta_fh_front_drinking_glass', 'porch_chair_empty_glass'] as const;
 
 const progressOf = (state: Proof) => JSON.stringify(state.progress);
 const drinkRequests = (state: Proof) => state.requests.filter((request) => request.action === 'drink');
@@ -52,25 +57,45 @@ export async function runIntegrity(browser: Browser, base: string, mode: AssetMo
 
   // (a, b) The same accepted input by pointer and by the accessibility path: a thing (the glass) and a person (Abuela).
   for (const kind of [
-    { id: 'glass', params: () => glassState(), target: GLASS as { kind: 'actor' | 'item'; id: string }, row: GLASS_ROW, step: 'q7PutGlass' },
-    { id: 'abuela', params: () => giveState(), target: ABUELA as { kind: 'actor' | 'item'; id: string }, row: /abuela/i, step: 'q3PickWater2' },
+    { id: 'glass', params: () => glassState(), target: GLASS as { kind: 'actor' | 'item'; id: string }, row: GLASS_ROW, step: 'q7PutGlass',
+      expected: { action: 'pickUp', actor: 'player', mode: 'oneShot', contacts: ['grab'] } as ExpectedAction, props: GLASS_PROPS as readonly string[], owner: 'player', ownerAt: 'end' as 'end' | 'transfer' },
+    { id: 'abuela', params: () => giveState(), target: ABUELA as { kind: 'actor' | 'item'; id: string }, row: /abuela/i, step: 'q3PickWater2',
+      expected: { action: 'handOff', actor: 'player', partner: 'abuela', mode: 'oneShot', contacts: ['transfer'] } as ExpectedAction, props: WATER_FLOW.waterProps as readonly string[], owner: 'abuela', ownerAt: 'transfer' as 'end' | 'transfer' },
   ]) {
     await check(`pointer-vs-accessibility-${kind.id}`, async () => {
+      // Each path is waited on until the action itself has ended (the engine's step can change before the stage has acted), judged
+      // against the hand-written expectation, and must leave the real owner; only then are the two paths compared.
+      const settled = async (page: Page, label: string) => {
+        const state = await until(page, `${kind.id} ${label}`, (value) => value.step === kind.step && value.requests.some((request) => request.action === kind.expected.action && request.actor === kind.expected.actor
+          && eventsFor(value, request.actionId).some((event) => event.type === 'ended' || event.type === 'rejected')), 60_000);
+        const requests = state.requests.filter((request) => request.action === kind.expected.action && request.actor === kind.expected.actor);
+        if (requests.length !== 1) failures.push(`${kind.id} ${label}: ${String(requests.length)} ${kind.expected.action} requests, expected one`);
+        const request = requests[0];
+        if (request) for (const problem of judgeAction(kind.expected, request, eventsFor(state, request.actionId))) failures.push(`${kind.id} ${label}: ${problem}`);
+        // The glass stays in the kid's hand when the pick-up ends. Water handed to Abuela is hers when the transfer lands and goes back to the world
+        // when the action ends (a refillable vessel, town-action-runner.ts:1093-1114), so her ownership is read at the transfer contact.
+        const ownerProblem = kind.ownerAt === 'transfer' && request
+          ? judgeOwnerAtContact(state.actions, request.actionId, 'transfer', kind.props, kind.owner)
+          : judgeOwner(state.heldBy, kind.props, kind.owner);
+        if (ownerProblem) failures.push(`${kind.id} ${label}: ${ownerProblem}`);
+        evidence[`events.${kind.id}.${label}`] = request ? eventsFor(state, request.actionId).map((event) => event.type === 'contact' ? `contact:${event.contactId}` : event.type === 'ended' ? `ended:${event.outcome}` : event.type) : [];
+        return state;
+      };
       const pointer = await open(`pointer-${kind.id}`, kind.params());
       let byPointer: Proof;
       try {
         await tapTarget(pointer.page, kind.target);
-        byPointer = await until(pointer.page, `${kind.id} by pointer`, (state) => state.step === kind.step, 60_000);
+        byPointer = await settled(pointer.page, 'by pointer');
         if (pointer.errors.length) failures.push(...pointer.errors);
       } finally { await pointer.page.close(); }
       const access = await open(`access-${kind.id}`, kind.params());
       try {
         evidence[`accessibilityRow.${kind.id}`] = await tapRow(access.page, kind.row);
-        const byAccess = await until(access.page, `${kind.id} by accessibility`, (state) => state.step === kind.step, 60_000);
+        const byAccess = await settled(access.page, 'by accessibility');
         evidence[`pointerProgress.${kind.id}`] = byPointer.progress;
         evidence[`accessProgress.${kind.id}`] = byAccess.progress;
         assert.equal(progressOf(byAccess), progressOf(byPointer), `the accessibility path left a different engine state than the pointer (${kind.id})`);
-        const owner = (state: Proof) => Object.values(state.heldBy).find((value) => value !== null) ?? null;
+        const owner = (state: Proof) => kind.props.map((id) => state.heldBy[id]).find((value) => value !== null && value !== undefined) ?? null;
         assert.equal(owner(byAccess), owner(byPointer), 'the stage shows the held thing differently');
         if (access.errors.length) failures.push(...access.errors);
       } finally { await access.page.close(); }
@@ -113,7 +138,9 @@ export async function runIntegrity(browser: Browser, base: string, mode: AssetMo
       const events = eventsFor(after, request.actionId);
       const ended = events.filter((event) => event.type === 'ended');
       evidence['cancelEvents'] = events.map((event) => event.type === 'ended' ? `ended:${event.outcome}:${String(event.reason)}` : event.type === 'contact' ? `contact:${event.contactId}` : event.type);
+      assert.equal(events[0]?.type, 'accepted', `the cancelled drink's first event is ${String(events[0]?.type)}, not accepted`);
       assert.equal(ended.length, 1, 'the cancelled drink must end exactly once');
+      assert.equal(events.at(-1)?.type, 'ended', `events continue after the cancelled drink ended (${events.map((event) => event.type).join(',')})`);
       const end = ended[0];
       assert(end?.type === 'ended' && (end.outcome === 'cancelled' || end.outcome === 'interrupted'), `the drink ended as ${JSON.stringify(end)}`);
       assert.equal(events.some((event) => event.type === 'contact' && event.contactId === 'sip' &&
@@ -138,7 +165,11 @@ export async function runIntegrity(browser: Browser, base: string, mode: AssetMo
           const ended = await drinkOnce(page, motion);
           const request = drinkRequests(ended).at(-1);
           assert(request, 'no drink request');
-          const accepted = eventsFor(ended, request.actionId).find((event) => event.type === 'accepted');
+          const drinkEvents = eventsFor(ended, request.actionId);
+          // Both paths must finish the drink with its sip: a reduced-motion ending of any other kind is a failure to report, not to accept.
+          for (const problem of judgeAction(DRINK, request, drinkEvents)) failures.push(`${motion}: ${problem}`);
+          evidence[`drinkEvents.${motion}`] = drinkEvents.map((event) => event.type === 'contact' ? `contact:${event.contactId}` : event.type === 'ended' ? `ended:${event.outcome}` : event.type);
+          const accepted = drinkEvents.find((event) => event.type === 'accepted');
           const after = await until(page, `${motion}: next step`, (state) => state.step === 'q6JuiceOffer' && state.choices.length > 0, 90_000);
           if (errors.length) failures.push(...errors);
           return { progress: after.progress, steps: after.steps, presentation: accepted?.type === 'accepted' ? `${accepted.presentation}:${accepted.degraded.join(',')}` : 'none' };
@@ -194,18 +225,21 @@ export async function runIntegrity(browser: Browser, base: string, mode: AssetMo
   // (f) Restart with every outside request refused: same state, the same word progress, and the same input
   // sent again is not counted twice. Two inputs: the glass (no words) and giving Abuela the water (graded words).
   for (const kind of [
-    { id: 'glass', params: () => glassState({ persist: true }), target: GLASS as { kind: 'actor' | 'item'; id: string }, row: GLASS_ROW, step: 'q7PutGlass' },
-    { id: 'abuela', params: () => giveState({ persist: true }), target: ABUELA as { kind: 'actor' | 'item'; id: string }, row: /abuela/i, step: 'q3PickWater2' },
+    { id: 'glass', params: () => glassState({ persist: true }), target: GLASS as { kind: 'actor' | 'item'; id: string }, row: GLASS_ROW, step: 'q7PutGlass', action: 'pickUp' },
+    { id: 'abuela', params: () => giveState({ persist: true }), target: ABUELA as { kind: 'actor' | 'item'; id: string }, row: /abuela/i, step: 'q3PickWater2', action: 'handOff' },
   ]) {
     await check(`offline-restart-${kind.id}`, async () => {
       const { page, errors } = await open(`offline-${kind.id}`, kind.params());
       try {
         await tapTarget(page, kind.target);
-        const before = await until(page, `${kind.id} accepted`, (state) => state.step === kind.step, 60_000);
+        // The stage's action has ended before the state is saved and restored (the engine's step can change while it is still acting).
+        const before = await until(page, `${kind.id} action ended`, (state) => state.step === kind.step && state.requests.some((request) => request.action === kind.action && eventsFor(state, request.actionId).some((event) => event.type === 'ended' || event.type === 'rejected')), 60_000);
         await page.waitForTimeout(800);
         await command(page, { kind: 'save' });
         const kvBefore = JSON.stringify(await command(page, { kind: 'kv' }));
         evidence[`wordStoreKeys.${kind.id}`] = Object.keys(JSON.parse(kvBefore) as object);
+        // Giving Abuela the water is a graded-word input: an empty word store would make the restart comparison hold of nothing.
+        if (kind.id === 'abuela') assert((evidence[`wordStoreKeys.${kind.id}`] as string[]).length > 0, 'the graded input left no stored word progress to compare');
         const blockedBefore = errors.filter((error) => error.startsWith('blocked remote request')).length;
         await page.reload({ waitUntil: 'load' });
         await page.waitForFunction(() => window.__HOUSE_PROOF__?.ready === true && window.__HOUSE_PROOF__.frames > 2, undefined, { timeout: 90_000, polling: 150 });
