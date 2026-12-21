@@ -9,7 +9,8 @@ import type { Viewport } from './browser.ts';
 import type { AssetMode } from './proof-cases.ts';
 import { eventsFor, type ScenarioResult } from './proof-flows.ts';
 import { command, openProof, read, type Proof } from './proof-page.ts';
-import { saveBeats, tapAtCentre, tapRow, worstVisibility, type BeatShot, type StageTargetRef } from './proof-ui.ts';
+import { floatingFindings, saveBeats, tapAtCentre, tapRow, worstVisibility, type BeatShot, type GroundRow, type StageTargetRef } from './proof-ui.ts';
+import { WATER_FLOW } from './proof-cases.ts';
 
 const PHONE: Viewport = { width: 390, height: 844 };
 const PORCH = { porchDoor: 'closed', porchShutters: 'closed', abuelaAt: 'porch' } as const;
@@ -29,6 +30,8 @@ interface Input {
   /** Actions of earlier inputs that this one lets go of (a sustained sit or hold): each must end once now. */
   readonly releases?: readonly string[];
   readonly script?: { key: string; value: string };
+  /** After the input: the head and hips of these actors against this furniture's footprint (sustained sit and bed). */
+  readonly pose?: readonly { actor: string; prop: string }[];
 }
 
 export interface ActionCase {
@@ -37,6 +40,8 @@ export interface ActionCase {
   readonly step: string;
   readonly held?: string;
   readonly drinkable?: boolean;
+  /** A diagnostic control run (enhanced only): the same case with a kid clip's hips lowered to the kid's own rest height. */
+  readonly control?: 'rebase-hips';
   readonly script: Readonly<Record<string, string | boolean | number | null>>;
   readonly inputs: readonly Input[];
 }
@@ -44,15 +49,18 @@ export interface ActionCase {
 const pick = (id: string, row: RegExp, expect: Input['expect'], nextStep: string, rest: Partial<Input> = {}): Input =>
   ({ via: 'tap', target: { kind: 'item', id }, row, expect, nextStep, ...rest });
 
-export const ACTION_CASES: readonly ActionCase[] = [
+const BASE_CASES: readonly ActionCase[] = [
   { id: 'pick-water', room: 'front', step: 'q3PickWater1', script: PORCH,
     inputs: [pick('ta_fh_front_water', /agua|water/i, [{ action: 'pickUp', actor: 'player' }], 'q3GiveAbuela1')] },
   { id: 'give-abuela', room: 'front', step: 'q3GiveAbuela1', held: 'item_water', script: PORCH,
     inputs: [{ via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [{ action: 'handOff', actor: 'player', partner: 'abuela' }], nextStep: 'q3PickWater2' }] },
   { id: 'water-plant', room: 'front', step: 'q5WaterBig', held: 'item_water', script: PORCH,
     inputs: [pick('decor_porch_plant', /planta|plant/i, [{ action: 'water', actor: 'player' }], 'q5TapSmall')] },
-  { id: 'juice-yes-and-drink', room: 'front', step: 'q6JuiceOffer', script: { ...PORCH, headlessPhase: 'turn', abuelaHeldItemId: 'item_juice' },
+  { id: 'juice-yes-and-drink', room: WATER_FLOW.start.room, step: WATER_FLOW.start.step, script: WATER_FLOW.start.script,
     inputs: [
+      // The real flow from q6NeedThirst, so the kid has walked to Abuela by the time of the juice.
+      { via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [{ action: 'pickUp', actor: 'player' }], nextStep: 'q6DrinkWater' },
+      { via: 'pill', expect: [{ action: 'drink', actor: 'player' }], nextStep: 'q6JuiceOffer' },
       { via: 'choice', choice: 'yes', expect: [{ action: 'handOff', actor: 'abuela', partner: 'player' }], nextStep: 'q6DrinkJuice' },
       { via: 'pill', expect: [{ action: 'drink', actor: 'player' }], nextStep: 'q7PickGlass' },
     ] },
@@ -70,11 +78,11 @@ export const ACTION_CASES: readonly ActionCase[] = [
     inputs: [{ via: 'pill', expect: [{ action: 'eat', actor: 'player' }], nextStep: 'q9AnotherGuineo' }] },
   { id: 'sit-chair', room: 'living', step: 'q11SitKidChair', script: LIVING,
     inputs: [
-      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'player', mode: 'sustained' }], 'q11MamaChair'),
-      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'mama', mode: 'sustained' }], 'q11KidSofa', { releases: ['sit'] }),
+      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'player', mode: 'sustained' }], 'q11MamaChair', { pose: [{ actor: 'player', prop: 'ta_fh_living_chair' }] }),
+      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'mama', mode: 'sustained' }], 'q11KidSofa', { releases: ['sit'], pose: [{ actor: 'mama', prop: 'ta_fh_living_chair' }] }),
     ] },
   { id: 'sit-sofa', room: 'living', step: 'q11KidSofa', script: LIVING,
-    inputs: [pick('ta_fh_living_sofa', /sof[aá]|couch/i, [{ action: 'sit', actor: 'player', mode: 'sustained' }], 'q12GoFrontWater')] },
+    inputs: [pick('ta_fh_living_sofa', /sof[aá]|couch/i, [{ action: 'sit', actor: 'player', mode: 'sustained' }], 'q12GoFrontWater', { pose: [{ actor: 'player', prop: 'ta_fh_living_sofa' }] })] },
   { id: 'balls', room: 'patio', step: 'q12Ball1', script: { porchDoor: 'closed', q12Draw: 'GG' },
     inputs: [
       pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player' }], 'q12Ball2'),
@@ -84,7 +92,12 @@ export const ACTION_CASES: readonly ActionCase[] = [
   { id: 'wash-hands', room: 'bathroom', step: 'q13WashHands', script: { porchDoor: 'closed' },
     inputs: [pick('ta_fh_bathroom_soap', /lavabo|sink|fregadero/i, [{ action: 'washHands', actor: 'player' }], 'q13NeedHungry')] },
   { id: 'bed', room: 'bedroom', step: 'q15SleepBed', script: { porchDoor: 'closed' },
-    inputs: [pick('ta_fh_bedroom_bed', /cama|bed/i, [{ action: 'bedtime', actor: 'player', mode: 'sustained' }], 'q15SleepBed', { script: { key: 'bedroomBed', value: 'tucked_in' } })] },
+    inputs: [pick('ta_fh_bedroom_bed', /cama|bed/i, [{ action: 'bedtime', actor: 'player', mode: 'sustained' }], 'q15SleepBed', { script: { key: 'bedroomBed', value: 'tucked_in' }, pose: [{ actor: 'player', prop: 'ta_fh_bedroom_bed' }] })] },
+];
+
+export const ACTION_CASES: readonly ActionCase[] = [
+  ...BASE_CASES,
+  ...BASE_CASES.filter((item) => item.id === 'glass-up-and-down' || item.id === 'juice-yes-and-drink' || item.id === 'sit-chair').map((item) => ({ ...item, id: `${item.id}-control`, control: 'rebase-hips' as const })),
 ];
 
 const compact = (state: Proof, actionId: string) => eventsFor(state, actionId).map((event) =>
@@ -93,7 +106,8 @@ const compact = (state: Proof, actionId: string) => eventsFor(state, actionId).m
 interface StepRow {
   case: string; input: number; step: string; via: string; target: string | null; tap: string; action: string;
   events: Record<string, string[]>; motion: string[]; nextStep: string | null; expectedNext: string; held: { before: unknown; after: unknown };
-  visibility: { label: string; player: number; partner: number | null; hiders: Record<string, number> }[]; result: string;
+  visibility: { label: string; actionId: string; player: number; partner: number | null; hiders: Record<string, number>; grounding: GroundRow[] }[]; result: string;
+  pose: unknown[]; motionCues: string[];
   noActionFact: boolean;
 }
 
@@ -104,16 +118,19 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
   const findings: ScenarioResult['findings'] = [];
   const failures: string[] = [];
   const rows: StepRow[] = [];
-  for (const entry of ACTION_CASES.filter((item) => !only || only.includes(item.id))) {
+  const entryGrounding: Record<string, GroundRow[]> = {};
+  for (const entry of ACTION_CASES.filter((item) => (!only || only.includes(item.id)) && (!item.control || mode === 'enhanced'))) {
     const scope = `S6-${mode}-${entry.id}`;
     const { page, errors } = await openProof(browser, base, scope, {
       room: entry.room, profile: 'a', assets: mode, camera: 'follow', idle: 'pin', step: entry.step, script: entry.script,
-      ...entry.held ? { held: entry.held } : {}, ...entry.drinkable ? { drinkable: true } : {},
+      ...entry.held ? { held: entry.held } : {}, ...entry.drinkable ? { drinkable: true } : {}, ...entry.control ? { motionControl: entry.control } : {},
     }, PHONE, { scale: 2 });
     try {
       const entryShot = await command<BeatShot[]>(page, { kind: 'captureNow', label: 'entry', actors: ['player'] });
       const entryVisible = entryShot[0]?.visibility.find((item) => item.actor === 'player');
       if (entryShot[0]) await writeFile(join(out, 'shots', `${scope}-0-entry.jpg`), Buffer.from(entryShot[0].full.split(',')[1] ?? '', 'base64'));
+      if (entryShot[0]) entryGrounding[scope] = entryShot[0].grounding;
+      if (entryShot[0]) findings.push(...floatingFindings(`${scope} at entry`, [{ label: 'entry', actionId: 'capture', grounding: entryShot[0].grounding }], () => undefined));
       if (entryVisible && entryVisible.fraction < 0.5) {
         findings.push({ code: 'E_PLAYER_HIDDEN', message: `${scope} at entry: the kid is ${String(Math.round(entryVisible.fraction * 100))}% visible, hidden by ${JSON.stringify(entryVisible.hiders)}` });
       }
@@ -126,7 +143,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
         const row: StepRow = {
           case: entry.id, input: inputNumber, step: before.step, via: input.via, target: input.target ? `${input.target.kind}:${input.target.id}` : null,
           tap: 'n/a', action: input.expect ? input.expect.map((item) => item.action).join('+') : 'none planned', events: {}, motion: [],
-          nextStep: null, expectedNext: input.nextStep, held: { before: { item: before.heldItemId, owners: before.heldBy }, after: null }, visibility: [],
+          nextStep: null, expectedNext: input.nextStep, held: { before: { item: before.heldItemId, owners: before.heldBy }, after: null }, visibility: [], pose: [], motionCues: [],
           result: 'ok', noActionFact: input.expect === null,
         };
         rows.push(row);
@@ -138,8 +155,10 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
           await page.getByTestId('town-held-pill').getByRole('button').click();
           row.tap = 'held pill';
         } else if (input.via === 'choice') {
-          const index = before.choices.map(String).indexOf(input.choice ?? '');
-          if (index < 0) { failed(`no choice "${String(input.choice)}" among ${before.choices.join(',')}`); break; }
+          let seen = before;
+          for (let wait = 0; wait < 240 && !seen.choices.map(String).includes(input.choice ?? ''); wait += 1) { await page.waitForTimeout(250); seen = await read(page); }
+          const index = seen.choices.map(String).indexOf(input.choice ?? '');
+          if (index < 0) { failed(`no choice "${String(input.choice)}" among ${seen.choices.join(',')}`); break; }
           await page.getByTestId('town-house-choices').getByRole('button').nth(index).click();
           row.tap = 'choice button';
         } else if (input.target) {
@@ -168,6 +187,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
         const planned = input.expect ?? [];
         const deadline = Date.now() + 90_000;
         let state: Proof = before;
+        let rejectedSeen = false;
         const newRequests = () => state.requests.slice(before.requests.length);
         for (;;) {
           await page.waitForTimeout(250);
@@ -177,6 +197,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
             const request = newRequests().find((candidate) => candidate.action === item.action && candidate.actor === item.actor);
             if (!request) return false;
             const types = eventsFor(state, request.actionId).map((event) => event.type);
+            if (types.includes('rejected')) { rejectedSeen = true; return true; }
             return request.mode === 'sustained' ? types.includes('holding') || types.includes('ended') : types.includes('ended');
           });
           if (settled && state.step === input.nextStep && !state.playback) break;
@@ -191,6 +212,26 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
         row.nextStep = state.step;
         row.held.after = { item: state.heldItemId, owners: state.heldBy };
         row.motion = state.motion.slice(motionBefore).map((item) => `${item.action}:${item.motion ?? 'none'}`);
+        if (mode === 'enhanced') {
+          // The chosen motion belongs to the step whose input caused the action (or there is none).
+          row.motionCues = await command<string[]>(page, { kind: 'cues', step: before.step });
+          for (const chosen of state.motion.slice(motionBefore)) {
+            if (chosen.motion !== null && !row.motionCues.includes(chosen.motion)) {
+              failed(`${chosen.action} by ${chosen.actorId} played ${chosen.motion}, which is not a cue of ${before.step} (${row.motionCues.join(', ') || 'none'}); the engine step then was ${chosen.step}`);
+            }
+          }
+        }
+        for (const check of input.pose ?? []) {
+          const pose = await command<Record<string, unknown> | null>(page, { kind: 'pose', actor: check.actor, prop: check.prop });
+          row.pose.push(pose ?? { actor: check.actor, furniture: check.prop, error: 'no actor or furniture found' });
+          const headOut = Number(pose?.['headOutside'] ?? 0); const hipsOut = Number(pose?.['hipsOutside'] ?? 0);
+          const lying = pose !== null && Number(pose['bodyUpright'] ?? 0) > 60;
+          const misaligned = lying && Number(pose?.['axisMisalignment'] ?? 0) > 30;
+          const hipsHigh = !lying && Number(pose?.['hipsAboveTop'] ?? -1) > 0;
+          if (!pose || headOut > 0.05 || hipsOut > 0.05 || misaligned || hipsHigh) {
+            findings.push({ code: 'E_SUSTAINED_POSE_OFF', message: `${scope}#${String(inputNumber)}: ${check.actor} on ${check.prop}: ${JSON.stringify(pose)}` });
+          }
+        }
         if (state.step !== input.nextStep) failed(`step is ${String(state.step)}, expected ${input.nextStep}`);
         if ((state.progress?.quest ?? 0) - (before.progress?.quest ?? 0) > 1) failed('the step advanced more than once');
         if (planned.length === 0) {
@@ -244,12 +285,15 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
         row.events['actorNodes'] = nodes.map((node) => `${node.actor}@${node.position.join(',')}x${String(node.meshes)}`);
         if (playerNodes.length > 1) findings.push({ code: 'E_PLAYER_DUPLICATED', message: `${scope}#${String(inputNumber)}: ${String(playerNodes.length)} player roots in the scene: ${JSON.stringify(playerNodes)}` });
         row.visibility = await saveBeats(out, `${scope}-${String(inputNumber)}`, await command<BeatShot[]>(page, { kind: 'takeBeats' }));
+        const kinds = new Map(state.requests.map((request) => [request.actionId, request.action]));
+        findings.push(...floatingFindings(`${scope}#${String(inputNumber)}`, row.visibility, (id) => kinds.get(id)));
         const worst = worstVisibility(row.visibility);
         if (worst && worst.player < 0.5) {
           findings.push({ code: 'E_PLAYER_HIDDEN', message: `${scope}#${String(inputNumber)} at ${worst.label}: the kid is ${String(Math.round(worst.player * 100))}% visible, hidden by ${JSON.stringify(worst.hiders)}` });
         }
         await page.screenshot({ path: join(out, 'shots', `${scope}-${String(inputNumber)}-after.png`), scale: 'css' });
-        if (row.result !== 'ok') break;
+        // A rejected action still lets the story move on, so the next input (the other ball throws) is driven.
+        if (row.result !== 'ok' && !(rejectedSeen && state.step === input.nextStep)) break;
       }
       failures.push(...errors.map((error) => `${scope}: ${error}`));
     } catch (error) {
@@ -258,5 +302,5 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
       await page.close();
     }
   }
-  return { scenario: 'S6', findings, failures, evidence: { cases: rows.length }, rows };
+  return { scenario: 'S6', findings, failures, evidence: { cases: rows.length, entryGrounding }, rows };
 }

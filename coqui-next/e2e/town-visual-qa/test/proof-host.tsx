@@ -133,12 +133,17 @@ const townEngine = new TownWorldEngine({
 });
 // Every input the screen gives the scripted house, and whether the story took it (a fact for S6 to report).
 const houseInputs: { input: string; handled: boolean }[] = [];
+let cause: { step: string; at: number } | null = null;
 {
   const dispatchFamilyHouse = townEngine.dispatchFamilyHouse.bind(townEngine);
   townEngine.dispatchFamilyHouse = (cue, input) => {
     // Static checkpoints stay on their task caption: the idle-help nudge would otherwise swap it mid-capture.
     if (idle === 'pin' && input.kind === 'timeout') return false;
+    const stepBefore = townEngine.familyHouse?.step ?? null;
     const handled = dispatchFamilyHouse(cue, input);
+    // The stage action that this input starts is requested after the engine has moved on, so the cue
+    // lookup must begin at the step the input was given in, not the step the engine is on now.
+    if (handled && stepBefore !== null) cause = { step: stepBefore, at: performance.now() };
     if (input.kind !== 'timeout' && input.kind !== 'played') houseInputs.push({ input: JSON.stringify(input), handled });
     return handled;
   };
@@ -154,7 +159,12 @@ function trackStep() {
   if (now && steps[steps.length - 1] !== now) steps.push(now);
 }
 setInterval(trackStep, 50);
-const currentSteps = () => { trackStep(); return steps.slice(-4).reverse(); };
+const currentSteps = () => {
+  trackStep();
+  const recent = steps.slice(-4).reverse();
+  // The step whose input caused the action comes first (for two seconds after the input).
+  return cause !== null && performance.now() - cause.at < 2000 ? [cause.step, ...recent.filter((name) => name !== cause?.step)] : recent;
+};
 
 const render = new RenderObserver();
 let stage: ThreeTownStage | undefined;
@@ -168,14 +178,15 @@ const watchedProps = ['ta_fh_front_water', 'front_water', 'porch_table_water', '
   'ta_fh_front_drinking_glass', 'porch_chair_empty_glass'];
 // Pictures and visibility taken on the frame an action event arrives (S1, S6): the draw has just
 // happened, so the canvas holds what the learner sees at that beat.
-interface PendingBeat { label: string; actionId: string; actors: string[]; animals?: boolean }
-interface Beat { label: string; actionId: string; t: number; visibility: probes.Visibility[]; full: string; crop: string | null }
+interface PendingBeat { label: string; actionId: string; actors: string[]; animals?: boolean; catCrop?: boolean }
+interface Beat { label: string; actionId: string; t: number; visibility: probes.Visibility[]; grounding: probes.Grounding[]; full: string; crop: string | null }
 const pendingBeats: PendingBeat[] = [];
 const beatLog: Beat[] = [];
 function captureBeat(renderer: THREE.WebGLRenderer, beat: PendingBeat) {
   try {
     const ctx = context();
     const seen = probes.visibility(ctx, beat.actors);
+    const grounded = probes.grounding(ctx, beat.actors);
     const boxes = beat.actors.map((id) => probes.actorBox(ctx, id)).filter((box) => box !== null);
     if (beat.animals) {
       for (const animal of requireValue(stage, 'stage').getAnimalStates()) {
@@ -186,7 +197,22 @@ function captureBeat(renderer: THREE.WebGLRenderer, beat: PendingBeat) {
     const canvas = renderer.domElement;
     const full = canvas.toDataURL('image/jpeg', 0.88);
     let crop: string | null = null;
-    if (boxes.length) {
+    const cat = beat.catCrop ? requireValue(stage, 'stage').getAnimalStates().find((animal) => animal.kind === 'cat') : undefined;
+    const catPoint = cat ? projectWorld({ x: cat.worldPosition.x, y: cat.worldPosition.y + 0.15, z: cat.worldPosition.z }) : null;
+    if (beat.catCrop) {
+      // About 90 x 90 CSS px around the cat, scaled up to at least 500 px.
+      if (catPoint && catPoint.x > 0 && catPoint.y > 0 && catPoint.x < innerWidth && catPoint.y < innerHeight) {
+        const scale = canvas.width / innerWidth;
+        const out = document.createElement('canvas');
+        out.width = 540; out.height = 540;
+        const context2d = out.getContext('2d');
+        if (context2d) {
+          context2d.imageSmoothingEnabled = true;
+          context2d.drawImage(canvas, (catPoint.x - 45) * scale, (catPoint.y - 45) * scale, 90 * scale, 90 * scale, 0, 0, 540, 540);
+        }
+        crop = out.toDataURL('image/jpeg', 0.92);
+      }
+    } else if (boxes.length) {
       const pad = 28;
       let x0 = Math.min(...boxes.map((box) => box.x0)) - pad; let y0 = Math.min(...boxes.map((box) => box.y0)) - pad;
       let x1 = Math.max(...boxes.map((box) => box.x1)) + pad; let y1 = Math.max(...boxes.map((box) => box.y1)) + pad;
@@ -198,7 +224,7 @@ function captureBeat(renderer: THREE.WebGLRenderer, beat: PendingBeat) {
       out.getContext('2d')?.drawImage(canvas, x0 * scale, y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale, 0, 0, out.width, out.height);
       crop = out.toDataURL('image/jpeg', 0.9);
     }
-    beatLog.push({ label: beat.label, actionId: beat.actionId, t: Math.round(performance.now()), visibility: seen, full, crop });
+    beatLog.push({ label: beat.label, actionId: beat.actionId, t: Math.round(performance.now()), visibility: seen, grounding: grounded, full, crop });
   } catch (error) {
     errors.push(`beat capture failed: ${String(error)}`);
   }
@@ -252,7 +278,7 @@ const services: CoquiServices = {
         allowFallbackScene: false, createRenderer: render.createRenderer, loadGltf: kit.loadGltf,
         sfxEnabled: false, texturesBaseUrl: null,
         // Outside the enhanced pass the stage keeps its own clips (D5).
-        ...house && motions ? { actionClipResolver: createClipResolver(house.profile, motions, currentSteps, motionLog) } : {},
+        ...house && motions ? { actionClipResolver: createClipResolver(house.profile, motions, currentSteps, motionLog, params.get('motionControl') === 'rebase-hips') } : {},
       });
       const apply = live.apply.bind(live);
       const resize = live.resize.bind(live);
@@ -357,6 +383,10 @@ type Command =
   | { kind: 'script' }
   | { kind: 'visibility'; actors: string[] }
   | { kind: 'actorNodes'; id: string }
+  | { kind: 'catCrop'; label: string; ratio: number }
+  | { kind: 'pose'; actor: string; prop: string }
+  | { kind: 'grounding'; actors: string[] }
+  | { kind: 'cues'; step: string }
   | { kind: 'kv' }
   | { kind: 'awayFromCat' }
   | { kind: 'frame' }
@@ -393,6 +423,23 @@ async function command(cmd: Command): Promise<unknown> {
     case 'kv': return kvDump();
     case 'takeBeats': return beatLog.splice(0);
     case 'visibility': return probes.visibility(context(), cmd.actors);
+    case 'pose': return probes.poseCheck(context(), cmd.actor, cmd.prop);
+    case 'grounding': return probes.grounding(context(), cmd.actors);
+    case 'cues': return house?.profile.cues[cmd.step] ?? [];
+    case 'catCrop': {
+      // A one-frame capture at a higher pixel ratio (the live stage keeps the production cap), then back.
+      const renderer = requireValue(render.renderer, 'renderer');
+      const before = renderer.getPixelRatio();
+      renderer.setPixelRatio(cmd.ratio);
+      pendingBeats.push({ label: cmd.label, actionId: 'capture', actors: ['player'], animals: true, catCrop: true });
+      virtualNow = Math.max(virtualNow, performance.now()) + 16;
+      live.stepFrameForTest(virtualNow);
+      const taken = beatLog.splice(0);
+      renderer.setPixelRatio(before);
+      virtualNow += 16;
+      live.stepFrameForTest(virtualNow);
+      return taken;
+    }
     case 'actorNodes': {
       // Every hit proxy of one actor in the scene and where its root stands (a count above one is a duplicate).
       const found: { actor: string; root: string; position: number[]; meshes: number }[] = [];
@@ -452,18 +499,27 @@ async function command(cmd: Command): Promise<unknown> {
         ...spec.doorways.map((door) => ({ id: door.id, world: door.walkTo, layout: worldPointToLayout(spec.floorSpace, door.walkTo), source: 'doorway walk point' })),
       ];
       if (!cat || !catAt || !candidates.length) return { moved: false, reason: cat ? 'no candidates' : 'no cat', standSpots: spots.length };
-      const far = candidates.reduce((best, spot) => (Math.hypot(spot.world.x - catAt.x, spot.world.z - catAt.z) >
-        Math.hypot(best.world.x - catAt.x, best.world.z - catAt.z) ? spot : best));
-      placedScene = spec.id;
-      placeAt = far.layout;
-      live.apply(requireValue(snapshot, 'snapshot'));
-      virtualNow = Math.max(virtualNow, performance.now());
-      for (let frame = 0; frame < 3; frame += 1) { virtualNow += 16; live.stepFrameForTest(virtualNow); }
+      const byDistance = [...candidates].sort((a, b) => Math.hypot(b.world.x - catAt.x, b.world.z - catAt.z) - Math.hypot(a.world.x - catAt.x, a.world.z - catAt.z));
+      let far = byDistance[0] ?? candidates[0];
+      if (!far) return { moved: false, reason: 'no candidates' };
+      let cameraKeepsCat = true;
+      for (const spot of byDistance) {
+        far = spot;
+        placedScene = spec.id;
+        placeAt = spot.layout;
+        live.apply(requireValue(snapshot, 'snapshot'));
+        virtualNow = Math.max(virtualNow, performance.now());
+        for (let frame = 0; frame < 4; frame += 1) { virtualNow += 16; live.stepFrameForTest(virtualNow); }
+        const seen = projectWorld({ x: catAt.x, y: catAt.y + 0.15, z: catAt.z });
+        cameraKeepsCat = Boolean(seen && seen.x > 45 && seen.y > 45 && seen.x < innerWidth - 45 && seen.y < innerHeight - 45);
+        // The farthest spot that still keeps the cat in the camera's frame.
+        if (cameraKeepsCat || camera === 'overview') break;
+      }
       const at = cat.worldPosition;
       const covering = spec.obstacles.filter((box) => at.x >= box.minX && at.x <= box.maxX && at.z >= box.minZ && at.z <= box.maxZ).map((box) => box.id);
       const props = spec.props.filter((prop) => at.x >= prop.bounds3d.minX && at.x <= prop.bounds3d.maxX && at.z >= prop.bounds3d.minZ && at.z <= prop.bounds3d.maxZ)
         .map((prop) => `${prop.id} ${(prop.bounds3d.maxX - prop.bounds3d.minX).toFixed(2)}x${(prop.bounds3d.maxZ - prop.bounds3d.minZ).toFixed(2)} m, ${(prop.bounds3d.maxY - prop.bounds3d.minY).toFixed(3)} m high`);
-      return { moved: true, spot: `${far.source} ${far.id}`, standSpots: spots.length, cat: at, obstaclesCoveringCat: covering, propsUnderCat: props };
+      return { moved: true, cameraKeepsCat, spot: `${far.source} ${far.id}`, standSpots: spots.length, cat: at, obstaclesCoveringCat: covering, propsUnderCat: props };
     }
     case 'tapProbe': {
       // Stand at the stage's own approach for each target, then measure the tap area (D7).

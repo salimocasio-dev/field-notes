@@ -479,3 +479,167 @@ export function actorBox(ctx: ProbeContext, actor: string): { x0: number; y0: nu
   }
   return { x0, y0, x1, y1 };
 }
+
+export interface Grounding {
+  readonly actor: string;
+  /** World height of the actor root, which is where the stage stands the actor on the floor. */
+  readonly rootY: number;
+  /** World height of the contact shadow disc. */
+  readonly shadowY: number | null;
+  /** Lowest vertex of the posed skinned meshes, in metres. */
+  readonly lowest: number;
+  /** Lowest posed vertex above the root, in metres (positive = the body is off the floor). */
+  readonly gap: number;
+  /** Floor under the actor by a ray from just above the root (null when nothing is hit). */
+  readonly floorY: number | null;
+  /** Horizontal distance from the shadow disc centre to the body's lowest points. */
+  readonly shadowOffset: number;
+  /** The hips' world height above the root (a hip track that lifts the body shows here). */
+  readonly hipsAbove: number | null;
+}
+
+function skinned(root: THREE.Object3D): THREE.SkinnedMesh[] {
+  const found: THREE.SkinnedMesh[] = [];
+  root.traverse((node) => { if ((node as THREE.SkinnedMesh).isSkinnedMesh === true && node.visible) found.push(node as THREE.SkinnedMesh); });
+  return found;
+}
+
+/** Posed vertex positions (world) of a skinned mesh, every `stride` vertices. */
+function posedPoints(mesh: THREE.SkinnedMesh, stride = 1): THREE.Vector3[] {
+  mesh.skeleton.update();
+  const count = mesh.geometry.getAttribute('position').count;
+  const out: THREE.Vector3[] = [];
+  for (let i = 0; i < count; i += stride) {
+    const point = new THREE.Vector3();
+    mesh.getVertexPosition(i, point);
+    out.push(point.applyMatrix4(mesh.matrixWorld));
+  }
+  return out;
+}
+
+function boneNamed(root: THREE.Object3D, pattern: RegExp): THREE.Object3D | null {
+  let found: THREE.Object3D | null = null;
+  root.traverse((node) => { if (found === null && (node as THREE.Bone).isBone === true && pattern.test(node.name)) found = node; });
+  return found;
+}
+
+/** The procedural fallback body is plain meshes (no skeleton): their vertices in world space, without the shadow disc and hit proxies. */
+function plainPoints(root: THREE.Object3D, disc: THREE.Object3D | null): THREE.Vector3[] {
+  const out: THREE.Vector3[] = [];
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (mesh.isMesh !== true || node === disc || data(node)['isHitProxy'] === true || !node.visible) return;
+    const position = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < position.count; i += 1) out.push(new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld));
+  });
+  return out;
+}
+
+/** The procedural body's torso group (its hips): the root's own group that holds the body mesh, and its head pivot. */
+function proceduralTorso(root: THREE.Object3D): THREE.Object3D | null {
+  return root.children.find((child) => child.type === 'Group' && child.children.some((inner) => (inner as THREE.Mesh).isMesh === true)) ?? null;
+}
+function proceduralHead(root: THREE.Object3D): THREE.Object3D | null {
+  return proceduralTorso(root)?.children.find((child) => child.type === 'Group') ?? null;
+}
+
+/** E_ACTOR_FLOATING: where the posed body's lowest point is against the floor the stage stands the actor on. */
+export function grounding(ctx: ProbeContext, actors: readonly string[]): Grounding[] {
+  const { scene } = sceneAndCamera(ctx);
+  const roots = actorRoots(scene);
+  return actors.flatMap((actor) => {
+    const root = roots.get(actor);
+    if (!root) return [];
+    root.updateMatrixWorld(true);
+    const rootY = root.getWorldPosition(new THREE.Vector3()).y;
+    let disc: THREE.Object3D | null = null;
+    for (const child of root.children) if ((child as THREE.Mesh).geometry?.type === 'CircleGeometry') disc = child;
+    const meshes = skinned(root);
+    let points = meshes.flatMap((mesh) => posedPoints(mesh, 2));
+    if (!points.length) points = plainPoints(root, disc);
+    if (!points.length) return [];
+    let lowest = Infinity;
+    for (const point of points) lowest = Math.min(lowest, point.y);
+    const low = points.filter((point) => point.y < lowest + 0.03);
+    const centre = low.reduce((sum, point) => sum.add(point), new THREE.Vector3()).multiplyScalar(1 / low.length);
+    const discAt = disc ? disc.getWorldPosition(new THREE.Vector3()) : null;
+    const origin = root.getWorldPosition(new THREE.Vector3());
+    const ray = new THREE.Raycaster(new THREE.Vector3(origin.x, rootY + 0.3, origin.z), new THREE.Vector3(0, -1, 0), 0, 2);
+    const floorTargets: THREE.Object3D[] = [];
+    scene.traverseVisible((node) => {
+      if ((node as THREE.Mesh).isMesh !== true || data(node)['isHitProxy'] === true) return;
+      for (let up: THREE.Object3D | null = node; up; up = up.parent) if (up === root) return;
+      if (/^char|actor|npc/i.test(node.name)) return;
+      floorTargets.push(node);
+    });
+    const hit = ray.intersectObjects(floorTargets, false)[0];
+    const hips = boneNamed(root, /hips|pelvis/i) ?? proceduralTorso(root);
+    const round = (value: number) => Math.round(value * 1000) / 1000;
+    return [{
+      actor, rootY: round(rootY), shadowY: discAt ? round(discAt.y) : null, lowest: round(lowest), gap: round(lowest - rootY),
+      floorY: hit ? round(hit.point.y) : null,
+      shadowOffset: discAt ? round(Math.hypot(centre.x - discAt.x, centre.z - discAt.z)) : 0,
+      hipsAbove: hips ? round(hips.getWorldPosition(new THREE.Vector3()).y - rootY) : null,
+    }];
+  });
+}
+
+export interface PoseCheck {
+  readonly actor: string;
+  readonly furniture: string;
+  readonly head: { x: number; y: number; z: number } | null;
+  readonly hips: { x: number; y: number; z: number } | null;
+  readonly footprint: { minX: number; maxX: number; minZ: number; maxZ: number; topY: number };
+  /** The visible model's own world box (the authored footprint above is the prop's declared bounds); null when the node is not found. */
+  readonly modelBox: { minX: number; maxX: number; minZ: number; maxZ: number; topY: number } | null;
+  /** Metres outside the footprint (0 = inside), horizontally. */
+  readonly headOutside: number | null;
+  readonly hipsOutside: number | null;
+  /** Degrees: the body's hips-to-head direction on the floor plane, and the furniture's long axis. */
+  readonly bodyDegrees: number | null;
+  readonly axisDegrees: number;
+  readonly bodyUpright: number | null;
+  /** Degrees between the lying body and the furniture's long axis, folded to 0-90 (0 = along it). */
+  readonly axisMisalignment: number | null;
+  /** Metres the hips sit above the furniture's top (positive = above it). */
+  readonly hipsAboveTop: number | null;
+}
+
+/** E_SUSTAINED_POSE_OFF: the head and hips of a seated or lying actor against the furniture's footprint. */
+export function poseCheck(ctx: ProbeContext, actor: string, propId: string): PoseCheck | null {
+  const { scene } = sceneAndCamera(ctx);
+  const root = actorRoots(scene).get(actor);
+  const prop = ctx.spec.props.find((entry) => entry.id === propId || entry.touchAreaId === propId);
+  if (!root || !prop) return null;
+  root.updateMatrixWorld(true);
+  const head = boneNamed(root, /head$|^head/i) ?? boneNamed(root, /head/i) ?? proceduralHead(root);
+  const hips = boneNamed(root, /hips|pelvis/i) ?? proceduralTorso(root);
+  const declared = prop.bounds3d;
+  let modelNode: THREE.Object3D | null = null;
+  scene.traverse((node) => { if (modelNode === null && (node.name === `prop_${prop.id}` || node.name === prop.id)) modelNode = node; });
+  const modelBounds = modelNode ? new THREE.Box3().setFromObject(modelNode) : null;
+  const modelBox = modelBounds && !modelBounds.isEmpty() ? { minX: modelBounds.min.x, maxX: modelBounds.max.x, minZ: modelBounds.min.z, maxZ: modelBounds.max.z, topY: modelBounds.max.y } : null;
+  // The furniture is what is drawn: its own box when found, else the declared bounds.
+  const box = modelBox ? { minX: modelBox.minX, maxX: modelBox.maxX, minZ: modelBox.minZ, maxZ: modelBox.maxZ, maxY: modelBox.topY } : declared;
+  const at = (node: THREE.Object3D | null) => node ? node.getWorldPosition(new THREE.Vector3()) : null;
+  const outside = (point: THREE.Vector3 | null) => point ? Math.max(0, box.minX - point.x, point.x - box.maxX, box.minZ - point.z, point.z - box.maxZ) : null;
+  const h = at(head); const p = at(hips);
+  const round = (value: number | null) => value === null ? null : Math.round(value * 1000) / 1000;
+  const vec = (point: THREE.Vector3 | null) => point ? { x: round(point.x) ?? 0, y: round(point.y) ?? 0, z: round(point.z) ?? 0 } : null;
+  const dir = h && p ? new THREE.Vector3().subVectors(h, p) : null;
+  return {
+    actor, furniture: propId, head: vec(h), hips: vec(p),
+    footprint: { minX: declared.minX, maxX: declared.maxX, minZ: declared.minZ, maxZ: declared.maxZ, topY: declared.maxY },
+    modelBox: modelBox ? { minX: round(modelBox.minX) ?? 0, maxX: round(modelBox.maxX) ?? 0, minZ: round(modelBox.minZ) ?? 0, maxZ: round(modelBox.maxZ) ?? 0, topY: round(modelBox.topY) ?? 0 } : null,
+    headOutside: round(outside(h)), hipsOutside: round(outside(p)),
+    bodyDegrees: dir ? Math.round(Math.atan2(dir.z, dir.x) * 180 / Math.PI) : null,
+    axisDegrees: box.maxX - box.minX >= box.maxZ - box.minZ ? 0 : 90,
+    bodyUpright: dir ? Math.round(Math.atan2(Math.hypot(dir.x, dir.z), dir.y) * 180 / Math.PI) : null,
+    axisMisalignment: dir ? (() => {
+      const axis = box.maxX - box.minX >= box.maxZ - box.minZ ? 0 : 90;
+      const diff = Math.abs(((Math.atan2(dir.z, dir.x) * 180 / Math.PI) - axis) % 180);
+      return Math.round(diff > 90 ? 180 - diff : diff);
+    })() : null,
+    hipsAboveTop: p ? round(p.y - box.maxY) : null,
+  };
+}

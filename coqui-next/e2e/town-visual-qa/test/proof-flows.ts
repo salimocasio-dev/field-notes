@@ -2,12 +2,13 @@
 // and S2 (the living-room cat). Both use real input: pointer clicks on the canvas and on the
 // production HUD buttons, never engine calls.
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, Page } from 'playwright';
 import { settle, type Viewport } from './browser.ts';
 import { CAT_FLOW, WATER_FLOW, type AssetMode } from './proof-cases.ts';
 import { command, openProof, read, waitProof, type Proof } from './proof-page.ts';
-import { saveBeats, worstVisibility, type BeatShot } from './proof-ui.ts';
+import { floatingFindings, saveBeats, worstVisibility, type BeatShot } from './proof-ui.ts';
 
 export interface ScenarioResult {
   readonly scenario: 'S1' | 'S2' | 'S4' | 'S6';
@@ -119,6 +120,7 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
     }
     const beats = await saveBeats(out, `${name}-4-drink`, await command<BeatShot[]>(page, { kind: 'takeBeats' }));
     evidence['drinkVisibility'] = beats;
+    findings.push(...floatingFindings('S1 drink', beats, () => 'drink'));
     const worst = worstVisibility(beats);
     if (worst && worst.player < 0.5) {
       findings.push({ code: 'E_PLAYER_HIDDEN', message: `S1 drink at ${worst.label}: the kid is ${String(Math.round(worst.player * 100))}% visible, hidden by ${JSON.stringify(worst.hiders)}` });
@@ -168,6 +170,48 @@ function containsInOrder(seen: readonly string[], wanted: readonly string[]) {
   return at === wanted.length;
 }
 
+/**
+ * One strip of the cat's phases: the follow camera at device scale 3 (the capture frame is drawn at pixel ratio 3), about
+ * 90 x 90 CSS px around the cat scaled up to 540 px, one tile per new clip, stitched left to right.
+ */
+async function catStrip(browser: Browser, base: string, mode: AssetMode, out: string, evidence: Record<string, unknown>) {
+  const name = `S2-${mode}-strip`;
+  const { page } = await openProof(browser, base, name, { room: CAT_FLOW.room, profile: 'a', assets: mode, camera: 'follow', idle: 'pin' }, PHONE, { scale: 3 });
+  try {
+    const away = await command<Record<string, unknown>>(page, { kind: 'awayFromCat' });
+    evidence['stripPlacement'] = { spot: away['spot'], cameraKeepsCat: away['cameraKeepsCat'] };
+    const tiles: { clip: string; crop: string }[] = [];
+    const take = async (clip: string) => {
+      const [beat] = await command<BeatShot[]>(page, { kind: 'catCrop', label: clip, ratio: 3 });
+      if (beat?.crop) tiles.push({ clip, crop: beat.crop });
+    };
+    let last = '';
+    await take('start');
+    for (let second = 0; second < 60 && tiles.length < 10; second += 1) {
+      const chunk = await command<{ timeline: { clip: string }[] }>(page, { kind: 'advance', seconds: 1, stepMs: 100, sample: true });
+      const clip = chunk.timeline.at(-1)?.clip ?? '';
+      if (clip && clip !== last) { last = clip; await take(`${String(second + 1)}s ${clip}`); }
+    }
+    evidence['stripTiles'] = tiles.map((tile) => tile.clip);
+    if (!tiles.length) return;
+    const sheet = await page.evaluate(async (items) => {
+      const images = await Promise.all(items.map((item) => new Promise<HTMLImageElement>((resolve) => { const image = new Image(); image.onload = () => resolve(image); image.src = item.crop; })));
+      const canvas = document.createElement('canvas');
+      canvas.width = images.length * 540; canvas.height = 580;
+      const context = canvas.getContext('2d');
+      if (!context) return '';
+      context.fillStyle = '#111'; context.fillRect(0, 0, canvas.width, canvas.height);
+      images.forEach((image, index) => { context.drawImage(image, index * 540, 0); context.fillStyle = '#fff'; context.font = '24px sans-serif'; context.fillText(items[index]?.clip ?? '', index * 540 + 8, 570); });
+      return canvas.toDataURL('image/png');
+    }, tiles);
+    if (sheet) await writeFile(join(out, 'shots', `${name}.png`), Buffer.from(sheet.split(',')[1] ?? '', 'base64'));
+    let index = 0;
+    for (const tile of tiles) { index += 1; await writeFile(join(out, 'shots', `${name}-${String(index).padStart(2, '0')}.jpg`), Buffer.from(tile.crop.split(',')[1] ?? '', 'base64')); }
+  } finally {
+    await page.close();
+  }
+}
+
 /** S2: the living-room cat goes through its whole cycle; in the procedural pass nothing animates. */
 export async function runCat(browser: Browser, base: string, mode: AssetMode, out: string): Promise<ScenarioResult> {
   const findings: ScenarioResult['findings'] = [];
@@ -210,6 +254,7 @@ export async function runCat(browser: Browser, base: string, mode: AssetMode, ou
       else findings.push({ code, message });
     };
     const cat = animals.find((animal) => animal.kind === 'cat');
+    if (cat) await catStrip(browser, base, mode, out, evidence);
     if (!cat) {
       report('E_NO_CAT_CONTROLLER', `${mode}: the living room has no cat animal controller`);
       return { scenario: 'S2', findings, failures, evidence };

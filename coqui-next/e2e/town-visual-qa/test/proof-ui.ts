@@ -45,8 +45,12 @@ export async function tapAtCentre(page: Page, target: StageTargetRef, accept?: r
   return { clicked: true, why: null };
 }
 
+export interface GroundRow { actor: string; rootY: number; shadowY: number | null; lowest: number; gap: number; floorY: number | null; shadowOffset: number; hipsAbove: number | null }
+
 export interface BeatShot {
   label: string;
+  actionId: string;
+  grounding: GroundRow[];
   visibility: { actor: string; fraction: number; samples: number; hiders: Record<string, number> }[];
   full: string;
   crop: string | null;
@@ -54,7 +58,7 @@ export interface BeatShot {
 
 /** Writes the full frame and the enlarged crop of each beat the page captured; returns what was visible at each. */
 export async function saveBeats(out: string, stem: string, beats: readonly BeatShot[]) {
-  const seen: { label: string; player: number; partner: number | null; hiders: Record<string, number> }[] = [];
+  const seen: { label: string; actionId: string; player: number; partner: number | null; hiders: Record<string, number>; grounding: GroundRow[] }[] = [];
   let index = 0;
   for (const beat of beats) {
     index += 1;
@@ -63,7 +67,7 @@ export async function saveBeats(out: string, stem: string, beats: readonly BeatS
     if (beat.crop) await writeFile(join(out, 'shots', `${stem}-beat${String(index)}-${name}-crop.jpg`), Buffer.from(beat.crop.split(',')[1] ?? '', 'base64'));
     const player = beat.visibility.find((entry) => entry.actor === 'player');
     const partner = beat.visibility.find((entry) => entry.actor !== 'player');
-    if (player) seen.push({ label: beat.label, player: player.fraction, partner: partner?.fraction ?? null, hiders: player.hiders });
+    if (player) seen.push({ label: beat.label, actionId: beat.actionId, player: player.fraction, partner: partner?.fraction ?? null, hiders: player.hiders, grounding: beat.grounding });
   }
   return seen;
 }
@@ -71,4 +75,23 @@ export async function saveBeats(out: string, stem: string, beats: readonly BeatS
 /** The lowest player visibility among beats, with what hid the kid. */
 export function worstVisibility(seen: readonly { label: string; player: number; hiders: Record<string, number> }[]) {
   return seen.reduce<{ label: string; player: number; hiders: Record<string, number> } | null>((worst, item) => (!worst || item.player < worst.player ? item : worst), null);
+}
+
+const SUSTAINED_KINDS = new Set(['sit', 'sitDown', 'bedtime', 'sleep', 'goToBed', 'lieDown']);
+
+/** E_ACTOR_FLOATING: a standing actor whose lowest posed vertex is more than 4 cm above the floor the stage stands it on. */
+export function floatingFindings(scope: string, seen: readonly { label: string; actionId: string; grounding: GroundRow[] }[],
+  kindOf: (actionId: string) => string | undefined) {
+  const worst = new Map<string, { gap: number; label: string; row: GroundRow }>();
+  for (const beat of seen) {
+    if (SUSTAINED_KINDS.has(kindOf(beat.actionId) ?? '')) continue;
+    for (const row of beat.grounding) {
+      const known = worst.get(row.actor);
+      if (!known || row.gap > known.gap) worst.set(row.actor, { gap: row.gap, label: beat.label, row });
+    }
+  }
+  return [...worst.entries()].filter(([, item]) => item.gap > 0.04).map(([actor, item]) => ({
+    code: 'E_ACTOR_FLOATING',
+    message: `${scope}: ${actor} is ${String(Math.round(item.gap * 100))} cm above the floor at ${item.label} (lowest posed vertex ${String(item.row.lowest)} m, root ${String(item.row.rootY)} m, shadow ${String(item.row.shadowY)} m, hips ${String(item.row.hipsAbove)} m above root, floor ray ${String(item.row.floorY)})`,
+  }));
 }

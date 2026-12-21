@@ -55,15 +55,15 @@ export function roleOf(actorId: string, profile: HouseProfile): string | null {
 
 export function createClipResolver(
   profile: HouseProfile, motions: ReadonlyMap<string, MotionJson>, currentSteps: () => readonly string[],
-  log: MotionChoice[],
+  log: MotionChoice[], rebaseHips = false,
 ): TownActionClipResolver {
   return (action, actorId) => {
     const steps = currentSteps();
     const role = roleOf(actorId, profile);
     const step = steps[0] ?? '';
-    // The current step first, then the steps just before it: an action starts after the engine has
-    // already moved on from the step whose input caused it.
-    const candidates = steps.flatMap((name) => (profile.cues[name] ?? []).map((id) => id));
+    // Only the cues of the step whose input caused the action (the host puts that step first, because
+    // the engine has already moved on when the action starts). A cue of any other step is never played.
+    const candidates = (profile.cues[step] ?? []).map((id) => id);
     // A motion is used only when it belongs to the action being played: a pick-up that starts just
     // before a drink step must not play the drink motion.
     const family = ACTION_MOTION[action];
@@ -72,8 +72,15 @@ export function createClipResolver(
       const motion = motions.get(id);
       const actor = motion?.actors.find((entry) => entry.role === role);
       if (!motion || !actor) continue;
+      const rebased = (source: MotionTrack): MotionTrack => {
+        // Diagnostic control only: a kid clip whose hips run above the kid's own rest hips (43.1 cm here, measured at idle) is lowered so its highest hips sit at 43.1.
+        if (!rebaseHips || role !== 'kid' || !source.name.endsWith('Hips.position')) return source;
+        const ys = source.values.filter((_, index) => index % 3 === 1);
+        if (Math.min(...ys) < 50) return source;
+        return { ...source, values: source.values.map((value, index) => (index % 3 === 1 ? value - (Math.max(...ys) - 43.1) : value)) };
+      };
       const clip = new THREE.AnimationClip(motion.id, motion.duration,
-        [...actor.tracks, ...actor.morphs].map((source) => track(source, actor.prefix)));
+        [...actor.tracks, ...actor.morphs].map((source) => track(rebased(source), actor.prefix)));
       const beats = motion.contacts.map(({ seconds }) => seconds).sort((a, b) => a - b);
       log.push({ action, actorId, step, motion: id, role, tracks: clip.tracks.length, beats });
       return { clip, contactBeatsSec: beats };

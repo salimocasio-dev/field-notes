@@ -93,6 +93,8 @@ export interface ProofUrlParams {
   readonly persist?: boolean;
   /** The held item can be drunk (the restored save says so, as the engine's own drink step does). */
   readonly drinkable?: boolean;
+  /** A diagnostic control, never a shipping path: `rebase-hips` lowers a kid clip whose hips run above the kid's rest hips to the rest height. */
+  readonly motionControl?: 'rebase-hips';
 }
 
 export function proofUrl(base: string, params: ProofUrlParams): string {
@@ -107,6 +109,7 @@ export function proofUrl(base: string, params: ProofUrlParams): string {
   if (params.script) link.searchParams.set('script', JSON.stringify(params.script));
   if (params.persist) link.searchParams.set('persist', '1');
   if (params.drinkable) link.searchParams.set('drinkable', '1');
+  if (params.motionControl) link.searchParams.set('motionControl', params.motionControl);
   return link.href;
 }
 
