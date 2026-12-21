@@ -537,7 +537,7 @@ void test('drink and held: exactly one drink by the player; the engine holds exa
   assert.match(judgeHeld(null, 'item_water', 'x') ?? '', /holding null, expected item_water/);
 });
 
-test('a drink that uses the juice glass where the water is expected fails, in the request and in the hand', () => {
+void test('a drink that uses the juice glass where the water is expected fails, in the request and in the hand', () => {
   const water: ExpectedAction = { action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'], vessel: 'ta_fh_front_water' };
   const ok: RequestFact = { action: 'drink', actor: 'player', partner: null, mode: 'oneShot', contacts: ['sip'], vessel: 'ta_fh_front_water', contactProps: ['ta_fh_front_water'] };
   const events: EventFact[] = [{ type: 'accepted' }, { type: 'contact', contactId: 'sip' }, { type: 'ended', outcome: 'finished' }];
@@ -558,7 +558,7 @@ test('a drink that uses the juice glass where the water is expected fails, in th
   assert.match(judgeVesselHeld([], 'd1', 'ta_fh_front_water', 'player').join(';'), /no event/);
 });
 
-test('reduced motion must settle with reducedMotion and the animated drink must not', () => {
+void test('reduced motion must settle with reducedMotion and the animated drink must not', () => {
   const animated = { presentation: 'animated', degraded: ['propAssetMissing'] };
   const settled = { presentation: 'settled', degraded: ['reducedMotion', 'propAssetMissing'] };
   assert.deepEqual(judgePresentation(animated, settled), []);
@@ -570,7 +570,7 @@ test('reduced motion must settle with reducedMotion and the animated drink must 
   assert.match(judgePresentation(null, settled).join(';'), /never accepted/);
 });
 
-test('a decoded 1024 px map or model texture breaks the 512 px limit even when no visible material holds it', () => {
+void test('a decoded 1024 px map or model texture breaks the 512 px limit even when no visible material holds it', () => {
   const maps = [{ file: 'stucco_diff.webp', ok: true, width: 512, height: 512 }, { file: 'cobblestone_diff.webp', ok: true, width: 1024, height: 1024 }];
   const result = textureEdgeViolations(maps, [{ model: 'house_sofa', maxTextureEdge: 512 }, { model: 'house_bed', maxTextureEdge: 2048 }], 512);
   assert.match(result.maps.join(';'), /^texture edge 1024 > 512 in the shipped map cobblestone_diff\.webp/);
@@ -579,24 +579,27 @@ test('a decoded 1024 px map or model texture breaks the 512 px limit even when n
   assert.deepEqual(textureEdgeViolations(maps.slice(0, 1), [], 512), { maps: [], models: [], maxEdge: 512 });
 });
 
-test('framing groups by the measured zoom and says when there is nothing to compare', () => {
+void test('framing groups by the measured zoom and says when there is nothing to compare', () => {
   const frame = (from: string, step: number, x: number, arrivalStep = 2) => ({ from, viewportKey: '390x844', requestedCamera: step === 1 ? 'overview' : 'follow', entered: true,
     cameraMode: step === 1 ? 'overview' : 'follow', camera: { zoomStep: step, yaw: x }, exits: [],
     arrival: { cameraMode: arrivalStep === 1 ? 'overview' : 'follow', camera: { zoomStep: arrivalStep, yaw: x + 1 }, exits: [] } });
   const groups = framingDifferences([frame('kitchen', 1, 0), frame('patio', 1, 0.5), frame('bedroom', 2, 3)]);
   const overview = groups.find((group) => group.group === '390x844/overview');
-  assert.deepEqual(overview?.origins, ['kitchen', 'patio']);
-  assert.equal(overview?.comparable, true);
-  assert.equal(overview?.spread['camera.yaw'], 0.5);
+  assert(overview);
+  assert.deepEqual(overview.origins, ['kitchen', 'patio']);
+  assert.equal(overview.comparable, true);
+  assert.equal(overview.spread['camera.yaw'], 0.5);
   const follow = groups.find((group) => group.group === '390x844/follow');
-  assert.equal(follow?.comparable, false);
+  assert(follow);
+  assert.equal(follow.comparable, false);
   // The arrivals all measured the follow step, whatever camera was asked for, and are compared together.
   const arrivals = groups.find((group) => group.group === '390x844/arrival/follow');
-  assert.deepEqual(arrivals?.origins, ['kitchen', 'patio', 'bedroom']);
-  assert.equal(arrivals?.spread['camera.yaw'], 3);
+  assert(arrivals);
+  assert.deepEqual(arrivals.origins, ['kitchen', 'patio', 'bedroom']);
+  assert.equal(arrivals.spread['camera.yaw'], 3);
 });
 
-test('stream: an unanswered request, a rejection after acceptance and a second holding fail', () => {
+void test('stream: an unanswered request, a rejection after acceptance and a second holding fail', () => {
   const req = (actionId: string) => ({ actionId, action: 'sit', contacts: ['seat'] });
   assert.match(judgeStream([req('a1'), req('a2')], [{ type: 'accepted', actionId: 'a1' }]).join(';'), /a2: the request was never answered/);
   assert.match(judgeStream([req('a1')], [{ type: 'accepted', actionId: 'a1' }, { type: 'rejected', actionId: 'a1' }]).join(';'), /rejected arrived after other events/);
@@ -604,7 +607,7 @@ test('stream: an unanswered request, a rejection after acceptance and a second h
   assert.deepEqual(judgeStream([req('a1')], [{ type: 'accepted', actionId: 'a1' }, { type: 'contact', actionId: 'a1', contactId: 'seat' }, { type: 'holding', actionId: 'a1' }, { type: 'ended', actionId: 'a1' }]), []);
 });
 
-test('words: an empty array or an empty object is not a word record', () => {
+void test('words: an empty array or an empty object is not a word record', () => {
   const dump = (palabras: unknown) => ({ 'coqui.palabras.v1': JSON.stringify({ palabras, v: 1 }) });
   assert.match(judgeWordAdded(dump({}), dump({ toma: [] })).join(';'), /not a word record/);
   assert.match(judgeWordAdded(dump({}), dump({ toma: {} })).join(';'), /not a word record/);
