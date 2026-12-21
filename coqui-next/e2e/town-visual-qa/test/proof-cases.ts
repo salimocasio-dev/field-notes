@@ -27,7 +27,7 @@ export const PROOF_BUDGET = Object.freeze({
 /**
  * The modes whose budget numbers fail the run. The procedural pass draws the stage's own fallback
  * art on purpose (it is the explicit fallback test), so its numbers are recorded as findings.
- * OPEN DECISION for the story owner: the procedural rooms measure 64-102 draw calls against 60.
+ * The procedural pass is an explicit fallback test, not a shipping path (Opus ruling).
  */
 export const BUDGET_GATED_MODES: readonly AssetMode[] = ['starter', 'enhanced'];
 
@@ -89,6 +89,10 @@ export interface ProofUrlParams {
   readonly step?: string;
   readonly held?: string;
   readonly script?: Readonly<Record<string, string | boolean | number | null>>;
+  /** Keep the engine's save in localStorage so a reload is a restart (S4). */
+  readonly persist?: boolean;
+  /** The held item can be drunk (the restored save says so, as the engine's own drink step does). */
+  readonly drinkable?: boolean;
 }
 
 export function proofUrl(base: string, params: ProofUrlParams): string {
@@ -101,5 +105,80 @@ export function proofUrl(base: string, params: ProofUrlParams): string {
   if (params.step) link.searchParams.set('step', params.step);
   if (params.held) link.searchParams.set('held', params.held);
   if (params.script) link.searchParams.set('script', JSON.stringify(params.script));
+  if (params.persist) link.searchParams.set('persist', '1');
+  if (params.drinkable) link.searchParams.set('drinkable', '1');
   return link.href;
 }
+
+/** A target of the tap checks (S5/D7), by its real id in the room's scene. */
+export interface TapTarget {
+  readonly kind: 'item' | 'doorway' | 'actor';
+  readonly id: string;
+  /** The id the picker must resolve to when the target is only a part of something (a portrait). */
+  readonly expect?: string;
+}
+
+/** One saved state of one room and the targets tapped in it. */
+export interface TapSet {
+  readonly id: string;
+  readonly room: RoomCase['key'];
+  readonly step: FamilyHouseStep;
+  readonly held?: string;
+  readonly script: Readonly<Record<string, string | boolean | number | null>>;
+  /** True when the kid is carrying the glass (S5 "glass held"); false is the room as it is entered. */
+  readonly glass: boolean;
+  readonly targets: readonly TapTarget[];
+}
+
+const PORCH = { porchDoor: 'closed', porchShutters: 'closed', abuelaAt: 'porch', plantBig: 'watered', plantSmall1: 'watered', plantSmall2: 'watered' } as const;
+// The front door is the room's `door_to_living` doorway; its touch area is `ta_fh_front_door`.
+const FRONT_TARGETS: readonly TapTarget[] = [{ kind: 'doorway', id: 'door_to_living' }, { kind: 'actor', id: 'abuela' }];
+const kept = (key: RoomCase['key']) => ({ step: roomCase(key).step, script: roomCase(key).script });
+
+/**
+ * Which rooms and targets S5 taps. Living-room portraits: the mother's and the father's (the plan
+ * names two portrait areas without naming them; these are the first two on the wall).
+ */
+export const TAP_SETS: readonly TapSet[] = [
+  { id: 'front-entry', room: 'front', step: 'q6NeedThirst', glass: false, targets: FRONT_TARGETS,
+    script: { ...PORCH, abuelaHeldItemId: 'item_water', porchTableWater: 'hidden' } },
+  { id: 'front-glass', room: 'front', step: 'q7PutGlass', held: 'item_drinking_glass', glass: true, targets: FRONT_TARGETS,
+    script: { ...PORCH, porchChairEmptyGlass: 'held' } },
+  { id: 'living', room: 'living', ...kept('living'), glass: false, targets: [
+    { kind: 'doorway', id: 'door_to_front' }, { kind: 'doorway', id: 'door_to_kitchen' }, { kind: 'doorway', id: 'door_to_bedroom' },
+    { kind: 'doorway', id: 'door_to_bathroom' }, { kind: 'doorway', id: 'door_to_patio' },
+    { kind: 'item', id: 'ta_fh_living_phone' }, { kind: 'item', id: 'ta_fh_living_paper' },
+    { kind: 'item', id: 'living_portrait_mom', expect: 'ta_fh_living_mom' },
+    { kind: 'item', id: 'living_portrait_dad', expect: 'ta_fh_living_dad' },
+  ] },
+  { id: 'kitchen', room: 'kitchen', ...kept('kitchen'), glass: false, targets: [
+    { kind: 'item', id: 'ta_fh_kitchen_salt' }, { kind: 'item', id: 'ta_fh_kitchen_apple' }, { kind: 'item', id: 'ta_fh_kitchen_orange' },
+    { kind: 'doorway', id: 'door_to_living' },
+  ] },
+  { id: 'bathroom', room: 'bathroom', ...kept('bathroom'), glass: false, targets: [
+    { kind: 'item', id: 'bathroom_sink' }, { kind: 'doorway', id: 'door_to_living' },
+  ] },
+  { id: 'patio', room: 'patio', ...kept('patio'), glass: false, targets: [
+    { kind: 'item', id: 'patio_ball_small' }, { kind: 'item', id: 'ta_fh_patio_boy' },
+  ] },
+  { id: 'bedroom', room: 'bedroom', ...kept('bedroom'), glass: false, targets: [{ kind: 'item', id: 'ta_fh_bedroom_lamp' }] },
+];
+
+/** S4: the saved state each flow starts from (real step ids; the water is already in hand for the drink). */
+export const FLOW_STATES = {
+  glass: { room: 'front', step: 'q7PickGlass', script: { ...PORCH, porchChairEmptyGlass: 'on_chair', abuelaHeldItemId: null } },
+  drink: { room: 'front', step: 'q6DrinkWater', held: 'item_water',
+    script: { ...PORCH, abuelaHeldItemId: null, porchTableWater: 'hidden' } },
+  /**
+   * Each neighbour of the living room, with the door that leads in. The save's step is a living-room
+   * step (`q11NeedMessy`) while the kid stands in the neighbour, so the neighbour's door to the living
+   * room is the story's own guided door and the tap walks through it.
+   */
+  neighbours: [
+    { from: 'front', step: 'q11NeedMessy', script: { porchDoor: 'open', porchShutters: 'closed', abuelaAt: 'kitchen' }, door: 'door_to_living' },
+    { from: 'kitchen', step: 'q11NeedMessy', script: { porchDoor: 'closed', abuelaAt: 'kitchen' }, door: 'door_to_living' },
+    { from: 'bedroom', step: 'q11NeedMessy', script: { porchDoor: 'closed' }, door: 'door_to_living' },
+    { from: 'bathroom', step: 'q11NeedMessy', script: { porchDoor: 'closed' }, door: 'door_to_living' },
+    { from: 'patio', step: 'q11NeedMessy', script: { porchDoor: 'closed' }, door: 'door_to_living' },
+  ],
+} as const;

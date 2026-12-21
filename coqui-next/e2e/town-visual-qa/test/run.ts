@@ -13,7 +13,7 @@ import {
 import { buildRelease, startHost } from './vite-host.ts';
 import { houseViewports, runHouse } from './house-run.ts';
 import { PROOF_VIEWPORTS } from './proof-cases.ts';
-import { runProofPass } from './proof-run.ts';
+import { runProofCi, runProofPass } from './proof-run.ts';
 import { capture, reportVisual } from './visual.ts';
 import type { runQuest } from './quest-run.ts';
 
@@ -263,6 +263,15 @@ try {
       report.failures.push(...report.proof.failures);
     } catch (error) {
       report.failures.push(`House proof: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+    }
+  }
+  if (!visual && !faultArg && !questOnly && !houseOnly && !proofOnly) {
+    // D11: the small proof subset runs with the default test; the full proof is `test:proof`.
+    try {
+      const ci = await runProofCi(browser, server.url, join(directory, 'proof-ci'));
+      report.failures.push(...ci.failures);
+    } catch (error) {
+      report.failures.push(`House proof subset: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
     }
   }
   if (visual && !questOnly && !houseOnly && !proofOnly) {

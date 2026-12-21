@@ -34,34 +34,68 @@ Open `playwright-report/town-contact-sheet.png` in this package for the six labe
 
 ## Family House interaction proof (story #1739)
 
-`test:proof` runs the Family House through the real `TownRoomScreen`, `TownWorldEngine` and `ThreeTownStage` with real pointer input, in three asset modes. It writes its evidence outside the repository.
+The proof runs the Family House through the real `TownRoomScreen`, `TownWorldEngine` and `ThreeTownStage` with real pointer and keyboard input. It writes its evidence outside the repository. There are two entry points:
 
 ```sh
-pnpm --dir coqui-next --filter @coqui/town-visual-qa test:proof
+pnpm --dir coqui-next test                                          # default run, including a small proof subset
+pnpm --dir coqui-next --filter @coqui/town-visual-qa test:proof     # the full proof
 ```
+
+The default `test` runs the **CI subset** (D11) after the existing house and quest passes: the procedural fallback only, profile `a`, 390×844 only, with S1, S4 (without the reduced-motion comparison) and the follow-camera taps of every named target. Budgets are recorded by the full proof, not gated by the subset. Its time is printed as `Proof CI subset: <s> s` and written to `proof-ci/proof-ci-report.json` in the run directory.
+
+### Modes and environment
 
 | Mode | Models | When it runs |
 |---|---|---|
-| `procedural` | none; the stage draws its own fallback art. The only mode where procedural geometry is allowed. | always |
-| `starter` | GLBs from `COQUI_QA_MODELS` (the "original" path). An id without a file is counted as `missing`, separately from a GLB that fails to decode. | when the inventory has models |
-| `enhanced` | the private #1738 house test build in `COQUI_HOUSE_TEST_BUILD` (a `dist` folder with `house-profile.json`, `models/`, `motion/`). Served read-only on loopback at `/qa-house/*`, and only when the variable is set. | when the variable is set. Otherwise the report says `not run: COQUI_HOUSE_TEST_BUILD unset`, never a pass. |
+| `procedural` | none; the stage draws its own fallback art. This is an explicit fallback test, not a shipping path, and the only mode where procedural geometry is allowed. | always |
+| `starter` | GLBs from `COQUI_QA_MODELS` (the original path). An id without a file is counted as `missing`, separately from a GLB that fails to decode. | when the inventory has models |
+| `enhanced` | the private house test build in `COQUI_HOUSE_TEST_BUILD` (a `dist` folder with `house-profile.json`, `models/`, `motion/`). Served read-only on loopback under `/qa-house/*`, and only when the variable is set. | when the variable is set. Otherwise the report says `not run: COQUI_HOUSE_TEST_BUILD unset`, never a pass. |
 
-Evidence goes to `COQUI_HOUSE_PROOF_OUT` (default `$TMPDIR/coqui-house-proof/<run id>`): screenshots, one contact sheet per mode and profile, `report.json` and `proof-report.json`. The report holds measured numbers and model names. It holds no model bytes, no hashes and no paths to the private build. Never copy the private build or its output into the repository.
+Environment variables: `COQUI_QA_MODELS` (starter models), `COQUI_HOUSE_TEST_BUILD` (the enhanced build), `COQUI_HOUSE_PROOF_OUT` (where evidence goes; default `$TMPDIR/coqui-house-proof/<run id>`), `COQUI_QA_CHROME` (browser), `COQUI_PROOF_ONLY` (debug filter). Only these names appear here; set the values on your machine.
 
-`COQUI_PROOF_ONLY="s1,enhanced,front,a"` narrows a run (scenarios `s1` `s2` `s3`, modes, profiles `a` `b`, room keys). A narrowed run is a debugging aid, not evidence.
+**Evidence stays outside the repository.** Screenshots, contact sheets, `report.json` and `proof-report.json` go to `COQUI_HOUSE_PROOF_OUT`. They hold measured numbers and model names, with no model bytes, hashes or private paths. Never copy the private build or its output into the repository.
 
-### What it measures
+`COQUI_PROOF_ONLY="s1,enhanced,front,a"` narrows a run (scenarios `s1` to `s5`, modes, profiles `a` `b`, room keys). A narrowed run is a debugging aid, not evidence.
 
-- **S3, six rooms.** Each room is mounted for saved profiles `a` and `b`, at 360×800 and 390×844, in the overview and the follow camera, on a 3× device. Profile `a` is `DEFAULT_KID_APPEARANCE`; profile `b` is a different body, hair, skin and colours picked from the creator catalog (an interpretation of "both profiles", to be confirmed by the story owner). Per room it records triangles, draw calls, the largest texture edge, peak simultaneous GLB loads and the renderer pixel ratio, then the scene checks: production `auditActiveSceneLayout` plus the validator's spatial checks (these fail the run), duplicated placements and duplicate `hair_*` pieces on actors, walls and columns between the camera and the player or the guided target, actor and prop bounds against walls, and canvas lighting.
-- **Budgets (hard gates):** at most 50,000 visible triangles, 60 draw calls, a 512 px texture edge, 6 simultaneous GLB loads and a pixel ratio of 1.5 on a 3× device, measured in the overview camera. The harness asserts that these numbers equal the production `MOBILE_STAGE_LIMITS`. They fail the run in `starter` and `enhanced`. In `procedural` they are recorded as findings (`BUDGET_GATED_MODES`).
-- **Decode accounting.** Every GLB goes through a Meshopt-capable loader that records requests, decodes, failures, `EXT_meshopt_compression`, triangles and texture edge. In `enhanced` every model in the room's `house-profile.json` placements must be decoded and Meshopt-compressed, and a missing model, a failed decode or a procedural fallback fails the run.
-- **S1, Abuela's water.** Restores `q6NeedThirst` on the porch, taps Abuela, takes the water, drinks it from the production HUD pill and declines the juice through the choice buttons. It asserts the held item and the stage's held-prop owner, the drink's `accepted`, `sip` contact and single `ended` events in order, one drink action in total, and arrival at `q7PickGlass` with nothing held. If Abuela never starts a `handOff` action, that is recorded as a finding for the feature owner.
-- **S2, the living-room cat.** Steps the stage in virtual time and reads `getAnimalStates()` until the cat plays idle, stand_up, walk, stand, sit_down, idle with a position change while walking and none while standing. In `procedural` it asserts that no animal controller exists. `enhanced` gates it; `starter` records the same facts as findings.
-- **Motion.** In `enhanced` the stage's `actionClipResolver` turns the profile's motion JSON into clips and contact beats through `cues[step]`. The motion for an action is used only if it belongs to that action. Motion is preloaded from `/qa-house/motion/` before mount and never fetched by the resolver.
+### "Both profiles" (D6): the story owner's choice
 
-Recorded findings (duplicates, occlusion, clipping, lighting, S1/S2 observations) do not fail the run. Harness integrity problems, spatial-validator errors, budget gates in `starter` and `enhanced`, decode gates in `enhanced` and S1/S2 assertions do.
+The plan does not say what "both profiles" are. The harness uses two saved kid appearances: profile `a` is `DEFAULT_KID_APPEARANCE`, profile `b` is a different body, hair, skin and colours from the creator catalog (dress, braids, deep skin, black hair, coral shirt). This is a choice made by the story's coordinator, to be confirmed by the story owner. S3 runs both profiles in every mode. The S5 tap matrix runs profile `a` in full and profile `b` once (enhanced only, follow camera, 390×844), because profile only changes the kid's own body.
 
-Not in this pass yet (phase B of the story): the tap-area measurement (`tapAreas` in `test/proof-probes.ts` reports `not run: phase B`), the flow-integrity checks S4 and the tap matrix S5.
+### What is gated and what is recorded
+
+Gated (a failure fails the run):
+
+- harness integrity: page errors, WebGL errors, failed requests, a probe that crashes, a flow that cannot reach its state;
+- the production `auditActiveSceneLayout` and the validator's spatial checks;
+- the budgets in `starter` and `enhanced`: at most 50,000 visible triangles, 60 draw calls, 512 px textures, 6 simultaneous GLB loads, pixel ratio 1.5 on a 3× device (the harness asserts these equal the production `MOBILE_STAGE_LIMITS`);
+- decode accounting in `enhanced`: every model in the profile must be decoded and Meshopt-compressed; a missing model, a failed decode or a procedural fallback fails;
+- S1 and S4 assertions, and S2 in `enhanced`.
+
+Recorded (listed by code in `proof-report.json`, for the feature or stage owner, never failing the run): the procedural budgets, duplicate and clipping checks, occlusion, lighting, S2 in `starter`, `E_NO_HANDOFF_ACTION`, `E_COMPANION_NOT_DRESSED`, and every tap finding (`E_TAP_OFFSCREEN`, `E_TAP_CENTRE_MISS`, `E_TAP_NO_AREA`, `E_TAP_COVERED`, `E_TARGET_MISSING`, `E_NO_APPROACH`, `E_FRAMING_ENTRY_FAILED`).
+
+### Scenarios
+
+- **S1, Abuela's water.** Restores `q6NeedThirst` on the porch, taps Abuela, takes the water, drinks from the production HUD pill and declines the juice through the choice buttons. It asserts the held item and the stage's held-prop owner, the drink's `accepted`, `sip` contact and single `ended` events in order, one drink action, and arrival at `q7PickGlass` with nothing held.
+- **S2, the living-room cat.** Steps the stage in virtual time until the cat plays idle, stand_up, walk, stand, sit_down, idle, moving only while walking. In `procedural` it asserts that no animal controller exists.
+- **S3, six rooms.** Triangles, draw calls, texture edge, peak GLB loads and pixel ratio per room, profile, viewport (360×800, 390×844) and camera (overview, follow), plus layout, duplicates, occlusion and lighting probes.
+- **S4, flow integrity.** (a, b) the glass taken by pointer and through the Room targets list with the keyboard gives identical engine progress and steps; (c) picking another room in the room switcher during the drink ends it once as `cancelled` or `interrupted` with no progress after the accept and one drink request (the map button exists only in free mode, so the switcher is the cancel path in the scripted house; whether the walk to the picked room then happens is recorded as evidence, not required, because the story may refuse it); (d) reduced motion reaches the same step and progress as animated motion (full proof only); (e) the story's own doorway tap (`q9EnterKitchen`, living room to kitchen) changes room once with no quest completed twice, and the way back is recorded (`E_DOORWAY_BACK_NO_CHANGE` if the story keeps its door shut); (f) an offline restart with every non-loopback request aborted and counted (must be 0) restores identical state, and the same input sent again (the glass, through the Room targets list) adds no progress. The engine's own save is persisted in the page's localStorage for this check; the progress store is in memory.
+- **S5 and D7, taps.** Per target the player is placed at the stage's own approach (`resolveTargetApproach`: stand-spot reach, `walkTo`, interaction anchor or doorway `walkTo`; no invented coordinates) in a page with reduced motion, so the camera settles. A grid at 1 CSS px (2 px when the box is over 120 px) is sampled over the projected hit bounds plus a 12 px margin through `pickTargetAtScreenPos` and `document.elementFromPoint`, so HUD over the canvas does not count. It reports the centre hit, the usable area in px², the usable bounding box, hits 2 px inside each edge of the visible bounds (so a partly cropped door is measured where it can be tapped), and the targets that steal the pixels, with counts. Overview and follow cameras at 360×800 and 390×844. The framing check restores a living-room step with the kid standing in each neighbour (so the neighbour's door is the story's own), taps that door for real, and records the camera state, the kid's screen position and the projected exits on arrival; `framingSpread` in `proof-report.json` is the difference (max minus min) across the five origins, and an empty spread means identical framing.
+- **Motion.** In `enhanced` the stage's `actionClipResolver` turns the profile's motion JSON into clips and contact beats through `cues[step]`. A clip is used only if it belongs to that action. Motion is preloaded before mount.
+
+### Done when: where it is checked
+
+| Story bullet | Checked in |
+|---|---|
+| 1. Water from Abuela, drink, decline juice, the cat's cycle, the remaining interactions, lighting, clipping, duplicates, occlusion | S1, S2, S3 probes |
+| 2. Six rooms, both profiles, offline restart, accessibility parity, cancellation, reduced motion, room changes, no duplicate progress; original and enhanced paths | S3 (profiles, modes), S4 (a to f) |
+| 3. Measured budgets with the whole scene; 50,000 triangles, 60 draws, 512 px, 6 loads, DPR 1.5; evidence outside the tree | S3 budgets (gated in starter and enhanced, recorded in procedural); `COQUI_HOUSE_PROOF_OUT` |
+| 4. Focused regressions, TypeScript lane checks, no private bytes, paths or previews in Git, existing assets and local tools only | `typecheck`, `build` (release scan), this README; the CI subset in the default `test` |
+| 5. Compressed GLBs through Meshopt, decoded and missing counted separately, procedural only as explicit fallback | decode accounting (S3, S1); the `procedural` mode |
+| 6. Taps on real props at their interaction points, glass held and at room entry, both cameras and viewports, the named targets | S5 (`front-glass` holds the glass; the other sets are room entry) |
+| 7. Usable tap area, edge taps, neighbours, cropped kitchen and bathroom doors, framing from a neighbour, misses recorded | S5 and D7 measure and framing tables in `proof-report.json` |
+| 8. Picker around porch Abuela, apple, orange, bedroom lamp, patio boy; the two living-room portraits resolve to their parent | S5 `stealers` and the portrait `expect` check |
+
+The glass is carried only on the porch in the scripted house (`q7PutGlass`), so "glass held" is exercised there; every other room is measured as it is entered.
 
 ## What the browser checks
 

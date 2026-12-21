@@ -4,10 +4,12 @@ import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import { settle, type Viewport } from './browser.ts';
 import {
-  ASSET_MODES, BUDGET_GATED_MODES, CAMERAS, PROFILES, PROOF_VIEWPORTS, ROOM_CASES,
+  ASSET_MODES, BUDGET_GATED_MODES, CAMERAS, PROFILES, PROOF_VIEWPORTS, ROOM_CASES, TAP_SETS,
   type AssetMode, type ProofCamera, type ProofProfile, type RoomCase,
 } from './proof-cases.ts';
+import { runIntegrity } from './proof-integrity.ts';
 import { runCat, runWaterFlow, type ScenarioResult } from './proof-flows.ts';
+import { framingDifferences, runTaps, tapTable, type TapResult } from './proof-taps.ts';
 import { command, openProof, read, waitProof, type Proof } from './proof-page.ts';
 
 export interface ProofFinding { readonly code: string; readonly scope: string; readonly message: string }
@@ -71,6 +73,15 @@ async function runRoom(browser: Browser, base: string, mode: AssetMode, profile:
           record(code, label, violation, camera === 'overview' && BUDGET_GATED_MODES.includes(mode));
         }
         const duplicates = await command<Duplicates>(page, { kind: 'probe', name: 'duplicates' });
+        if (mode === 'enhanced') {
+          // The companion mother where she is not a scene npc resolves to the starter skirt body plus a separate hair piece.
+          for (const id of ['mama', 'mami']) {
+            const pieces = duplicates.hair[id];
+            if (pieces?.length) {
+              record('E_COMPANION_NOT_DRESSED', label, `${id} is drawn from the starter body with separate hair (${pieces.join(', ')}) instead of the dressed house_mami`);
+            }
+          }
+        }
         const occlusion = await command<Occlusion>(page, { kind: 'probe', name: 'occlusion' });
         const layout = await command<Layout>(page, { kind: 'probe', name: 'layout' });
         const lighting = await command<Lighting>(page, { kind: 'probe', name: 'lighting' });
@@ -172,7 +183,7 @@ function selection() {
   };
   return {
     narrowed: tokens.size > 0,
-    scenarios: pickFrom(['s1', 's2', 's3'] as const),
+    scenarios: pickFrom(['s1', 's2', 's3', 's4', 's5'] as const),
     modes: pickFrom(ASSET_MODES), profiles: pickFrom(PROFILES),
     rooms: ROOM_CASES.filter((entry) => !tokens.size || ![...tokens].some((token) => ROOM_CASES.some((room) => room.key === token)) || tokens.has(entry.key)),
   };
@@ -190,6 +201,7 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
   const rooms: RoomRun[] = [];
   const scenarios: ScenarioResult[] = [];
   const sheets: string[] = [];
+  const taps: (TapResult & { mode: AssetMode; profile: ProofProfile; framingSpread?: unknown })[] = [];
   await mkdir(join(options.out, 'shots'), { recursive: true });
   for (const mode of chosen.modes) {
     if (modes[mode] !== 'run') continue;
@@ -211,6 +223,38 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
         if (file) sheets.push(file);
       }
     }
+    if (chosen.scenarios.includes('s5')) {
+      // Profile a runs in full. Profile b changes only the kid's own body, so it is tapped once, in the
+      // enhanced pass (where the dressed bodies are drawn), on the follow camera at 390x844.
+      for (const profile of chosen.profiles) {
+        const full = profile === 'a';
+        if (!full && mode !== 'enhanced') continue;
+        try {
+          // A narrowed (debug) run taps the CI subset only.
+          const result = await runTaps(browser, base, mode, profile, full && !chosen.narrowed ? {} : {
+            viewports: [PROOF_VIEWPORTS[1]], cameras: ['follow'], framing: full });
+          taps.push({ mode, profile, ...result, framingSpread: framingDifferences(result.framing) });
+          for (const item of result.findings) findings.push({ code: item.code, scope: `S5/${mode}/${profile}/${item.scope}`, message: item.message });
+          failures.push(...result.failures.map((failure) => `S5/${mode}/${profile}: ${failure}`));
+          console.log(`Proof S5 (${mode}/${profile}): ${String(result.rows.length)} taps, ${String(result.findings.length)} findings, ${result.failures.length ? 'FAILED' : 'ok'}`);
+          for (const line of tapTable(result.rows)) console.log(`  ${line}`);
+          for (const group of framingDifferences(result.framing)) console.log(`  framing ${group.group} from ${group.origins.join(',')}: ${JSON.stringify(group.spread)}`);
+        } catch (error) {
+          failures.push(`S5 ${mode}/${profile}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+        }
+      }
+    }
+    if (chosen.scenarios.includes('s4')) {
+      try {
+        const result = await runIntegrity(browser, base, mode, { ci: false });
+        scenarios.push(result);
+        for (const item of result.findings) findings.push({ code: item.code, scope: `S4/${mode}`, message: item.message });
+        failures.push(...result.failures.map((failure) => `S4/${mode}: ${failure}`));
+        console.log(`Proof S4 (${mode}): ${result.failures.length ? 'FAILED' : 'ok'} ${JSON.stringify(result.evidence)}`);
+      } catch (error) {
+        failures.push(`s4 ${mode}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+      }
+    }
     for (const [id, flow] of [['s1', runWaterFlow], ['s2', runCat]] as const) {
       if (!chosen.scenarios.includes(id)) continue;
       try {
@@ -224,7 +268,54 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
       }
     }
   }
-  const report = { modes, narrowed: chosen.narrowed, sheets, rooms, scenarios, findings, failures };
+  const report = { modes, narrowed: chosen.narrowed, sheets, rooms, scenarios, taps, findings, failures };
   await writeFile(join(options.out, 'proof-report.json'), JSON.stringify(report, null, 2) + '\n');
+  return report;
+}
+
+/**
+ * The small subset the default `test` runs (D11): the procedural fallback, profile a, 390x844 only.
+ * S1, S4 and the follow-camera taps of every named target. Budgets are recorded by the full proof,
+ * not here. Evidence stays in the run directory.
+ */
+export async function runProofCi(browser: Browser, base: string, out: string) {
+  const failures: string[] = [];
+  const findings: ProofFinding[] = [];
+  const started = Date.now();
+  await mkdir(join(out, 'shots'), { recursive: true });
+  const timings: Record<string, number> = {};
+  const timed = async <T,>(name: string, body: () => Promise<T>) => {
+    const at = Date.now();
+    try { return await body(); } finally { timings[name] = Math.round((Date.now() - at) / 1000); }
+  };
+  const results: ScenarioResult[] = [];
+  for (const [name, run] of [
+    ['S1', () => runWaterFlow(browser, base, 'procedural', out)],
+    ['S4', () => runIntegrity(browser, base, 'procedural', { ci: true })],
+  ] as const) {
+    try {
+      const result = await timed(name, run);
+      results.push(result);
+      failures.push(...result.failures.map((failure) => `${name}: ${failure}`));
+      for (const item of result.findings) findings.push({ code: item.code, scope: name, message: item.message });
+    } catch (error) {
+      failures.push(`${name}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+    }
+  }
+  let taps: TapResult | null = null;
+  try {
+    taps = await timed('S5', () => runTaps(browser, base, 'procedural', 'a', { viewports: [PROOF_VIEWPORTS[1]], cameras: ['follow'], framing: false }));
+    failures.push(...taps.failures.map((failure) => `S5: ${failure}`));
+    for (const item of taps.findings) findings.push({ code: item.code, scope: `S5/${item.scope}`, message: item.message });
+    if (taps.rows.length < TAP_SETS.reduce((total, set) => total + set.targets.length, 0)) {
+      failures.push(`S5: only ${String(taps.rows.length)} tap rows were measured`);
+    }
+  } catch (error) {
+    failures.push(`S5: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+  }
+  const seconds = Math.round((Date.now() - started) / 1000);
+  const report = { subset: 'procedural/a/390x844', seconds, timings, scenarios: results, taps, findings, failures };
+  await writeFile(join(out, 'proof-ci-report.json'), JSON.stringify(report, null, 2) + '\n');
+  console.log(`Proof CI subset: ${String(seconds)} s ${JSON.stringify(timings)}; ${String(findings.length)} recorded findings; ${failures.length ? 'FAILED' : 'ok'}`);
   return report;
 }

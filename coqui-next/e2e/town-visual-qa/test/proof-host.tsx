@@ -13,6 +13,7 @@ import { NocheRoot, NocheTabBar } from '@coqui/ui';
 import { CoquiProvider, type CoquiServices } from '@coqui/wiring';
 import { houseQuestNumber, TownWorldEngine } from '@coqui/world';
 import { createRoot } from 'react-dom/client';
+import type { TownPoint } from '@coqui/contracts';
 import { requireValue, targetAnchors } from './fixture.ts';
 import { fixture, modelIds } from './local-pack.ts';
 import { RenderObserver } from './observe.ts';
@@ -39,6 +40,10 @@ const step = (params.get('step') ?? roomKey.step) as typeof roomKey.step;
 const heldItem = params.get('held');
 const extraScript = JSON.parse(params.get('script') ?? '{}') as Record<string, string | boolean | number | null>;
 const room = roomKey.room;
+// `persist=1` keeps the engine's own save in localStorage, so a reload is a real restart (S4).
+const persist = params.get('persist') === '1';
+const SAVE_KEY = 'coqui-house-proof-save';
+const restored = persist ? localStorage.getItem(SAVE_KEY) : null;
 
 function creatorAppearance(): CharacterAppearance {
   const at = <T extends { id: string }>(list: readonly T[], id: string) => requireValue(list.find((entry) => entry.id === id), id).id;
@@ -68,7 +73,7 @@ const host = createFakeHost();
 host.speechListener.isAvailable = false;
 const progressStore = new PalabrasStore(host.keyValueStore, host.clock);
 const held = heldItem !== null;
-const initialSave: TownSave = {
+const freshSave: TownSave = {
   schemaVersion: 1, townDay: 1, timeBlock: 'morning', currentBuildingId: 'family_house', currentRoomId: room,
   money: 20, slumpLevel: 0, ownedHomeItems: [], activePlans: [], appearance, dialogueCooldowns: {},
   normalDailyNeedTarget: 3, lastRealDayUtc: '1970-01-01',
@@ -76,7 +81,7 @@ const initialSave: TownSave = {
     characterCreated: true, lifeStage: 'a1_kid', movedOut: false, a1Stage: 'a1_1',
     'quest.family_house': {
       v: 1, questNumber: houseQuestNumber(step), taughtLedger: {}, provenNeeds: [],
-      heldItemId: heldItem, heldPropId: null, heldLiquidId: null, heldCanDrink: false,
+      heldItemId: heldItem, heldPropId: null, heldLiquidId: null, heldCanDrink: params.get('drinkable') === '1',
       scriptState: {
         scriptVersion: 4, step, headlessPhase: 'task', headlessBeats: [], ...roomKey.script, ...extraScript,
         ...held ? { heldItemId: heldItem } : {},
@@ -84,6 +89,7 @@ const initialSave: TownSave = {
     },
   },
 };
+const initialSave: TownSave = restored ? JSON.parse(restored) as TownSave : freshSave;
 const townEngine = new TownWorldEngine({
   pack, initialSave, clock: host.clock, progress: progressStore, rng: new Mulberry32(42),
   familyHouse: {
@@ -99,7 +105,11 @@ if (idle === 'pin') {
 }
 
 const steps: string[] = [];
+function persistSave() {
+  if (persist) localStorage.setItem(SAVE_KEY, JSON.stringify(townEngine.exportSave()));
+}
 function trackStep() {
+  persistSave();
   const now = townEngine.familyHouse?.step;
   if (now && steps[steps.length - 1] !== now) steps.push(now);
 }
@@ -130,6 +140,11 @@ render.afterFrame = (renderer) => {
   }
 };
 const unexpected = () => { throw new Error('Unexpected navigation from the Family House'); };
+let mapOpens = 0;
+const openMap = () => { mapOpens += 1; };
+// Where the harness has put the player (layout units); null leaves the engine's own place.
+let placeAt: TownPoint | null = null;
+let placedScene = '';
 const services: CoquiServices = {
   ...host, townEngine, progressStore, townPack: pack, language: SPANISH, rng: new Mulberry32(42),
   entitlements: ALLOW_ALL_ENTITLEMENTS, appNavigator: { go: unexpected, back: unexpected },
@@ -155,7 +170,12 @@ const services: CoquiServices = {
       });
       const apply = live.apply.bind(live);
       const resize = live.resize.bind(live);
-      live.apply = (value) => { snapshot = value; apply(value); };
+      live.apply = (value) => {
+        if (value.sceneId !== placedScene) placeAt = null;
+        const here = placeAt;
+        snapshot = here ? { ...value, actors: value.actors.map((actor) => (actor.id === 'player' ? { ...actor, position: here } : actor)) } : value;
+        apply(snapshot);
+      };
       live.resize = (value) => { viewport = value; resize(value); };
       await live.initialize();
       live.subscribe((event) => {
@@ -185,7 +205,7 @@ const services: CoquiServices = {
 createRoot(requireValue(document.getElementById('house'), 'root')).render(
   <CoquiProvider services={services}>
     <NocheRoot>
-      <TownRoomScreen active pack={pack} packCode="es" assets={kit.assets} onOpenMap={unexpected}
+      <TownRoomScreen active pack={pack} packCode="es" assets={kit.assets} onOpenMap={openMap}
         onOpenCloset={unexpected} onStartStageExam={unexpected} onStartGrowUp={unexpected} />
       <NocheTabBar selected="map" names={SPANISH.tabNames} course={{ lang: 'es' }} onSelect={unexpected} />
     </NocheRoot>
@@ -196,15 +216,21 @@ const bodyModel = resolveCharacterBodyModelId(appearance.bodyId);
 const hairModel = resolveCharacterHairModelId(appearance.hairId);
 function expected() { return kit.expectedModels(room, bodyModel, hairModel); }
 
+function progress() {
+  const view = townEngine.familyHouse;
+  return view ? { step: view.step, quest: view.quest, completedQuests: [...view.completedQuests], provenNeeds: [...view.provenNeeds],
+    heldItemId: view.heldItemId, heldPropId: view.heldPropId, heldLiquidId: view.heldLiquidId, room: view.room } : null;
+}
+
 function status() {
   const stats = stage?.getStats();
   const view = townEngine.familyHouse;
   const canvas = document.querySelector('.town-room-screen canvas');
   return {
-    ready: stats?.currentSceneId === room && stats.draws > 0 && stats.triangles > 0 &&
+    ready: stats !== undefined && stats.currentSceneId === snapshot?.sceneId && stats.draws > 0 && stats.triangles > 0 &&
       stats.activeConcurrentGlbs === 0 && render.frames > 0 && !view?.playback &&
       viewport?.width === innerWidth && viewport.height === innerHeight,
-    mode, profile: profileKey, camera, room, step: view?.step ?? null, playback: Boolean(view?.playback), waitsForTimeout: view?.waitsForTimeout ?? false,
+    mode, profile: profileKey, camera, room, scene: stats?.currentSceneId ?? null, progress: progress(), mapOpens, step: view?.step ?? null, playback: Boolean(view?.playback), waitsForTimeout: view?.waitsForTimeout ?? false,
     heldItemId: view?.heldItemId ?? null, heldCanDrink: view?.heldCanDrink ?? false, choices: view?.choices ?? [],
     errors: [...errors], frames: render.frames, steps: [...steps],
     canvas: canvas ? { width: canvas.clientWidth, height: canvas.clientHeight } : null,
@@ -218,17 +244,21 @@ function status() {
 }
 
 function context(): probes.ProbeContext {
-  const profile = house?.profile.rooms.find((entry) => entry.id === room);
+  const sceneId = requireValue(stage, 'stage').getStats().currentSceneId ?? room;
+  const profile = house?.profile.rooms.find((entry) => entry.id === sceneId);
   return {
-    stage: requireValue(stage, 'stage'), render, spec: requireValue(scenes[room], room),
+    stage: requireValue(stage, 'stage'), render, spec: requireValue(scenes[sceneId], sceneId),
     snapshot: requireValue(snapshot, 'snapshot'), expectedPlacements: profile?.placements ?? null,
   };
 }
 
 type Command =
   | { kind: 'zoom'; step: 1 | 2 }
-  | { kind: 'probe'; name: 'budgets' | 'duplicates' | 'occlusion' | 'layout' | 'lighting' | 'tapAreas' }
+  | { kind: 'probe'; name: 'budgets' | 'duplicates' | 'occlusion' | 'layout' | 'lighting' }
   | { kind: 'coverage' }
+  | { kind: 'tapProbe'; targets: probes.TapRequest[] }
+  | { kind: 'frame' }
+  | { kind: 'save' }
   | { kind: 'project'; targets: { kind: 'actor' | 'item' | 'doorway'; id: string }[] }
   | { kind: 'advance'; seconds: number; stepMs: number; sample: boolean };
 
@@ -241,10 +271,42 @@ async function command(cmd: Command): Promise<unknown> {
       return live.getCameraState();
     case 'coverage': {
       // How many authored targets of the room are on screen in the current camera.
-      const spec = requireValue(scenes[room], room);
+      const spec = context().spec;
       const anchors = targetAnchors(spec, spec.spawn, new Set());
       const visible = anchors.filter(({ target }) => live.projectTargetToScreen(target)?.visible === true).length;
       return { visible, total: anchors.length };
+    }
+    case 'save':
+      persistSave();
+      return progress();
+    case 'frame': {
+      // The camera and where the room's exits fall, after the stage has framed the room.
+      const spec = context().spec;
+      return {
+        scene: spec.id, camera: live.getCameraState(), viewport: { width: innerWidth, height: innerHeight },
+        player: live.projectTargetToScreen({ kind: 'actor', id: 'player' }),
+        exits: spec.doorways.map((door) => ({ id: door.id, point: live.projectTargetToScreen({ kind: 'doorway', id: door.id }) })),
+      };
+    }
+    case 'tapProbe': {
+      // Stand at the stage's own approach for each target, then measure the tap area (D7).
+      const results: unknown[] = [];
+      for (const request of cmd.targets) {
+        const located = probes.locateTarget(context(), request);
+        if (!located.target || !located.approach) {
+          results.push({ request, error: located.error ?? `the stage publishes no approach for ${request.kind}:${request.id}` });
+          continue;
+        }
+        placedScene = context().spec.id;
+        placeAt = located.approach.point;
+        live.apply(requireValue(snapshot, 'snapshot'));
+        virtualNow = Math.max(virtualNow, performance.now());
+        for (let frame = 0; frame < 3; frame += 1) { virtualNow += 16; live.stepFrameForTest(virtualNow); }
+        const measure = probes.measureTap(context(), probes.locateTarget(context(), request));
+        results.push({ request, approach: { ...located.approach, source: 'resolveTargetApproach' }, measure,
+          camera: live.getCameraState(), player: live.projectTargetToScreen({ kind: 'actor', id: 'player' }) });
+      }
+      return results;
     }
     case 'project':
       return cmd.targets.map((target) => {
@@ -273,7 +335,6 @@ async function command(cmd: Command): Promise<unknown> {
         case 'duplicates': return probes.duplicates(context());
         case 'occlusion': return probes.occlusion(context());
         case 'layout': return probes.layout(context());
-        case 'tapAreas': return probes.tapAreas(live, []);
         case 'lighting':
           return await new Promise((resolve) => {
             lightingRequest = resolve;

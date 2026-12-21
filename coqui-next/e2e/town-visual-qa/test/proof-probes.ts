@@ -1,8 +1,8 @@
 // In-browser probes for the Family House proof (D7-D9). They read the real stage and the real
 // WebGL scene. Findings are recorded; only harness integrity problems throw.
 import * as THREE from 'three';
-import type { TownStageSnapshot, TownStageTarget } from '@coqui/contracts';
-import type { ThreeTownStage, TownSceneDescriptor } from '@coqui/town-stage';
+import type { TownPoint, TownStageSnapshot, TownStageTarget } from '@coqui/contracts';
+import { resolveTargetApproach, type ThreeTownStage, type TownSceneDescriptor } from '@coqui/town-stage';
 import { checkSpatial, requireValue, type NamedTarget } from './fixture.ts';
 import { bounds, named } from './house-audits.ts';
 import type { RenderObserver } from './observe.ts';
@@ -246,9 +246,155 @@ export function readLighting(renderer: THREE.WebGLRenderer) {
   return { ...result, findings };
 }
 
-/** D7: tap-area measurement. Phase B (story S5) fills this in; Phase A only reports that it did not run. */
-export function tapAreas(_stage: ThreeTownStage, _targets: readonly TownStageTarget[]) {
-  // TODO(phase B, S5): sample the picked-bounds grid through stage.pickTargetAtScreenPos and
-  // document.elementFromPoint; report centre hit, usable area, edge hits and misdirected targets.
-  return { status: 'not run: phase B', targets: 0 };
+export interface TapRequest {
+  readonly kind: 'item' | 'doorway' | 'actor';
+  readonly id: string;
+  /** The id the picker must resolve to when it is not the target's own (a portrait's parent). */
+  readonly expect?: string;
+}
+
+type Named = { readonly kind: 'item' | 'doorway' | 'actor'; readonly id: string };
+
+export interface Located {
+  readonly request: TapRequest;
+  readonly target: Named | null;
+  readonly box: THREE.Box3 | null;
+  /** The stage's own approach for the target (`resolveTargetApproach`), never an invented point. */
+  readonly approach: { readonly point: TownPoint; readonly spotId: string | null } | null;
+  readonly error: string | null;
+}
+
+/** The pickable geometry of a target: its hit proxies in the scene, else the authored hit box. */
+function targetBox(ctx: ProbeContext, target: Named): THREE.Box3 | null {
+  const { scene, camera } = sceneAndCamera(ctx);
+  const box = new THREE.Box3();
+  scene.traverseVisible((node) => {
+    const stage = data(node)['stageTarget'] as NamedTarget | undefined;
+    if (data(node)['isHitProxy'] === true && data(node)['isGuide'] !== true && stage?.kind === target.kind && stage.id === target.id) {
+      box.union(new THREE.Box3().setFromObject(node));
+    }
+  });
+  if (!box.isEmpty()) return box;
+  const { spec } = ctx;
+  const authored = target.kind === 'doorway' ? spec.doorways.find(({ id }) => id === target.id)?.hitBox
+    : target.kind === 'item' ? spec.props.find((entry) => (entry.touchAreaId ?? entry.id) === target.id)?.hitBox : undefined;
+  if (authored) return new THREE.Box3(new THREE.Vector3(authored.minX, authored.minY, authored.minZ), new THREE.Vector3(authored.maxX, authored.maxY, authored.maxZ));
+  const root = target.kind === 'actor' ? actorRoots(scene).get(target.id) : undefined;
+  const meshes = root ? visibleMeshes(root, camera) : [];
+  return meshes.length ? bounds(meshes) : null;
+}
+
+/** Finds a named target of the room and the place the stage says to stand to use it. */
+export function locateTarget(ctx: ProbeContext, request: TapRequest): Located {
+  const { spec, snapshot } = ctx;
+  const none = (error: string): Located => ({ request, target: null, box: null, approach: null, error });
+  let target: Named;
+  if (request.kind === 'doorway') {
+    if (!spec.doorways.some(({ id }) => id === request.id)) return none(`doorway ${request.id} is not in ${spec.id}`);
+    target = { kind: 'doorway', id: request.id };
+  } else if (request.kind === 'item') {
+    const prop = spec.props.find((entry) => entry.touchAreaId === request.id || entry.id === request.id);
+    if (!prop) return none(`no prop with touch area or id ${request.id} in ${spec.id}`);
+    if (!prop.interactive) return none(`prop ${prop.id} (${request.id}) is not interactive`);
+    target = { kind: 'item', id: prop.touchAreaId ?? prop.id };
+  } else {
+    if (!snapshot.actors.some(({ id }) => id === request.id)) return none(`actor ${request.id} is not in the snapshot of ${spec.id}`);
+    target = { kind: 'actor', id: request.id };
+  }
+  const approach = resolveTargetApproach(spec, snapshot, target);
+  return { request, target, box: targetBox(ctx, target),
+    approach: approach ? { point: approach.point, spotId: approach.spotId ?? null } : null, error: null };
+}
+
+export interface TapMeasure {
+  readonly target: string;
+  readonly expected: string;
+  readonly onScreen: boolean;
+  /** The projected bounds run past the screen edge (a partly cropped door). */
+  readonly cropped: boolean;
+  readonly bbox: { x0: number; y0: number; x1: number; y1: number } | null;
+  readonly centre: { x: number; y: number; pick: string | null; reachesCanvas: boolean; hit: boolean } | null;
+  readonly usableArea: number;
+  readonly usableBox: { x0: number; y0: number; x1: number; y1: number } | null;
+  readonly edges: { left: boolean; right: boolean; top: boolean; bottom: boolean } | null;
+  readonly stealers: Record<string, number>;
+  /** Pixels inside the grid that pick the bare floor (a walk), which is not a misdirected tap. */
+  readonly floor: number;
+  /** Pixels that pick the target but sit under HUD, so a finger would hit the HUD. */
+  readonly covered: number;
+  readonly step: number;
+  readonly samples: number;
+}
+
+const GRID_MARGIN = 12;
+const FINE_LIMIT = 120;
+const label = (value: TownStageTarget | null) => (value ? (value.kind === 'point' ? 'point' : `${value.kind}:${value.id}`) : 'none');
+
+/**
+ * D7: the usable tap area of one target. A grid over the projected bounds plus a margin, through the
+ * stage's own picker and `elementFromPoint`, so HUD over the canvas does not count as usable.
+ */
+export function measureTap(ctx: ProbeContext, located: Located): TapMeasure {
+  const { camera } = sceneAndCamera(ctx);
+  const { stage } = ctx;
+  const target = located.target;
+  const expected = located.request.expect ?? target?.id ?? located.request.id;
+  const empty: TapMeasure = { target: target ? label(target) : `${located.request.kind}:${located.request.id}`, expected,
+    onScreen: false, cropped: false, bbox: null, centre: null, usableArea: 0, usableBox: null, edges: null, stealers: {}, floor: 0, covered: 0, step: 1, samples: 0 };
+  if (!target || !located.box || located.box.isEmpty()) return empty;
+  const world = located.box;
+  let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
+  for (let i = 0; i < 8; i += 1) {
+    const corner = new THREE.Vector3(i & 1 ? world.max.x : world.min.x, i & 2 ? world.max.y : world.min.y, i & 4 ? world.max.z : world.min.z);
+    if (Math.abs(corner.clone().project(camera).z) >= 1) continue;
+    const point = projected(corner, camera);
+    x0 = Math.min(x0, point.x); x1 = Math.max(x1, point.x); y0 = Math.min(y0, point.y); y1 = Math.max(y1, point.y);
+  }
+  if (!Number.isFinite(x0)) return empty;
+  const bbox = { x0, y0, x1, y1 };
+  // The part of the bounds on screen: a partly cropped door is measured where it can be tapped.
+  const visible = { x0: Math.max(0, x0), y0: Math.max(0, y0), x1: Math.min(innerWidth - 1, x1), y1: Math.min(innerHeight - 1, y1) };
+  if (visible.x1 <= visible.x0 || visible.y1 <= visible.y0) return { ...empty, bbox };
+  const canvas = document.querySelector('.town-room-screen canvas');
+  const matches = (pick: TownStageTarget | null) => pick !== null && pick.kind !== 'point' && pick.id === expected &&
+    (located.request.expect !== undefined || pick.kind === target.kind);
+  const reaches = (x: number, y: number) => document.elementFromPoint(x, y) === canvas;
+  const edge = (x: number, y: number) => matches(stage.pickTargetAtScreenPos(x, y)) && reaches(x, y);
+  const step = visible.x1 - visible.x0 > FINE_LIMIT || visible.y1 - visible.y0 > FINE_LIMIT ? 2 : 1;
+  const centreProjection = stage.projectTargetToScreen(target);
+  const cx = centreProjection?.visible ? centreProjection.x : (visible.x0 + visible.x1) / 2;
+  const cy = centreProjection?.visible ? centreProjection.y : (visible.y0 + visible.y1) / 2;
+  const centrePick = stage.pickTargetAtScreenPos(cx, cy);
+  const stealers: Record<string, number> = {};
+  let area = 0; let covered = 0; let samples = 0; let floor = 0;
+  let u0 = Infinity; let v0 = Infinity; let u1 = -Infinity; let v1 = -Infinity;
+  const gx0 = Math.max(0, Math.floor(visible.x0 - GRID_MARGIN));
+  const gx1 = Math.min(innerWidth - 1, Math.ceil(visible.x1 + GRID_MARGIN));
+  const gy0 = Math.max(0, Math.floor(visible.y0 - GRID_MARGIN));
+  const gy1 = Math.min(innerHeight - 1, Math.ceil(visible.y1 + GRID_MARGIN));
+  for (let y = gy0; y <= gy1; y += step) {
+    for (let x = gx0; x <= gx1; x += step) {
+      samples += 1;
+      const pick = stage.pickTargetAtScreenPos(x, y);
+      if (pick === null) continue;
+      if (matches(pick)) {
+        if (reaches(x, y)) {
+          area += step * step;
+          u0 = Math.min(u0, x); v0 = Math.min(v0, y); u1 = Math.max(u1, x); v1 = Math.max(v1, y);
+        } else covered += step * step;
+      } else if (pick.kind === 'point') floor += step * step;
+      else stealers[label(pick)] = (stealers[label(pick)] ?? 0) + step * step;
+    }
+  }
+  const midX = (visible.x0 + visible.x1) / 2;
+  const midY = (visible.y0 + visible.y1) / 2;
+  return {
+    target: label(target), expected, onScreen: true, bbox,
+    cropped: x0 < 0 || y0 < 0 || x1 > innerWidth - 1 || y1 > innerHeight - 1,
+    centre: { x: cx, y: cy, pick: centrePick ? label(centrePick) : null, reachesCanvas: reaches(cx, cy),
+      hit: matches(centrePick) && reaches(cx, cy) },
+    usableArea: area, usableBox: area ? { x0: u0, y0: v0, x1: u1, y1: v1 } : null,
+    edges: { left: edge(visible.x0 + 2, midY), right: edge(visible.x1 - 2, midY), top: edge(midX, visible.y0 + 2), bottom: edge(midX, visible.y1 - 2) },
+    stealers, floor, covered, step, samples,
+  };
 }

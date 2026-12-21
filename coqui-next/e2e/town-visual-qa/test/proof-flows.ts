@@ -9,7 +9,7 @@ import { CAT_FLOW, WATER_FLOW, type AssetMode } from './proof-cases.ts';
 import { command, openProof, read, waitProof, type Proof } from './proof-page.ts';
 
 export interface ScenarioResult {
-  readonly scenario: 'S1' | 'S2';
+  readonly scenario: 'S1' | 'S2' | 'S4';
   readonly findings: { readonly code: string; readonly message: string }[];
   readonly failures: string[];
   readonly evidence: Record<string, unknown>;
@@ -25,7 +25,7 @@ async function shot(page: Page, out: string, name: string) {
   await page.screenshot({ path: join(out, 'shots', `${name}.png`), scale: 'css' });
 }
 
-async function until(page: Page, label: string, test: (state: Proof) => boolean, timeoutMs = 60_000) {
+export async function until(page: Page, label: string, test: (state: Proof) => boolean, timeoutMs = 60_000) {
   const deadline = Date.now() + timeoutMs;
   let state = await read(page);
   while (!test(state)) {
@@ -42,7 +42,7 @@ async function until(page: Page, label: string, test: (state: Proof) => boolean,
 interface Pointed { target: { kind: string; id: string }; point: { x: number; y: number; visible: boolean } | null; pick: { kind: string; id: string } | null }
 
 /** Clicks a stage target with a real pointer where the stage itself says it is. */
-async function tapTarget(page: Page, target: { kind: 'actor' | 'item' | 'doorway'; id: string }) {
+export async function tapTarget(page: Page, target: { kind: 'actor' | 'item' | 'doorway'; id: string }) {
   const [found] = await command<Pointed[]>(page, { kind: 'project', targets: [target] });
   assert(found?.point?.visible, `${target.id} is not on screen`);
   const { x, y } = found.point;
@@ -55,7 +55,7 @@ async function tapTarget(page: Page, target: { kind: 'actor' | 'item' | 'doorway
   await page.mouse.click(x, y);
 }
 
-function eventsFor(state: Proof, actionId: string) {
+export function eventsFor(state: Proof, actionId: string) {
   return state.actions.filter(({ event }) => event.actionId === actionId).map(({ event }) => event);
 }
 
