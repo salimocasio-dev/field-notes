@@ -187,7 +187,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
         const planned = input.expect ?? [];
         const deadline = Date.now() + 90_000;
         let state: Proof = before;
-        let rejectedSeen = false;
+        const flags = { rejected: false };
         const newRequests = () => state.requests.slice(before.requests.length);
         for (;;) {
           await page.waitForTimeout(250);
@@ -197,7 +197,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
             const request = newRequests().find((candidate) => candidate.action === item.action && candidate.actor === item.actor);
             if (!request) return false;
             const types = eventsFor(state, request.actionId).map((event) => event.type);
-            if (types.includes('rejected')) { rejectedSeen = true; return true; }
+            if (types.includes('rejected')) { flags.rejected = true; return true; }
             return request.mode === 'sustained' ? types.includes('holding') || types.includes('ended') : types.includes('ended');
           });
           if (settled && state.step === input.nextStep && !state.playback) break;
@@ -226,7 +226,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
           row.pose.push(pose ?? { actor: check.actor, furniture: check.prop, error: 'no actor or furniture found' });
           const headOut = Number(pose?.['headOutside'] ?? 0); const hipsOut = Number(pose?.['hipsOutside'] ?? 0);
           const lying = pose !== null && Number(pose['bodyUpright'] ?? 0) > 60;
-          const misaligned = lying && Number(pose?.['axisMisalignment'] ?? 0) > 30;
+          const misaligned = lying && Number(pose['axisMisalignment'] ?? 0) > 30;
           const hipsHigh = !lying && Number(pose?.['hipsAboveTop'] ?? -1) > 0;
           if (!pose || headOut > 0.05 || hipsOut > 0.05 || misaligned || hipsHigh) {
             findings.push({ code: 'E_SUSTAINED_POSE_OFF', message: `${scope}#${String(inputNumber)}: ${check.actor} on ${check.prop}: ${JSON.stringify(pose)}` });
@@ -250,11 +250,12 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
           const events = eventsFor(state, request.actionId);
           row.events[`${item.action}:${item.actor}`] = compact(state, request.actionId);
           if (events[0]?.type !== 'accepted') {
-            const reason = events[0]?.type === 'rejected' ? (events[0] as { reason?: unknown }).reason : undefined;
-            failed(`${item.action}: first event is ${String(events[0]?.type)}${reason === undefined ? '' : ` (${String(reason)})`}, not accepted`);
+            const raw = events[0]?.type === 'rejected' ? (events[0] as { reason?: unknown }).reason : undefined;
+            const reason = typeof raw === 'string' ? raw : undefined;
+            failed(`${item.action}: first event is ${String(events[0]?.type)}${reason === undefined ? '' : ` (${reason})`}, not accepted`);
             if (reason === 'unsupportedAction') findings.push({ code: 'E_ACTION_UNSUPPORTED', message: `${scope}#${String(inputNumber)}: the feature requests ${item.action} but the stage's action catalog does not list it, so the stage rejects it (the story still advances)` });
           }
-          const contacts = events.filter((event) => event.type === 'contact').map((event) => event.type === 'contact' ? event.contactId : '');
+          const contacts = events.flatMap((event) => (event.type === 'contact' ? [event.contactId] : []));
           const sent = request.contacts.filter((id) => contacts.includes(id));
           if (JSON.stringify(contacts) !== JSON.stringify(sent)) failed(`${item.action}: contacts ${contacts.join(',')} are not the request's ${request.contacts.join(',')} in order`);
           if (contacts.length < request.contacts.length) failed(`${item.action}: only ${contacts.join(',') || 'no'} contacts of ${request.contacts.join(',')} arrived`);
@@ -269,7 +270,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
           }
         }
         for (const name of input.releases ?? []) {
-          const ids = Object.entries(open).filter(([key]) => key.startsWith(`${name}:`)).map(([, id]) => id).filter((id) => id !== undefined);
+          const ids = Object.entries(open).filter(([key]) => key.startsWith(`${name}:`)).map(([, id]) => id);
           for (const id of ids) {
             const ends = eventsFor(state, id).filter((event) => event.type === 'ended').length;
             if (ends !== 1 && !planned.some((item) => open[`${item.action}:${item.actor}`] === id)) failed(`the ${name} action ${id} was let go of but ended ${String(ends)} times`);
@@ -293,7 +294,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
         }
         await page.screenshot({ path: join(out, 'shots', `${scope}-${String(inputNumber)}-after.png`), scale: 'css' });
         // A rejected action still lets the story move on, so the next input (the other ball throws) is driven.
-        if (row.result !== 'ok' && !(rejectedSeen && state.step === input.nextStep)) break;
+        if (row.result !== 'ok' && !(flags.rejected && state.step === input.nextStep)) break;
       }
       failures.push(...errors.map((error) => `${scope}: ${error}`));
     } catch (error) {

@@ -100,7 +100,7 @@ async function runRoom(browser: Browser, base: string, mode: AssetMode, profile:
         await page.screenshot({ path: join(out, 'shots', shot), scale: 'css' });
         const state = await read(page);
         assert.deepEqual(state.errors, [], `${label} stage errors`);
-        const { findings: _lightingFindings, ...lightingStats } = lighting;
+        const lightingStats = Object.fromEntries(Object.entries(lighting).filter(([key]) => key !== 'findings')) as Omit<Lighting, 'findings'>;
         runs.push({
           mode, profile, room: room.room, viewport, camera, shot, budget: budget.measured, lighting: lightingStats,
           coverage, assets: state.assets, appearance: state.appearance, hair: duplicates.hair,

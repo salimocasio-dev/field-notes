@@ -48,7 +48,7 @@ const SAVE_KEY = 'coqui-house-proof-save';
 const restored = persist ? localStorage.getItem(SAVE_KEY) : null;
 
 function creatorAppearance(): CharacterAppearance {
-  const at = <T extends { id: string }>(list: readonly T[], id: string) => requireValue(list.find((entry) => entry.id === id), id).id;
+  const at = (list: readonly { id: string }[], id: string) => requireValue(list.find((entry) => entry.id === id), id).id;
   return makeCharacterAppearance({
     sex: 'female', bodyId: at(KID_BODIES, 'body_kid_dress'), skinToneId: at(SKIN_TONE_SWATCHES, 'skin_deep'),
     hairId: at(HAIR_STYLES, 'hair_braids'), hairColorId: at(HAIR_COLOR_SWATCHES, 'hair_black'),
@@ -362,7 +362,7 @@ function status() {
 }
 
 function context(): probes.ProbeContext {
-  const sceneId = requireValue(stage, 'stage').getStats().currentSceneId ?? room;
+  const sceneId = requireValue(stage, 'stage').getStats().currentSceneId;
   const profile = house?.profile.rooms.find((entry) => entry.id === sceneId);
   return {
     stage: requireValue(stage, 'stage'), render, spec: requireValue(scenes[sceneId], sceneId),
@@ -443,7 +443,7 @@ async function command(cmd: Command): Promise<unknown> {
     case 'actorNodes': {
       // Every hit proxy of one actor in the scene and where its root stands (a count above one is a duplicate).
       const found: { actor: string; root: string; position: number[]; meshes: number }[] = [];
-      render.scene?.traverseVisible?.((node) => {
+      render.scene?.traverseVisible((node) => {
         const target = (node.userData as Record<string, unknown>)['stageTarget'] as { kind: string; id: string } | undefined;
         if ((node.userData as Record<string, unknown>)['isHitProxy'] === true && target?.kind === 'actor' && (cmd.id === '*' || target.id === cmd.id) && node.parent) {
           let meshes = 0; node.parent.traverseVisible((child) => { if ((child as { isMesh?: boolean }).isMesh === true) meshes += 1; });
@@ -478,7 +478,7 @@ async function command(cmd: Command): Promise<unknown> {
       }
       live.startAction({ version: 1, actionId, action: 'pickUp', mode: 'oneShot', roomId: context().spec.id,
         actor: { kind: 'actor', id: 'player' }, target: null, vessel: { kind: 'item', id: 'item_drinking_glass' }, gear: [],
-        partner: null, contacts: [] } as Parameters<typeof live.startAction>[0]);
+        partner: null, contacts: [] });
       return actionId;
     }
     case 'captureNow': {

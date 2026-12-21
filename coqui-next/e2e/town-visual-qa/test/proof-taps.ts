@@ -239,8 +239,11 @@ export function framingDifferences(framing: readonly unknown[]) {
       }
       for (const [name, number] of Object.entries(numbers)) (values[name] ??= []).push(number);
     }
-    const spread = Object.fromEntries(Object.entries(values).map(([name, list]) => [name, Math.round((Math.max(...list) - Math.min(...list)) * 100) / 100])
-      .filter(([, range]) => (range as number) > 0));
+    const spread: Record<string, number> = {};
+    for (const [name, list] of Object.entries(values)) {
+      const range = Math.round((Math.max(...list) - Math.min(...list)) * 100) / 100;
+      if (range > 0) spread[name] = range;
+    }
     return { group, origins: items.map((item) => item['from']), spread };
   });
 }

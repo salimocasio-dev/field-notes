@@ -67,9 +67,11 @@ function measure(gltf: GLTF) {
     const materials = Array.isArray(node.material) ? node.material : [node.material];
     for (const material of materials as THREE.Material[]) {
       for (const value of Object.values(material)) {
-        if (!(value instanceof THREE.Texture) || seen.has(value)) continue;
-        seen.add(value);
-        const image = value.image as { width?: number; height?: number } | null;
+        if (!(value instanceof THREE.Texture)) continue;
+        const texture = value as unknown as THREE.Texture;
+        if (seen.has(texture)) continue;
+        seen.add(texture);
+        const image = texture.image as { width?: number; height?: number } | null;
         maxTextureEdge = Math.max(maxTextureEdge, image?.width ?? 0, image?.height ?? 0);
       }
     }

@@ -137,7 +137,7 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
     const drinks = state.requests.filter((request) => request.action === 'drink').length;
     evidence['drinkRequestsTotal'] = drinks;
     if (drinks !== 1) failures.push(`expected one drink action, saw ${String(drinks)}`);
-    if (state.heldItemId !== null) failures.push(`still holding ${String(state.heldItemId)} after declining`);
+    if (state.heldItemId !== null) failures.push(`still holding ${state.heldItemId} after declining`);
     const juice = WATER_FLOW.juiceProps.map((id) => state.heldBy[id]).find((value) => value !== null && value !== undefined) ?? null;
     if (juice === 'player') failures.push('the kid holds the juice after declining it');
     await shot(page, out, `${name}-6-declined`);
@@ -195,7 +195,7 @@ async function catStrip(browser: Browser, base: string, mode: AssetMode, out: st
     evidence['stripTiles'] = tiles.map((tile) => tile.clip);
     if (!tiles.length) return;
     const sheet = await page.evaluate(async (items) => {
-      const images = await Promise.all(items.map((item) => new Promise<HTMLImageElement>((resolve) => { const image = new Image(); image.onload = () => resolve(image); image.src = item.crop; })));
+      const images = await Promise.all(items.map((item) => new Promise<HTMLImageElement>((resolve) => { const image = new Image(); image.onload = () => { resolve(image); }; image.src = item.crop; })));
       const canvas = document.createElement('canvas');
       canvas.width = images.length * 540; canvas.height = 580;
       const context = canvas.getContext('2d');
@@ -237,7 +237,7 @@ export async function runCat(browser: Browser, base: string, mode: AssetMode, ou
       // The kid stands as far from the cat as the room's published stand spots allow, so the cat is in plain view.
       const away = await command<Record<string, unknown>>(page, { kind: 'awayFromCat' });
       evidence['awayFromCat'] = away;
-      const covering = [...(away['obstaclesCoveringCat'] as string[] ?? []), ...(away['propsUnderCat'] as string[] ?? [])];
+      const covering = [...(away['obstaclesCoveringCat'] as string[] | undefined ?? []), ...(away['propsUnderCat'] as string[] | undefined ?? [])];
       if (covering.length) findings.push({ code: 'I_CAT_BASE_COVERED', message: `obstacle boxes and props under the cat's base: ${covering.join('; ')}` });
     }
     await shot(page, out, `${name}-0-start`);

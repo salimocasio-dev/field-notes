@@ -55,9 +55,11 @@ export function budgets(ctx: ProbeContext) {
     if (!(node instanceof THREE.Mesh)) return;
     for (const material of (Array.isArray(node.material) ? node.material : [node.material]) as THREE.Material[]) {
       for (const value of Object.values(material)) {
-        if (!(value instanceof THREE.Texture) || seen.has(value)) continue;
-        seen.add(value);
-        const image = value.image as { width?: number; height?: number } | null;
+        if (!(value instanceof THREE.Texture)) continue;
+        const texture = value as unknown as THREE.Texture;
+        if (seen.has(texture)) continue;
+        seen.add(texture);
+        const image = texture.image as { width?: number; height?: number } | null;
         maxTextureEdge = Math.max(maxTextureEdge, image?.width ?? 0, image?.height ?? 0);
       }
     }
@@ -498,14 +500,17 @@ export interface Grounding {
   readonly hipsAbove: number | null;
 }
 
-function skinned(root: THREE.Object3D): THREE.SkinnedMesh[] {
-  const found: THREE.SkinnedMesh[] = [];
-  root.traverse((node) => { if ((node as THREE.SkinnedMesh).isSkinnedMesh === true && node.visible) found.push(node as THREE.SkinnedMesh); });
+/** The parts of a skinned mesh the grounding probe reads. */
+interface PosedMesh { readonly geometry: THREE.BufferGeometry; readonly skeleton: { update(): void }; readonly matrixWorld: THREE.Matrix4; getVertexPosition(index: number, target: THREE.Vector3): THREE.Vector3 }
+
+function skinned(root: THREE.Object3D): PosedMesh[] {
+  const found: PosedMesh[] = [];
+  root.traverse((node) => { if (node.type === 'SkinnedMesh' && node.visible) found.push(node as unknown as PosedMesh); });
   return found;
 }
 
 /** Posed vertex positions (world) of a skinned mesh, every `stride` vertices. */
-function posedPoints(mesh: THREE.SkinnedMesh, stride = 1): THREE.Vector3[] {
+function posedPoints(mesh: PosedMesh, stride = 1): THREE.Vector3[] {
   mesh.skeleton.update();
   const count = mesh.geometry.getAttribute('position').count;
   const out: THREE.Vector3[] = [];
@@ -519,7 +524,7 @@ function posedPoints(mesh: THREE.SkinnedMesh, stride = 1): THREE.Vector3[] {
 
 function boneNamed(root: THREE.Object3D, pattern: RegExp): THREE.Object3D | null {
   let found: THREE.Object3D | null = null;
-  root.traverse((node) => { if (found === null && (node as THREE.Bone).isBone === true && pattern.test(node.name)) found = node; });
+  root.traverse((node) => { if (found === null && node instanceof THREE.Bone && pattern.test(node.name)) found = node; });
   return found;
 }
 
@@ -527,8 +532,8 @@ function boneNamed(root: THREE.Object3D, pattern: RegExp): THREE.Object3D | null
 function plainPoints(root: THREE.Object3D, disc: THREE.Object3D | null): THREE.Vector3[] {
   const out: THREE.Vector3[] = [];
   root.traverse((node) => {
-    const mesh = node as THREE.Mesh;
-    if (mesh.isMesh !== true || node === disc || data(node)['isHitProxy'] === true || !node.visible) return;
+    if (!(node instanceof THREE.Mesh) || node === disc || data(node)['isHitProxy'] === true || !node.visible) return;
+    const mesh = node as unknown as THREE.Mesh;
     const position = mesh.geometry.getAttribute('position');
     for (let i = 0; i < position.count; i += 1) out.push(new THREE.Vector3().fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld));
   });
@@ -537,7 +542,7 @@ function plainPoints(root: THREE.Object3D, disc: THREE.Object3D | null): THREE.V
 
 /** The procedural body's torso group (its hips): the root's own group that holds the body mesh, and its head pivot. */
 function proceduralTorso(root: THREE.Object3D): THREE.Object3D | null {
-  return root.children.find((child) => child.type === 'Group' && child.children.some((inner) => (inner as THREE.Mesh).isMesh === true)) ?? null;
+  return root.children.find((child) => child.type === 'Group' && child.children.some((inner) => inner instanceof THREE.Mesh)) ?? null;
 }
 function proceduralHead(root: THREE.Object3D): THREE.Object3D | null {
   return proceduralTorso(root)?.children.find((child) => child.type === 'Group') ?? null;
@@ -553,7 +558,7 @@ export function grounding(ctx: ProbeContext, actors: readonly string[]): Groundi
     root.updateMatrixWorld(true);
     const rootY = root.getWorldPosition(new THREE.Vector3()).y;
     let disc: THREE.Object3D | null = null;
-    for (const child of root.children) if ((child as THREE.Mesh).geometry?.type === 'CircleGeometry') disc = child;
+    for (const child of root.children) if (child instanceof THREE.Mesh && (child.geometry as THREE.BufferGeometry).type === 'CircleGeometry') disc = child;
     const meshes = skinned(root);
     let points = meshes.flatMap((mesh) => posedPoints(mesh, 2));
     if (!points.length) points = plainPoints(root, disc);
@@ -567,7 +572,7 @@ export function grounding(ctx: ProbeContext, actors: readonly string[]): Groundi
     const ray = new THREE.Raycaster(new THREE.Vector3(origin.x, rootY + 0.3, origin.z), new THREE.Vector3(0, -1, 0), 0, 2);
     const floorTargets: THREE.Object3D[] = [];
     scene.traverseVisible((node) => {
-      if ((node as THREE.Mesh).isMesh !== true || data(node)['isHitProxy'] === true) return;
+      if (!(node instanceof THREE.Mesh) || data(node)['isHitProxy'] === true) return;
       for (let up: THREE.Object3D | null = node; up; up = up.parent) if (up === root) return;
       if (/^char|actor|npc/i.test(node.name)) return;
       floorTargets.push(node);
@@ -615,9 +620,9 @@ export function poseCheck(ctx: ProbeContext, actor: string, propId: string): Pos
   const head = boneNamed(root, /head$|^head/i) ?? boneNamed(root, /head/i) ?? proceduralHead(root);
   const hips = boneNamed(root, /hips|pelvis/i) ?? proceduralTorso(root);
   const declared = prop.bounds3d;
-  let modelNode: THREE.Object3D | null = null;
-  scene.traverse((node) => { if (modelNode === null && (node.name === `prop_${prop.id}` || node.name === prop.id)) modelNode = node; });
-  const modelBounds = modelNode ? new THREE.Box3().setFromObject(modelNode) : null;
+  const holder: { node: THREE.Object3D | null } = { node: null };
+  scene.traverse((node) => { if (holder.node === null && (node.name === `prop_${prop.id}` || node.name === prop.id)) holder.node = node; });
+  const modelBounds = holder.node ? new THREE.Box3().setFromObject(holder.node) : null;
   const modelBox = modelBounds && !modelBounds.isEmpty() ? { minX: modelBounds.min.x, maxX: modelBounds.max.x, minZ: modelBounds.min.z, maxZ: modelBounds.max.z, topY: modelBounds.max.y } : null;
   // The furniture is what is drawn: its own box when found, else the declared bounds.
   const box = modelBox ? { minX: modelBox.minX, maxX: modelBox.maxX, minZ: modelBox.minZ, maxZ: modelBox.maxZ, maxY: modelBox.topY } : declared;
