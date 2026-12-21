@@ -12,7 +12,8 @@ export interface ExpectedAction {
   readonly contacts: readonly string[];
 }
 export interface RequestFact { readonly action: string; readonly actor: string; readonly partner: string | null; readonly mode: string; readonly contacts: readonly string[] }
-export interface EventFact { readonly type: string; readonly contactId?: string; readonly outcome?: string; readonly reason?: string | null }
+export interface EventFact { readonly type: string; readonly contactId?: string; readonly outcome?: string; readonly reason?: string | null; /** Position in the host's shared sequence (events, requests and stage commands). */ readonly seq?: number }
+export interface CommandFact { readonly seq: number; readonly type: string; readonly actorId: string | null }
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((value, index) => value === b[index]);
 
@@ -57,17 +58,49 @@ export function judgeAction(expected: ExpectedAction, request: RequestFact, even
 
 /**
  * The release of a sustained action: from the events it had when an input began to the events it has after that input,
- * exactly one new event arrives and it is `ended` with outcome `finished`. An end that was already there fails.
+ * exactly one new event arrives and it is `ended`, and it is either `finished` (the feature's own release) or `interrupted`
+ * with reason `superseded` where a walkTo or turnTo for that same actor was sent after the input began and before the end
+ * (the stage ends a seated actor's sit that way by design). Anything else fails. `via` says which it was, and the command.
  */
-export function judgeRelease(eventsBefore: readonly EventFact[], eventsAfter: readonly EventFact[]): string[] {
+export function judgeRelease(
+  eventsBefore: readonly EventFact[], eventsAfter: readonly EventFact[],
+  context: { readonly actor: string; readonly inputSeq: number; readonly commands: readonly CommandFact[] },
+): { problems: string[]; via: string } {
   const problems: string[] = [];
   if (eventsBefore.some((event) => event.type === 'ended')) problems.push('the action had already ended before the input');
   const fresh = eventsAfter.slice(eventsBefore.length);
   if (fresh.length === 0) problems.push('no new event arrived: the release never ended it');
   else if (fresh.length !== 1) problems.push(`${String(fresh.length)} new events arrived (${fresh.map((event) => event.type).join(',')}), expected exactly one ended`);
   const end = fresh[0];
-  if (end && (end.type !== 'ended' || end.outcome !== 'finished')) problems.push(`the new event is ${end.type}${end.outcome === undefined ? '' : `:${end.outcome}`}${end.reason ? ` (${end.reason})` : ''}, not ended:finished`);
+  let via = 'none';
+  if (end) {
+    if (end.type !== 'ended') problems.push(`the new event is ${end.type}, not ended`);
+    else if (end.outcome === 'finished') via = 'finished';
+    else if (end.outcome === 'interrupted' && end.reason === 'superseded') {
+      const cause = context.commands.filter((command) => (command.type === 'walkTo' || command.type === 'turnTo') && command.actorId === context.actor
+        && command.seq > context.inputSeq && end.seq !== undefined && command.seq < end.seq).at(-1);
+      if (cause) via = `interrupted:superseded by ${cause.type} for ${context.actor} (command #${String(cause.seq)}, end #${String(end.seq)})`;
+      else problems.push(`ended interrupted:superseded with no walkTo or turnTo for ${context.actor} sent after the input (#${String(context.inputSeq)}) and before the end (#${String(end.seq)}); commands seen: ${context.commands.map((command) => `${command.type}:${String(command.actorId)}#${String(command.seq)}`).join(', ') || 'none'}`);
+    } else problems.push(`the new event is ended:${String(end.outcome)}${end.reason ? ` (${end.reason})` : ''}, not finished or interrupted:superseded by a walk`);
+  }
+  return { problems, via };
+}
+
+/** A sustained action holding as an input begins that the input does not release must still hold when the input is judged: no new `ended`. */
+export function judgeStillHolding(eventsBefore: readonly EventFact[], eventsAfter: readonly EventFact[]): string[] {
+  const problems: string[] = [];
+  if (!eventsBefore.some((event) => event.type === 'holding') || eventsBefore.some((event) => event.type === 'ended')) problems.push('it was not holding as the input began');
+  const fresh = eventsAfter.slice(eventsBefore.length);
+  const ends = fresh.filter((event) => event.type === 'ended');
+  if (ends.length > 0) problems.push(`ended (${ends.map((event) => `${String(event.outcome)}${event.reason ? `:${event.reason}` : ''}`).join(',')}) although this input does not release it`);
+  if (eventsAfter.length < eventsBefore.length) problems.push('its events went missing');
   return problems;
+}
+
+/** After the juice is declined no drink may be requested and nothing may be handed to the player. */
+export function judgeAfterDecline(requests: readonly { readonly action: string; readonly actor: string; readonly partner: string | null }[]): string[] {
+  return requests.flatMap((request) => (request.action === 'drink' ? [`a drink by ${request.actor} was requested after the decline`]
+    : request.action === 'handOff' && request.partner === 'player' ? [`a handOff by ${request.actor} to the player was requested after the decline`] : []));
 }
 
 /**

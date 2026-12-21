@@ -10,7 +10,7 @@ import type { AssetMode } from './proof-cases.ts';
 import { eventsFor, type ScenarioResult } from './proof-flows.ts';
 import { command, openProof, read, type Proof } from './proof-page.ts';
 import type { PoseCheck } from './proof-probes.ts';
-import { judgeAction, judgeOwner, judgeOwnerAtContact, judgeRelease, unlistedRequests, type ExpectedAction } from './proof-outcome.ts';
+import { judgeAction, judgeOwner, judgeOwnerAtContact, judgeRelease, judgeStillHolding, unlistedRequests, type ExpectedAction } from './proof-outcome.ts';
 import { floatingFindings, missingGrounding, saveBeats, tapAtCentre, tapRow, worstVisibility, type BeatShot, type GroundRow, type StageTargetRef } from './proof-ui.ts';
 import { WATER_FLOW, WATER_TRANSFERS } from './proof-cases.ts';
 
@@ -39,8 +39,8 @@ interface Input {
   /** The owner of these props read from the owners logged with this contact of the (single) planned action: a hand-over to Abuela is hers only until the action ends. */
   readonly ownerAtContact?: { readonly props: readonly string[]; readonly contact: string; readonly is: string | null };
   readonly nextStep: string;
-  /** Kinds of the sustained actions, still holding before this input, that it lets go of: each gets exactly one new event, `ended:finished`. */
-  readonly releases?: readonly string[];
+  /** The sustained actions (hand-written action and actor), still holding before this input, that it lets go of: each gets exactly one new `ended` (finished, or superseded by a walkTo/turnTo for that actor). Any other action holding must still hold. */
+  readonly releases?: readonly { readonly action: string; readonly actor: string }[];
   readonly script?: { key: string; value: string };
   /** After the input: the head and hips of these actors against this furniture's footprint (sustained sit and bed). */
   readonly pose?: readonly { actor: string; prop: string }[];
@@ -96,7 +96,7 @@ const BASE_CASES: readonly ActionCase[] = [
   { id: 'sit-chair', room: 'living', step: 'q11SitKidChair', script: LIVING,
     inputs: [
       pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'player', mode: 'sustained', contacts: ['seat'] }], 'q11MamaChair', { pose: [{ actor: 'player', prop: 'ta_fh_living_chair' }] }),
-      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'mama', mode: 'sustained', contacts: ['seat'] }], 'q11KidSofa', { releases: ['sit'], pose: [{ actor: 'mama', prop: 'ta_fh_living_chair' }] }),
+      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'mama', mode: 'sustained', contacts: ['seat'] }], 'q11KidSofa', { releases: [{ action: 'sit', actor: 'player' }], pose: [{ actor: 'mama', prop: 'ta_fh_living_chair' }] }),
     ] },
   { id: 'sit-sofa', room: 'living', step: 'q11KidSofa', script: LIVING,
     inputs: [pick('ta_fh_living_sofa', /sof[aá]|couch/i, [{ action: 'sit', actor: 'player', mode: 'sustained', contacts: ['seat'] }, { action: 'sit', actor: 'papa', mode: 'sustained', contacts: ['seat'] }], 'q12GoFrontWater', { pose: [{ actor: 'player', prop: 'ta_fh_living_sofa' }, { actor: 'papa', prop: 'ta_fh_living_sofa' }] })] },
@@ -116,6 +116,8 @@ export const ACTION_CASES: readonly ActionCase[] = [
   ...BASE_CASES,
   ...BASE_CASES.filter((item) => item.id === 'glass-up-and-down' || item.id === 'juice-yes-and-drink' || item.id === 'sit-chair').map((item) => ({ ...item, id: `${item.id}-control`, control: 'rebase-hips' as const })),
 ];
+
+const factsFor = (state: Proof, actionId: string) => state.actions.filter(({ event }) => event.actionId === actionId).map(({ event, seq }) => ({ ...event, seq }));
 
 const compact = (state: Proof, actionId: string) => eventsFor(state, actionId).map((event) =>
   event.type === 'contact' ? `contact:${event.contactId}` : event.type === 'ended' ? `ended:${event.outcome}${event.reason ? `:${event.reason}` : ''}` : event.type === 'rejected' ? `rejected:${String((event as { reason?: unknown }).reason)}` : event.type);
@@ -176,8 +178,10 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
         // The sustained actions still holding as the input begins: the ones this input lets go of are judged on their new events alone.
         const stillHolding = before.requests.filter((request) => request.mode === 'sustained' && eventsFor(before, request.actionId).some((event) => event.type === 'holding')
           && !eventsFor(before, request.actionId).some((event) => event.type === 'ended'));
-        const releasing = stillHolding.filter((request) => (input.releases ?? []).includes(request.action)).map((request) => ({ id: request.actionId, action: request.action, events: eventsFor(before, request.actionId) }));
-        for (const name of input.releases ?? []) if (!releasing.some((item) => item.action === name)) failed(`this input releases a ${name} action, but none was holding before it`);
+        const releasing = stillHolding.filter((request) => (input.releases ?? []).some((entry) => entry.action === request.action && entry.actor === request.actor))
+          .map((request) => ({ id: request.actionId, action: request.action, actor: request.actor, events: factsFor(before, request.actionId) }));
+        const staying = stillHolding.filter((request) => !releasing.some((item) => item.id === request.actionId)).map((request) => ({ id: request.actionId, action: request.action, actor: request.actor, events: factsFor(before, request.actionId) }));
+        for (const entry of input.releases ?? []) if (!releasing.some((item) => item.action === entry.action && item.actor === entry.actor)) failed(`this input releases ${entry.action} by ${entry.actor}, but none was holding before it`);
         await command(page, { kind: 'takeBeats' });
         const motionBefore = before.motion.length;
         // The input, by the real UI.
@@ -263,9 +267,13 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
         if (input.expect !== null) for (const problem of unlistedRequests(newRequests(), input.oneOf ?? input.expect)) failed(problem);
         // The release of earlier sustained actions: exactly one new event for each, ended:finished.
         for (const item of releasing) {
-          for (const problem of judgeRelease(item.events, eventsFor(state, item.id))) failed(`${item.action} ${item.id}: ${problem}`);
-          row.events[`release:${item.action}:${item.id}`] = compact(state, item.id);
+          const verdict = judgeRelease(item.events, factsFor(state, item.id), { actor: item.actor, inputSeq: before.seq, commands: state.commands });
+          for (const problem of verdict.problems) failed(`${item.action} by ${item.actor} ${item.id}: ${problem}`);
+          row.events[`release:${item.action}:${item.id}`] = [...compact(state, item.id), `via ${verdict.via}`];
+          row.events[`commands since input #${String(before.seq)}`] = state.commands.filter((command) => command.seq > before.seq).map((command) => `#${String(command.seq)} ${command.type} ${String(command.actorId)}`);
         }
+        // A sustained action this input does not release must still be holding.
+        for (const item of staying) for (const problem of judgeStillHolding(item.events, factsFor(state, item.id))) failed(`${item.action} by ${item.actor} ${item.id}: ${problem}`);
         row.nextStep = state.step;
         row.held.after = { item: state.heldItemId, owners: state.heldBy };
         row.motion = state.motion.slice(motionBefore).map((item) => `${item.action}:${item.motion ?? 'none'}`);
@@ -337,13 +345,6 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
           if (events[0]?.type === 'rejected') {
             const raw = (events[0] as { reason?: unknown }).reason;
             if (raw === 'unsupportedAction') findings.push({ code: 'E_ACTION_UNSUPPORTED', message: `${scope}#${String(inputNumber)}: the feature requests ${item.action} but the stage's action catalog does not list it, so the stage rejects it (the story still advances)` });
-          }
-        }
-        for (const name of input.releases ?? []) {
-          const ids = Object.entries(open).filter(([key]) => key.startsWith(`${name}:`)).map(([, id]) => id);
-          for (const id of ids) {
-            const ends = eventsFor(state, id).filter((event) => event.type === 'ended').length;
-            if (ends !== 1 && !planned.some((item) => open[`${item.action}:${item.actor}`] === id)) failed(`the ${name} action ${id} was let go of but ended ${String(ends)} times`);
           }
         }
         if (input.script) {

@@ -9,7 +9,7 @@ import { settle, type Viewport } from './browser.ts';
 import { CAT_FLOW, WATER_FLOW, WATER_TRANSFERS, type AssetMode } from './proof-cases.ts';
 import { command, openProof, read, waitProof, type Proof } from './proof-page.ts';
 import { compress, containsInOrder, judgeCat, sampleGaps } from './proof-cat.ts';
-import { judgeAction, judgeOwner, unlistedRequests } from './proof-outcome.ts';
+import { judgeAction, judgeAfterDecline, judgeOwner, unlistedRequests } from './proof-outcome.ts';
 import { floatingFindings, saveBeats, worstVisibility, type BeatShot } from './proof-ui.ts';
 
 export interface ScenarioResult {
@@ -159,9 +159,16 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
     await shot(page, out, `${name}-5-juice-offer`);
     const index = state.choices.indexOf('no');
     assert(index >= 0, `no decline choice among ${state.choices.join(',')}`);
+    const requestsAtDecline = state.requests.length;
     await page.getByTestId('town-house-choices').getByRole('button').nth(index).click();
 
     state = await until(page, 'declined juice, glass step', (value) => value.step === 'q7PickGlass', 120_000);
+    // Anything the stage is asked to do after the decline arrives within moments of the step change.
+    await page.waitForTimeout(1_500);
+    state = await read(page);
+    const afterDecline = state.requests.slice(requestsAtDecline);
+    evidence['requestsAfterDecline'] = afterDecline.map((request) => `${request.actionId}: ${request.action} by ${request.actor}${request.partner ? ` to ${request.partner}` : ''} [${request.mode}]`);
+    for (const problem of judgeAfterDecline(afterDecline)) failures.push(`after the decline: ${problem}`);
     const drinks = state.requests.filter((request) => request.action === 'drink').length;
     evidence['drinkRequestsTotal'] = drinks;
     if (drinks !== 1) failures.push(`expected one drink action, saw ${String(drinks)}`);

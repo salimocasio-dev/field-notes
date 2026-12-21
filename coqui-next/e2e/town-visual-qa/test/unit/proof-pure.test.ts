@@ -7,7 +7,7 @@ import { cameraSettled, type CameraReading } from '../proof-settle.ts';
 import { parseSelection } from '../proof-select.ts';
 import { judgeCoverage, type PageAssets } from '../proof-coverage.ts';
 import { mapContacts, pickRequest, type AuthoredContact } from '../proof-contacts.ts';
-import { judgeAction, judgeOwner, judgeOwnerAtContact, judgeRelease, unlistedRequests, type EventFact, type ExpectedAction, type RequestFact } from '../proof-outcome.ts';
+import { judgeAction, judgeOwner, judgeAfterDecline, judgeOwnerAtContact, judgeRelease, judgeStillHolding, unlistedRequests, type EventFact, type ExpectedAction, type RequestFact } from '../proof-outcome.ts';
 
 const sample = (t: number, clip: string, x: number, z = 0): CatSample => ({ t, clip, x, z });
 /** stand at 0, walk out to 0.6, stand at 0.6, walk back to 0, stand at 0 (a correct round trip). */
@@ -272,21 +272,61 @@ void test('outcome: a sustained action that ended at its checkpoint fails whatev
   }
 });
 
-void test('release: ended:finished as the one new event passes', () => {
-  const before = ev('accepted', ['contact', 'seat'], 'holding');
-  assert.deepEqual(judgeRelease(before, [...before, ...ev(['ended', 'finished'])]), []);
+const heldEvents = (): EventFact[] => [{ type: 'accepted', seq: 1 }, { type: 'contact', contactId: 'seat', seq: 2 }, { type: 'holding', seq: 3 }];
+const endEvent = (outcome: string, reason: string | null, seq: number): EventFact => ({ type: 'ended', outcome, reason, seq });
+const walk = (seq: number, actorId: string | null, type = 'walkTo') => ({ seq, type, actorId });
+const here = (commands: ReturnType<typeof walk>[], inputSeq = 10) => ({ actor: 'player', inputSeq, commands });
+
+void test('release: ended:finished as the one new event passes, with or without commands', () => {
+  const before = heldEvents();
+  const verdict = judgeRelease(before, [...before, endEvent('finished', null, 12)], here([]));
+  assert.deepEqual(verdict.problems, []);
+  assert.equal(verdict.via, 'finished');
 });
 
-void test('release: cancelled, interrupted, no end, two ends and an end already present all fail', () => {
-  const before = ev('accepted', ['contact', 'seat'], 'holding');
-  assert.match(judgeRelease(before, [...before, ...ev(['ended', 'cancelled'])]).join(';'), /not ended:finished/);
-  assert.match(judgeRelease(before, [...before, ...ev(['ended', 'interrupted'])]).join(';'), /not ended:finished/);
-  assert.match(judgeRelease(before, before).join(';'), /no new event/);
-  assert.match(judgeRelease(before, [...before, ...ev(['ended', 'finished'], ['ended', 'finished'])]).join(';'), /2 new events/);
-  const already = [...before, ...ev(['ended', 'finished'])];
-  assert.match(judgeRelease(already, already).join(';'), /already ended before the input/);
-  assert.match(judgeRelease(already, [...already, ...ev(['ended', 'finished'])]).join(';'), /already ended before the input/);
-  assert.match(judgeRelease(before, [...before, ...ev('contact')]).join(';'), /not ended:finished/);
+void test('release: interrupted:superseded passes only with a walkTo or turnTo for that actor between the input and the end', () => {
+  const before = heldEvents();
+  const after = [...before, endEvent('interrupted', 'superseded', 14)];
+  const ok = judgeRelease(before, after, here([walk(12, 'player')]));
+  assert.deepEqual(ok.problems, []);
+  assert.match(ok.via, /superseded by walkTo for player \(command #12/);
+  assert.deepEqual(judgeRelease(before, after, here([walk(13, 'player', 'turnTo')])).problems, []);
+  // No command, a command for another actor, before the input, after the end, or of another type: all fail.
+  for (const commands of [[], [walk(12, 'mama')], [walk(9, 'player')], [walk(15, 'player')], [walk(12, 'player', 'playAnimation')], [walk(12, null)]]) {
+    assert.match(judgeRelease(before, after, here(commands)).problems.join(';'), /no walkTo or turnTo for player/, JSON.stringify(commands));
+  }
+});
+
+void test('release: cancelled, other interrupt reasons, no end, two events and an end already present all fail', () => {
+  const before = heldEvents();
+  const commands = [walk(12, 'player')];
+  assert.match(judgeRelease(before, [...before, endEvent('cancelled', null, 14)], here(commands)).problems.join(';'), /not finished or interrupted:superseded/);
+  for (const reason of ['sceneChanged', 'participantRemoved', 'contextLost']) {
+    assert.match(judgeRelease(before, [...before, endEvent('interrupted', reason, 14)], here(commands)).problems.join(';'), new RegExp(reason));
+  }
+  assert.match(judgeRelease(before, before, here(commands)).problems.join(';'), /no new event/);
+  assert.match(judgeRelease(before, [...before, endEvent('finished', null, 14), endEvent('finished', null, 15)], here(commands)).problems.join(';'), /2 new events/);
+  assert.match(judgeRelease(before, [...before, { type: 'contact', seq: 14 }], here(commands)).problems.join(';'), /not ended/);
+  const already = [...before, endEvent('finished', null, 11)];
+  assert.match(judgeRelease(already, already, here(commands)).problems.join(';'), /already ended before the input/);
+});
+
+void test('still holding: an unreleased sustained action must have no new ended', () => {
+  const before = heldEvents();
+  assert.deepEqual(judgeStillHolding(before, before), []);
+  assert.deepEqual(judgeStillHolding(before, [...before, { type: 'contact', seq: 14 }]), []);
+  for (const outcome of ['finished', 'cancelled', 'interrupted']) {
+    assert.match(judgeStillHolding(before, [...before, endEvent(outcome, null, 14)]).join(';'), /does not release it/, outcome);
+  }
+  assert.match(judgeStillHolding(before.slice(0, 2), before.slice(0, 2)).join(';'), /not holding as the input began/);
+  assert.match(judgeStillHolding([...before, endEvent('finished', null, 5)], [...before, endEvent('finished', null, 5)]).join(';'), /not holding as the input began/);
+});
+
+void test('decline: a drink or a handOff to the player after the decline fails', () => {
+  assert.deepEqual(judgeAfterDecline([]), []);
+  assert.deepEqual(judgeAfterDecline([{ action: 'sit', actor: 'player', partner: null }, { action: 'handOff', actor: 'player', partner: 'abuela' }]), []);
+  assert.match(judgeAfterDecline([{ action: 'drink', actor: 'player', partner: null }]).join(';'), /a drink by player/);
+  assert.match(judgeAfterDecline([{ action: 'handOff', actor: 'abuela', partner: 'player' }]).join(';'), /handOff by abuela to the player/);
 });
 
 void test('owner: a named owner, nobody, and a prop the host does not watch', () => {

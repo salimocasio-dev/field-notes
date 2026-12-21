@@ -173,7 +173,11 @@ let stage: ThreeTownStage | undefined;
 let snapshot: TownStageSnapshot | undefined;
 let viewport: TownStageViewport | undefined;
 const errors: string[] = [];
-const actionLog: { t: number; event: TownActionEvent; heldBy: Record<string, string | null>; heldItemId: string | null }[] = [];
+// One shared sequence orders action events, requests and stage commands (the rounded `t` cannot).
+let sequence = 0;
+const nextSeq = () => { sequence += 1; return sequence; };
+const commandLog: { seq: number; at: number; type: string; actorId: string | null }[] = [];
+const actionLog: { t: number; seq: number; at: number; event: TownActionEvent; heldBy: Record<string, string | null>; heldItemId: string | null }[] = [];
 const motionLog: MotionChoice[] = [];
 const motionParam = new URLSearchParams(location.search).get('motionControl');
 const motionControl: MotionControl = motionParam === 'rebase-hips' || motionParam === 'prefix' ? motionParam : null;
@@ -323,10 +327,16 @@ const services: CoquiServices = {
           pendingBeats.push({ label: `${event.type}${event.type === 'contact' ? `:${event.contactId}` : ''}`, actionId: event.actionId, actors });
         }
         actionLog.push({
-          t: Math.round(performance.now()), event, heldItemId: townEngine.familyHouse?.heldItemId ?? null,
+          t: Math.round(performance.now()), seq: nextSeq(), at: performance.now(), event, heldItemId: townEngine.familyHouse?.heldItemId ?? null,
           heldBy: Object.fromEntries(watchedProps.map((id) => [id, live.getHeldPropOwner(id)?.id ?? null])),
         });
       });
+      // Every stage command, logged as it is sent: a walkTo or turnTo to a seated actor ends their sit as superseded (town-action-runner.ts:1203-1216).
+      const send = live.send.bind(live);
+      live.send = (command) => {
+        commandLog.push({ seq: nextSeq(), at: performance.now(), type: command.type, actorId: 'actorId' in command ? command.actorId : null });
+        send(command);
+      };
       const startAction = live.startAction.bind(live);
       live.startAction = (request) => {
         requestLog.push({ actionId: request.actionId, action: request.action, mode: request.mode, actor: request.actor.id,
@@ -373,7 +383,7 @@ function status() {
     errors: [...errors], frames: render.frames, steps: [...steps],
     canvas: canvas ? { width: canvas.clientWidth, height: canvas.clientHeight } : null,
     stats: stats ?? null, cameraState: stage?.getCameraState() ?? null,
-    assets: summarizeDecodes(kit, expected()), motion: [...motionLog], actions: [...actionLog],
+    assets: summarizeDecodes(kit, expected()), motion: [...motionLog], actions: [...actionLog], commands: [...commandLog], seq: sequence,
     requests: [...requestLog], houseInputs: [...houseInputs], animals: stage?.getAnimalStates() ?? [],
     caption: document.querySelector('.town-caption-card .noche-caption')?.textContent ?? null,
     appearance: { body: appearance.bodyId, hair: appearance.hairId, skin: appearance.skinToneId },
