@@ -8,6 +8,7 @@ import type { Browser, Page } from 'playwright';
 import { settle, type Viewport } from './browser.ts';
 import { CAT_FLOW, WATER_FLOW, type AssetMode } from './proof-cases.ts';
 import { command, openProof, read, waitProof, type Proof } from './proof-page.ts';
+import { judgeCat } from './proof-cat.ts';
 import { floatingFindings, saveBeats, worstVisibility, type BeatShot } from './proof-ui.ts';
 
 export interface ScenarioResult {
@@ -27,13 +28,16 @@ async function shot(page: Page, out: string, name: string) {
   await page.screenshot({ path: join(out, 'shots', `${name}.png`), scale: 'css' });
 }
 
+/** A wait that ran out of time (as opposed to a stage error or a failed assertion, which are never a timeout). */
+export class UntilTimeout extends Error {}
+
 export async function until(page: Page, label: string, test: (state: Proof) => boolean, timeoutMs = 60_000) {
   const deadline = Date.now() + timeoutMs;
   let state = await read(page);
   while (!test(state)) {
     if (state.errors.length) throw new Error(`${label}: stage errors ${state.errors.join('; ')}`);
     if (Date.now() > deadline) {
-      throw new Error(`${label}: timed out at step ${String(state.step)} held ${String(state.heldItemId)} caption "${String(state.caption)}" actions ${String(state.actions.length)}`);
+      throw new UntilTimeout(`${label}: timed out at step ${String(state.step)} held ${String(state.heldItemId)} caption "${String(state.caption)}" actions ${String(state.actions.length)}`);
     }
     await page.waitForTimeout(150);
     state = await read(page);
@@ -92,9 +96,13 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
     const owner = WATER_FLOW.waterProps.map((id) => state.heldBy[id]).find((value) => value !== null && value !== undefined) ?? null;
     evidence['waterOwner'] = owner;
     if (owner !== 'player') failures.push(`stage held-prop owner of the water is ${String(owner)}, not player`);
-    const handOffs = state.requests.filter((request) => request.action === 'handOff');
+    // Either transfer is accepted: Abuela's handOff to the kid, or today's pick-up by the kid. Exactly one must happen, and the owner above must be the kid.
+    const handOffs = state.requests.filter((request) => request.action === 'handOff' && request.actor === 'abuela' && request.partner === 'player');
+    const pickUps = state.requests.filter((request) => request.action === 'pickUp' && request.actor === 'player');
     evidence['handOffRequests'] = handOffs.length;
-    if (!handOffs.some((request) => request.actor === 'abuela' || request.partner === 'abuela')) {
+    evidence['transfers'] = { handOffFromAbuela: handOffs.length, pickUpByPlayer: pickUps.length };
+    if (handOffs.length + pickUps.length !== 1) failures.push(`the water changed hands ${String(handOffs.length + pickUps.length)} times (handOff ${String(handOffs.length)}, pickUp ${String(pickUps.length)}), expected once`);
+    if (handOffs.length === 0) {
       findings.push({ code: 'E_NO_HANDOFF_ACTION', message: `no stage handOff action fired from Abuela while the water changed hands (requests: ${state.requests.map((r) => `${r.action}:${r.actor}`).join(', ') || 'none'})` });
     }
     await shot(page, out, `${name}-3-holding-water`);
@@ -143,12 +151,13 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
     await shot(page, out, `${name}-6-declined`);
     evidence['finalStep'] = state.step;
     evidence['motion'] = state.motion;
-    if (errors.length) failures.push(...errors);
   } catch (error) {
     await shot(page, out, `${name}-failed`).catch(() => {});
     failures.push(error instanceof Error ? error.message : String(error));
     evidence['state'] = await read(page).then((state) => ({ step: state.step, held: state.heldItemId, caption: state.caption, actions: state.actions.length })).catch(() => null);
   } finally {
+    // Page errors are failures on every path, including a throw above.
+    failures.push(...errors.filter((error) => !failures.includes(error)));
     await page.close();
   }
   return { scenario: 'S1', findings, failures, evidence };
@@ -277,23 +286,20 @@ export async function runCat(browser: Browser, base: string, mode: AssetMode, ou
     evidence['clipSequence'] = seen;
     evidence['phases'] = [...new Set(timeline.map(({ phase }) => phase))];
     evidence['virtualSeconds'] = elapsed;
-    const walking = timeline.filter(({ clip }) => /^(walk|trot)/.test(clip));
-    const first = walking[0];
-    const last = walking.at(-1);
-    const moved = first !== undefined && last !== undefined && Math.hypot(last.x - first.x, last.z - first.z) > 0.05;
-    evidence['moveWhileWalking'] = moved;
-    const standing = timeline.filter(({ clip }) => clip === 'stand');
-    const anchor = standing[0];
-    const stillWhenStopped = anchor === undefined || standing.every(({ x, z }) => Math.hypot(x - anchor.x, z - anchor.z) < 0.02);
-    evidence['stillWhenStopped'] = stillWhenStopped;
+    // Movement inside each walk leg and stillness inside each contiguous stand (a round trip ends where it began).
+    const verdict = judgeCat(timeline);
+    evidence['catLegs'] = verdict.legs.map((leg) => `${leg.kind} ${leg.from.toFixed(1)}-${leg.to.toFixed(1)}s n=${String(leg.samples)} path ${(leg.path * 100).toFixed(1)}cm extent ${(leg.extent * 100).toFixed(1)}cm`);
+    evidence['moveWhileWalking'] = verdict.moved;
+    evidence['stillWhenStopped'] = verdict.stillWhenStopped;
     if (!containsInOrder(seen, CAT_FLOW.expectedOrder)) {
       report('E_CAT_CYCLE', `cat clips ${seen.join(' > ')} never showed ${CAT_FLOW.expectedOrder.join(' > ')} in ${String(elapsed)} virtual seconds`);
     }
-    if (!moved) report('E_CAT_NO_MOVE', 'the cat did not change position while walking');
-    if (!stillWhenStopped) report('E_CAT_SLIDES', 'the cat moved while its stand clip was playing');
+    if (!verdict.moved) report('E_CAT_NO_MOVE', `the cat did not move through each walk leg: ${verdict.problems.filter((item) => !item.startsWith('stand')).join('; ')}`);
+    if (!verdict.stillWhenStopped) report('E_CAT_SLIDES', `the cat moved while its stand clip was playing: ${verdict.problems.filter((item) => item.startsWith('stand')).join('; ')}`);
   } catch (error) {
     failures.push(error instanceof Error ? error.message : String(error));
   } finally {
+    failures.push(...errors);
     await page.close();
   }
   return { scenario: 'S2', findings, failures, evidence };

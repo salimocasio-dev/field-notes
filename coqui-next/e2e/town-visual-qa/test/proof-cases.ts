@@ -93,8 +93,8 @@ export interface ProofUrlParams {
   readonly persist?: boolean;
   /** The held item can be drunk (the restored save says so, as the engine's own drink step does). */
   readonly drinkable?: boolean;
-  /** A diagnostic control, never a shipping path: `rebase-hips` lowers a kid clip whose hips run above the kid's rest hips to the rest height. */
-  readonly motionControl?: 'rebase-hips';
+  /** A diagnostic control, never a shipping path: `rebase-hips` lowers a kid clip whose hips run above the kid's rest hips to the rest height; `prefix` re-adds the cast prefix to joint names (the wrong naming; no track should bind). */
+  readonly motionControl?: 'rebase-hips' | 'prefix';
 }
 
 export function proofUrl(base: string, params: ProofUrlParams): string {

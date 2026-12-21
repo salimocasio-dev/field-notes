@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import type { Browser, Page } from 'playwright';
 import type { Viewport } from './browser.ts';
 import { FLOW_STATES, type AssetMode } from './proof-cases.ts';
-import { eventsFor, tapTarget, until, type ScenarioResult } from './proof-flows.ts';
+import { eventsFor, tapTarget, until, UntilTimeout, type ScenarioResult } from './proof-flows.ts';
 import { command, openProof, read, type Proof } from './proof-page.ts';
 import { tapRow } from './proof-ui.ts';
 
@@ -166,19 +166,29 @@ export async function runIntegrity(browser: Browser, base: string, mode: AssetMo
       assert.equal(new Set(done).size, done.length, 'a quest was completed twice');
       assert.equal(inKitchen.steps.filter((name) => name === 'q9EnterKitchen').length, 1, 'the entering step ran more than once');
       await page.waitForTimeout(1_000);
-      // The way back is recorded, not gated: the story may keep its own door shut at this step.
+      // The way back is recorded, not gated: the story may keep its own door shut at this step. Only a
+      // refused return (the room does not change after the tap, a timeout) becomes the finding; a failed tap,
+      // a stage error, a page error or a duplicate quest progress is a failure.
+      await tapTarget(page, { kind: 'doorway', id: 'door_to_living' });
+      let back: Proof | null = null;
       try {
-        await tapTarget(page, { kind: 'doorway', id: 'door_to_living' });
-        const back = await until(page, 'back in the living room', (state) => state.scene === LIVING_ID && state.ready, 25_000);
+        back = await until(page, 'back in the living room', (state) => state.scene === LIVING_ID && state.ready, 25_000);
+      } catch (error) {
+        if (!(error instanceof UntilTimeout)) throw error;
+        const state = await read(page);
+        findings.push({ code: 'E_DOORWAY_BACK_NO_CHANGE', message: `tapping door_to_living in the kitchen at ${String(state.step)} did not return to the living room: ${error.message.split('\n')[0] ?? ''}` });
+      }
+      if (back) {
         evidence['doorwayBack'] = back.progress;
         const again = back.progress?.completedQuests ?? [];
         assert.equal(new Set(again).size, again.length, 'a quest was completed twice on the way back');
-      } catch (error) {
-        const state = await read(page);
-        findings.push({ code: 'E_DOORWAY_BACK_NO_CHANGE', message: `tapping door_to_living in the kitchen at ${String(state.step)} did not return to the living room: ${error instanceof Error ? error.message.split('\n')[0] ?? '' : String(error)}` });
       }
-      if (errors.length) failures.push(...errors);
-    } finally { await page.close(); }
+      const final = await read(page);
+      assert.deepEqual(final.errors, [], 'stage errors after the doorway taps');
+    } finally {
+      failures.push(...errors);
+      await page.close();
+    }
   });
 
   // (f) Restart with every outside request refused: same state, the same word progress, and the same input

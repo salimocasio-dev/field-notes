@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { promisify } from 'node:util';
 import type { Browser } from 'playwright';
 import { launch, openPage, QUEST_VIEWPORT, send, snapshot, switchRoom, VIEWPORTS, type Viewport } from './browser.ts';
 import { BISTRO_TABLE, CORNERS, FRONT, KITCHEN, MAMA_OBSTACLE, MUG_TARGET, type Fault } from './cases.ts';
@@ -266,6 +267,15 @@ try {
     }
   }
   if (!visual && !faultArg && !questOnly && !houseOnly && !proofOnly) {
+    // The pure parts of the proof harness (motion track naming, cat legs, camera settling, coverage, selection).
+    try {
+      const { stdout } = await promisify(execFile)(process.execPath, ['--test', '--test-reporter=tap', 'test/unit/proof-pure.test.ts'], { cwd: join(import.meta.dirname, '..') });
+      const passed = Number(/# pass (\d+)/.exec(stdout)?.[1]);
+      if (!(passed > 0)) throw new Error(`the unit test run reported no passing tests: ${stdout.slice(-300)}`);
+      console.log(`Proof unit tests: ${String(passed)} passed`);
+    } catch (error) {
+      report.failures.push(`Proof unit tests: ${error instanceof Error ? (error as { stdout?: string }).stdout ?? error.message : String(error)}`);
+    }
     // D11: the small proof subset runs with the default test; the full proof is `test:proof`.
     try {
       const ci = await runProofCi(browser, server.url, join(directory, 'proof-ci'));
@@ -310,7 +320,7 @@ try {
   await writeFile(join(directory, 'report.md'), markdown.join('\n'));
   console.log(intro);
   if (report.proof) {
-    console.log(`Proof modes: ${JSON.stringify(report.proof.modes)}; ${String(report.proof.findings.length)} recorded findings`);
+    console.log(`Proof modes that ran: ${JSON.stringify(report.proof.modes)}${Object.keys(report.proof.notRun).length ? `; not run: ${JSON.stringify(report.proof.notRun)}` : ''}${report.proof.narrowed ? '; NARROWED (debug run, not evidence)' : ''}; ${String(report.proof.findings.length)} recorded findings`);
   }
   console.log(join(directory, 'report.json'));
   if (failures.length) {

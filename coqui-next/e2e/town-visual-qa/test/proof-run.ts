@@ -2,16 +2,20 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser } from 'playwright';
-import { settle, type Viewport } from './browser.ts';
+import type { Viewport } from './browser.ts';
 import {
   ASSET_MODES, BUDGET_GATED_MODES, CAMERAS, PROFILES, PROOF_VIEWPORTS, ROOM_CASES, TAP_SETS,
   type AssetMode, type ProofCamera, type ProofProfile, type RoomCase,
 } from './proof-cases.ts';
-import { runActions, type ActionsResult } from './proof-actions.ts';
+import { FORCED_CONTROL, runActions, type ActionsResult } from './proof-actions.ts';
+import { judgeCoverage, type Coverage } from './proof-coverage.ts';
+import { parseSelection } from './proof-select.ts';
 import { runIntegrity } from './proof-integrity.ts';
 import { runCat, runWaterFlow, type ScenarioResult } from './proof-flows.ts';
 import { framingDifferences, runTaps, tapTable, type TapResult } from './proof-taps.ts';
-import { command, openProof, read, waitProof, type Proof } from './proof-page.ts';
+import { command, drainAudits, openProof, read, sameSettledView, settleCamera, waitProof, type PageAudit, type Proof } from './proof-page.ts';
+import type { PeakWindow } from './proof-probes.ts';
+import type { CameraReading } from './proof-settle.ts';
 
 export interface ProofFinding { readonly code: string; readonly scope: string; readonly message: string }
 export interface ProofOptions {
@@ -20,7 +24,7 @@ export interface ProofOptions {
   readonly houseBuild: boolean;
 }
 
-interface Budget { measured: { triangles: number; draws: number; maxTextureEdge: number; peakGlbs: number; stagePeakGlbs: number; loaderPeakGlbs: number; pixelRatio: number;
+interface Budget { measured: { triangles: number; draws: number; frameTriangles: number; frameDraws: number; window: PeakWindow | null; maxTextureEdge: number; peakGlbs: number; stagePeakGlbs: number; loaderPeakGlbs: number; pixelRatio: number;
   devicePixelRatio: number; geometries: number; textures: number; fps: number }; violations: string[] }
 interface Coded { findings: { code: string; message: string }[] }
 interface Lighting extends Coded { mean: number; p5: number; p50: number; p95: number; black: number; white: number }
@@ -39,10 +43,14 @@ export interface RoomRun {
   readonly lighting: Omit<Lighting, 'findings'>;
   readonly coverage: { visible: number; total: number };
   readonly assets: Proof['assets'];
+  readonly assetCoverage: Coverage;
   readonly appearance: Proof['appearance'];
   readonly hair: Record<string, string[]>;
   readonly occlusionChecked: string[];
 }
+
+/** The real-time window of drawn frames read before the budget (longer than the room's idle animation period, about 5.4 s on the porch). */
+const PEAK_SECONDS = 6;
 
 const BUDGET_CODES: Record<string, string> = {
   triangles: 'E_BUDGET_TRIANGLES', 'draw calls': 'E_BUDGET_DRAWS', 'texture edge': 'E_BUDGET_TEXTURE',
@@ -64,9 +72,15 @@ async function runRoom(browser: Browser, base: string, mode: AssetMode, profile:
       await waitProof(page, scope, viewport, errors);
       for (const camera of CAMERAS) {
         const label = `${scope}/${String(viewport.width)}/${camera}`;
-        await command(page, { kind: 'zoom', step: camera === 'overview' ? 1 : 2 });
-        await settle(page, 3);
-        const budget = await command<Budget>(page, { kind: 'probe', name: 'budgets' });
+        const step = camera === 'overview' ? 1 : 2;
+        await command(page, { kind: 'zoom', step });
+        // Measure and photograph only once the camera has stopped, and show both came from that one settled view.
+        await settleCamera(page, label, step);
+        // The room's own idle animation adds a few draws on some frames: the gate is the largest frame of a still-camera window.
+        const peak = await command<PeakWindow>(page, { kind: 'peak', seconds: PEAK_SECONDS });
+        // The camera keeps easing during the window; stop it again so the numbers, the probes and the picture are one view.
+        const settled = await settleCamera(page, label, step);
+        const budget = await command<Budget>(page, { kind: 'probe', name: 'budgets', peak });
         for (const violation of budget.violations) {
           const code = BUDGET_CODES[Object.keys(BUDGET_CODES).find((key) => violation.startsWith(key)) ?? ''] ?? 'E_BUDGET';
           // The story's budgets are hard gates in the overview camera (whole room on screen) for the
@@ -98,35 +112,27 @@ async function runRoom(browser: Browser, base: string, mode: AssetMode, profile:
         const shot = `${mode}-${profile}-${room.key}-${String(viewport.width)}-${camera}.png`;
         await mkdir(join(out, 'shots'), { recursive: true });
         await page.screenshot({ path: join(out, 'shots', shot), scale: 'css' });
+        const after = await command<CameraReading>(page, { kind: 'camera' });
+        const again = await command<Budget>(page, { kind: 'probe', name: 'budgets' });
+        if (!sameSettledView(settled, after)) record('E_CAMERA_UNSETTLED', label, `the camera moved between the budget probe and the screenshot: ${JSON.stringify(settled)} then ${JSON.stringify(after)}`, true);
+        // The frame in the picture must be one the window measured.
+        if (again.measured.frameDraws < peak.minDraws || again.measured.frameDraws > peak.maxDraws || again.measured.frameTriangles < peak.minTriangles || again.measured.frameTriangles > peak.maxTriangles) {
+          record('E_CAMERA_UNSETTLED', label, `the frame at the screenshot (${String(again.measured.frameDraws)} draws, ${String(again.measured.frameTriangles)} triangles) is outside the measured window (draws ${String(peak.minDraws)}-${String(peak.maxDraws)}, triangles ${String(peak.minTriangles)}-${String(peak.maxTriangles)})`, true);
+        }
         const state = await read(page);
         assert.deepEqual(state.errors, [], `${label} stage errors`);
         const lightingStats = Object.fromEntries(Object.entries(lighting).filter(([key]) => key !== 'findings')) as Omit<Lighting, 'findings'>;
         runs.push({
           mode, profile, room: room.room, viewport, camera, shot, budget: budget.measured, lighting: lightingStats,
-          coverage, assets: state.assets, appearance: state.appearance, hair: duplicates.hair,
+          coverage, assets: state.assets, assetCoverage: judgeCoverage(state.assets, mode), appearance: state.appearance, hair: duplicates.hair,
           occlusionChecked: occlusion.checked,
         });
-        if (camera === 'overview' && viewport === PROOF_VIEWPORTS[PROOF_VIEWPORTS.length - 1]) {
-          gateDecodes(state.assets, mode, label, record);
-        }
       }
     }
     assert.deepEqual(errors, [], `${scope} browser errors`);
   } finally {
     await page.close();
   }
-}
-
-function gateDecodes(assets: Proof['assets'], mode: AssetMode, label: string,
-  record: (code: string, scope: string, message: string, hard?: boolean) => void) {
-  if (mode !== 'enhanced') return;
-  // In the enhanced pass a procedural fallback, a failed decode or a model that never decoded is a failure (D4).
-  if (assets.missing.length) record('E_ENHANCED_FALLBACK', label, `procedural fallback for ${assets.missing.join(', ')}`, true);
-  if (assets.failed.length) record('E_DECODE_FAILED', label, `failed decodes: ${assets.failed.join(', ')}`, true);
-  if (assets.notDecodedExpected.length) {
-    record('E_EXPECTED_NOT_DECODED', label, `expected models never decoded: ${assets.notDecodedExpected.join(', ')}`, true);
-  }
-  if (assets.notMeshopt.length) record('E_NOT_MESHOPT', label, `decoded without Meshopt: ${assets.notMeshopt.join(', ')}`, true);
 }
 
 /** One contact sheet per mode and profile: every room, 390 px, overview camera. */
@@ -175,57 +181,71 @@ async function writeSheet(browser: Browser, out: string, mode: AssetMode, profil
   }
 }
 
-/**
- * Development filter: COQUI_PROOF_ONLY="s1,enhanced,front,a" narrows a run. Tokens are scenario ids
- * (s1, s2, s3), asset modes, profiles (a, b) and room keys; a category with no token runs in full.
- * A narrowed run is a debugging aid, never the evidence for the story.
- */
-function selection() {
-  const tokens = new Set((process.env['COQUI_PROOF_ONLY'] ?? '').split(',').map((token) => token.trim()).filter(Boolean));
-  const pickFrom = <T extends string>(all: readonly T[]) => {
-    const chosen = all.filter((entry) => tokens.has(entry));
-    return chosen.length ? chosen : all;
-  };
-  return {
-    narrowed: tokens.size > 0,
-    scenarios: pickFrom(['s1', 's2', 's3', 's4', 's5', 's6'] as const),
-    modes: pickFrom(ASSET_MODES), profiles: pickFrom(PROFILES),
-    rooms: ROOM_CASES.filter((entry) => !tokens.size || ![...tokens].some((token) => ROOM_CASES.some((room) => room.key === token)) || tokens.has(entry.key)),
-  };
+type Scenario = 's1' | 's2' | 's3' | 's4' | 's5' | 's6';
+const SCENARIOS: readonly Scenario[] = ['s1', 's2', 's3', 's4', 's5', 's6'];
+
+/** The per-room budget table of the settled views: the overview maxima, and the min and max over every view. */
+export function budgetTable(rooms: readonly RoomRun[]) {
+  const table: Record<string, Record<string, { overview: { triangles: number; draws: number }; all: { minTriangles: number; maxTriangles: number; minDraws: number; maxDraws: number }; views: number }>> = {};
+  for (const run of rooms) {
+    const row = ((table[run.mode] ??= {})[run.room] ??= { overview: { triangles: 0, draws: 0 }, all: { minTriangles: Infinity, maxTriangles: 0, minDraws: Infinity, maxDraws: 0 }, views: 0 });
+    row.views += 1;
+    row.all.minTriangles = Math.min(row.all.minTriangles, run.budget.triangles); row.all.maxTriangles = Math.max(row.all.maxTriangles, run.budget.triangles);
+    row.all.minDraws = Math.min(row.all.minDraws, run.budget.draws); row.all.maxDraws = Math.max(row.all.maxDraws, run.budget.draws);
+    if (run.camera === 'overview') {
+      row.overview.triangles = Math.max(row.overview.triangles, run.budget.triangles);
+      row.overview.draws = Math.max(row.overview.draws, run.budget.draws);
+    }
+  }
+  return table;
 }
 
 export async function runProofPass(browser: Browser, base: string, options: ProofOptions) {
-  const chosen = selection();
-  const modes: Record<AssetMode, string> = {
-    procedural: 'run',
-    starter: options.starter ? 'run' : 'not run: COQUI_QA_MODELS has no starter models',
-    enhanced: options.houseBuild ? 'run' : 'not run: COQUI_HOUSE_TEST_BUILD unset',
+  const chosen = parseSelection(process.env['COQUI_PROOF_ONLY'], process.env['COQUI_PROOF_CASES'], {
+    scenarios: SCENARIOS, modes: ASSET_MODES, profiles: PROFILES, rooms: ROOM_CASES.map((entry) => entry.key),
+  });
+  // Either filter, or a forced motion control, makes the run a debugging aid.
+  const narrowed = chosen.narrowed || FORCED_CONTROL !== undefined;
+  const selectedRooms = ROOM_CASES.filter((entry) => chosen.rooms.includes(entry.key));
+  const available: Record<AssetMode, string | null> = {
+    procedural: null,
+    starter: options.starter ? null : 'not run: COQUI_QA_MODELS has no models',
+    enhanced: options.houseBuild ? null : 'not run: COQUI_HOUSE_TEST_BUILD unset',
   };
   const findings: ProofFinding[] = [];
-  const failures: string[] = [];
+  const failures: string[] = chosen.unknown.map((token) => `COQUI_PROOF_ONLY token "${token}" names no scenario, mode, profile or room`);
   const rooms: RoomRun[] = [];
   const scenarios: ScenarioResult[] = [];
   const sheets: string[] = [];
   const actions: (ActionsResult & { mode: AssetMode })[] = [];
   const taps: (TapResult & { mode: AssetMode; profile: ProofProfile; framingSpread?: unknown })[] = [];
+  // What actually executed (a mode is reported only when a scenario really ran in it).
+  const executed: Record<AssetMode, string[]> = { procedural: [], starter: [], enhanced: [] };
+  const notRun: Record<string, string> = {};
+  const audits: (PageAudit & { scenario: string })[] = [];
+  const collect = (scenario: string) => { for (const audit of drainAudits()) audits.push({ ...audit, scenario }); };
   await mkdir(join(options.out, 'shots'), { recursive: true });
   for (const mode of chosen.modes) {
-    if (modes[mode] !== 'run') continue;
+    const reason = available[mode];
+    if (reason !== null) { notRun[mode] = reason; continue; }
     if (chosen.scenarios.includes('s3')) {
       for (const profile of chosen.profiles) {
-        for (const room of chosen.rooms) {
+        for (const room of selectedRooms) {
           try {
+            executed[mode].push(`s3/${profile}/${room.key}`);
             await runRoom(browser, base, mode, profile, room, options.out, findings, failures, rooms);
             console.log(`Proof S3: ${mode}/${profile}/${room.key} inspected at ${PROOF_VIEWPORTS.map(({ width }) => String(width)).join(', ')} (overview + follow)`);
           } catch (error) {
             failures.push(`S3 ${mode}/${profile}/${room.key}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
           }
+          collect('s3');
         }
       }
-    }
-    if (chosen.scenarios.includes('s3')) {
       for (const profile of chosen.profiles) {
-        const file = await writeSheet(browser, options.out, mode, profile, rooms).catch(() => null);
+        const file = await writeSheet(browser, options.out, mode, profile, rooms).catch((error: unknown) => {
+          failures.push(`contact sheet ${mode}/${profile}: ${String(error)}`);
+          return null;
+        });
         if (file) sheets.push(file);
       }
     }
@@ -236,10 +256,11 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
         const full = profile === 'a';
         if (!full && mode !== 'enhanced') continue;
         try {
+          executed[mode].push(`s5/${profile}`);
           // A narrowed (debug) run taps the CI subset only.
-          const result = await runTaps(browser, base, mode, profile, full && !chosen.narrowed ? {} : {
-            viewports: [PROOF_VIEWPORTS[1]], cameras: ['follow'], framing: full && !chosen.narrowed,
-            sets: TAP_SETS.filter((set) => chosen.rooms.some((room) => room.key === set.room)) });
+          const result = await runTaps(browser, base, mode, profile, full && !narrowed ? {} : {
+            viewports: [PROOF_VIEWPORTS[1]], cameras: ['follow'], framing: full && !narrowed,
+            sets: TAP_SETS.filter((set) => selectedRooms.some((room) => room.key === set.room)) });
           taps.push({ mode, profile, ...result, framingSpread: framingDifferences(result.framing) });
           for (const item of result.findings) findings.push({ code: item.code, scope: `S5/${mode}/${profile}/${item.scope}`, message: item.message });
           failures.push(...result.failures.map((failure) => `S5/${mode}/${profile}: ${failure}`));
@@ -249,24 +270,27 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
         } catch (error) {
           failures.push(`S5 ${mode}/${profile}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
         }
+        collect('s5');
       }
     }
     if (chosen.scenarios.includes('s6') && mode !== 'starter') {
       try {
-        const cases = process.env['COQUI_PROOF_CASES']?.split(',').filter(Boolean);
-        const result = await runActions(browser, base, mode, options.out, cases?.length ? cases : undefined);
+        executed[mode].push('s6');
+        const result = await runActions(browser, base, mode, options.out, chosen.cases ?? undefined);
         actions.push({ mode, ...result });
         scenarios.push(result);
         for (const item of result.findings) findings.push({ code: item.code, scope: `S6/${mode}`, message: item.message });
         failures.push(...result.failures.map((failure) => `S6/${mode}: ${failure}`));
         console.log(`Proof S6 (${mode}): ${result.failures.length ? 'FAILED' : 'ok'}`);
-        for (const row of result.rows) console.log(`  ${row.case}#${String(row.input)} ${row.step} -> ${String(row.nextStep)} | ${row.action} | tap ${row.tap} | ${JSON.stringify(row.events)} | motion ${row.motion.join(',') || '-'} | ${row.result}`);
+        for (const row of result.rows) console.log(`  ${row.case}#${String(row.input)} ${row.step} -> ${String(row.nextStep)} | ${row.action} | tap ${row.tap} | ${JSON.stringify(row.events)} | motion ${row.motion.join(',') || '-'} | ${row.binding.join('; ') || 'no motion bound'} | ${row.result}`);
       } catch (error) {
         failures.push(`s6 ${mode}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
       }
+      collect('s6');
     }
     if (chosen.scenarios.includes('s4')) {
       try {
+        executed[mode].push('s4');
         const result = await runIntegrity(browser, base, mode, { ci: false });
         scenarios.push(result);
         for (const item of result.findings) findings.push({ code: item.code, scope: `S4/${mode}`, message: item.message });
@@ -275,10 +299,12 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
       } catch (error) {
         failures.push(`s4 ${mode}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
       }
+      collect('s4');
     }
     for (const [id, flow] of [['s1', runWaterFlow], ['s2', runCat]] as const) {
       if (!chosen.scenarios.includes(id)) continue;
       try {
+        executed[mode].push(id);
         const result = await flow(browser, base, mode, options.out);
         scenarios.push(result);
         for (const item of result.findings) findings.push({ code: item.code, scope: `${result.scenario}/${mode}`, message: item.message });
@@ -287,9 +313,39 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
       } catch (error) {
         failures.push(`${id} ${mode}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
       }
+      collect(id);
     }
   }
-  const report = { modes, narrowed: chosen.narrowed, sheets, rooms, scenarios, taps, actions, findings, failures };
+  // Coverage of every starter and enhanced page, whichever scenario opened it: a gap anywhere is a failure.
+  const folded = new Map<string, { code: string; message: string; scopes: string[] }>();
+  const modeGaps: Record<string, number> = {};
+  for (const audit of audits) {
+    if (audit.unreadable !== null) {
+      failures.push(`E_PAGE_AUDIT_UNREADABLE ${audit.scope}: could not read the page's models when it closed: ${audit.unreadable}`);
+      modeGaps[audit.mode] = (modeGaps[audit.mode] ?? 0) + 1;
+      continue;
+    }
+    for (const gap of audit.coverage?.gaps ?? []) {
+      const entry = folded.get(`${gap.code}|${gap.message}`) ?? { code: gap.code, message: gap.message, scopes: [] };
+      entry.scopes.push(audit.scope);
+      folded.set(`${gap.code}|${gap.message}`, entry);
+      modeGaps[audit.mode] = (modeGaps[audit.mode] ?? 0) + 1;
+    }
+  }
+  for (const entry of folded.values()) failures.push(`${entry.code} ${entry.scopes[0] ?? ''}${entry.scopes.length > 1 ? ` (+${String(entry.scopes.length - 1)} more pages)` : ''}: ${entry.message}`);
+  const modes: Record<string, string> = {};
+  for (const mode of ASSET_MODES) {
+    if (executed[mode].length === 0) { if (chosen.modes.includes(mode)) notRun[mode] ??= 'selected, but no scenario ran in it'; continue; }
+    const judged = audits.filter((audit) => audit.mode === mode && audit.coverage !== null);
+    const decodedAny = judged.some((audit) => (audit.coverage?.decoded ?? 0) > 0);
+    modes[mode] = mode === 'procedural' ? 'run'
+      : (modeGaps[mode] ?? 0) > 0 ? `incomplete: ${String(modeGaps[mode])} coverage gaps`
+        : !decodedAny ? 'incomplete: no page decoded a requested model' : 'run';
+    if (mode === 'starter' && modes[mode] !== 'run') failures.push(`E_STARTER_INCOMPLETE the starter pass is ${modes[mode]}, not run`);
+  }
+  if (Object.keys(modes).length === 0) failures.push(`The selection ran nothing (selected modes ${chosen.modes.join(',')}; ${Object.entries(notRun).map(([mode, why]) => `${mode} ${why}`).join('; ') || 'every selected scenario skipped'})`);
+  const coverage = audits.map((audit) => ({ scope: audit.scope, scenario: audit.scenario, mode: audit.mode, ...audit.coverage ? { state: audit.coverage.state, requested: audit.coverage.requested, decoded: audit.coverage.decoded, missing: audit.coverage.missing, failed: audit.coverage.failed, neverDecoded: audit.coverage.neverDecoded } : { state: 'unreadable' } }));
+  const report = { modes, notRun, executed, narrowed, sheets, rooms, budgets: budgetTable(rooms), coverage, scenarios, taps, actions, findings, failures };
   await writeFile(join(options.out, 'proof-report.json'), JSON.stringify(report, null, 2) + '\n');
   return report;
 }

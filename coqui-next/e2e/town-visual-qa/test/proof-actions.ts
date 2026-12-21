@@ -9,8 +9,13 @@ import type { Viewport } from './browser.ts';
 import type { AssetMode } from './proof-cases.ts';
 import { eventsFor, type ScenarioResult } from './proof-flows.ts';
 import { command, openProof, read, type Proof } from './proof-page.ts';
-import { floatingFindings, saveBeats, tapAtCentre, tapRow, worstVisibility, type BeatShot, type GroundRow, type StageTargetRef } from './proof-ui.ts';
+import type { PoseCheck } from './proof-probes.ts';
+import { floatingFindings, missingGrounding, saveBeats, tapAtCentre, tapRow, worstVisibility, type BeatShot, type GroundRow, type StageTargetRef } from './proof-ui.ts';
 import { WATER_FLOW } from './proof-cases.ts';
+
+/** Debug only (marks the run narrowed): COQUI_PROOF_MOTION_CONTROL=prefix re-adds the cast prefix to every joint track, the negative control of E_MOTION_NOT_BOUND. */
+const forced = process.env['COQUI_PROOF_MOTION_CONTROL'];
+export const FORCED_CONTROL: 'prefix' | 'rebase-hips' | undefined = forced === 'prefix' || forced === 'rebase-hips' ? forced : undefined;
 
 const PHONE: Viewport = { width: 390, height: 844 };
 const PORCH = { porchDoor: 'closed', porchShutters: 'closed', abuelaAt: 'porch' } as const;
@@ -26,6 +31,10 @@ interface Input {
   readonly choice?: string;
   /** The action the feature plans for this input, or null when it plans none (recorded as a fact). */
   readonly expect: readonly Expected[] | null;
+  /** The transfer is accepted either way: exactly one of these actions is requested (the feature may pick up or hand over). */
+  readonly oneOf?: readonly Expected[];
+  /** After the input, the first stage owner among these props must be this actor. */
+  readonly owner?: { readonly props: readonly string[]; readonly is: string };
   readonly nextStep: string;
   /** Actions of earlier inputs that this one lets go of (a sustained sit or hold): each must end once now. */
   readonly releases?: readonly string[];
@@ -59,7 +68,9 @@ const BASE_CASES: readonly ActionCase[] = [
   { id: 'juice-yes-and-drink', room: WATER_FLOW.start.room, step: WATER_FLOW.start.step, script: WATER_FLOW.start.script,
     inputs: [
       // The real flow from q6NeedThirst, so the kid has walked to Abuela by the time of the juice.
-      { via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [{ action: 'pickUp', actor: 'player' }], nextStep: 'q6DrinkWater' },
+      { via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [], nextStep: 'q6DrinkWater',
+        // Today the feature plans a pick-up by the kid; the request asks it to plan Abuela's handOff. Either transfer passes, once, and the kid ends up owning the water.
+        oneOf: [{ action: 'pickUp', actor: 'player' }, { action: 'handOff', actor: 'abuela', partner: 'player' }], owner: { props: WATER_FLOW.waterProps, is: 'player' } },
       { via: 'pill', expect: [{ action: 'drink', actor: 'player' }], nextStep: 'q6JuiceOffer' },
       { via: 'choice', choice: 'yes', expect: [{ action: 'handOff', actor: 'abuela', partner: 'player' }], nextStep: 'q6DrinkJuice' },
       { via: 'pill', expect: [{ action: 'drink', actor: 'player' }], nextStep: 'q7PickGlass' },
@@ -82,7 +93,7 @@ const BASE_CASES: readonly ActionCase[] = [
       pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'mama', mode: 'sustained' }], 'q11KidSofa', { releases: ['sit'], pose: [{ actor: 'mama', prop: 'ta_fh_living_chair' }] }),
     ] },
   { id: 'sit-sofa', room: 'living', step: 'q11KidSofa', script: LIVING,
-    inputs: [pick('ta_fh_living_sofa', /sof[aá]|couch/i, [{ action: 'sit', actor: 'player', mode: 'sustained' }], 'q12GoFrontWater', { pose: [{ actor: 'player', prop: 'ta_fh_living_sofa' }] })] },
+    inputs: [pick('ta_fh_living_sofa', /sof[aá]|couch/i, [{ action: 'sit', actor: 'player', mode: 'sustained' }], 'q12GoFrontWater', { pose: [{ actor: 'player', prop: 'ta_fh_living_sofa' }, { actor: 'papa', prop: 'ta_fh_living_sofa' }] })] },
   { id: 'balls', room: 'patio', step: 'q12Ball1', script: { porchDoor: 'closed', q12Draw: 'GG' },
     inputs: [
       pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player' }], 'q12Ball2'),
@@ -108,6 +119,8 @@ interface StepRow {
   events: Record<string, string[]>; motion: string[]; nextStep: string | null; expectedNext: string; held: { before: unknown; after: unknown };
   visibility: { label: string; actionId: string; player: number; partner: number | null; hiders: Record<string, number>; grounding: GroundRow[] }[]; result: string;
   pose: unknown[]; motionCues: string[];
+  /** Per chosen motion: body and morph tracks the stage's own binder bound on this actor's real rig, and whether the stage reports playing a bound clip. */
+  binding: string[];
   noActionFact: boolean;
 }
 
@@ -119,17 +132,21 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
   const failures: string[] = [];
   const rows: StepRow[] = [];
   const entryGrounding: Record<string, GroundRow[]> = {};
+  const morphMeshes: Record<string, string[]> = {};
   for (const entry of ACTION_CASES.filter((item) => (!only || only.includes(item.id)) && (!item.control || mode === 'enhanced'))) {
     const scope = `S6-${mode}-${entry.id}`;
     const { page, errors } = await openProof(browser, base, scope, {
       room: entry.room, profile: 'a', assets: mode, camera: 'follow', idle: 'pin', step: entry.step, script: entry.script,
-      ...entry.held ? { held: entry.held } : {}, ...entry.drinkable ? { drinkable: true } : {}, ...entry.control ? { motionControl: entry.control } : {},
+      ...entry.held ? { held: entry.held } : {}, ...entry.drinkable ? { drinkable: true } : {}, ...(() => { const control = entry.control ?? FORCED_CONTROL; return control ? { motionControl: control } : {}; })(),
     }, PHONE, { scale: 2 });
     try {
       const entryShot = await command<BeatShot[]>(page, { kind: 'captureNow', label: 'entry', actors: ['player'] });
       const entryVisible = entryShot[0]?.visibility.find((item) => item.actor === 'player');
       if (entryShot[0]) await writeFile(join(out, 'shots', `${scope}-0-entry.jpg`), Buffer.from(entryShot[0].full.split(',')[1] ?? '', 'base64'));
+      if (!entryShot[0] || !entryVisible) failures.push(`${scope}: the entry capture measured no player visibility`);
+      if (entryShot[0] && !entryShot[0].grounding.some((row) => row.actor === 'player')) failures.push(`${scope}: the entry capture measured no grounding for the player`);
       if (entryShot[0]) entryGrounding[scope] = entryShot[0].grounding;
+      morphMeshes[scope] = await command<string[]>(page, { kind: 'rigMorphs', id: 'player' });
       if (entryShot[0]) findings.push(...floatingFindings(`${scope} at entry`, [{ label: 'entry', actionId: 'capture', grounding: entryShot[0].grounding }], () => undefined));
       if (entryVisible && entryVisible.fraction < 0.5) {
         findings.push({ code: 'E_PLAYER_HIDDEN', message: `${scope} at entry: the kid is ${String(Math.round(entryVisible.fraction * 100))}% visible, hidden by ${JSON.stringify(entryVisible.hiders)}` });
@@ -143,7 +160,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
         const row: StepRow = {
           case: entry.id, input: inputNumber, step: before.step, via: input.via, target: input.target ? `${input.target.kind}:${input.target.id}` : null,
           tap: 'n/a', action: input.expect ? input.expect.map((item) => item.action).join('+') : 'none planned', events: {}, motion: [],
-          nextStep: null, expectedNext: input.nextStep, held: { before: { item: before.heldItemId, owners: before.heldBy }, after: null }, visibility: [], pose: [], motionCues: [],
+          nextStep: null, expectedNext: input.nextStep, held: { before: { item: before.heldItemId, owners: before.heldBy }, after: null }, visibility: [], pose: [], motionCues: [], binding: [],
           result: 'ok', noActionFact: input.expect === null,
         };
         rows.push(row);
@@ -184,16 +201,19 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
           }
         }
         // What came of it.
-        const planned = input.expect ?? [];
         const deadline = Date.now() + 90_000;
         let state: Proof = before;
         const flags = { rejected: false };
         const newRequests = () => state.requests.slice(before.requests.length);
+        const plannedNow = (): readonly Expected[] => (input.oneOf
+          ? input.oneOf.filter((alt) => newRequests().some((candidate) => candidate.action === alt.action && candidate.actor === alt.actor))
+          : input.expect ?? []);
         for (;;) {
           await page.waitForTimeout(250);
           state = await read(page);
           if (state.errors.length) { failed(`stage errors ${state.errors.join('; ')}`); break; }
-          const settled = planned.every((item) => {
+          const planned = plannedNow();
+          const settled = !(input.oneOf && planned.length === 0) && planned.every((item) => {
             const request = newRequests().find((candidate) => candidate.action === item.action && candidate.actor === item.actor);
             if (!request) return false;
             const types = eventsFor(state, request.actionId).map((event) => event.type);
@@ -201,7 +221,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
             return request.mode === 'sustained' ? types.includes('holding') || types.includes('ended') : types.includes('ended');
           });
           if (settled && state.step === input.nextStep && !state.playback) break;
-          if (planned.length === 0 && state.step === input.nextStep && Date.now() > deadline - 85_000) break;
+          if (input.expect === null && state.step === input.nextStep && Date.now() > deadline - 85_000) break;
           if (Date.now() > deadline) {
             const script = await command<unknown>(page, { kind: 'script' });
             failed(`timed out at step ${String(state.step)} (wanted ${input.nextStep}); requests ${JSON.stringify(newRequests().map((item) => item.action))}; row.target ${String(row.target)}; house inputs ${JSON.stringify(state.houseInputs.slice(-4))}; held ${String(state.heldItemId)}; playback ${JSON.stringify(state.playback)}; script ${JSON.stringify(script)}`); break;
@@ -209,6 +229,16 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
         }
         await page.waitForTimeout(600);
         state = await read(page);
+        const planned = plannedNow();
+        if (input.oneOf) {
+          row.action = planned.map((item) => `${item.action}:${item.actor}`).join('+') || 'none of the allowed transfers';
+          if (planned.length !== 1) failed(`${String(planned.length)} transfers of the water (${planned.map((item) => `${item.action}:${item.actor}`).join(', ') || 'none'}); exactly one of ${input.oneOf.map((item) => `${item.action}:${item.actor}`).join(' or ')} is expected`);
+          if (!planned.some((item) => item.action === 'handOff')) findings.push({ code: 'E_NO_HANDOFF_ACTION', message: `${scope}#${String(inputNumber)}: the water changed hands without a stage handOff from Abuela (${planned.map((item) => item.action).join(', ') || 'no transfer'})` });
+        }
+        if (input.owner) {
+          const owner = input.owner.props.map((id) => state.heldBy[id]).find((value) => value !== null && value !== undefined) ?? null;
+          if (owner !== input.owner.is) failed(`the stage owner of ${input.owner.props.join('/')} is ${String(owner)}, expected ${input.owner.is}`);
+        }
         row.nextStep = state.step;
         row.held.after = { item: state.heldItemId, owners: state.heldBy };
         row.motion = state.motion.slice(motionBefore).map((item) => `${item.action}:${item.motion ?? 'none'}`);
@@ -219,22 +249,43 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
             if (chosen.motion !== null && !row.motionCues.includes(chosen.motion)) {
               failed(`${chosen.action} by ${chosen.actorId} played ${chosen.motion}, which is not a cue of ${before.step} (${row.motionCues.join(', ') || 'none'}); the engine step then was ${chosen.step}`);
             }
+            if (chosen.motion === null) continue;
+            // Every body track of a selected motion must bind on the real rig, and the stage must say it plays a bound clip.
+            const used = state.requests.find((request) => request.actor === chosen.actorId && request.action === chosen.action && !before.requests.some((old) => old.actionId === request.actionId))?.usedClip ?? null;
+            row.binding.push(`${chosen.motion} (${chosen.actorId}): body ${String(chosen.bodyBound)}/${String(chosen.bodyTotal)}, morph ${String(chosen.morphBound)}/${String(chosen.morphConverted)} bound${chosen.morphSkipped.length ? `, ${String(chosen.morphSkipped.length)} morph sources skipped [${chosen.morphSkipped.join(' | ')}]` : ''}, stage plays a bound clip: ${String(used)}`);
+            if (!chosen.rig || chosen.bodyBound !== chosen.bodyTotal || used === false) {
+              failed(`E_MOTION_NOT_BOUND: ${chosen.motion} for ${chosen.actorId}: ${String(chosen.bodyBound)} of ${String(chosen.bodyTotal)} body tracks bound${chosen.rig ? '' : ' (no rig found)'}, stage plays a bound clip: ${String(used)}`);
+              findings.push({ code: 'E_MOTION_NOT_BOUND', message: `${scope}#${String(inputNumber)}: ${chosen.motion} for ${chosen.actorId}: ${String(chosen.bodyBound)}/${String(chosen.bodyTotal)} body tracks bound, stage plays a bound clip: ${String(used)}` });
+            }
           }
         }
         for (const check of input.pose ?? []) {
-          const pose = await command<Record<string, unknown> | null>(page, { kind: 'pose', actor: check.actor, prop: check.prop });
+          // The pose is read once the actor's own sustained action holds. A companion (papa beside the kid) is not one of the planned
+          // actions, so his request is waited for, then his `holding`: reading him mid-walk would measure a pose he has not reached.
+          const companion = !planned.some((item) => item.actor === check.actor);
+          const mine = () => state.requests.slice(before.requests.length).filter((request) => request.actor === check.actor && request.mode === 'sustained');
+          const holds = () => mine().every((request) => eventsFor(state, request.actionId).some((event) => event.type === 'holding' || event.type === 'ended'));
+          const poseDeadline = Date.now() + 60_000;
+          while ((companion ? mine().length === 0 || !holds() : !holds()) && Date.now() < poseDeadline) { await page.waitForTimeout(250); state = await read(page); }
+          if (mine().length === 0 && companion) { failed(`${check.actor} never requested a sustained action to pose-check`); continue; }
+          if (!holds()) { failed(`${check.actor}'s sustained action never reached holding`); continue; }
+          const pose = await command<PoseCheck | null>(page, { kind: 'pose', actor: check.actor, prop: check.prop });
           row.pose.push(pose ?? { actor: check.actor, furniture: check.prop, error: 'no actor or furniture found' });
-          const headOut = Number(pose?.['headOutside'] ?? 0); const hipsOut = Number(pose?.['hipsOutside'] ?? 0);
-          const lying = pose !== null && Number(pose['bodyUpright'] ?? 0) > 60;
-          const misaligned = lying && Number(pose['axisMisalignment'] ?? 0) > 30;
-          const hipsHigh = !lying && Number(pose?.['hipsAboveTop'] ?? -1) > 0;
-          if (!pose || headOut > 0.05 || hipsOut > 0.05 || misaligned || hipsHigh) {
+          // A missing measurement is a failure, never a zero offset.
+          if (!pose || pose.head === null || pose.hips === null || pose.headOutside === null || pose.hipsOutside === null || pose.bodyUpright === null || pose.hipsAboveTop === null) {
+            failed(`pose of ${check.actor} on ${check.prop} could not be measured: ${JSON.stringify(pose)}`);
+            continue;
+          }
+          const lying = pose.bodyUpright > 60;
+          const misaligned = lying && (pose.axisMisalignment === null || pose.axisMisalignment > 30);
+          const hipsHigh = !lying && pose.hipsAboveTop > 0;
+          if (pose.headOutside > 0.05 || pose.hipsOutside > 0.05 || misaligned || hipsHigh) {
             findings.push({ code: 'E_SUSTAINED_POSE_OFF', message: `${scope}#${String(inputNumber)}: ${check.actor} on ${check.prop}: ${JSON.stringify(pose)}` });
           }
         }
         if (state.step !== input.nextStep) failed(`step is ${String(state.step)}, expected ${input.nextStep}`);
         if ((state.progress?.quest ?? 0) - (before.progress?.quest ?? 0) > 1) failed('the step advanced more than once');
-        if (planned.length === 0) {
+        if (input.expect === null) {
           const extra = newRequests();
           if (extra.length) failed(`no action is planned for this step but ${extra.map((item) => item.action).join(', ')} was requested`);
           findings.push({ code: 'I_NO_ACTION_PLANNED', message: `${scope}#${String(inputNumber)}: the feature plans no stage action for ${before.step} (fact, not a failure)` });
@@ -247,6 +298,9 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
           if (item.partner && request.partner !== item.partner) failed(`${item.action} partner is ${String(request.partner)}, expected ${item.partner}`);
           if (item.mode && request.mode !== item.mode) failed(`${item.action} mode is ${request.mode}, expected ${item.mode}`);
           open[`${request.action}:${request.actor}`] = request.actionId;
+          // In enhanced the stage must have asked the clip resolver about every accepted action; silence would let a stage-own clip pass as the motion under test.
+          const asked = state.motion.slice(motionBefore).some((choice) => choice.action === item.action && choice.actorId === item.actor);
+          if (mode === 'enhanced' && !asked && eventsFor(state, request.actionId)[0]?.type === 'accepted') failed(`the stage never asked the clip resolver for ${item.action} by ${item.actor}`);
           const events = eventsFor(state, request.actionId);
           row.events[`${item.action}:${item.actor}`] = compact(state, request.actionId);
           if (events[0]?.type !== 'accepted') {
@@ -288,6 +342,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
         row.visibility = await saveBeats(out, `${scope}-${String(inputNumber)}`, await command<BeatShot[]>(page, { kind: 'takeBeats' }));
         const kinds = new Map(state.requests.map((request) => [request.actionId, request.action]));
         findings.push(...floatingFindings(`${scope}#${String(inputNumber)}`, row.visibility, (id) => kinds.get(id)));
+        for (const gap of missingGrounding(`${scope}#${String(inputNumber)}`, row.visibility)) failed(gap);
         const worst = worstVisibility(row.visibility);
         if (worst && worst.player < 0.5) {
           findings.push({ code: 'E_PLAYER_HIDDEN', message: `${scope}#${String(inputNumber)} at ${worst.label}: the kid is ${String(Math.round(worst.player * 100))}% visible, hidden by ${JSON.stringify(worst.hiders)}` });
@@ -303,5 +358,5 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
       await page.close();
     }
   }
-  return { scenario: 'S6', findings, failures, evidence: { cases: rows.length, entryGrounding }, rows };
+  return { scenario: 'S6', findings, failures, evidence: { cases: rows.length, entryGrounding, morphMeshes }, rows };
 }

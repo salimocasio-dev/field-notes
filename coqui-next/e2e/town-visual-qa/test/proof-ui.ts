@@ -67,7 +67,9 @@ export async function saveBeats(out: string, stem: string, beats: readonly BeatS
     if (beat.crop) await writeFile(join(out, 'shots', `${stem}-beat${String(index)}-${name}-crop.jpg`), Buffer.from(beat.crop.split(',')[1] ?? '', 'base64'));
     const player = beat.visibility.find((entry) => entry.actor === 'player');
     const partner = beat.visibility.find((entry) => entry.actor !== 'player');
-    if (player) seen.push({ label: beat.label, actionId: beat.actionId, player: player.fraction, partner: partner?.fraction ?? null, hiders: player.hiders, grounding: beat.grounding });
+    // A beat with no player measurement would vanish from the evidence; it is a failure instead.
+    if (!player) throw new Error(`beat ${beat.label} (${beat.actionId}) captured no player visibility`);
+    seen.push({ label: beat.label, actionId: beat.actionId, player: player.fraction, partner: partner?.fraction ?? null, hiders: player.hiders, grounding: beat.grounding });
   }
   return seen;
 }
@@ -75,6 +77,11 @@ export async function saveBeats(out: string, stem: string, beats: readonly BeatS
 /** The lowest player visibility among beats, with what hid the kid. */
 export function worstVisibility(seen: readonly { label: string; player: number; hiders: Record<string, number> }[]) {
   return seen.reduce<{ label: string; player: number; hiders: Record<string, number> } | null>((worst, item) => (!worst || item.player < worst.player ? item : worst), null);
+}
+
+/** Beats that carry no grounding row for the player: the probe measured nothing, which must fail rather than read as "not floating". */
+export function missingGrounding(scope: string, seen: readonly { label: string; grounding: GroundRow[] }[]): string[] {
+  return seen.filter((beat) => !beat.grounding.some((row) => row.actor === 'player')).map((beat) => `${scope}: no grounding measured for the player at ${beat.label}`);
 }
 
 const SUSTAINED_KINDS = new Set(['sit', 'sitDown', 'bedtime', 'sleep', 'goToBed', 'lieDown']);

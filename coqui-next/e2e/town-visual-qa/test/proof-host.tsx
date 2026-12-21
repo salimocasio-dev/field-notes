@@ -20,7 +20,7 @@ import { requireValue, targetAnchors } from './fixture.ts';
 import { fixture, modelIds } from './local-pack.ts';
 import { RenderObserver } from './observe.ts';
 import { createAssetKit, loadHouseProfile, summarizeDecodes } from './proof-assets.ts';
-import { createClipResolver, preloadMotion, type MotionChoice } from './proof-motion.ts';
+import { createClipResolver, preloadMotion, type MotionChoice, type MotionControl } from './proof-motion.ts';
 import { ASSET_MODES, CAMERAS, PROFILES, PROOF_BUDGET, roomCase, type AssetMode, type ProofCamera,
   type ProofProfile } from './proof-cases.ts';
 import * as probes from './proof-probes.ts';
@@ -173,7 +173,9 @@ let viewport: TownStageViewport | undefined;
 const errors: string[] = [];
 const actionLog: { t: number; event: TownActionEvent; heldBy: Record<string, string | null>; heldItemId: string | null }[] = [];
 const motionLog: MotionChoice[] = [];
-const requestLog: { actionId: string; action: string; mode: string; actor: string; partner: string | null; contacts: string[]; step: string | null }[] = [];
+const motionParam = new URLSearchParams(location.search).get('motionControl');
+const motionControl: MotionControl = motionParam === 'rebase-hips' || motionParam === 'prefix' ? motionParam : null;
+const requestLog: { actionId: string; action: string; mode: string; actor: string; partner: string | null; contacts: string[]; step: string | null; usedClip: boolean | null }[] = [];
 const watchedProps = ['ta_fh_front_water', 'front_water', 'porch_table_water', 'ta_fh_front_juice', 'porch_table_juice',
   'ta_fh_front_drinking_glass', 'porch_chair_empty_glass'];
 // Pictures and visibility taken on the frame an action event arrives (S1, S6): the draw has just
@@ -278,7 +280,7 @@ const services: CoquiServices = {
         allowFallbackScene: false, createRenderer: render.createRenderer, loadGltf: kit.loadGltf,
         sfxEnabled: false, texturesBaseUrl: null,
         // Outside the enhanced pass the stage keeps its own clips (D5).
-        ...house && motions ? { actionClipResolver: createClipResolver(house.profile, motions, currentSteps, motionLog, params.get('motionControl') === 'rebase-hips') } : {},
+        ...house && motions ? { actionClipResolver: createClipResolver(house.profile, motions, currentSteps, motionLog, (id) => (render.scene ? probes.actorRoots(render.scene).get(id) ?? null : null), motionControl) } : {},
       });
       const apply = live.apply.bind(live);
       const resize = live.resize.bind(live);
@@ -296,6 +298,11 @@ const services: CoquiServices = {
         }
       });
       live.subscribeActions((event) => {
+        if (event.type === 'accepted') {
+          // Which clip the stage really plays: its own state says whether a bound clip drives this action.
+          const entry = requestLog.find((candidate) => candidate.actionId === event.actionId);
+          if (entry) entry.usedClip = live.getActionStateForTest(event.actionId)?.usedClip ?? null;
+        }
         if (event.type === 'contact' || event.type === 'holding' || event.type === 'ended' || event.type === 'accepted') {
           const request = requestLog.find((entry) => entry.actionId === event.actionId);
           const partner = request?.partner ?? (request?.actor !== 'player' ? request?.actor : null);
@@ -310,7 +317,7 @@ const services: CoquiServices = {
       const startAction = live.startAction.bind(live);
       live.startAction = (request) => {
         requestLog.push({ actionId: request.actionId, action: request.action, mode: request.mode, actor: request.actor.id,
-          partner: request.partner?.id ?? null, contacts: request.contacts.map(({ id }) => id), step: townEngine.familyHouse?.step ?? null });
+          partner: request.partner?.id ?? null, contacts: request.contacts.map(({ id }) => id), step: townEngine.familyHouse?.step ?? null, usedClip: null });
         startAction(request);
       };
       if (camera === 'overview') live.setZoomStep(1);
@@ -372,7 +379,7 @@ function context(): probes.ProbeContext {
 
 type Command =
   | { kind: 'zoom'; step: 1 | 2 }
-  | { kind: 'probe'; name: 'budgets' | 'duplicates' | 'occlusion' | 'layout' | 'lighting' }
+  | { kind: 'probe'; name: 'budgets' | 'duplicates' | 'occlusion' | 'layout' | 'lighting'; peak?: probes.PeakWindow }
   | { kind: 'coverage' }
   | { kind: 'tapProbe'; targets: probes.TapRequest[]; placement: 'entry' | 'approach' }
   | { kind: 'locate'; requests: probes.TapRequest[] }
@@ -390,6 +397,9 @@ type Command =
   | { kind: 'kv' }
   | { kind: 'awayFromCat' }
   | { kind: 'frame' }
+  | { kind: 'camera' }
+  | { kind: 'peak'; seconds: number }
+  | { kind: 'rigMorphs'; id: string }
   | { kind: 'save' }
   | { kind: 'project'; targets: { kind: 'actor' | 'item' | 'doorway'; id: string }[] }
   | { kind: 'advance'; seconds: number; stepMs: number; sample: boolean };
@@ -411,6 +421,46 @@ async function command(cmd: Command): Promise<unknown> {
     case 'save':
       persistSave();
       return progress();
+    case 'rigMorphs': {
+      // The morph meshes of one actor's rig and their target names in index order (what a morph track must match).
+      const root = render.scene ? probes.actorRoots(render.scene).get(cmd.id) : undefined;
+      const found: string[] = [];
+      root?.traverse((node) => {
+        if (node instanceof THREE.Mesh && node.morphTargetDictionary) {
+          found.push(`${node.name}:[${Object.entries(node.morphTargetDictionary).sort((a, b) => a[1] - b[1]).map(([name]) => name).join(',')}]`);
+        }
+      });
+      return found;
+    }
+    case 'peak': {
+      // The room's own idle animation (a periodic blink, a drifting mote) adds a few draws on some frames, and it runs on the
+      // real clock: the budget is the largest frame the stage really draws over a window longer than its period.
+      const window = { min: [Infinity, Infinity], max: [0, 0], frames: new Set<number>() };
+      const started = performance.now();
+      await new Promise<void>((resolve) => {
+        const tick = () => {
+          const stats = live.getStats();
+          window.frames.add(render.frames);
+          window.min = [Math.min(window.min[0] ?? Infinity, stats.draws), Math.min(window.min[1] ?? Infinity, stats.triangles)];
+          window.max = [Math.max(window.max[0] ?? 0, stats.draws), Math.max(window.max[1] ?? 0, stats.triangles)];
+          if (performance.now() - started >= cmd.seconds * 1000) resolve();
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+      return { samples: window.frames.size, seconds: cmd.seconds, minDraws: window.min[0], maxDraws: window.max[0], minTriangles: window.min[1], maxTriangles: window.max[1] };
+    }
+    case 'camera': {
+      // One reading of the camera the learner sees: stage state plus the rendered camera's own position and field of view.
+      const state = live.getCameraState();
+      const rendered = render.camera;
+      const lens = rendered instanceof THREE.PerspectiveCamera ? rendered : null;
+      return {
+        zoomStep: state.zoomStep, corner: state.corner, fade: state.fadeOpacity, yaw: state.yawRadians,
+        position: [state.position.x, state.position.y, state.position.z], target: [state.target.x, state.target.y, state.target.z],
+        rendered: rendered ? rendered.position.toArray() : null, fov: lens?.fov ?? null, frames: render.frames,
+      };
+    }
     case 'frame': {
       // The camera and where the room's exits fall, after the stage has framed the room.
       const spec = context().spec;
@@ -566,7 +616,7 @@ async function command(cmd: Command): Promise<unknown> {
     }
     case 'probe':
       switch (cmd.name) {
-        case 'budgets': return probes.budgets(context());
+        case 'budgets': return probes.budgets(context(), cmd.peak);
         case 'duplicates': return probes.duplicates(context());
         case 'occlusion': return probes.occlusion(context());
         case 'layout': return probes.layout(context());

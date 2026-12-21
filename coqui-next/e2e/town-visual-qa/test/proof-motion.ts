@@ -2,10 +2,10 @@
 // (D5). Motion is preloaded from the loopback `/qa-house/motion/` route before mount; the resolver
 // itself never touches the network.
 import * as THREE from 'three';
-import type { TownActionClipResolver } from '@coqui/town-stage';
+import { bindActionClipToRig, type TownActionClipResolver } from '@coqui/town-stage';
 import type { HouseProfile } from './proof-assets.ts';
+import { bodyTracks, morphTracks, type MotionTrack } from './proof-motion-tracks.ts';
 
-interface MotionTrack { readonly name: string; readonly type: string; readonly times: readonly number[]; readonly values: readonly number[] }
 interface MotionActor { readonly role: string; readonly prefix: string; readonly tracks: readonly MotionTrack[]; readonly morphs: readonly MotionTrack[] }
 export interface MotionJson {
   readonly id: string;
@@ -24,13 +24,6 @@ export async function preloadMotion(profile: HouseProfile): Promise<ReadonlyMap<
   return new Map(loaded);
 }
 
-function track(source: MotionTrack, prefix: string): THREE.KeyframeTrack {
-  const name = `${prefix}${source.name}`;
-  if (source.type === 'quaternion') return new THREE.QuaternionKeyframeTrack(name, [...source.times], [...source.values]);
-  if (source.type === 'number') return new THREE.NumberKeyframeTrack(name, [...source.times], [...source.values]);
-  return new THREE.VectorKeyframeTrack(name, [...source.times], [...source.values]);
-}
-
 /** Which motion family a stage action plays. Actions not listed here accept any cue of the step. */
 const ACTION_MOTION: Readonly<Record<string, RegExp>> = {
   pickUp: /pick_up/, place: /put_down/, handOff: /offer|el_vaso|para_papi|un_guineo/, drink: /drink/,
@@ -45,6 +38,29 @@ export interface MotionChoice {
   readonly role: string | null;
   readonly tracks: number;
   readonly beats: readonly number[];
+  /** Body (joint) tracks exported for the clip, and how many the stage's own binder bound on this actor's real rig. */
+  readonly bodyTotal: number;
+  readonly bodyBound: number;
+  /** Morph targets converted to per-target tracks, how many the binder bound, and the sources skipped (with reasons). */
+  readonly morphConverted: number;
+  readonly morphBound: number;
+  readonly morphSkipped: readonly string[];
+  readonly rig: boolean;
+}
+
+/** Diagnostic controls, never a shipping path: `rebase-hips` lowers kid hips to the rest height; `prefix` re-adds the cast prefix (the old, wrong naming). */
+export type MotionControl = 'rebase-hips' | 'prefix' | null;
+
+/** The target names of a mesh in the rig, in index order (null when the rig has no such mesh). */
+function targetsIn(rig: THREE.Object3D, meshName: string): readonly string[] | null {
+  let found: readonly string[] | null = null;
+  rig.traverse((node) => {
+    if (found !== null || !(node instanceof THREE.Mesh) || node.name.toLowerCase() !== meshName.toLowerCase()) return;
+    const dictionary = node.morphTargetDictionary;
+    if (!dictionary) return;
+    found = Object.entries(dictionary).sort((a, b) => a[1] - b[1]).map(([name]) => name);
+  });
+  return found;
 }
 
 /** The motion actor role of a stage actor id. The learner is the kid; the others are named by role. */
@@ -55,7 +71,7 @@ export function roleOf(actorId: string, profile: HouseProfile): string | null {
 
 export function createClipResolver(
   profile: HouseProfile, motions: ReadonlyMap<string, MotionJson>, currentSteps: () => readonly string[],
-  log: MotionChoice[], rebaseHips = false,
+  log: MotionChoice[], rigOf: (actorId: string) => THREE.Object3D | null, control: MotionControl = null,
 ): TownActionClipResolver {
   return (action, actorId) => {
     const steps = currentSteps();
@@ -63,7 +79,7 @@ export function createClipResolver(
     const step = steps[0] ?? '';
     // Only the cues of the step whose input caused the action (the host puts that step first, because
     // the engine has already moved on when the action starts). A cue of any other step is never played.
-    const candidates = (profile.cues[step] ?? []).map((id) => id);
+    const candidates = profile.cues[step] ?? [];
     // A motion is used only when it belongs to the action being played: a pick-up that starts just
     // before a drink step must not play the drink motion.
     const family = ACTION_MOTION[action];
@@ -74,18 +90,25 @@ export function createClipResolver(
       if (!motion || !actor) continue;
       const rebased = (source: MotionTrack): MotionTrack => {
         // Diagnostic control only: a kid clip whose hips run above the kid's own rest hips (43.1 cm here, measured at idle) is lowered so its highest hips sit at 43.1.
-        if (!rebaseHips || role !== 'kid' || !source.name.endsWith('Hips.position')) return source;
+        if (control !== 'rebase-hips' || role !== 'kid' || !source.name.endsWith('Hips.position')) return source;
         const ys = source.values.filter((_, index) => index % 3 === 1);
         if (Math.min(...ys) < 50) return source;
         return { ...source, values: source.values.map((value, index) => (index % 3 === 1 ? value - (Math.max(...ys) - 43.1) : value)) };
       };
-      const clip = new THREE.AnimationClip(motion.id, motion.duration,
-        [...actor.tracks, ...actor.morphs].map((source) => track(rebased(source), actor.prefix)));
+      const rig = rigOf(actorId);
+      const joints = bodyTracks(actor.tracks.map(rebased), control === 'prefix' ? (name) => `${actor.prefix}${name}` : undefined);
+      const converted = morphTracks(actor.morphs, (mesh) => (rig ? targetsIn(rig, mesh) : null));
+      // The stage's own binder, on the real rig, decides what plays: count what binds.
+      const bound = (tracks: THREE.KeyframeTrack[]) => (rig && tracks.length ? bindActionClipToRig(new THREE.AnimationClip(motion.id, motion.duration, tracks), rig)?.preservedTracks.total ?? 0 : 0);
+      const clip = new THREE.AnimationClip(motion.id, motion.duration, [...joints, ...converted.tracks]);
       const beats = motion.contacts.map(({ seconds }) => seconds).sort((a, b) => a - b);
-      log.push({ action, actorId, step, motion: id, role, tracks: clip.tracks.length, beats });
+      log.push({
+        action, actorId, step, motion: id, role, tracks: clip.tracks.length, beats, bodyTotal: joints.length, bodyBound: bound(joints),
+        morphConverted: converted.tracks.length, morphBound: bound(converted.tracks), morphSkipped: converted.skipped.map((item) => `${item.source}: ${item.reason}`), rig: rig !== null,
+      });
       return { clip, contactBeatsSec: beats };
     }
-    log.push({ action, actorId, step, motion: null, role, tracks: 0, beats: [] });
+    log.push({ action, actorId, step, motion: null, role, tracks: 0, beats: [], bodyTotal: 0, bodyBound: 0, morphConverted: 0, morphBound: 0, morphSkipped: [], rig: rigOf(actorId) !== null });
     return null;
   };
 }

@@ -1,0 +1,72 @@
+// Pure judgement of the cat's movement from a sampled timeline (no browser). The timeline is cut into
+// contiguous legs of one clip class; movement is measured inside each walk leg and stillness inside each
+// contiguous stand interval. A cat that walks out, stops, walks back and stops again ends where it
+// started, so a first-to-last comparison or one anchor for every stand would call a correct round trip wrong.
+export interface CatSample { readonly t: number; readonly clip: string; readonly x: number; readonly z: number }
+
+export type LegKind = 'walk' | 'stand' | 'other';
+export interface CatLeg {
+  readonly kind: LegKind;
+  readonly from: number;
+  readonly to: number;
+  readonly samples: number;
+  /** Distance travelled along the samples of this leg. */
+  readonly path: number;
+  /** Farthest distance of any sample of this leg from its first sample. */
+  readonly extent: number;
+}
+
+export const CAT_WALK_MIN = 0.05;
+export const CAT_STAND_MAX = 0.02;
+
+export const kindOf = (clip: string): LegKind => (/^(walk|trot)/.test(clip) ? 'walk' : clip === 'stand' ? 'stand' : 'other');
+
+export function catLegs(timeline: readonly CatSample[]): CatLeg[] {
+  const legs: CatLeg[] = [];
+  let run: CatSample[] = [];
+  const close = () => {
+    const first = run[0];
+    const last = run.at(-1);
+    if (!first || !last) return;
+    let path = 0;
+    let extent = 0;
+    run.forEach((sample, index) => {
+      const before = run[index - 1];
+      if (before) path += Math.hypot(sample.x - before.x, sample.z - before.z);
+      extent = Math.max(extent, Math.hypot(sample.x - first.x, sample.z - first.z));
+    });
+    legs.push({ kind: kindOf(first.clip), from: first.t, to: last.t, samples: run.length, path, extent });
+    run = [];
+  };
+  for (const sample of timeline) {
+    const first = run[0];
+    if (first && kindOf(first.clip) !== kindOf(sample.clip)) close();
+    run.push(sample);
+  }
+  close();
+  return legs;
+}
+
+export interface CatVerdict {
+  readonly legs: readonly CatLeg[];
+  /** Walk legs with at least two samples (a one-sample leg cannot show movement either way). */
+  readonly measuredWalks: number;
+  readonly moved: boolean;
+  readonly stillWhenStopped: boolean;
+  readonly problems: readonly string[];
+}
+
+export function judgeCat(timeline: readonly CatSample[], walkMin = CAT_WALK_MIN, standMax = CAT_STAND_MAX): CatVerdict {
+  const legs = catLegs(timeline);
+  const walks = legs.filter((leg) => leg.kind === 'walk' && leg.samples >= 2);
+  const stands = legs.filter((leg) => leg.kind === 'stand');
+  const problems: string[] = [];
+  const moved = walks.length > 0 && walks.every((leg) => leg.extent >= walkMin);
+  if (walks.length === 0) problems.push('no walk leg with two or more samples');
+  for (const leg of walks) if (leg.extent < walkMin) problems.push(`walk leg ${leg.from.toFixed(1)}-${leg.to.toFixed(1)} s moved ${(leg.extent * 100).toFixed(1)} cm (needs ${(walkMin * 100).toFixed(0)})`);
+  let stillWhenStopped = true;
+  for (const leg of stands) {
+    if (leg.extent > standMax) { stillWhenStopped = false; problems.push(`stand interval ${leg.from.toFixed(1)}-${leg.to.toFixed(1)} s drifted ${(leg.extent * 100).toFixed(1)} cm (allows ${(standMax * 100).toFixed(0)})`); }
+  }
+  return { legs, measuredWalks: walks.length, moved, stillWhenStopped, problems };
+}

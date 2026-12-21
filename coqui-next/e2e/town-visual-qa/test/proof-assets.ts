@@ -34,6 +34,8 @@ export interface AssetKit {
   /** Ids the stage asked for that this mode has no model for (it falls back to procedural/character art). */
   readonly missing: Set<string>;
   readonly requested: Set<string>;
+  /** The model names behind those requests (the enhanced name for a dressed body), which is what must decode. */
+  readonly requestedNames: Set<string>;
   readonly assets: (id: string) => string;
   readonly loadGltf: (url: string) => Promise<GLTF>;
   /** Concurrent `loadGltf` calls counted here, independently of the stage's own counter. */
@@ -95,6 +97,7 @@ export function createAssetKit(
   const records = new Map<string, DecodeRecord>();
   const missing = new Set<string>();
   const requested = new Set<string>();
+  const requestedNames = new Set<string>();
   const kidBodies = new Map((profile?.actors ?? []).filter((actor) => actor.role === 'kid')
     .map((actor) => [actor.id.replace(/^house_/, ''), actor.id]));
   const byRole = new Map((profile?.actors ?? []).filter((actor) => actor.role !== 'kid').map((actor) => [actor.role, actor.id]));
@@ -110,6 +113,7 @@ export function createAssetKit(
 
   function assets(id: string): string {
     requested.add(id);
+    requestedNames.add(mode === 'enhanced' ? enhancedName(id) : id);
     if (mode === 'enhanced') {
       const name = enhancedName(id);
       if (buildModels.has(name)) return `/qa-house/models/${name}.glb`;
@@ -171,7 +175,7 @@ export function createAssetKit(
   }
 
   const isMissingError = (detail: string) => [...missing].some((id) => detail.includes(`"${id}"`));
-  return { mode, profile, records, missing, requested, assets, loadGltf, loads, rewriteScene, expectedModels, isMissingError };
+  return { mode, profile, records, missing, requested, requestedNames, assets, loadGltf, loads, rewriteScene, expectedModels, isMissingError };
 }
 
 export interface DecodeSummary {
@@ -186,6 +190,7 @@ export interface DecodeSummary {
   readonly maxTextureEdge: number;
   readonly decodedTriangles: number;
   readonly requested: number;
+  readonly requestedModels: readonly string[];
   readonly loaderPeak: number;
 }
 
@@ -203,6 +208,6 @@ export function summarizeDecodes(kit: AssetKit, expected: readonly string[]): De
       ? records.filter((record) => record.ok && !record.meshopt).map((record) => record.model).sort() : [],
     maxTextureEdge: Math.max(0, ...records.map((record) => record.maxTextureEdge)),
     decodedTriangles: records.reduce((sum, record) => sum + record.triangles, 0),
-    requested: kit.requested.size, loaderPeak: kit.loads.peak,
+    requested: kit.requested.size, requestedModels: [...kit.requestedNames].sort(), loaderPeak: kit.loads.peak,
   };
 }

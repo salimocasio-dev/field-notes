@@ -34,7 +34,7 @@ function chain(object: THREE.Object3D | null): string {
   return names.join(' < ') || 'unnamed';
 }
 
-function actorRoots(scene: THREE.Object3D) {
+export function actorRoots(scene: THREE.Object3D) {
   const roots = new Map<string, THREE.Object3D>();
   scene.traverseVisible((node) => {
     const target = data(node)['stageTarget'] as NamedTarget | undefined;
@@ -46,7 +46,13 @@ function actorRoots(scene: THREE.Object3D) {
 }
 
 /** D8: triangles, draws, texture edge, loads and pixel ratio, measured on the frame on screen. */
-export function budgets(ctx: ProbeContext) {
+export interface PeakWindow { readonly samples: number; readonly seconds: number; readonly minDraws: number; readonly maxDraws: number; readonly minTriangles: number; readonly maxTriangles: number }
+
+/**
+ * `peak` is the window of frames stepped with the camera still: the room's idle animation adds a few draws on
+ * some frames, so the gated draws and triangles are the largest frame of that window (never below the frame on screen).
+ */
+export function budgets(ctx: ProbeContext, peak?: PeakWindow) {
   const { scene } = sceneAndCamera(ctx);
   const stats = ctx.stage.getStats();
   let maxTextureEdge = 0;
@@ -65,7 +71,7 @@ export function budgets(ctx: ProbeContext) {
     }
   });
   const measured = {
-    triangles: stats.triangles, draws: stats.draws, maxTextureEdge, peakGlbs: Math.max(stats.peakConcurrentGlbs, ctx.loaderPeak ?? 0), stagePeakGlbs: stats.peakConcurrentGlbs, loaderPeakGlbs: ctx.loaderPeak ?? 0,
+    triangles: Math.max(stats.triangles, peak?.maxTriangles ?? 0), draws: Math.max(stats.draws, peak?.maxDraws ?? 0), frameTriangles: stats.triangles, frameDraws: stats.draws, window: peak ?? null, maxTextureEdge, peakGlbs: Math.max(stats.peakConcurrentGlbs, ctx.loaderPeak ?? 0), stagePeakGlbs: stats.peakConcurrentGlbs, loaderPeakGlbs: ctx.loaderPeak ?? 0,
     pixelRatio: stats.pixelRatio, devicePixelRatio: window.devicePixelRatio, geometries: stats.geometries,
     textures: stats.textures, fps: stats.fps,
   };

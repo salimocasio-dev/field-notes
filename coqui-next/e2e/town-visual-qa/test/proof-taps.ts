@@ -2,10 +2,10 @@
 // when the living room is entered from each neighbour. Misses and misdirections are recorded as
 // findings for the stage owner; only a harness failure (page error, probe crash) fails the run.
 import type { Browser, Page } from 'playwright';
-import { settle, type Viewport } from './browser.ts';
+import type { Viewport } from './browser.ts';
 import { FLOW_STATES, PROOF_VIEWPORTS, TAP_SETS, type AssetMode, type ProofCamera, type ProofProfile,
   type TapSet } from './proof-cases.ts';
-import { command, openProof, read } from './proof-page.ts';
+import { command, openProof, read, settleCamera } from './proof-page.ts';
 import type { Finding, TapMeasure } from './proof-probes.ts';
 
 export type Glass = 'none' | 'story' | 'save' | 'action';
@@ -141,7 +141,7 @@ export async function runTaps(browser: Browser, base: string, mode: AssetMode, p
                   if (!Object.values(owners).includes('player')) failures.push(`${scope}: the stage shows no glass in the player's hand (${JSON.stringify(owners)})`);
                 }
               }
-              failures.push(...errors.map((error) => `${scope}: ${error}`));
+              failures.push(...errors.map((error) => `${scope}: ${error}`), ...(await read(page)).errors.map((error) => `${scope}: stage ${error}`));
             } finally {
               await page.close();
             }
@@ -154,7 +154,7 @@ export async function runTaps(browser: Browser, base: string, mode: AssetMode, p
         for (const neighbour of FLOW_STATES.neighbours) {
           const scope = `S5-framing-${mode}-${key(viewport)}-${camera}-from-${neighbour.from}`;
           try {
-            framing.push(await enterLiving(browser, base, mode, profile, viewport, camera, neighbour, scope, findings));
+            framing.push(await enterLiving(browser, base, mode, profile, viewport, camera, neighbour, scope, findings, failures));
           } catch (error) {
             failures.push(`${scope}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
           }
@@ -167,9 +167,9 @@ export async function runTaps(browser: Browser, base: string, mode: AssetMode, p
 
 type Neighbour = (typeof FLOW_STATES.neighbours)[number];
 
-/** Enters the living room by tapping the neighbour's doorway for real, then records the camera and the exits. */
+/** Enters the living room by tapping the neighbour's doorway for real, then records the camera and the exits. Page and stage errors fail on every path. */
 async function enterLiving(browser: Browser, base: string, mode: AssetMode, profile: ProofProfile, viewport: Viewport,
-  camera: ProofCamera, from: Neighbour, scope: string, findings: TapResult['findings']) {
+  camera: ProofCamera, from: Neighbour, scope: string, findings: TapResult['findings'], failures: string[]) {
   const { page, errors } = await openProof(browser, base, scope, {
     room: from.from, profile, assets: mode, camera, idle: 'pin', step: from.step, script: from.script,
   }, viewport, { scale: 1 });
@@ -183,20 +183,26 @@ async function enterLiving(browser: Browser, base: string, mode: AssetMode, prof
     }
     await page.mouse.click(found.point.x, found.point.y);
     try {
-      await page.waitForFunction(() => window.__HOUSE_PROOF__?.scene === 'family_house_living' && window.__HOUSE_PROOF__.ready, undefined,
-        { timeout: 90_000, polling: 150 });
-    } catch {
+      await page.waitForFunction(() => {
+        const qa = window.__HOUSE_PROOF__;
+        if (qa?.errors.length) throw new Error(qa.errors.join('\n'));
+        return qa?.scene === 'family_house_living' && qa.ready;
+      }, undefined, { timeout: 90_000, polling: 150 });
+    } catch (error) {
+      // A stage error is a failure; only running out of time is the recorded entry finding.
       const state = await read(page);
+      if (state.errors.length) throw error;
       findings.push({ code: 'E_FRAMING_ENTRY_FAILED', scope, message: `${from.from}: tapping ${from.door} left the stage in ${String(state.scene)} at step ${String(state.step)}` });
       return { from: from.from, entered: false, scene: state.scene };
     }
-    // Let the follow camera finish its move, in virtual time, then read it.
+    // Let the follow camera finish its move, in virtual time, then wait until it has stopped and read it.
     await command(page, { kind: 'advance', seconds: 4, stepMs: 100, sample: false });
-    await settle(page, 2);
+    await settleCamera(page, scope);
     const frame = await command<unknown>(page, { kind: 'frame' });
-    if (errors.length) findings.push({ code: 'E_PAGE_ERROR', scope, message: errors.join('; ') });
     return { from: from.from, viewportKey: key(viewport), cameraMode: camera, entered: true, ...(frame as object) };
   } finally {
+    const state = await read(page).catch((error: unknown) => ({ errors: [`could not read the stage at the end: ${String(error)}`] }));
+    failures.push(...errors.map((error) => `${scope}: ${error}`), ...state.errors.map((error) => `${scope}: ${error}`));
     await page.close();
   }
 }
