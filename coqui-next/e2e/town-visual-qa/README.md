@@ -57,9 +57,9 @@ Environment variables: `COQUI_QA_MODELS` (starter models), `COQUI_HOUSE_TEST_BUI
 
 `COQUI_PROOF_ONLY="s1,enhanced,front,a"` narrows a run (scenarios `s1` to `s6`, modes, profiles `a` `b`, room keys). `COQUI_PROOF_CASES=sit-chair,balls` narrows S6 to those cases. A narrowed run is a debugging aid, not evidence.
 
-### "Both profiles" (D6): the story owner's choice
+### "Both profiles": a choice made by the agent
 
-The plan does not say what "both profiles" are. The harness uses two saved kid appearances: profile `a` is `DEFAULT_KID_APPEARANCE`, profile `b` is a different body, hair, skin and colours from the creator catalog (dress, braids, deep skin, black hair, coral shirt). This is a choice made by the story's coordinator, to be confirmed by the story owner. S3 runs both profiles in every mode. The S5 tap matrix runs profile `a` in full and profile `b` once (enhanced only, follow camera, 390×844), because profile only changes the kid's own body.
+The plan does not say what "both profiles" are. The harness uses two saved kid appearances: profile `a` is `DEFAULT_KID_APPEARANCE`, profile `b` is a different body, hair, skin and colours from the creator catalog (dress, braids, deep skin, black hair, coral shirt). The agent that planned the proof chose this reading. Salim has not confirmed it. S3 runs both profiles in every mode. The S5 tap matrix runs profile `a` in full and profile `b` once (enhanced only, follow camera, 390×844), because profile only changes the kid's own body.
 
 ### What is gated and what is recorded
 
