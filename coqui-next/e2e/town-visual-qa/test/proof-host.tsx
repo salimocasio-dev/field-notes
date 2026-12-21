@@ -20,6 +20,7 @@ import { requireValue, targetAnchors } from './fixture.ts';
 import { fixture, modelIds } from './local-pack.ts';
 import { RenderObserver } from './observe.ts';
 import { createAssetKit, loadHouseProfile, summarizeDecodes } from './proof-assets.ts';
+import { pickRequest } from './proof-contacts.ts';
 import { createClipResolver, preloadMotion, type MotionChoice, type MotionControl } from './proof-motion.ts';
 import { ASSET_MODES, CAMERAS, PROFILES, PROOF_BUDGET, roomCase, type AssetMode, type ProofCamera,
   type ProofProfile } from './proof-cases.ts';
@@ -177,10 +178,12 @@ const motionParam = new URLSearchParams(location.search).get('motionControl');
 const motionControl: MotionControl = motionParam === 'rebase-hips' || motionParam === 'prefix' ? motionParam : null;
 const requestLog: { actionId: string; action: string; mode: string; actor: string; partner: string | null; contacts: string[]; step: string | null; usedClip: boolean | null }[] = [];
 // The request that caused a resolver call: the host logs each request before it forwards it to the stage, so the earliest
-// logged request of that action and actor that no earlier call has claimed is the one being resolved.
+// logged request of that action and actor that no earlier call claimed, and that is not already rejected or ended, is the one
+// being resolved. The resolver claims it once for every call, whether or not a motion is then selected.
 const claimed = new Set<string>();
 const requestOf = (action: string, actorId: string) => {
-  const entry = requestLog.find((candidate) => candidate.action === action && candidate.actor === actorId && !claimed.has(candidate.actionId));
+  const closed = new Set(actionLog.filter(({ event }) => event.type === 'rejected' || event.type === 'ended').map(({ event }) => event.actionId));
+  const entry = pickRequest(requestLog, claimed, closed, action, actorId);
   if (!entry) return null;
   claimed.add(entry.actionId);
   return entry;

@@ -6,7 +6,7 @@ import { bodyTracks, morphTracks, type MotionTrack } from '../proof-motion-track
 import { cameraSettled, type CameraReading } from '../proof-settle.ts';
 import { parseSelection } from '../proof-select.ts';
 import { judgeCoverage, type PageAssets } from '../proof-coverage.ts';
-import { mapContacts, type AuthoredContact } from '../proof-contacts.ts';
+import { mapContacts, pickRequest, type AuthoredContact } from '../proof-contacts.ts';
 import { judgeAction, type EventFact, type ExpectedAction, type RequestFact } from '../proof-outcome.ts';
 
 const sample = (t: number, clip: string, x: number, z = 0): CatSample => ({ t, clip, x, z });
@@ -184,7 +184,7 @@ void test('contacts: a contact with no landmark is unmapped and never borrows an
   assert.equal(mapContacts('pickUp', ['grab'], 'x', 'kid', authored(['meet', 1])).seconds.length, 0);
 });
 
-const hand: ExpectedAction = { action: 'handOff', actor: 'player', partner: 'abuela', contacts: ['transfer'] };
+const hand: ExpectedAction = { action: 'handOff', actor: 'player', partner: 'abuela', mode: 'oneShot', contacts: ['transfer'] };
 const handRequest: RequestFact = { action: 'handOff', actor: 'player', partner: 'abuela', mode: 'oneShot', contacts: ['transfer'] };
 const ev = (...items: (string | [string, string])[]): EventFact[] => items.map((item) => (typeof item === 'string' ? { type: item } : item[0] === 'contact' ? { type: 'contact', contactId: item[1] } : { type: item[0], outcome: item[1] }));
 const goodOneShot = () => ev('accepted', ['contact', 'transfer'], ['ended', 'finished']);
@@ -208,7 +208,7 @@ void test('outcome: a contact missing from both the request and the events fails
 void test('outcome: a missing, duplicated or misordered emitted contact fails', () => {
   assert.match(judgeAction(hand, handRequest, ev('accepted', ['ended', 'finished'])).join(';'), /missing transfer/);
   assert.match(judgeAction(hand, handRequest, ev('accepted', ['contact', 'transfer'], ['contact', 'transfer'], ['ended', 'finished'])).join(';'), /repeated transfer/);
-  const two: ExpectedAction = { action: 'place', actor: 'player', contacts: ['grab', 'release'] };
+  const two: ExpectedAction = { action: 'place', actor: 'player', mode: 'oneShot', contacts: ['grab', 'release'] };
   const twoRequest: RequestFact = { action: 'place', actor: 'player', partner: null, mode: 'oneShot', contacts: ['grab', 'release'] };
   assert.deepEqual(judgeAction(two, twoRequest, ev('accepted', ['contact', 'grab'], ['contact', 'release'], ['ended', 'finished'])), []);
   assert.match(judgeAction(two, twoRequest, ev('accepted', ['contact', 'release'], ['contact', 'grab'], ['ended', 'finished'])).join(';'), /in order/);
@@ -222,8 +222,42 @@ void test('outcome: two ends, events after the end, a sustained action without h
   assert.match(judgeAction(hand, handRequest, ev(['contact', 'transfer'], ['ended', 'finished'])).join(';'), /first event is contact/);
 });
 
+void test('outcome: a one-shot case whose request is sustained and holds fails; so does holding before the contact', () => {
+  const sustainedRequest: RequestFact = { ...handRequest, mode: 'sustained' };
+  const problems = judgeAction(hand, sustainedRequest, ev('accepted', ['contact', 'transfer'], 'holding')).join(';');
+  assert.match(problems, /mode is sustained, expected oneShot/);
+  assert.match(problems, /0 ended events/);
+  const sit: ExpectedAction = { action: 'sit', actor: 'player', mode: 'sustained', contacts: ['seat'] };
+  const sitRequest: RequestFact = { ...handRequest, action: 'sit', partner: null, mode: 'sustained', contacts: ['seat'] };
+  assert.match(judgeAction(sit, sitRequest, ev('accepted', 'holding', ['contact', 'seat'])).join(';'), /holding came before the last contact/);
+  assert.match(judgeAction(sit, { ...sitRequest, mode: 'oneShot' }, ev('accepted', ['contact', 'seat'], 'holding')).join(';'), /mode is oneShot, expected sustained/);
+});
+
+void test('requests: a null-motion call, a rejected request and two open requests are claimed in order', () => {
+  const log = [
+    { actionId: 'a1', action: 'sit', actor: 'mama', contacts: ['seat'] },
+    { actionId: 'a2', action: 'sit', actor: 'mama', contacts: ['seat', 'x'] },
+    { actionId: 'a3', action: 'pickUp', actor: 'player', contacts: [] },
+  ];
+  const claimed = new Set<string>();
+  const claim = (action: string, actor: string, closed: ReadonlySet<string> = new Set()) => {
+    const entry = pickRequest(log, claimed, closed, action, actor);
+    if (entry) claimed.add(entry.actionId);
+    return entry;
+  };
+  // A null-motion call still claims its request, so the next call reads the next one.
+  assert.equal(claim('sit', 'mama')?.actionId, 'a1');
+  assert.equal(claim('sit', 'mama')?.actionId, 'a2');
+  assert.equal(claim('sit', 'mama'), null);
+  // A request that was rejected or ended is skipped.
+  claimed.clear();
+  assert.equal(claim('sit', 'mama', new Set(['a1']))?.actionId, 'a2');
+  assert.equal(claim('pickUp', 'player')?.actionId, 'a3');
+  assert.equal(claim('drink', 'player'), null);
+});
+
 void test('outcome: a rejected action still reports the rejection', () => {
-  const ball: ExpectedAction = { action: 'playBall', actor: 'player', contacts: ['kick'] };
+  const ball: ExpectedAction = { action: 'playBall', actor: 'player', mode: 'oneShot', contacts: ['kick'] };
   const problems = judgeAction(ball, { action: 'playBall', actor: 'player', partner: null, mode: 'oneShot', contacts: ['kick'] }, [{ type: 'rejected', reason: 'unsupportedAction' }]);
   assert.equal(problems[0], 'first event is rejected (unsupportedAction), not accepted');
 });

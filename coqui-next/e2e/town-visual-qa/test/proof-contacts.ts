@@ -45,3 +45,13 @@ export function mapContacts(action: string, requested: readonly string[], motion
   }
   return { seconds, byContact, events, unmapped };
 }
+
+/**
+ * The logged request that a clip-resolver call belongs to: the earliest of that action and actor that no earlier call
+ * claimed and that has not already been rejected or ended. Pure: the caller records the claim.
+ */
+export function pickRequest<T extends { readonly actionId: string; readonly action: string; readonly actor: string }>(
+  requests: readonly T[], claimed: ReadonlySet<string>, closed: ReadonlySet<string>, action: string, actorId: string,
+): T | null {
+  return requests.find((entry) => entry.action === action && entry.actor === actorId && !claimed.has(entry.actionId) && !closed.has(entry.actionId)) ?? null;
+}

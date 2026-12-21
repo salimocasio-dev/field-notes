@@ -6,7 +6,8 @@ export interface ExpectedAction {
   readonly action: string;
   readonly actor: string;
   readonly partner?: string;
-  readonly mode?: 'oneShot' | 'sustained';
+  /** The ending rule, written by hand per case: a one-shot must end `finished`, a sustained action must hold. */
+  readonly mode: 'oneShot' | 'sustained';
   /** The contacts this action must request and emit, in order. Written by hand per case. */
   readonly contacts: readonly string[];
 }
@@ -17,10 +18,10 @@ const same = (a: readonly string[], b: readonly string[]) => a.length === b.leng
 
 export function judgeAction(expected: ExpectedAction, request: RequestFact, events: readonly EventFact[]): string[] {
   const problems: string[] = [];
-  // The request's own mode decides which ending is required (a glass pick-up is sustained only when the stage cannot keep it in hand); a case may pin the mode.
-  const mode = request.mode === 'sustained' ? 'sustained' : 'oneShot';
+  // The ending rule comes from the case, never from the request under test: a feature that turns a one-shot into a sustained action is a mismatch, not a pass.
+  const mode = expected.mode;
   if (expected.partner !== undefined && request.partner !== expected.partner) problems.push(`partner is ${String(request.partner)}, expected ${expected.partner}`);
-  if (expected.mode !== undefined && request.mode !== expected.mode) problems.push(`mode is ${request.mode}, expected ${expected.mode}`);
+  if (request.mode !== expected.mode) problems.push(`mode is ${request.mode}, expected ${expected.mode}`);
   if (!same(request.contacts, expected.contacts)) problems.push(`the request's contacts [${request.contacts.join(',')}] are not the required [${expected.contacts.join(',')}]`);
   const first = events[0];
   if (first?.type !== 'accepted') {
@@ -36,6 +37,11 @@ export function judgeAction(expected: ExpectedAction, request: RequestFact, even
   const holding = events.filter((event) => event.type === 'holding');
   if (mode === 'sustained') {
     if (holding.length !== 1) problems.push(`${String(holding.length)} holding events, expected one`);
+    else {
+      const heldAt = events.findIndex((event) => event.type === 'holding');
+      const lastContact = events.reduce((last, event, index) => (event.type === 'contact' ? index : last), -1);
+      if (heldAt < lastContact) problems.push('holding came before the last contact');
+    }
     if (ended.length > 1) problems.push(`${String(ended.length)} ended events`);
   } else {
     if (ended.length !== 1) problems.push(`${String(ended.length)} ended events, expected exactly one`);

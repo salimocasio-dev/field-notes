@@ -118,7 +118,7 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
     const drinkEvents = eventsFor(state, drink.actionId);
     evidence['drinkEvents'] = drinkEvents.map((event) => event.type === 'contact' ? `contact:${event.contactId}` : event.type);
     evidence['drinkHeldBy'] = state.actions.filter(({ event }) => event.actionId === drink.actionId).map(({ heldBy }) => heldBy);
-    for (const problem of judgeAction({ action: 'drink', actor: 'player', contacts: ['sip'] }, drink, drinkEvents)) failures.push(`drink: ${problem}`);
+    for (const problem of judgeAction({ action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'] }, drink, drinkEvents)) failures.push(`drink: ${problem}`);
     const beats = await saveBeats(out, `${name}-4-drink`, await command<BeatShot[]>(page, { kind: 'takeBeats' }));
     evidence['drinkVisibility'] = beats;
     findings.push(...floatingFindings('S1 drink', beats, () => 'drink'));

@@ -61,25 +61,25 @@ const pick = (id: string, row: RegExp, expect: Input['expect'], nextStep: string
 
 const BASE_CASES: readonly ActionCase[] = [
   { id: 'pick-water', room: 'front', step: 'q3PickWater1', script: PORCH,
-    inputs: [pick('ta_fh_front_water', /agua|water/i, [{ action: 'pickUp', actor: 'player', contacts: ['grab'] }], 'q3GiveAbuela1')] },
+    inputs: [pick('ta_fh_front_water', /agua|water/i, [{ action: 'pickUp', actor: 'player', mode: 'oneShot', contacts: ['grab'] }], 'q3GiveAbuela1')] },
   { id: 'give-abuela', room: 'front', step: 'q3GiveAbuela1', held: 'item_water', script: PORCH,
-    inputs: [{ via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [{ action: 'handOff', actor: 'player', partner: 'abuela', contacts: ['transfer'] }], nextStep: 'q3PickWater2' }] },
+    inputs: [{ via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [{ action: 'handOff', actor: 'player', partner: 'abuela', mode: 'oneShot', contacts: ['transfer'] }], nextStep: 'q3PickWater2' }] },
   { id: 'water-plant', room: 'front', step: 'q5WaterBig', held: 'item_water', script: PORCH,
-    inputs: [pick('decor_porch_plant', /planta|plant/i, [{ action: 'water', actor: 'player', contacts: ['pour'] }], 'q5TapSmall')] },
+    inputs: [pick('decor_porch_plant', /planta|plant/i, [{ action: 'water', actor: 'player', mode: 'oneShot', contacts: ['pour'] }], 'q5TapSmall')] },
   { id: 'juice-yes-and-drink', room: WATER_FLOW.start.room, step: WATER_FLOW.start.step, script: WATER_FLOW.start.script,
     inputs: [
       // The real flow from q6NeedThirst, so the kid has walked to Abuela by the time of the juice.
       { via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [], nextStep: 'q6DrinkWater',
         // Today the feature plans a pick-up by the kid; the request asks it to plan Abuela's handOff. Either transfer passes, once, and the kid ends up owning the water.
-        oneOf: [{ action: 'pickUp', actor: 'player', contacts: [] /* the carried-drink restore sends no contacts: packages/features/town/src/use-house-action-controller.ts:279-291 -> house-actions.ts:409-428 (contacts: [] at :426) */ }, { action: 'handOff', actor: 'abuela', partner: 'player', contacts: ['transfer'] }], owner: { props: WATER_FLOW.waterProps, is: 'player' } },
-      { via: 'pill', expect: [{ action: 'drink', actor: 'player', contacts: ['sip'] }], nextStep: 'q6JuiceOffer' },
-      { via: 'choice', choice: 'yes', expect: [{ action: 'handOff', actor: 'abuela', partner: 'player', contacts: ['transfer'] }], nextStep: 'q6DrinkJuice' },
-      { via: 'pill', expect: [{ action: 'drink', actor: 'player', contacts: ['sip'] }], nextStep: 'q7PickGlass' },
+        oneOf: [{ action: 'pickUp', actor: 'player', mode: 'oneShot', contacts: [] /* the carried-drink restore sends no contacts: packages/features/town/src/use-house-action-controller.ts:279-291 -> house-actions.ts:409-428 (contacts: [] at :426) */ }, { action: 'handOff', actor: 'abuela', partner: 'player', mode: 'oneShot', contacts: ['transfer'] }], owner: { props: WATER_FLOW.waterProps, is: 'player' } },
+      { via: 'pill', expect: [{ action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'] }], nextStep: 'q6JuiceOffer' },
+      { via: 'choice', choice: 'yes', expect: [{ action: 'handOff', actor: 'abuela', partner: 'player', mode: 'oneShot', contacts: ['transfer'] }], nextStep: 'q6DrinkJuice' },
+      { via: 'pill', expect: [{ action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'] }], nextStep: 'q7PickGlass' },
     ] },
   { id: 'glass-up-and-down', room: 'front', step: 'q7PickGlass', script: { ...PORCH, porchChairEmptyGlass: 'on_chair' },
     inputs: [
-      pick('ta_fh_front_drinking_glass', /vaso|glass/i, [{ action: 'pickUp', actor: 'player', contacts: ['grab'] }], 'q7PutGlass'),
-      pick('ta_fh_front_table', /mesa|table/i, [{ action: 'place', actor: 'player', contacts: ['setDown'] }], 'q7Goodbye', { releases: ['pickUp'] }),
+      pick('ta_fh_front_drinking_glass', /vaso|glass/i, [{ action: 'pickUp', actor: 'player', mode: 'oneShot', contacts: ['grab'] }], 'q7PutGlass'),
+      pick('ta_fh_front_table', /mesa|table/i, [{ action: 'place', actor: 'player', mode: 'oneShot', contacts: ['setDown'] }], 'q7Goodbye', { releases: ['pickUp'] }),
     ] },
   { id: 'window', room: 'front', step: 'q7CloseWindow', script: { ...PORCH, porchShutters: 'open', abuelaAt: 'at_window' },
     inputs: [
@@ -87,7 +87,7 @@ const BASE_CASES: readonly ActionCase[] = [
       pick('ta_fh_front_window', /ventana|window|persiana/i, null, 'q7CloseWindowFinal', { script: { key: 'porchShutters', value: 'open' } }),
     ] },
   { id: 'eat-banana', room: 'kitchen', step: 'q9EatGuineo', held: 'item_banana', drinkable: true, script: { ...LIVING, kitchenGuineo: 'held' },
-    inputs: [{ via: 'pill', expect: [{ action: 'eat', actor: 'player', contacts: ['bite'] }], nextStep: 'q9AnotherGuineo' }] },
+    inputs: [{ via: 'pill', expect: [{ action: 'eat', actor: 'player', mode: 'oneShot', contacts: ['bite'] }], nextStep: 'q9AnotherGuineo' }] },
   { id: 'sit-chair', room: 'living', step: 'q11SitKidChair', script: LIVING,
     inputs: [
       pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'player', mode: 'sustained', contacts: ['seat'] }], 'q11MamaChair', { pose: [{ actor: 'player', prop: 'ta_fh_living_chair' }] }),
@@ -97,12 +97,12 @@ const BASE_CASES: readonly ActionCase[] = [
     inputs: [pick('ta_fh_living_sofa', /sof[aá]|couch/i, [{ action: 'sit', actor: 'player', mode: 'sustained', contacts: ['seat'] }], 'q12GoFrontWater', { pose: [{ actor: 'player', prop: 'ta_fh_living_sofa' }, { actor: 'papa', prop: 'ta_fh_living_sofa' }] })] },
   { id: 'balls', room: 'patio', step: 'q12Ball1', script: { porchDoor: 'closed', q12Draw: 'GG' },
     inputs: [
-      pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player', contacts: ['kick'] }], 'q12Ball2'),
-      pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player', contacts: ['kick'] }], 'q12Ball3'),
-      pick('patio_ball_small', /pelota|ball/i, [{ action: 'playBall', actor: 'player', contacts: ['kick'] }], 'q12Goodbye'),
+      pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player', mode: 'oneShot', contacts: ['kick'] }], 'q12Ball2'),
+      pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player', mode: 'oneShot', contacts: ['kick'] }], 'q12Ball3'),
+      pick('patio_ball_small', /pelota|ball/i, [{ action: 'playBall', actor: 'player', mode: 'oneShot', contacts: ['kick'] }], 'q12Goodbye'),
     ] },
   { id: 'wash-hands', room: 'bathroom', step: 'q13WashHands', script: { porchDoor: 'closed' },
-    inputs: [pick('ta_fh_bathroom_soap', /lavabo|sink|fregadero/i, [{ action: 'washHands', actor: 'player', contacts: ['wash'] }], 'q13NeedHungry')] },
+    inputs: [pick('ta_fh_bathroom_soap', /lavabo|sink|fregadero/i, [{ action: 'washHands', actor: 'player', mode: 'oneShot', contacts: ['wash'] }], 'q13NeedHungry')] },
   { id: 'bed', room: 'bedroom', step: 'q15SleepBed', script: { porchDoor: 'closed' },
     inputs: [pick('ta_fh_bedroom_bed', /cama|bed/i, [{ action: 'bedtime', actor: 'player', mode: 'sustained', contacts: ['tuckIn'] }], 'q15SleepBed', { script: { key: 'bedroomBed', value: 'tucked_in' }, pose: [{ actor: 'player', prop: 'ta_fh_bedroom_bed' }] })] },
 ];
@@ -221,7 +221,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
             if (!request) return false;
             const types = eventsFor(state, request.actionId).map((event) => event.type);
             if (types.includes('rejected')) { flags.rejected = true; return true; }
-            return request.mode === 'sustained' ? types.includes('holding') || types.includes('ended') : types.includes('ended');
+            return item.mode === 'sustained' ? types.includes('holding') || types.includes('ended') : types.includes('ended');
           });
           if (settled && state.step === input.nextStep && !state.playback) break;
           if (input.expect === null && state.step === input.nextStep && Date.now() > deadline - 85_000) break;

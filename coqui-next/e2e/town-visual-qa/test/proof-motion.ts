@@ -83,6 +83,8 @@ export function createClipResolver(
   requestOf: (action: string, actorId: string) => { readonly contacts: readonly string[] } | null, control: MotionControl = null,
 ): TownActionClipResolver {
   return (action, actorId) => {
+    // The request is claimed once per call, before any motion is chosen, so a call that plays no motion still uses up its own request.
+    const request = requestOf(action, actorId);
     const steps = currentSteps();
     const role = roleOf(actorId, profile);
     const step = steps[0] ?? '';
@@ -111,7 +113,6 @@ export function createClipResolver(
       const bound = (tracks: THREE.KeyframeTrack[]) => (rig && tracks.length ? bindActionClipToRig(new THREE.AnimationClip(motion.id, motion.duration, tracks), rig)?.preservedTracks.total ?? 0 : 0);
       const clip = new THREE.AnimationClip(motion.id, motion.duration, [...joints, ...converted.tracks]);
       // One time per requested contact, in the request's order, each from the landmark that names it.
-      const request = requestOf(action, actorId);
       const mapped = mapContacts(action, request?.contacts ?? [], motion.id, role, motion.contacts.map(({ event, seconds }) => ({ event, seconds })));
       const beats = [...mapped.seconds];
       log.push({
@@ -122,7 +123,7 @@ export function createClipResolver(
       return { clip, contactBeatsSec: beats };
     }
     log.push({ action, actorId, step, motion: null, role, tracks: 0, beats: [], bodyTotal: 0, bodyBound: 0, morphConverted: 0, morphBound: 0, morphSkipped: [], rig: rigOf(actorId) !== null,
-      requested: [], requestFound: false, contactSeconds: {}, contactEvents: {}, unmapped: [] });
+      requested: request?.contacts ?? [], requestFound: request !== null, contactSeconds: {}, contactEvents: {}, unmapped: [] });
     return null;
   };
 }
