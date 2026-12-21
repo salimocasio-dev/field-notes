@@ -10,6 +10,7 @@ import type { AssetMode } from './proof-cases.ts';
 import { eventsFor, type ScenarioResult } from './proof-flows.ts';
 import { command, openProof, read, type Proof } from './proof-page.ts';
 import type { PoseCheck } from './proof-probes.ts';
+import { judgeAction, type ExpectedAction } from './proof-outcome.ts';
 import { floatingFindings, missingGrounding, saveBeats, tapAtCentre, tapRow, worstVisibility, type BeatShot, type GroundRow, type StageTargetRef } from './proof-ui.ts';
 import { WATER_FLOW } from './proof-cases.ts';
 
@@ -21,7 +22,7 @@ const PHONE: Viewport = { width: 390, height: 844 };
 const PORCH = { porchDoor: 'closed', porchShutters: 'closed', abuelaAt: 'porch' } as const;
 const LIVING = { porchDoor: 'closed', abuelaAt: 'kitchen' } as const;
 
-interface Expected { action: string; actor: string; partner?: string; mode?: 'oneShot' | 'sustained' }
+type Expected = ExpectedAction;
 
 interface Input {
   readonly via: 'tap' | 'pill' | 'choice';
@@ -60,25 +61,25 @@ const pick = (id: string, row: RegExp, expect: Input['expect'], nextStep: string
 
 const BASE_CASES: readonly ActionCase[] = [
   { id: 'pick-water', room: 'front', step: 'q3PickWater1', script: PORCH,
-    inputs: [pick('ta_fh_front_water', /agua|water/i, [{ action: 'pickUp', actor: 'player' }], 'q3GiveAbuela1')] },
+    inputs: [pick('ta_fh_front_water', /agua|water/i, [{ action: 'pickUp', actor: 'player', contacts: ['grab'] }], 'q3GiveAbuela1')] },
   { id: 'give-abuela', room: 'front', step: 'q3GiveAbuela1', held: 'item_water', script: PORCH,
-    inputs: [{ via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [{ action: 'handOff', actor: 'player', partner: 'abuela' }], nextStep: 'q3PickWater2' }] },
+    inputs: [{ via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [{ action: 'handOff', actor: 'player', partner: 'abuela', contacts: ['transfer'] }], nextStep: 'q3PickWater2' }] },
   { id: 'water-plant', room: 'front', step: 'q5WaterBig', held: 'item_water', script: PORCH,
-    inputs: [pick('decor_porch_plant', /planta|plant/i, [{ action: 'water', actor: 'player' }], 'q5TapSmall')] },
+    inputs: [pick('decor_porch_plant', /planta|plant/i, [{ action: 'water', actor: 'player', contacts: ['pour'] }], 'q5TapSmall')] },
   { id: 'juice-yes-and-drink', room: WATER_FLOW.start.room, step: WATER_FLOW.start.step, script: WATER_FLOW.start.script,
     inputs: [
       // The real flow from q6NeedThirst, so the kid has walked to Abuela by the time of the juice.
       { via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [], nextStep: 'q6DrinkWater',
         // Today the feature plans a pick-up by the kid; the request asks it to plan Abuela's handOff. Either transfer passes, once, and the kid ends up owning the water.
-        oneOf: [{ action: 'pickUp', actor: 'player' }, { action: 'handOff', actor: 'abuela', partner: 'player' }], owner: { props: WATER_FLOW.waterProps, is: 'player' } },
-      { via: 'pill', expect: [{ action: 'drink', actor: 'player' }], nextStep: 'q6JuiceOffer' },
-      { via: 'choice', choice: 'yes', expect: [{ action: 'handOff', actor: 'abuela', partner: 'player' }], nextStep: 'q6DrinkJuice' },
-      { via: 'pill', expect: [{ action: 'drink', actor: 'player' }], nextStep: 'q7PickGlass' },
+        oneOf: [{ action: 'pickUp', actor: 'player', contacts: [] /* the carried-drink restore sends no contacts: packages/features/town/src/use-house-action-controller.ts:279-291 -> house-actions.ts:409-428 (contacts: [] at :426) */ }, { action: 'handOff', actor: 'abuela', partner: 'player', contacts: ['transfer'] }], owner: { props: WATER_FLOW.waterProps, is: 'player' } },
+      { via: 'pill', expect: [{ action: 'drink', actor: 'player', contacts: ['sip'] }], nextStep: 'q6JuiceOffer' },
+      { via: 'choice', choice: 'yes', expect: [{ action: 'handOff', actor: 'abuela', partner: 'player', contacts: ['transfer'] }], nextStep: 'q6DrinkJuice' },
+      { via: 'pill', expect: [{ action: 'drink', actor: 'player', contacts: ['sip'] }], nextStep: 'q7PickGlass' },
     ] },
   { id: 'glass-up-and-down', room: 'front', step: 'q7PickGlass', script: { ...PORCH, porchChairEmptyGlass: 'on_chair' },
     inputs: [
-      pick('ta_fh_front_drinking_glass', /vaso|glass/i, [{ action: 'pickUp', actor: 'player' }], 'q7PutGlass'),
-      pick('ta_fh_front_table', /mesa|table/i, [{ action: 'place', actor: 'player' }], 'q7Goodbye', { releases: ['pickUp'] }),
+      pick('ta_fh_front_drinking_glass', /vaso|glass/i, [{ action: 'pickUp', actor: 'player', contacts: ['grab'] }], 'q7PutGlass'),
+      pick('ta_fh_front_table', /mesa|table/i, [{ action: 'place', actor: 'player', contacts: ['setDown'] }], 'q7Goodbye', { releases: ['pickUp'] }),
     ] },
   { id: 'window', room: 'front', step: 'q7CloseWindow', script: { ...PORCH, porchShutters: 'open', abuelaAt: 'at_window' },
     inputs: [
@@ -86,24 +87,24 @@ const BASE_CASES: readonly ActionCase[] = [
       pick('ta_fh_front_window', /ventana|window|persiana/i, null, 'q7CloseWindowFinal', { script: { key: 'porchShutters', value: 'open' } }),
     ] },
   { id: 'eat-banana', room: 'kitchen', step: 'q9EatGuineo', held: 'item_banana', drinkable: true, script: { ...LIVING, kitchenGuineo: 'held' },
-    inputs: [{ via: 'pill', expect: [{ action: 'eat', actor: 'player' }], nextStep: 'q9AnotherGuineo' }] },
+    inputs: [{ via: 'pill', expect: [{ action: 'eat', actor: 'player', contacts: ['bite'] }], nextStep: 'q9AnotherGuineo' }] },
   { id: 'sit-chair', room: 'living', step: 'q11SitKidChair', script: LIVING,
     inputs: [
-      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'player', mode: 'sustained' }], 'q11MamaChair', { pose: [{ actor: 'player', prop: 'ta_fh_living_chair' }] }),
-      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'mama', mode: 'sustained' }], 'q11KidSofa', { releases: ['sit'], pose: [{ actor: 'mama', prop: 'ta_fh_living_chair' }] }),
+      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'player', mode: 'sustained', contacts: ['seat'] }], 'q11MamaChair', { pose: [{ actor: 'player', prop: 'ta_fh_living_chair' }] }),
+      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'mama', mode: 'sustained', contacts: ['seat'] }], 'q11KidSofa', { releases: ['sit'], pose: [{ actor: 'mama', prop: 'ta_fh_living_chair' }] }),
     ] },
   { id: 'sit-sofa', room: 'living', step: 'q11KidSofa', script: LIVING,
-    inputs: [pick('ta_fh_living_sofa', /sof[aá]|couch/i, [{ action: 'sit', actor: 'player', mode: 'sustained' }], 'q12GoFrontWater', { pose: [{ actor: 'player', prop: 'ta_fh_living_sofa' }, { actor: 'papa', prop: 'ta_fh_living_sofa' }] })] },
+    inputs: [pick('ta_fh_living_sofa', /sof[aá]|couch/i, [{ action: 'sit', actor: 'player', mode: 'sustained', contacts: ['seat'] }], 'q12GoFrontWater', { pose: [{ actor: 'player', prop: 'ta_fh_living_sofa' }, { actor: 'papa', prop: 'ta_fh_living_sofa' }] })] },
   { id: 'balls', room: 'patio', step: 'q12Ball1', script: { porchDoor: 'closed', q12Draw: 'GG' },
     inputs: [
-      pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player' }], 'q12Ball2'),
-      pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player' }], 'q12Ball3'),
-      pick('patio_ball_small', /pelota|ball/i, [{ action: 'playBall', actor: 'player' }], 'q12Goodbye'),
+      pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player', contacts: ['kick'] }], 'q12Ball2'),
+      pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player', contacts: ['kick'] }], 'q12Ball3'),
+      pick('patio_ball_small', /pelota|ball/i, [{ action: 'playBall', actor: 'player', contacts: ['kick'] }], 'q12Goodbye'),
     ] },
   { id: 'wash-hands', room: 'bathroom', step: 'q13WashHands', script: { porchDoor: 'closed' },
-    inputs: [pick('ta_fh_bathroom_soap', /lavabo|sink|fregadero/i, [{ action: 'washHands', actor: 'player' }], 'q13NeedHungry')] },
+    inputs: [pick('ta_fh_bathroom_soap', /lavabo|sink|fregadero/i, [{ action: 'washHands', actor: 'player', contacts: ['wash'] }], 'q13NeedHungry')] },
   { id: 'bed', room: 'bedroom', step: 'q15SleepBed', script: { porchDoor: 'closed' },
-    inputs: [pick('ta_fh_bedroom_bed', /cama|bed/i, [{ action: 'bedtime', actor: 'player', mode: 'sustained' }], 'q15SleepBed', { script: { key: 'bedroomBed', value: 'tucked_in' }, pose: [{ actor: 'player', prop: 'ta_fh_bedroom_bed' }] })] },
+    inputs: [pick('ta_fh_bedroom_bed', /cama|bed/i, [{ action: 'bedtime', actor: 'player', mode: 'sustained', contacts: ['tuckIn'] }], 'q15SleepBed', { script: { key: 'bedroomBed', value: 'tucked_in' }, pose: [{ actor: 'player', prop: 'ta_fh_bedroom_bed' }] })] },
 ];
 
 export const ACTION_CASES: readonly ActionCase[] = [
@@ -121,6 +122,8 @@ interface StepRow {
   pose: unknown[]; motionCues: string[];
   /** Per chosen motion: body and morph tracks the stage's own binder bound on this actor's real rig, and whether the stage reports playing a bound clip. */
   binding: string[];
+  /** Per chosen motion: requested contact id to the authored second the stage plays it at. */
+  contactSeconds: string[];
   noActionFact: boolean;
 }
 
@@ -160,7 +163,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
         const row: StepRow = {
           case: entry.id, input: inputNumber, step: before.step, via: input.via, target: input.target ? `${input.target.kind}:${input.target.id}` : null,
           tap: 'n/a', action: input.expect ? input.expect.map((item) => item.action).join('+') : 'none planned', events: {}, motion: [],
-          nextStep: null, expectedNext: input.nextStep, held: { before: { item: before.heldItemId, owners: before.heldBy }, after: null }, visibility: [], pose: [], motionCues: [], binding: [],
+          nextStep: null, expectedNext: input.nextStep, held: { before: { item: before.heldItemId, owners: before.heldBy }, after: null }, visibility: [], pose: [], motionCues: [], binding: [], contactSeconds: [],
           result: 'ok', noActionFact: input.expect === null,
         };
         rows.push(row);
@@ -253,9 +256,16 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
             // Every body track of a selected motion must bind on the real rig, and the stage must say it plays a bound clip.
             const used = state.requests.find((request) => request.actor === chosen.actorId && request.action === chosen.action && !before.requests.some((old) => old.actionId === request.actionId))?.usedClip ?? null;
             row.binding.push(`${chosen.motion} (${chosen.actorId}): body ${String(chosen.bodyBound)}/${String(chosen.bodyTotal)}, morph ${String(chosen.morphBound)}/${String(chosen.morphConverted)} bound${chosen.morphSkipped.length ? `, ${String(chosen.morphSkipped.length)} morph sources skipped [${chosen.morphSkipped.join(' | ')}]` : ''}, stage plays a bound clip: ${String(used)}`);
-            if (!chosen.rig || chosen.bodyBound !== chosen.bodyTotal || used === false) {
+            if (!chosen.rig || chosen.bodyBound !== chosen.bodyTotal || used !== true) {
               failed(`E_MOTION_NOT_BOUND: ${chosen.motion} for ${chosen.actorId}: ${String(chosen.bodyBound)} of ${String(chosen.bodyTotal)} body tracks bound${chosen.rig ? '' : ' (no rig found)'}, stage plays a bound clip: ${String(used)}`);
               findings.push({ code: 'E_MOTION_NOT_BOUND', message: `${scope}#${String(inputNumber)}: ${chosen.motion} for ${chosen.actorId}: ${String(chosen.bodyBound)}/${String(chosen.bodyTotal)} body tracks bound, stage plays a bound clip: ${String(used)}` });
+            }
+            // Each requested contact must land on its own authored landmark; one that has none is reported, never given another's time.
+            row.contactSeconds.push(`${chosen.motion} (${chosen.actorId}): ${chosen.requested.map((id) => `${id}=${String(chosen.contactSeconds[id] ?? 'none')}`).join(', ') || 'no contacts requested'}`);
+            if (!chosen.requestFound) failed(`E_CONTACT_UNMAPPED: ${chosen.motion} for ${chosen.actorId}: the host logged no request for ${chosen.action} to read the requested contacts from`);
+            for (const gap of chosen.unmapped) {
+              failed(`E_CONTACT_UNMAPPED: ${chosen.motion}, contact ${gap.contact}, authored events [${gap.authored.join(', ')}]`);
+              findings.push({ code: 'E_CONTACT_UNMAPPED', message: `${scope}#${String(inputNumber)}: ${chosen.motion}, contact ${gap.contact} (wants ${gap.wanted.join(' or ')}), authored events [${gap.authored.join(', ')}]` });
             }
           }
         }
@@ -295,32 +305,16 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
           if (requests.length !== 1) { failed(`${item.action} by ${item.actor} requested ${String(requests.length)} times, expected once`); continue; }
           const request = requests[0];
           if (!request) continue;
-          if (item.partner && request.partner !== item.partner) failed(`${item.action} partner is ${String(request.partner)}, expected ${item.partner}`);
-          if (item.mode && request.mode !== item.mode) failed(`${item.action} mode is ${request.mode}, expected ${item.mode}`);
           open[`${request.action}:${request.actor}`] = request.actionId;
           // In enhanced the stage must have asked the clip resolver about every accepted action; silence would let a stage-own clip pass as the motion under test.
           const asked = state.motion.slice(motionBefore).some((choice) => choice.action === item.action && choice.actorId === item.actor);
           if (mode === 'enhanced' && !asked && eventsFor(state, request.actionId)[0]?.type === 'accepted') failed(`the stage never asked the clip resolver for ${item.action} by ${item.actor}`);
           const events = eventsFor(state, request.actionId);
           row.events[`${item.action}:${item.actor}`] = compact(state, request.actionId);
-          if (events[0]?.type !== 'accepted') {
-            const raw = events[0]?.type === 'rejected' ? (events[0] as { reason?: unknown }).reason : undefined;
-            const reason = typeof raw === 'string' ? raw : undefined;
-            failed(`${item.action}: first event is ${String(events[0]?.type)}${reason === undefined ? '' : ` (${reason})`}, not accepted`);
-            if (reason === 'unsupportedAction') findings.push({ code: 'E_ACTION_UNSUPPORTED', message: `${scope}#${String(inputNumber)}: the feature requests ${item.action} but the stage's action catalog does not list it, so the stage rejects it (the story still advances)` });
-          }
-          const contacts = events.flatMap((event) => (event.type === 'contact' ? [event.contactId] : []));
-          const sent = request.contacts.filter((id) => contacts.includes(id));
-          if (JSON.stringify(contacts) !== JSON.stringify(sent)) failed(`${item.action}: contacts ${contacts.join(',')} are not the request's ${request.contacts.join(',')} in order`);
-          if (contacts.length < request.contacts.length) failed(`${item.action}: only ${contacts.join(',') || 'no'} contacts of ${request.contacts.join(',')} arrived`);
-          const ended = events.filter((event) => event.type === 'ended');
-          const holding = events.filter((event) => event.type === 'holding');
-          if (request.mode === 'sustained') {
-            if (holding.length !== 1) failed(`${item.action}: ${String(holding.length)} holding events, expected one`);
-            if (ended.length > 1) failed(`${item.action}: ${String(ended.length)} ended events`);
-          } else {
-            if (ended.length !== 1) failed(`${item.action}: ${String(ended.length)} ended events, expected exactly one`);
-            else if (events[events.length - 1]?.type !== 'ended') failed(`${item.action}: events continue after ended`);
+          for (const problem of judgeAction(item, request, events)) failed(`${item.action}: ${problem}`);
+          if (events[0]?.type === 'rejected') {
+            const raw = (events[0] as { reason?: unknown }).reason;
+            if (raw === 'unsupportedAction') findings.push({ code: 'E_ACTION_UNSUPPORTED', message: `${scope}#${String(inputNumber)}: the feature requests ${item.action} but the stage's action catalog does not list it, so the stage rejects it (the story still advances)` });
           }
         }
         for (const name of input.releases ?? []) {

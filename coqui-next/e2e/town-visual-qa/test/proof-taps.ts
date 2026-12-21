@@ -1,7 +1,7 @@
 // S5 and D7 drivers: taps on real room props, the usable tap area, the cropped doors, and the framing
 // when the living room is entered from each neighbour. Misses and misdirections are recorded as
 // findings for the stage owner; only a harness failure (page error, probe crash) fails the run.
-import type { Browser, Page } from 'playwright';
+import { errors as playwrightErrors, type Browser, type Page } from 'playwright';
 import type { Viewport } from './browser.ts';
 import { FLOW_STATES, PROOF_VIEWPORTS, TAP_SETS, type AssetMode, type ProofCamera, type ProofProfile,
   type TapSet } from './proof-cases.ts';
@@ -189,7 +189,8 @@ async function enterLiving(browser: Browser, base: string, mode: AssetMode, prof
         return qa?.scene === 'family_house_living' && qa.ready;
       }, undefined, { timeout: 90_000, polling: 150 });
     } catch (error) {
-      // A stage error is a failure; only running out of time is the recorded entry finding.
+      // Only a Playwright TimeoutError is the recorded entry finding; a stage error or anything else is rethrown.
+      if (!(error instanceof playwrightErrors.TimeoutError)) throw error;
       const state = await read(page);
       if (state.errors.length) throw error;
       findings.push({ code: 'E_FRAMING_ENTRY_FAILED', scope, message: `${from.from}: tapping ${from.door} left the stage in ${String(state.scene)} at step ${String(state.step)}` });

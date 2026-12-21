@@ -6,6 +6,8 @@ import { bodyTracks, morphTracks, type MotionTrack } from '../proof-motion-track
 import { cameraSettled, type CameraReading } from '../proof-settle.ts';
 import { parseSelection } from '../proof-select.ts';
 import { judgeCoverage, type PageAssets } from '../proof-coverage.ts';
+import { mapContacts, type AuthoredContact } from '../proof-contacts.ts';
+import { judgeAction, type EventFact, type ExpectedAction, type RequestFact } from '../proof-outcome.ts';
 
 const sample = (t: number, clip: string, x: number, z = 0): CatSample => ({ t, clip, x, z });
 /** stand at 0, walk out to 0.6, stand at 0.6, walk back to 0, stand at 0 (a correct round trip). */
@@ -91,7 +93,7 @@ void test('settle: a moving camera is not settled, a still one is', () => {
   assert.equal(cameraSettled([...Array.from({ length: 5 }, () => reading()), reading({ fov: 41 })]), false, 'fov changed in the last reading');
 });
 
-const ALL = { scenarios: ['s1', 's2', 's3'], modes: ['procedural', 'starter', 'enhanced'], profiles: ['a', 'b'], rooms: ['front', 'living'] } as const;
+const ALL = { scenarios: ['s1', 's2', 's3'], modes: ['procedural', 'starter', 'enhanced'], profiles: ['a', 'b'], rooms: ['front', 'living'], cases: ['sit-chair', 'balls'] } as const;
 
 void test('selection: no filters is a full run', () => {
   const chosen = parseSelection(undefined, undefined, ALL);
@@ -138,4 +140,90 @@ void test('coverage: a requested model that never decoded (not missing, not fail
 
 void test('coverage: procedural is not judged', () => {
   assert.equal(judgeCoverage(page({ requestedModels: [], decodedModels: [], missing: ['a'] }), 'procedural').state, 'not judged');
+});
+
+void test('selection: an unknown S6 case id is reported', () => {
+  assert.deepEqual(parseSelection('s6,procedural', 'no-such-case', ALL).unknownCases, ['no-such-case']);
+  assert.deepEqual(parseSelection('s6', 'sit-chair,balls', ALL).unknownCases, []);
+  assert.deepEqual(parseSelection('s6', undefined, ALL).unknownCases, []);
+});
+
+const authored = (...pairs: [string, number][]): AuthoredContact[] => pairs.map(([event, seconds]) => ({ event, seconds }));
+
+void test('contacts: transfer is the transfer landmark, not the first one (meet 1.330, transfer 1.653)', () => {
+  const map = mapContacts('handOff', ['transfer'], 'house_el_vaso_de_agua', 'kid', authored(['meet', 1.33], ['transfer', 1.653]));
+  assert.deepEqual(map.seconds, [1.653]);
+  assert.deepEqual(map.unmapped, []);
+});
+
+void test('contacts: a sit takes the actor role landmark when the motion has it, otherwise seated', () => {
+  const sofa = authored(['mamaSeated', 1.837], ['papaSeated', 4.057]);
+  assert.deepEqual(mapContacts('sit', ['seat'], 'house_el_sofa', 'papa', sofa).seconds, [4.057]);
+  assert.deepEqual(mapContacts('sit', ['seat'], 'house_el_sofa', 'mama', sofa).seconds, [1.837]);
+  assert.deepEqual(mapContacts('sit', ['seat'], 'house_sit', 'kid', authored(['seated', 2.013], ['rise', 4.095])).seconds, [2.013]);
+});
+
+void test('contacts: each requested contact maps by name', () => {
+  assert.deepEqual(mapContacts('drink', ['sip'], 'house_drink_water', 'kid', authored(['sip', 2.52], ['lower', 2.7045])).seconds, [2.52]);
+  assert.deepEqual(mapContacts('pickUp', ['grab'], 'house_pick_up', 'kid', authored(['lift', 0.315])).seconds, [0.315]);
+  assert.deepEqual(mapContacts('place', ['setDown'], 'house_put_down', 'kid', authored(['release', 1.68])).seconds, [1.68]);
+  assert.deepEqual(mapContacts('washHands', ['wash'], 'house_wash_hands', 'kid', authored(['wet', 1.261], ['scrub', 2.255], ['rinse', 4.641])).seconds, [1.261]);
+  assert.deepEqual(mapContacts('bedtime', ['tuckIn'], 'house_go_to_bed', 'kid', authored(['seated', 2.04], ['reclined', 4.774])).seconds, [4.774]);
+  assert.deepEqual(mapContacts('handOff', ['transfer'], 'house_offer', 'kid', authored(['offer', 1.68])).seconds, [1.68]);
+  assert.deepEqual(mapContacts('playBall', ['kick'], 'house_la_bola_grande', 'kid', authored(['release', 0.92], ['catch', 1.5])).seconds, [0.92]);
+});
+
+void test('contacts: a contact with no landmark is unmapped and never borrows another time', () => {
+  const map = mapContacts('place', ['grab', 'release'], 'house_put_down', 'kid', authored(['release', 1.68]));
+  assert.deepEqual(map.seconds, [1.68]);
+  const [gap] = map.unmapped;
+  assert.ok(gap);
+  assert.equal(gap.contact, 'grab');
+  assert.deepEqual(gap.authored, ['release']);
+  assert.equal(mapContacts('handOff', ['transfer'], 'house_offer', 'kid', authored(['transfer', 1])).unmapped.length, 1, 'house_offer has no transfer landmark');
+  assert.equal(mapContacts('pickUp', ['grab'], 'x', 'kid', authored(['meet', 1])).seconds.length, 0);
+});
+
+const hand: ExpectedAction = { action: 'handOff', actor: 'player', partner: 'abuela', contacts: ['transfer'] };
+const handRequest: RequestFact = { action: 'handOff', actor: 'player', partner: 'abuela', mode: 'oneShot', contacts: ['transfer'] };
+const ev = (...items: (string | [string, string])[]): EventFact[] => items.map((item) => (typeof item === 'string' ? { type: item } : item[0] === 'contact' ? { type: 'contact', contactId: item[1] } : { type: item[0], outcome: item[1] }));
+const goodOneShot = () => ev('accepted', ['contact', 'transfer'], ['ended', 'finished']);
+
+void test('outcome: a good one-shot and a good sustained action pass', () => {
+  assert.deepEqual(judgeAction(hand, handRequest, goodOneShot()), []);
+  const sit: ExpectedAction = { action: 'sit', actor: 'player', mode: 'sustained', contacts: ['seat'] };
+  assert.deepEqual(judgeAction(sit, { ...handRequest, action: 'sit', partner: null, mode: 'sustained', contacts: ['seat'] }, ev('accepted', ['contact', 'seat'], 'holding')), []);
+});
+
+void test('outcome: a cancelled ending fails (negative control of give-abuela)', () => {
+  assert.match(judgeAction(hand, handRequest, ev('accepted', ['contact', 'transfer'], ['ended', 'cancelled'])).join(';'), /not finished/);
+});
+
+void test('outcome: a contact missing from both the request and the events fails', () => {
+  const problems = judgeAction(hand, { ...handRequest, contacts: [] }, ev('accepted', ['ended', 'finished'])).join(';');
+  assert.match(problems, /request's contacts \[\] are not the required \[transfer\]/);
+  assert.match(problems, /missing transfer/);
+});
+
+void test('outcome: a missing, duplicated or misordered emitted contact fails', () => {
+  assert.match(judgeAction(hand, handRequest, ev('accepted', ['ended', 'finished'])).join(';'), /missing transfer/);
+  assert.match(judgeAction(hand, handRequest, ev('accepted', ['contact', 'transfer'], ['contact', 'transfer'], ['ended', 'finished'])).join(';'), /repeated transfer/);
+  const two: ExpectedAction = { action: 'place', actor: 'player', contacts: ['grab', 'release'] };
+  const twoRequest: RequestFact = { action: 'place', actor: 'player', partner: null, mode: 'oneShot', contacts: ['grab', 'release'] };
+  assert.deepEqual(judgeAction(two, twoRequest, ev('accepted', ['contact', 'grab'], ['contact', 'release'], ['ended', 'finished'])), []);
+  assert.match(judgeAction(two, twoRequest, ev('accepted', ['contact', 'release'], ['contact', 'grab'], ['ended', 'finished'])).join(';'), /in order/);
+});
+
+void test('outcome: two ends, events after the end, a sustained action without holding, and a wrong first event fail', () => {
+  assert.match(judgeAction(hand, handRequest, ev('accepted', ['contact', 'transfer'], ['ended', 'finished'], ['ended', 'finished'])).join(';'), /2 ended events/);
+  assert.match(judgeAction(hand, handRequest, ev('accepted', ['ended', 'finished'], ['contact', 'transfer'])).join(';'), /continue after ended/);
+  const sit: ExpectedAction = { action: 'sit', actor: 'player', mode: 'sustained', contacts: ['seat'] };
+  assert.match(judgeAction(sit, { ...handRequest, action: 'sit', partner: null, mode: 'sustained', contacts: ['seat'] }, ev('accepted', ['contact', 'seat'])).join(';'), /0 holding/);
+  assert.match(judgeAction(hand, handRequest, ev(['contact', 'transfer'], ['ended', 'finished'])).join(';'), /first event is contact/);
+});
+
+void test('outcome: a rejected action still reports the rejection', () => {
+  const ball: ExpectedAction = { action: 'playBall', actor: 'player', contacts: ['kick'] };
+  const problems = judgeAction(ball, { action: 'playBall', actor: 'player', partner: null, mode: 'oneShot', contacts: ['kick'] }, [{ type: 'rejected', reason: 'unsupportedAction' }]);
+  assert.equal(problems[0], 'first event is rejected (unsupportedAction), not accepted');
 });

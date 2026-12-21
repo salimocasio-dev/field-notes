@@ -7,7 +7,7 @@ import {
   ASSET_MODES, BUDGET_GATED_MODES, CAMERAS, PROFILES, PROOF_VIEWPORTS, ROOM_CASES, TAP_SETS,
   type AssetMode, type ProofCamera, type ProofProfile, type RoomCase,
 } from './proof-cases.ts';
-import { FORCED_CONTROL, runActions, type ActionsResult } from './proof-actions.ts';
+import { ACTION_CASES, FORCED_CONTROL, runActions, type ActionsResult } from './proof-actions.ts';
 import { judgeCoverage, type Coverage } from './proof-coverage.ts';
 import { parseSelection } from './proof-select.ts';
 import { runIntegrity } from './proof-integrity.ts';
@@ -202,7 +202,7 @@ export function budgetTable(rooms: readonly RoomRun[]) {
 
 export async function runProofPass(browser: Browser, base: string, options: ProofOptions) {
   const chosen = parseSelection(process.env['COQUI_PROOF_ONLY'], process.env['COQUI_PROOF_CASES'], {
-    scenarios: SCENARIOS, modes: ASSET_MODES, profiles: PROFILES, rooms: ROOM_CASES.map((entry) => entry.key),
+    scenarios: SCENARIOS, modes: ASSET_MODES, profiles: PROFILES, rooms: ROOM_CASES.map((entry) => entry.key), cases: ACTION_CASES.map((entry) => entry.id),
   });
   // Either filter, or a forced motion control, makes the run a debugging aid.
   const narrowed = chosen.narrowed || FORCED_CONTROL !== undefined;
@@ -214,6 +214,7 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
   };
   const findings: ProofFinding[] = [];
   const failures: string[] = chosen.unknown.map((token) => `COQUI_PROOF_ONLY token "${token}" names no scenario, mode, profile or room`);
+  failures.push(...chosen.unknownCases.map((id) => `COQUI_PROOF_CASES id "${id}" names no S6 case (known: ${ACTION_CASES.map((entry) => entry.id).join(', ')})`));
   const rooms: RoomRun[] = [];
   const scenarios: ScenarioResult[] = [];
   const sheets: string[] = [];
@@ -275,14 +276,15 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
     }
     if (chosen.scenarios.includes('s6') && mode !== 'starter') {
       try {
-        executed[mode].push('s6');
         const result = await runActions(browser, base, mode, options.out, chosen.cases ?? undefined);
+        // S6 counts as run only when at least one eligible case ran in this mode (control cases are enhanced-only).
+        if (result.rows.length > 0) executed[mode].push('s6');
         actions.push({ mode, ...result });
         scenarios.push(result);
         for (const item of result.findings) findings.push({ code: item.code, scope: `S6/${mode}`, message: item.message });
         failures.push(...result.failures.map((failure) => `S6/${mode}: ${failure}`));
         console.log(`Proof S6 (${mode}): ${result.failures.length ? 'FAILED' : 'ok'}`);
-        for (const row of result.rows) console.log(`  ${row.case}#${String(row.input)} ${row.step} -> ${String(row.nextStep)} | ${row.action} | tap ${row.tap} | ${JSON.stringify(row.events)} | motion ${row.motion.join(',') || '-'} | ${row.binding.join('; ') || 'no motion bound'} | ${row.result}`);
+        for (const row of result.rows) console.log(`  ${row.case}#${String(row.input)} ${row.step} -> ${String(row.nextStep)} | ${row.action} | tap ${row.tap} | ${JSON.stringify(row.events)} | motion ${row.motion.join(',') || '-'} | ${row.binding.join('; ') || 'no motion bound'} | contacts ${row.contactSeconds.join('; ') || '-'} | ${row.result}`);
       } catch (error) {
         failures.push(`s6 ${mode}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
       }

@@ -9,6 +9,7 @@ import { settle, type Viewport } from './browser.ts';
 import { CAT_FLOW, WATER_FLOW, type AssetMode } from './proof-cases.ts';
 import { command, openProof, read, waitProof, type Proof } from './proof-page.ts';
 import { judgeCat } from './proof-cat.ts';
+import { judgeAction } from './proof-outcome.ts';
 import { floatingFindings, saveBeats, worstVisibility, type BeatShot } from './proof-ui.ts';
 
 export interface ScenarioResult {
@@ -117,15 +118,7 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
     const drinkEvents = eventsFor(state, drink.actionId);
     evidence['drinkEvents'] = drinkEvents.map((event) => event.type === 'contact' ? `contact:${event.contactId}` : event.type);
     evidence['drinkHeldBy'] = state.actions.filter(({ event }) => event.actionId === drink.actionId).map(({ heldBy }) => heldBy);
-    if (!drinkEvents.some((event) => event.type === 'accepted')) failures.push('drink: no accepted event');
-    if (!drinkEvents.some((event) => event.type === 'contact' && event.contactId === 'sip')) {
-      failures.push(`drink: no sip contact (saw ${JSON.stringify(evidence['drinkEvents'])})`);
-    }
-    if (drinkEvents.filter((event) => event.type === 'ended').length !== 1) failures.push('drink: not exactly one ended event');
-    const order = drinkEvents.map((event) => event.type);
-    if (order.indexOf('accepted') > order.indexOf('contact') || order.lastIndexOf('contact') > order.indexOf('ended')) {
-      failures.push(`drink: events out of order ${order.join(',')}`);
-    }
+    for (const problem of judgeAction({ action: 'drink', actor: 'player', contacts: ['sip'] }, drink, drinkEvents)) failures.push(`drink: ${problem}`);
     const beats = await saveBeats(out, `${name}-4-drink`, await command<BeatShot[]>(page, { kind: 'takeBeats' }));
     evidence['drinkVisibility'] = beats;
     findings.push(...floatingFindings('S1 drink', beats, () => 'drink'));
@@ -183,9 +176,9 @@ function containsInOrder(seen: readonly string[], wanted: readonly string[]) {
  * One strip of the cat's phases: the follow camera at device scale 3 (the capture frame is drawn at pixel ratio 3), about
  * 90 x 90 CSS px around the cat scaled up to 540 px, one tile per new clip, stitched left to right.
  */
-async function catStrip(browser: Browser, base: string, mode: AssetMode, out: string, evidence: Record<string, unknown>) {
+async function catStrip(browser: Browser, base: string, mode: AssetMode, out: string, evidence: Record<string, unknown>, failures: string[]) {
   const name = `S2-${mode}-strip`;
-  const { page } = await openProof(browser, base, name, { room: CAT_FLOW.room, profile: 'a', assets: mode, camera: 'follow', idle: 'pin' }, PHONE, { scale: 3 });
+  const { page, errors } = await openProof(browser, base, name, { room: CAT_FLOW.room, profile: 'a', assets: mode, camera: 'follow', idle: 'pin' }, PHONE, { scale: 3 });
   try {
     const away = await command<Record<string, unknown>>(page, { kind: 'awayFromCat' });
     evidence['stripPlacement'] = { spot: away['spot'], cameraKeepsCat: away['cameraKeepsCat'] };
@@ -217,6 +210,9 @@ async function catStrip(browser: Browser, base: string, mode: AssetMode, out: st
     let index = 0;
     for (const tile of tiles) { index += 1; await writeFile(join(out, 'shots', `${name}-${String(index).padStart(2, '0')}.jpg`), Buffer.from(tile.crop.split(',')[1] ?? '', 'base64')); }
   } finally {
+    // Page errors and the stage's own final errors are failures on every path: the early return and a throw included.
+    const stage = await read(page).then((state) => state.errors, (error: unknown) => [`strip: the final stage state could not be read: ${error instanceof Error ? error.message : String(error)}`]);
+    for (const error of [...errors, ...stage]) if (!failures.includes(`S2 strip: ${error}`)) failures.push(`S2 strip: ${error}`);
     await page.close();
   }
 }
@@ -263,7 +259,7 @@ export async function runCat(browser: Browser, base: string, mode: AssetMode, ou
       else findings.push({ code, message });
     };
     const cat = animals.find((animal) => animal.kind === 'cat');
-    if (cat) await catStrip(browser, base, mode, out, evidence);
+    if (cat) await catStrip(browser, base, mode, out, evidence, failures);
     if (!cat) {
       report('E_NO_CAT_CONTROLLER', `${mode}: the living room has no cat animal controller`);
       return { scenario: 'S2', findings, failures, evidence };

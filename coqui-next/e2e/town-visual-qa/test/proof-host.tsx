@@ -176,6 +176,15 @@ const motionLog: MotionChoice[] = [];
 const motionParam = new URLSearchParams(location.search).get('motionControl');
 const motionControl: MotionControl = motionParam === 'rebase-hips' || motionParam === 'prefix' ? motionParam : null;
 const requestLog: { actionId: string; action: string; mode: string; actor: string; partner: string | null; contacts: string[]; step: string | null; usedClip: boolean | null }[] = [];
+// The request that caused a resolver call: the host logs each request before it forwards it to the stage, so the earliest
+// logged request of that action and actor that no earlier call has claimed is the one being resolved.
+const claimed = new Set<string>();
+const requestOf = (action: string, actorId: string) => {
+  const entry = requestLog.find((candidate) => candidate.action === action && candidate.actor === actorId && !claimed.has(candidate.actionId));
+  if (!entry) return null;
+  claimed.add(entry.actionId);
+  return entry;
+};
 const watchedProps = ['ta_fh_front_water', 'front_water', 'porch_table_water', 'ta_fh_front_juice', 'porch_table_juice',
   'ta_fh_front_drinking_glass', 'porch_chair_empty_glass'];
 // Pictures and visibility taken on the frame an action event arrives (S1, S6): the draw has just
@@ -280,7 +289,7 @@ const services: CoquiServices = {
         allowFallbackScene: false, createRenderer: render.createRenderer, loadGltf: kit.loadGltf,
         sfxEnabled: false, texturesBaseUrl: null,
         // Outside the enhanced pass the stage keeps its own clips (D5).
-        ...house && motions ? { actionClipResolver: createClipResolver(house.profile, motions, currentSteps, motionLog, (id) => (render.scene ? probes.actorRoots(render.scene).get(id) ?? null : null), motionControl) } : {},
+        ...house && motions ? { actionClipResolver: createClipResolver(house.profile, motions, currentSteps, motionLog, (id) => (render.scene ? probes.actorRoots(render.scene).get(id) ?? null : null), requestOf, motionControl) } : {},
       });
       const apply = live.apply.bind(live);
       const resize = live.resize.bind(live);

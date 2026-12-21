@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { bindActionClipToRig, type TownActionClipResolver } from '@coqui/town-stage';
 import type { HouseProfile } from './proof-assets.ts';
+import { mapContacts, type UnmappedContact } from './proof-contacts.ts';
 import { bodyTracks, morphTracks, type MotionTrack } from './proof-motion-tracks.ts';
 
 interface MotionActor { readonly role: string; readonly prefix: string; readonly tracks: readonly MotionTrack[]; readonly morphs: readonly MotionTrack[] }
@@ -46,6 +47,13 @@ export interface MotionChoice {
   readonly morphBound: number;
   readonly morphSkipped: readonly string[];
   readonly rig: boolean;
+  /** The contacts the request that caused this resolver call asked for (from the host's request log), and the authored time each got. */
+  readonly requested: readonly string[];
+  readonly requestFound: boolean;
+  readonly contactSeconds: Readonly<Record<string, number>>;
+  readonly contactEvents: Readonly<Record<string, string>>;
+  /** Requested contacts with no authored landmark in the selected motion (never given another landmark's time). */
+  readonly unmapped: readonly UnmappedContact[];
 }
 
 /** Diagnostic controls, never a shipping path: `rebase-hips` lowers kid hips to the rest height; `prefix` re-adds the cast prefix (the old, wrong naming). */
@@ -71,7 +79,8 @@ export function roleOf(actorId: string, profile: HouseProfile): string | null {
 
 export function createClipResolver(
   profile: HouseProfile, motions: ReadonlyMap<string, MotionJson>, currentSteps: () => readonly string[],
-  log: MotionChoice[], rigOf: (actorId: string) => THREE.Object3D | null, control: MotionControl = null,
+  log: MotionChoice[], rigOf: (actorId: string) => THREE.Object3D | null,
+  requestOf: (action: string, actorId: string) => { readonly contacts: readonly string[] } | null, control: MotionControl = null,
 ): TownActionClipResolver {
   return (action, actorId) => {
     const steps = currentSteps();
@@ -101,14 +110,19 @@ export function createClipResolver(
       // The stage's own binder, on the real rig, decides what plays: count what binds.
       const bound = (tracks: THREE.KeyframeTrack[]) => (rig && tracks.length ? bindActionClipToRig(new THREE.AnimationClip(motion.id, motion.duration, tracks), rig)?.preservedTracks.total ?? 0 : 0);
       const clip = new THREE.AnimationClip(motion.id, motion.duration, [...joints, ...converted.tracks]);
-      const beats = motion.contacts.map(({ seconds }) => seconds).sort((a, b) => a - b);
+      // One time per requested contact, in the request's order, each from the landmark that names it.
+      const request = requestOf(action, actorId);
+      const mapped = mapContacts(action, request?.contacts ?? [], motion.id, role, motion.contacts.map(({ event, seconds }) => ({ event, seconds })));
+      const beats = [...mapped.seconds];
       log.push({
         action, actorId, step, motion: id, role, tracks: clip.tracks.length, beats, bodyTotal: joints.length, bodyBound: bound(joints),
         morphConverted: converted.tracks.length, morphBound: bound(converted.tracks), morphSkipped: converted.skipped.map((item) => `${item.source}: ${item.reason}`), rig: rig !== null,
+        requested: request?.contacts ?? [], requestFound: request !== null, contactSeconds: mapped.byContact, contactEvents: mapped.events, unmapped: mapped.unmapped,
       });
       return { clip, contactBeatsSec: beats };
     }
-    log.push({ action, actorId, step, motion: null, role, tracks: 0, beats: [], bodyTotal: 0, bodyBound: 0, morphConverted: 0, morphBound: 0, morphSkipped: [], rig: rigOf(actorId) !== null });
+    log.push({ action, actorId, step, motion: null, role, tracks: 0, beats: [], bodyTotal: 0, bodyBound: 0, morphConverted: 0, morphBound: 0, morphSkipped: [], rig: rigOf(actorId) !== null,
+      requested: [], requestFound: false, contactSeconds: {}, contactEvents: {}, unmapped: [] });
     return null;
   };
 }
