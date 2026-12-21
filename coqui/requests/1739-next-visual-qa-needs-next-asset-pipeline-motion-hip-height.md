@@ -7,14 +7,14 @@ One hip height for the learner's shared motions in the Family House test build, 
 | Motion | Hips at start |
 | --- | --- |
 | `house_put_down`, `house_wash_hands` | 43 cm |
-| `house_drink_water` | 54 cm |
+| `house_drink_water`, `house_el_vaso_de_agua` | 54 cm |
 | `house_pick_up`, `house_drink_juice`, `house_sit`, `house_go_to_bed` | 92 to 93 cm |
 
 `compatibleBodies` compares joint names only, so every motion lists all five child bodies as compatible. Compare rest proportions as well.
 
 ## Why
 
-#1739 checks contacts and grounding. The learner floats about 47 cm at the glass pick-up, 48 cm at the juice sip and 9 cm in the 54 cm clips (`E_ACTOR_FLOATING`). The learner also sits 19 cm above the chair (`E_SUSTAINED_POSE_OFF`). Lowering only the hips to the rest height removed the floating and put the learner on the chair.
+#1739 checks contacts and grounding. The learner floats about 47 cm at the glass pick-up, 48 cm at the juice sip and 9 cm in the 54 cm clips (`E_ACTOR_FLOATING`). The learner also sits 18 cm above the chair seat (`E_SUSTAINED_POSE_OFF`). Lowering only the hips to the rest height removed the floating and put the learner on the chair.
 
 ## What I am using meanwhile
 
