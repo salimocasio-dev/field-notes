@@ -1,21 +1,29 @@
 // S5 and D7 drivers: taps on real room props, the usable tap area, the cropped doors, and the framing
 // when the living room is entered from each neighbour. Misses and misdirections are recorded as
 // findings for the stage owner; only a harness failure (page error, probe crash) fails the run.
-import type { Browser } from 'playwright';
+import type { Browser, Page } from 'playwright';
 import { settle, type Viewport } from './browser.ts';
 import { FLOW_STATES, PROOF_VIEWPORTS, TAP_SETS, type AssetMode, type ProofCamera, type ProofProfile,
   type TapSet } from './proof-cases.ts';
 import { command, openProof, read } from './proof-page.ts';
 import type { Finding, TapMeasure } from './proof-probes.ts';
 
+export type Glass = 'none' | 'story' | 'save' | 'action';
+
 export interface TapRow {
   readonly set: string;
   readonly viewport: string;
   readonly camera: ProofCamera;
+  /** `entry`: the pose the stage gives on entering, the player not moved. `approach`: the player at the stage's approach for the target. */
+  readonly placement: 'entry' | 'approach';
+  /** How the glass is in the kid's hand: not at all, by the story's own step, by the save, or by the stage's restore action. */
+  readonly glass: Glass;
   readonly target: string;
   readonly error: string | null;
   readonly approach: { spotId: string | null; point: { x: number; y: number } } | null;
   readonly measure: TapMeasure | null;
+  readonly playerSteals: number;
+  readonly glassSteals: number;
   readonly player: { x: number; y: number; visible: boolean } | null;
   readonly cameraState: unknown;
 }
@@ -30,7 +38,7 @@ export interface TapResult {
 interface Raw {
   request: { kind: string; id: string };
   error?: string;
-  approach?: { point: { x: number; y: number }; spotId: string | null };
+  approach?: { point: { x: number; y: number }; spotId: string | null } | null;
   measure?: TapMeasure;
   camera?: unknown;
   player?: { x: number; y: number; visible: boolean } | null;
@@ -38,9 +46,10 @@ interface Raw {
 
 const key = (viewport: Viewport) => `${String(viewport.width)}x${String(viewport.height)}`;
 const hits = (edges: NonNullable<TapMeasure['edges']>) => (['left', 'right', 'top', 'bottom'] as const).filter((side) => edges[side]);
+const GLASS_IDS = ['ta_fh_front_drinking_glass', 'front_drinking_glass', 'porch_chair_empty_glass', 'item_drinking_glass', 'living_empty_glass'];
 
 function judge(row: TapRow, findings: TapResult['findings']) {
-  const scope = `${row.set}/${row.viewport}/${row.camera}/${row.target}`;
+  const scope = `${row.set}/${row.viewport}/${row.camera}/${row.placement}/glass-${row.glass}/${row.target}`;
   const add = (code: string, message: string) => findings.push({ code, message, scope });
   if (row.error) {
     add(/is not in|no prop|not interactive/.test(row.error) ? 'E_TARGET_MISSING' : 'E_NO_APPROACH', row.error);
@@ -48,17 +57,52 @@ function judge(row: TapRow, findings: TapResult['findings']) {
   }
   const { measure } = row;
   if (!measure) return;
-  if (!measure.onScreen) { add('E_TAP_OFFSCREEN', `${measure.target} is not on screen with the player at its approach`); return; }
+  if (!measure.onScreen) { add('E_TAP_OFFSCREEN', `${measure.target} is not on screen (${row.placement})`); return; }
   if (!measure.centre?.hit) {
-    add('E_TAP_CENTRE_MISS', `centre ${JSON.stringify(measure.centre)} picks ${String(measure.centre?.pick)} (expected ${measure.expected}); usable ${String(measure.usableArea)} px2; stealers ${JSON.stringify(measure.stealers)}`);
+    add('E_TAP_CENTRE_MISS', `centre picks ${String(measure.centre?.pick)} (accepted ${measure.expected}); usable ${String(measure.usableArea)} px2; stealers ${JSON.stringify(measure.stealers)}`);
   }
   if (measure.usableArea === 0) add('E_TAP_NO_AREA', `${measure.target} has no tappable pixel inside its bounds (+12 px)`);
   if (measure.covered > 0) add('E_TAP_COVERED', `${String(measure.covered)} px2 of ${measure.target} sit under the HUD`);
 }
 
-/** S5/D7 for one asset mode, profile and viewport list. `camera` narrows the cameras (the CI subset runs follow only). */
+function rowsFrom(raw: Raw[], set: TapSet, viewport: Viewport, camera: ProofCamera, placement: 'entry' | 'approach', glass: Glass): TapRow[] {
+  return raw.map((item) => {
+    const stealers = item.measure?.stealers ?? {};
+    return {
+      set: set.id, viewport: key(viewport), camera, placement, glass, target: `${item.request.kind}:${item.request.id}`,
+      error: item.error ?? null, approach: item.approach ?? null, measure: item.measure ?? null,
+      playerSteals: stealers['actor:player'] ?? 0,
+      glassSteals: Object.entries(stealers).filter(([name]) => /glass|vaso/i.test(name)).reduce((sum, [, count]) => sum + count, 0),
+      player: item.player ?? null, cameraState: item.camera ?? null,
+    };
+  });
+}
+
+/** Attaches the glass the way a restored save does and proves the stage shows it in the kid's hand. */
+async function attachGlass(page: Page, scope: string, failures: string[]): Promise<Glass | null> {
+  const owner = () => command<Record<string, string | null>>(page, { kind: 'heldOwner', ids: GLASS_IDS });
+  const held = async () => Object.values(await owner()).includes('player');
+  const wait = async () => {
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      if (await held()) return true;
+      await page.waitForTimeout(250);
+    }
+    return false;
+  };
+  if (await wait()) return 'save';
+  // The save alone did not put the glass in the stage's hand: ask the stage the way its own restore does.
+  await command(page, { kind: 'attachGlass' });
+  if (await wait()) return 'action';
+  const state = await read(page);
+  const attach = state.actions.filter(({ event }) => state.requests.some((request) => request.actionId === event.actionId && request.actionId.startsWith('proof-attach')))
+    .map(({ event }) => event.type === 'rejected' ? `rejected:${event.reason}` : event.type);
+  failures.push(`${scope}: the glass is not attached to the player (stage owners ${JSON.stringify(await owner())}; attach action events ${JSON.stringify(attach)}; requests ${JSON.stringify(state.requests.map((request) => request.actionId))})`);
+  return null;
+}
+
+/** S5/D7 for one asset mode and profile. `cameras`, `viewports` and `glass` narrow it (the CI subset runs entry and approach without the glass). */
 export async function runTaps(browser: Browser, base: string, mode: AssetMode, profile: ProofProfile, options: {
-  viewports?: readonly Viewport[]; cameras?: readonly ProofCamera[]; sets?: readonly TapSet[]; framing?: boolean;
+  viewports?: readonly Viewport[]; cameras?: readonly ProofCamera[]; sets?: readonly TapSet[]; framing?: boolean; glass?: boolean;
 } = {}): Promise<TapResult> {
   const rows: TapRow[] = [];
   const findings: TapResult['findings'] = [];
@@ -67,34 +111,43 @@ export async function runTaps(browser: Browser, base: string, mode: AssetMode, p
   for (const viewport of options.viewports ?? PROOF_VIEWPORTS) {
     for (const camera of options.cameras ?? ['overview', 'follow'] as const) {
       for (const set of options.sets ?? TAP_SETS) {
-        const scope = `S5-${mode}-${profile}-${key(viewport)}-${camera}-${set.id}`;
-        try {
-          // Reduced motion makes the stage settle walks and the camera at once: the tap is measured where it ends.
-          const { page, errors } = await openProof(browser, base, scope, {
-            room: set.room, profile, assets: mode, camera, idle: 'pin', step: set.step, script: set.script,
-            ...set.held ? { held: set.held } : {},
-          }, viewport, { reducedMotion: 'reduce', scale: 1 });
+        const base_ = `S5-${mode}-${profile}-${key(viewport)}-${camera}-${set.id}`;
+        // The story's own glass state is the glass condition of the porch; the entry page is the room as entered.
+        const conditions: { glass: Glass; withGlass: boolean; placements: ('entry' | 'approach')[] }[] = [];
+        if (set.glass) conditions.push({ glass: 'story', withGlass: false, placements: ['approach'] });
+        else {
+          conditions.push({ glass: 'none', withGlass: false, placements: ['entry', 'approach'] });
+          if (options.glass !== false) conditions.push({ glass: 'save', withGlass: true, placements: ['approach'] });
+        }
+        for (const condition of conditions) {
+          const scope = `${base_}-glass-${condition.glass}`;
           try {
-            const raw = await command<Raw[]>(page, { kind: 'tapProbe', targets: [...set.targets] });
-            for (const item of raw) {
-              const row: TapRow = {
-                set: set.id, viewport: key(viewport), camera, target: `${item.request.kind}:${item.request.id}`,
-                error: item.error ?? null, approach: item.approach ?? null, measure: item.measure ?? null,
-                player: item.player ?? null, cameraState: item.camera ?? null,
-              };
-              rows.push(row);
-              judge(row, findings);
+            const { page, errors } = await openProof(browser, base, scope, {
+              room: set.room, profile, assets: mode, camera, idle: 'pin', step: set.step, script: set.script,
+              ...set.held ? { held: set.held } : {}, ...condition.withGlass ? { held: 'item_drinking_glass' } : {},
+            }, viewport, { reducedMotion: 'reduce', scale: 1 });
+            try {
+              let glass: Glass | null = condition.glass;
+              if (condition.withGlass) glass = await attachGlass(page, scope, failures);
+              if (glass !== null) {
+                for (const placement of condition.placements) {
+                  const raw = await command<Raw[]>(page, { kind: 'tapProbe', targets: [...set.targets], placement });
+                  for (const row of rowsFrom(raw, set, viewport, camera, placement, glass)) { rows.push(row); judge(row, findings); }
+                }
+                if (set.glass) {
+                  const state = await read(page);
+                  if (state.heldItemId !== 'item_drinking_glass') failures.push(`${scope}: the glass is not held (held ${String(state.heldItemId)})`);
+                  const owners = await command<Record<string, string | null>>(page, { kind: 'heldOwner', ids: GLASS_IDS });
+                  if (!Object.values(owners).includes('player')) failures.push(`${scope}: the stage shows no glass in the player's hand (${JSON.stringify(owners)})`);
+                }
+              }
+              failures.push(...errors.map((error) => `${scope}: ${error}`));
+            } finally {
+              await page.close();
             }
-            if (set.glass) {
-              const state = await read(page);
-              if (state.heldItemId !== 'item_drinking_glass') failures.push(`${scope}: the glass is not held (held ${String(state.heldItemId)})`);
-            }
-            failures.push(...errors.map((error) => `${scope}: ${error}`));
-          } finally {
-            await page.close();
+          } catch (error) {
+            failures.push(`${scope}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
           }
-        } catch (error) {
-          failures.push(`${scope}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
         }
       }
       if (options.framing !== false) {
@@ -148,18 +201,17 @@ async function enterLiving(browser: Browser, base: string, mode: AssetMode, prof
   }
 }
 
-/** The text table of S5/D7: one line per target, viewport and camera. */
+/** The text table of S5/D7: one line per target, viewport, camera, placement and glass condition. */
 export function tapTable(rows: readonly TapRow[]) {
   return rows.map((row) => {
     const m = row.measure;
-    return [row.set, row.viewport, row.camera, row.target,
+    const box = m?.usableBox ? `${String(m.usableBox.x1 - m.usableBox.x0 + 1)}x${String(m.usableBox.y1 - m.usableBox.y0 + 1)}` : 'none';
+    return [row.set, row.viewport, row.camera, row.placement, `glass:${row.glass}`, row.target,
       row.error ? `ERROR ${row.error}` : !m?.onScreen ? 'off screen'
-        : `centre ${m.centre?.hit ? 'hit' : `MISS(${String(m.centre?.pick)})`} area ${String(m.usableArea)}px2 box ${m.usableBox ? `${String(m.usableBox.x1 - m.usableBox.x0 + 1)}x${String(m.usableBox.y1 - m.usableBox.y0 + 1)}@${String(Math.round(m.usableBox.x0))},${String(Math.round(m.usableBox.y0))}` : 'none'} edges ${m.edges ? hits(m.edges).join('+') || 'none' : '-'}${m.cropped ? ' CROPPED' : ''} stealers ${JSON.stringify(m.stealers)}`,
+        : `centre ${m.centre?.hit ? `hit(${String(m.centre.answeredBy)})` : `MISS(${String(m.centre?.pick)})`} area ${String(m.usableArea)}px2 box ${box} edges ${m.edges ? hits(m.edges).join('+') || 'none' : '-'}${m.cropped ? ' CROPPED' : ''} player ${String(row.playerSteals)} glass ${String(row.glassSteals)} stealers ${JSON.stringify(m.stealers)}`,
     ].join(' | ');
   });
 }
-
-
 
 function flatten(value: unknown, prefix = '', into: Record<string, number> = {}) {
   if (typeof value === 'number') into[prefix] = value;

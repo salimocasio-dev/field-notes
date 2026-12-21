@@ -7,11 +7,13 @@ import {
 import { PalabrasStore } from '@coqui/progress';
 import { createFakeHost } from '@coqui/testing';
 import {
-  MOBILE_STAGE_LIMITS, resolveCharacterBodyModelId, resolveCharacterHairModelId, ThreeTownStage,
+  MOBILE_STAGE_LIMITS, resolveCharacterBodyModelId, resolveCharacterHairModelId, ThreeTownStage, worldPointToLayout,
 } from '@coqui/town-stage';
 import { NocheRoot, NocheTabBar } from '@coqui/ui';
 import { CoquiProvider, type CoquiServices } from '@coqui/wiring';
 import { houseQuestNumber, TownWorldEngine } from '@coqui/world';
+import * as THREE from 'three';
+const THREE_Vector3 = THREE.Vector3;
 import { createRoot } from 'react-dom/client';
 import type { TownPoint } from '@coqui/contracts';
 import { requireValue, targetAnchors } from './fixture.ts';
@@ -71,7 +73,29 @@ const motions = house ? await preloadMotion(house.profile) : null;
 const { pack, scenes } = fixture;
 const host = createFakeHost();
 host.speechListener.isAvailable = false;
+// The fake store is in memory. With `persist=1` its entries are mirrored to localStorage, so a reload keeps
+// the graded word progress the same way the engine's own save is kept.
+const KV_PREFIX = 'coqui-house-proof-kv:';
+if (persist) {
+  const write = host.keyValueStore.write.bind(host.keyValueStore);
+  const remove = host.keyValueStore.delete.bind(host.keyValueStore);
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const name = localStorage.key(index);
+    if (name?.startsWith(KV_PREFIX)) await write(name.slice(KV_PREFIX.length), localStorage.getItem(name) ?? '');
+  }
+  host.keyValueStore.write = (key, value) => { localStorage.setItem(KV_PREFIX + key, value); return write(key, value); };
+  host.keyValueStore.delete = (key) => { localStorage.removeItem(KV_PREFIX + key); return remove(key); };
+}
 const progressStore = new PalabrasStore(host.keyValueStore, host.clock);
+function kvDump(): Record<string, string> {
+  progressStore.flush();
+  const dump: Record<string, string> = {};
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const name = localStorage.key(index);
+    if (name?.startsWith(KV_PREFIX)) dump[name.slice(KV_PREFIX.length)] = localStorage.getItem(name) ?? '';
+  }
+  return dump;
+}
 const held = heldItem !== null;
 const freshSave: TownSave = {
   schemaVersion: 1, townDay: 1, timeBlock: 'morning', currentBuildingId: 'family_house', currentRoomId: room,
@@ -94,14 +118,30 @@ const townEngine = new TownWorldEngine({
   pack, initialSave, clock: host.clock, progress: progressStore, rng: new Mulberry32(42),
   familyHouse: {
     houseTurns: requireValue(pack.houseTurns, 'house turns'), availableRecordings: pack.recordedClipIds,
-    scriptedPropIds: { family_house_front: new Set(['porch_shutters', 'porch_chair_empty_glass', 'porch_side_table',
-      'porch_table_water', 'porch_table_juice']) },
+    // The shipped list of scripted props per room (the same ids the offline traversal check uses).
+    scriptedPropIds: {
+      family_house_front: new Set(['porch_shutters', 'porch_table_water', 'porch_table_juice', 'porch_side_table', 'plant_big_planter',
+        'plant_small_pot_1', 'plant_small_pot_2', 'plant_window_box', 'porch_chair_empty_glass', 'porch_chair_kid', 'porch_chair_mama',
+        'porch_chair_1', 'porch_chair_2', 'porch_umbrella']),
+      family_house_living: new Set(['living_empty_glass', 'living_table', 'living_chair', 'living_sofa']),
+      family_house_kitchen: new Set(['kitchen_guineo']),
+      family_house_patio: new Set(['patio_flowers', 'patio_ball_big', 'patio_ball_small']),
+      family_house_bathroom: new Set(['bathroom_sink']),
+      family_house_bedroom: new Set(['bedroom_bed']),
+    },
   },
 });
-if (idle === 'pin') {
-  // Static checkpoints stay on their task caption: the idle-help nudge would otherwise swap it mid-capture.
+// Every input the screen gives the scripted house, and whether the story took it (a fact for S6 to report).
+const houseInputs: { input: string; handled: boolean }[] = [];
+{
   const dispatchFamilyHouse = townEngine.dispatchFamilyHouse.bind(townEngine);
-  townEngine.dispatchFamilyHouse = (cue, input) => (input.kind === 'timeout' ? false : dispatchFamilyHouse(cue, input));
+  townEngine.dispatchFamilyHouse = (cue, input) => {
+    // Static checkpoints stay on their task caption: the idle-help nudge would otherwise swap it mid-capture.
+    if (idle === 'pin' && input.kind === 'timeout') return false;
+    const handled = dispatchFamilyHouse(cue, input);
+    if (input.kind !== 'timeout' && input.kind !== 'played') houseInputs.push({ input: JSON.stringify(input), handled });
+    return handled;
+  };
 }
 
 const steps: string[] = [];
@@ -123,15 +163,61 @@ let viewport: TownStageViewport | undefined;
 const errors: string[] = [];
 const actionLog: { t: number; event: TownActionEvent; heldBy: Record<string, string | null>; heldItemId: string | null }[] = [];
 const motionLog: MotionChoice[] = [];
-const requestLog: { actionId: string; action: string; actor: string; partner: string | null; contacts: string[] }[] = [];
+const requestLog: { actionId: string; action: string; mode: string; actor: string; partner: string | null; contacts: string[]; step: string | null }[] = [];
 const watchedProps = ['ta_fh_front_water', 'front_water', 'porch_table_water', 'ta_fh_front_juice', 'porch_table_juice',
   'ta_fh_front_drinking_glass', 'porch_chair_empty_glass'];
+// Pictures and visibility taken on the frame an action event arrives (S1, S6): the draw has just
+// happened, so the canvas holds what the learner sees at that beat.
+interface PendingBeat { label: string; actionId: string; actors: string[]; animals?: boolean }
+interface Beat { label: string; actionId: string; t: number; visibility: probes.Visibility[]; full: string; crop: string | null }
+const pendingBeats: PendingBeat[] = [];
+const beatLog: Beat[] = [];
+function captureBeat(renderer: THREE.WebGLRenderer, beat: PendingBeat) {
+  try {
+    const ctx = context();
+    const seen = probes.visibility(ctx, beat.actors);
+    const boxes = beat.actors.map((id) => probes.actorBox(ctx, id)).filter((box) => box !== null);
+    if (beat.animals) {
+      for (const animal of requireValue(stage, 'stage').getAnimalStates()) {
+        const point = projectWorld(animal.worldPosition);
+        if (point) boxes.push({ x0: point.x - 60, y0: point.y - 70, x1: point.x + 60, y1: point.y + 30 });
+      }
+    }
+    const canvas = renderer.domElement;
+    const full = canvas.toDataURL('image/jpeg', 0.88);
+    let crop: string | null = null;
+    if (boxes.length) {
+      const pad = 28;
+      let x0 = Math.min(...boxes.map((box) => box.x0)) - pad; let y0 = Math.min(...boxes.map((box) => box.y0)) - pad;
+      let x1 = Math.max(...boxes.map((box) => box.x1)) + pad; let y1 = Math.max(...boxes.map((box) => box.y1)) + pad;
+      x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(innerWidth, x1); y1 = Math.min(innerHeight, y1);
+      const scale = canvas.width / innerWidth;
+      const out = document.createElement('canvas');
+      const zoom = Math.min(3, 640 / Math.max(1, (x1 - x0) * scale));
+      out.width = Math.round((x1 - x0) * scale * zoom); out.height = Math.round((y1 - y0) * scale * zoom);
+      out.getContext('2d')?.drawImage(canvas, x0 * scale, y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale, 0, 0, out.width, out.height);
+      crop = out.toDataURL('image/jpeg', 0.9);
+    }
+    beatLog.push({ label: beat.label, actionId: beat.actionId, t: Math.round(performance.now()), visibility: seen, full, crop });
+  } catch (error) {
+    errors.push(`beat capture failed: ${String(error)}`);
+  }
+}
+function projectWorld(world: { x: number; y: number; z: number }) {
+  const camera = render.camera;
+  if (!camera) return null;
+  const ndc = new THREE_Vector3(world.x, world.y, world.z).project(camera);
+  return { x: (ndc.x + 1) * innerWidth / 2, y: (1 - ndc.y) * innerHeight / 2 };
+}
 let lightingRequest: ((value: ReturnType<typeof probes.readLighting>) => void) | null = null;
 render.afterFrame = (renderer) => {
   const gl = renderer.getContext();
   const code = gl.getError();
   if (!(gl instanceof WebGL2RenderingContext) || gl.isContextLost() || code !== gl.NO_ERROR) {
     errors.push(`WebGL2 failure on draw ${String(render.frames)} (error ${String(code)})`);
+  }
+  if (pendingBeats.length) {
+    for (const beat of pendingBeats.splice(0)) captureBeat(renderer, beat);
   }
   if (lightingRequest) {
     const resolve = lightingRequest;
@@ -184,6 +270,12 @@ const services: CoquiServices = {
         }
       });
       live.subscribeActions((event) => {
+        if (event.type === 'contact' || event.type === 'holding' || event.type === 'ended' || event.type === 'accepted') {
+          const request = requestLog.find((entry) => entry.actionId === event.actionId);
+          const partner = request?.partner ?? (request?.actor !== 'player' ? request?.actor : null);
+          pendingBeats.push({ label: `${event.type}${event.type === 'contact' ? `:${event.contactId}` : ''}`, actionId: event.actionId,
+            actors: ['player', ...partner && partner !== 'player' ? [partner] : []] });
+        }
         actionLog.push({
           t: Math.round(performance.now()), event, heldItemId: townEngine.familyHouse?.heldItemId ?? null,
           heldBy: Object.fromEntries(watchedProps.map((id) => [id, live.getHeldPropOwner(id)?.id ?? null])),
@@ -191,8 +283,8 @@ const services: CoquiServices = {
       });
       const startAction = live.startAction.bind(live);
       live.startAction = (request) => {
-        requestLog.push({ actionId: request.actionId, action: request.action, actor: request.actor.id,
-          partner: request.partner?.id ?? null, contacts: request.contacts.map(({ id }) => id) });
+        requestLog.push({ actionId: request.actionId, action: request.action, mode: request.mode, actor: request.actor.id,
+          partner: request.partner?.id ?? null, contacts: request.contacts.map(({ id }) => id), step: townEngine.familyHouse?.step ?? null });
         startAction(request);
       };
       if (camera === 'overview') live.setZoomStep(1);
@@ -236,7 +328,7 @@ function status() {
     canvas: canvas ? { width: canvas.clientWidth, height: canvas.clientHeight } : null,
     stats: stats ?? null, cameraState: stage?.getCameraState() ?? null,
     assets: summarizeDecodes(kit, expected()), motion: [...motionLog], actions: [...actionLog],
-    requests: [...requestLog], animals: stage?.getAnimalStates() ?? [],
+    requests: [...requestLog], houseInputs: [...houseInputs], animals: stage?.getAnimalStates() ?? [],
     caption: document.querySelector('.town-caption-card .noche-caption')?.textContent ?? null,
     appearance: { body: appearance.bodyId, hair: appearance.hairId, skin: appearance.skinToneId },
     heldBy: Object.fromEntries(watchedProps.map((id) => [id, stage?.getHeldPropOwner(id)?.id ?? null])),
@@ -248,7 +340,7 @@ function context(): probes.ProbeContext {
   const profile = house?.profile.rooms.find((entry) => entry.id === sceneId);
   return {
     stage: requireValue(stage, 'stage'), render, spec: requireValue(scenes[sceneId], sceneId),
-    snapshot: requireValue(snapshot, 'snapshot'), expectedPlacements: profile?.placements ?? null,
+    snapshot: requireValue(snapshot, 'snapshot'), expectedPlacements: profile?.placements ?? null, loaderPeak: kit.loads.peak,
   };
 }
 
@@ -256,7 +348,17 @@ type Command =
   | { kind: 'zoom'; step: 1 | 2 }
   | { kind: 'probe'; name: 'budgets' | 'duplicates' | 'occlusion' | 'layout' | 'lighting' }
   | { kind: 'coverage' }
-  | { kind: 'tapProbe'; targets: probes.TapRequest[] }
+  | { kind: 'tapProbe'; targets: probes.TapRequest[]; placement: 'entry' | 'approach' }
+  | { kind: 'locate'; requests: probes.TapRequest[] }
+  | { kind: 'heldOwner'; ids?: string[] }
+  | { kind: 'attachGlass' }
+  | { kind: 'takeBeats' }
+  | { kind: 'captureNow'; label: string; actors: string[]; animals?: boolean }
+  | { kind: 'script' }
+  | { kind: 'visibility'; actors: string[] }
+  | { kind: 'actorNodes'; id: string }
+  | { kind: 'kv' }
+  | { kind: 'awayFromCat' }
   | { kind: 'frame' }
   | { kind: 'save' }
   | { kind: 'project'; targets: { kind: 'actor' | 'item' | 'doorway'; id: string }[] }
@@ -288,22 +390,99 @@ async function command(cmd: Command): Promise<unknown> {
         exits: spec.doorways.map((door) => ({ id: door.id, point: live.projectTargetToScreen({ kind: 'doorway', id: door.id }) })),
       };
     }
+    case 'kv': return kvDump();
+    case 'takeBeats': return beatLog.splice(0);
+    case 'visibility': return probes.visibility(context(), cmd.actors);
+    case 'actorNodes': {
+      // Every hit proxy of one actor in the scene and where its root stands (a count above one is a duplicate).
+      const found: { actor: string; root: string; position: number[]; meshes: number }[] = [];
+      render.scene?.traverseVisible?.((node) => {
+        const target = (node.userData as Record<string, unknown>)['stageTarget'] as { kind: string; id: string } | undefined;
+        if ((node.userData as Record<string, unknown>)['isHitProxy'] === true && target?.kind === 'actor' && (cmd.id === '*' || target.id === cmd.id) && node.parent) {
+          let meshes = 0; node.parent.traverseVisible((child) => { if ((child as { isMesh?: boolean }).isMesh === true) meshes += 1; });
+          found.push({ actor: target.id, root: node.parent.name || node.parent.type, position: node.parent.getWorldPosition(new THREE.Vector3()).toArray().map((v) => Math.round(v * 100) / 100), meshes });
+        }
+      });
+      return found;
+    }
+    case 'script': {
+      const flag = (townEngine.exportSave().worldFlags as Record<string, { scriptState?: Record<string, unknown> }>)['quest.family_house'];
+      return flag?.scriptState ?? null;
+    }
+    case 'locate': return cmd.requests.map((request) => {
+      const found = probes.locateTarget(context(), request);
+      return { request, target: found.target, approach: found.approach, error: found.error };
+    });
+    case 'heldOwner': {
+      const ids = cmd.ids ?? [...watchedProps, 'item_drinking_glass', 'living_empty_glass', 'porch_water_glass_full', 'porch_juice_glass_full', 'item_banana'];
+      return Object.fromEntries(ids.map((id) => [id, live.getHeldPropOwner(id)?.id ?? null]));
+    }
+    case 'attachGlass': {
+      // The stage's own restore for a carried item: a pick-up whose vessel is already in the hand.
+      const actionId = `proof-attach-${String(requestLog.length)}`;
+      // No room but the porch authors a glass, so the harness adds one to the snapshot at the kid's feet first.
+      const current = requireValue(snapshot, 'snapshot');
+      if (!current.items.some((item) => item.id === 'item_drinking_glass')) {
+        const kid = current.actors.find((actor) => actor.id === 'player');
+        snapshot = { ...current, items: [...current.items, { id: 'item_drinking_glass', position: kid?.position ?? null, state: 'normal' }] };
+        live.apply(snapshot);
+        virtualNow = Math.max(virtualNow, performance.now()) + 16;
+        live.stepFrameForTest(virtualNow);
+      }
+      live.startAction({ version: 1, actionId, action: 'pickUp', mode: 'oneShot', roomId: context().spec.id,
+        actor: { kind: 'actor', id: 'player' }, target: null, vessel: { kind: 'item', id: 'item_drinking_glass' }, gear: [],
+        partner: null, contacts: [] } as Parameters<typeof live.startAction>[0]);
+      return actionId;
+    }
+    case 'captureNow': {
+      pendingBeats.push({ label: cmd.label, actionId: 'capture', actors: cmd.actors, ...cmd.animals ? { animals: true } : {} });
+      virtualNow = Math.max(virtualNow, performance.now()) + 16;
+      live.stepFrameForTest(virtualNow);
+      return beatLog.splice(0);
+    }
+    case 'awayFromCat': {
+      // The farthest published place from the cat, so the kid is not between the camera and the cat. The stand spots come first;
+      // a room that publishes none falls back to the doorway walk points and the spawn.
+      const spec = context().spec;
+      const cat = live.getAnimalStates().find((animal) => animal.kind === 'cat');
+      const catAt = cat?.worldPosition;
+      const spots = Object.values(spec.standSpots ?? {}).map((spot) => ({ id: spot.id, world: spot.position, layout: spot.layoutPoint, source: 'stand spot' }));
+      const candidates = spots.length ? spots : [
+        { id: 'spawn', world: spec.spawn, layout: worldPointToLayout(spec.floorSpace, spec.spawn), source: 'spawn' },
+        ...spec.doorways.map((door) => ({ id: door.id, world: door.walkTo, layout: worldPointToLayout(spec.floorSpace, door.walkTo), source: 'doorway walk point' })),
+      ];
+      if (!cat || !catAt || !candidates.length) return { moved: false, reason: cat ? 'no candidates' : 'no cat', standSpots: spots.length };
+      const far = candidates.reduce((best, spot) => (Math.hypot(spot.world.x - catAt.x, spot.world.z - catAt.z) >
+        Math.hypot(best.world.x - catAt.x, best.world.z - catAt.z) ? spot : best));
+      placedScene = spec.id;
+      placeAt = far.layout;
+      live.apply(requireValue(snapshot, 'snapshot'));
+      virtualNow = Math.max(virtualNow, performance.now());
+      for (let frame = 0; frame < 3; frame += 1) { virtualNow += 16; live.stepFrameForTest(virtualNow); }
+      const at = cat.worldPosition;
+      const covering = spec.obstacles.filter((box) => at.x >= box.minX && at.x <= box.maxX && at.z >= box.minZ && at.z <= box.maxZ).map((box) => box.id);
+      const props = spec.props.filter((prop) => at.x >= prop.bounds3d.minX && at.x <= prop.bounds3d.maxX && at.z >= prop.bounds3d.minZ && at.z <= prop.bounds3d.maxZ)
+        .map((prop) => `${prop.id} ${(prop.bounds3d.maxX - prop.bounds3d.minX).toFixed(2)}x${(prop.bounds3d.maxZ - prop.bounds3d.minZ).toFixed(2)} m, ${(prop.bounds3d.maxY - prop.bounds3d.minY).toFixed(3)} m high`);
+      return { moved: true, spot: `${far.source} ${far.id}`, standSpots: spots.length, cat: at, obstaclesCoveringCat: covering, propsUnderCat: props };
+    }
     case 'tapProbe': {
       // Stand at the stage's own approach for each target, then measure the tap area (D7).
       const results: unknown[] = [];
       for (const request of cmd.targets) {
         const located = probes.locateTarget(context(), request);
-        if (!located.target || !located.approach) {
+        if (!located.target || (cmd.placement === 'approach' && !located.approach)) {
           results.push({ request, error: located.error ?? `the stage publishes no approach for ${request.kind}:${request.id}` });
           continue;
         }
-        placedScene = context().spec.id;
-        placeAt = located.approach.point;
-        live.apply(requireValue(snapshot, 'snapshot'));
-        virtualNow = Math.max(virtualNow, performance.now());
-        for (let frame = 0; frame < 3; frame += 1) { virtualNow += 16; live.stepFrameForTest(virtualNow); }
+        if (cmd.placement === 'approach' && located.approach) {
+          placedScene = context().spec.id;
+          placeAt = located.approach.point;
+          live.apply(requireValue(snapshot, 'snapshot'));
+          virtualNow = Math.max(virtualNow, performance.now());
+          for (let frame = 0; frame < 3; frame += 1) { virtualNow += 16; live.stepFrameForTest(virtualNow); }
+        }
         const measure = probes.measureTap(context(), probes.locateTarget(context(), request));
-        results.push({ request, approach: { ...located.approach, source: 'resolveTargetApproach' }, measure,
+        results.push({ request, placement: cmd.placement, approach: located.approach ? { ...located.approach, source: 'resolveTargetApproach' } : null, measure,
           camera: live.getCameraState(), player: live.projectTargetToScreen({ kind: 'actor', id: 'player' }) });
       }
       return results;

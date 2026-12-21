@@ -7,9 +7,10 @@ import type { Browser, Page } from 'playwright';
 import { settle, type Viewport } from './browser.ts';
 import { CAT_FLOW, WATER_FLOW, type AssetMode } from './proof-cases.ts';
 import { command, openProof, read, waitProof, type Proof } from './proof-page.ts';
+import { saveBeats, worstVisibility, type BeatShot } from './proof-ui.ts';
 
 export interface ScenarioResult {
-  readonly scenario: 'S1' | 'S2' | 'S4';
+  readonly scenario: 'S1' | 'S2' | 'S4' | 'S6';
   readonly findings: { readonly code: string; readonly message: string }[];
   readonly failures: string[];
   readonly evidence: Record<string, unknown>;
@@ -98,6 +99,7 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
     await shot(page, out, `${name}-3-holding-water`);
 
     const before = state.requests.filter((request) => request.action === 'drink').length;
+    await command(page, { kind: 'takeBeats' });
     await page.getByTestId('town-held-pill').getByRole('button').click();
     state = await until(page, 'drink action ended', (value) => value.requests.filter((r) => r.action === 'drink').length > before &&
       value.actions.some(({ event }) => event.type === 'ended' && value.requests.some((r) => r.action === 'drink' && r.actionId === event.actionId)), 60_000);
@@ -114,6 +116,12 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
     const order = drinkEvents.map((event) => event.type);
     if (order.indexOf('accepted') > order.indexOf('contact') || order.lastIndexOf('contact') > order.indexOf('ended')) {
       failures.push(`drink: events out of order ${order.join(',')}`);
+    }
+    const beats = await saveBeats(out, `${name}-4-drink`, await command<BeatShot[]>(page, { kind: 'takeBeats' }));
+    evidence['drinkVisibility'] = beats;
+    const worst = worstVisibility(beats);
+    if (worst && worst.player < 0.5) {
+      findings.push({ code: 'E_PLAYER_HIDDEN', message: `S1 drink at ${worst.label}: the kid is ${String(Math.round(worst.player * 100))}% visible, hidden by ${JSON.stringify(worst.hiders)}` });
     }
     await shot(page, out, `${name}-4-drank`);
 
@@ -174,12 +182,20 @@ export async function runCat(browser: Browser, base: string, mode: AssetMode, ou
       await page.setViewportSize(PHONE);
       await waitProof(page, name, PHONE, errors);
       await shot(page, out, label);
+      if (animals.length) await saveBeats(out, `${label}-cat`, await command<BeatShot[]>(page, { kind: 'captureNow', label: 'cat', actors: ['player'], animals: true }));
       await page.setViewportSize(TINY);
       await waitProof(page, name, TINY, errors);
     };
     const animals = start.animals;
     evidence['animalsAtStart'] = animals.map(({ id, kind, phase, clipName, canTravel, supportAnchored }) =>
       ({ id, kind, phase, clipName, canTravel, supportAnchored }));
+    if (animals.length) {
+      // The kid stands as far from the cat as the room's published stand spots allow, so the cat is in plain view.
+      const away = await command<Record<string, unknown>>(page, { kind: 'awayFromCat' });
+      evidence['awayFromCat'] = away;
+      const covering = [...(away['obstaclesCoveringCat'] as string[] ?? []), ...(away['propsUnderCat'] as string[] ?? [])];
+      if (covering.length) findings.push({ code: 'I_CAT_BASE_COVERED', message: `obstacle boxes and props under the cat's base: ${covering.join('; ')}` });
+    }
     await shot(page, out, `${name}-0-start`);
     await page.setViewportSize(TINY);
     await waitProof(page, name, TINY, errors);

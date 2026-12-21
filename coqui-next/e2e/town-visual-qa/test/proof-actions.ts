@@ -1,0 +1,262 @@
+// S6: the remaining house interactions. Each case restores a save at the story's step and drives the
+// real UI (a canvas tap at the target's projected centre, the held pill, or the choice buttons), then
+// reads what the feature asked the stage to do and what the stage answered. Event order, one `ended`
+// and the step advancing once are gated. Everything visual (who stands where, what hides whom) is recorded.
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Browser } from 'playwright';
+import type { Viewport } from './browser.ts';
+import type { AssetMode } from './proof-cases.ts';
+import { eventsFor, type ScenarioResult } from './proof-flows.ts';
+import { command, openProof, read, type Proof } from './proof-page.ts';
+import { saveBeats, tapAtCentre, tapRow, worstVisibility, type BeatShot, type StageTargetRef } from './proof-ui.ts';
+
+const PHONE: Viewport = { width: 390, height: 844 };
+const PORCH = { porchDoor: 'closed', porchShutters: 'closed', abuelaAt: 'porch' } as const;
+const LIVING = { porchDoor: 'closed', abuelaAt: 'kitchen' } as const;
+
+interface Expected { action: string; actor: string; partner?: string; mode?: 'oneShot' | 'sustained' }
+
+interface Input {
+  readonly via: 'tap' | 'pill' | 'choice';
+  readonly target?: { kind: 'actor' | 'item' | 'doorway'; id: string };
+  /** The Room targets row (the accessibility path), used when the tap would not reach the target. */
+  readonly row?: RegExp;
+  readonly choice?: string;
+  /** The action the feature plans for this input, or null when it plans none (recorded as a fact). */
+  readonly expect: readonly Expected[] | null;
+  readonly nextStep: string;
+  /** Actions of earlier inputs that this one lets go of (a sustained sit or hold): each must end once now. */
+  readonly releases?: readonly string[];
+  readonly script?: { key: string; value: string };
+}
+
+export interface ActionCase {
+  readonly id: string;
+  readonly room: string;
+  readonly step: string;
+  readonly held?: string;
+  readonly drinkable?: boolean;
+  readonly script: Readonly<Record<string, string | boolean | number | null>>;
+  readonly inputs: readonly Input[];
+}
+
+const pick = (id: string, row: RegExp, expect: Input['expect'], nextStep: string, rest: Partial<Input> = {}): Input =>
+  ({ via: 'tap', target: { kind: 'item', id }, row, expect, nextStep, ...rest });
+
+export const ACTION_CASES: readonly ActionCase[] = [
+  { id: 'pick-water', room: 'front', step: 'q3PickWater1', script: PORCH,
+    inputs: [pick('ta_fh_front_water', /agua|water/i, [{ action: 'pickUp', actor: 'player' }], 'q3GiveAbuela1')] },
+  { id: 'give-abuela', room: 'front', step: 'q3GiveAbuela1', held: 'item_water', script: PORCH,
+    inputs: [{ via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [{ action: 'handOff', actor: 'player', partner: 'abuela' }], nextStep: 'q3PickWater2' }] },
+  { id: 'water-plant', room: 'front', step: 'q5WaterBig', held: 'item_water', script: PORCH,
+    inputs: [pick('decor_porch_plant', /planta|plant/i, [{ action: 'water', actor: 'player' }], 'q5TapSmall')] },
+  { id: 'juice-yes-and-drink', room: 'front', step: 'q6JuiceOffer', script: { ...PORCH, headlessPhase: 'turn', abuelaHeldItemId: 'item_juice' },
+    inputs: [
+      { via: 'choice', choice: 'yes', expect: [{ action: 'handOff', actor: 'abuela', partner: 'player' }], nextStep: 'q6DrinkJuice' },
+      { via: 'pill', expect: [{ action: 'drink', actor: 'player' }], nextStep: 'q7PickGlass' },
+    ] },
+  { id: 'glass-up-and-down', room: 'front', step: 'q7PickGlass', script: { ...PORCH, porchChairEmptyGlass: 'on_chair' },
+    inputs: [
+      pick('ta_fh_front_drinking_glass', /vaso|glass/i, [{ action: 'pickUp', actor: 'player' }], 'q7PutGlass'),
+      pick('ta_fh_front_table', /mesa|table/i, [{ action: 'place', actor: 'player' }], 'q7Goodbye', { releases: ['pickUp'] }),
+    ] },
+  { id: 'window', room: 'front', step: 'q7CloseWindow', script: { ...PORCH, porchShutters: 'open', abuelaAt: 'at_window' },
+    inputs: [
+      pick('ta_fh_front_window', /ventana|window|persiana/i, null, 'q7OpenWindow', { script: { key: 'porchShutters', value: 'closed' } }),
+      pick('ta_fh_front_window', /ventana|window|persiana/i, null, 'q7CloseWindowFinal', { script: { key: 'porchShutters', value: 'open' } }),
+    ] },
+  { id: 'eat-banana', room: 'kitchen', step: 'q9EatGuineo', held: 'item_banana', drinkable: true, script: { ...LIVING, kitchenGuineo: 'held' },
+    inputs: [{ via: 'pill', expect: [{ action: 'eat', actor: 'player' }], nextStep: 'q9AnotherGuineo' }] },
+  { id: 'sit-chair', room: 'living', step: 'q11SitKidChair', script: LIVING,
+    inputs: [
+      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'player', mode: 'sustained' }], 'q11MamaChair'),
+      pick('ta_fh_living_chair', /silla|chair/i, [{ action: 'sit', actor: 'mama', mode: 'sustained' }], 'q11KidSofa', { releases: ['sit'] }),
+    ] },
+  { id: 'sit-sofa', room: 'living', step: 'q11KidSofa', script: LIVING,
+    inputs: [pick('ta_fh_living_sofa', /sof[aá]|couch/i, [{ action: 'sit', actor: 'player', mode: 'sustained' }], 'q12GoFrontWater')] },
+  { id: 'balls', room: 'patio', step: 'q12Ball1', script: { porchDoor: 'closed', q12Draw: 'GG' },
+    inputs: [
+      pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player' }], 'q12Ball2'),
+      pick('ta_fh_patio_ball', /pelota|ball/i, [{ action: 'playBall', actor: 'player' }], 'q12Ball3'),
+      pick('patio_ball_small', /pelota|ball/i, [{ action: 'playBall', actor: 'player' }], 'q12Goodbye'),
+    ] },
+  { id: 'wash-hands', room: 'bathroom', step: 'q13WashHands', script: { porchDoor: 'closed' },
+    inputs: [pick('ta_fh_bathroom_soap', /lavabo|sink|fregadero/i, [{ action: 'washHands', actor: 'player' }], 'q13NeedHungry')] },
+  { id: 'bed', room: 'bedroom', step: 'q15SleepBed', script: { porchDoor: 'closed' },
+    inputs: [pick('ta_fh_bedroom_bed', /cama|bed/i, [{ action: 'bedtime', actor: 'player', mode: 'sustained' }], 'q15SleepBed', { script: { key: 'bedroomBed', value: 'tucked_in' } })] },
+];
+
+const compact = (state: Proof, actionId: string) => eventsFor(state, actionId).map((event) =>
+  event.type === 'contact' ? `contact:${event.contactId}` : event.type === 'ended' ? `ended:${event.outcome}` : event.type === 'rejected' ? `rejected:${String((event as { reason?: unknown }).reason)}` : event.type);
+
+interface StepRow {
+  case: string; input: number; step: string; via: string; target: string | null; tap: string; action: string;
+  events: Record<string, string[]>; motion: string[]; nextStep: string | null; expectedNext: string; held: { before: unknown; after: unknown };
+  visibility: { label: string; player: number; partner: number | null; hiders: Record<string, number> }[]; result: string;
+  noActionFact: boolean;
+}
+
+export interface ActionsResult extends ScenarioResult { readonly rows: StepRow[] }
+
+/** S6 in one asset mode: profile a, 390x844, follow camera. `only` narrows the cases (the CI subset runs the glass). */
+export async function runActions(browser: Browser, base: string, mode: AssetMode, out: string, only?: readonly string[]): Promise<ActionsResult> {
+  const findings: ScenarioResult['findings'] = [];
+  const failures: string[] = [];
+  const rows: StepRow[] = [];
+  for (const entry of ACTION_CASES.filter((item) => !only || only.includes(item.id))) {
+    const scope = `S6-${mode}-${entry.id}`;
+    const { page, errors } = await openProof(browser, base, scope, {
+      room: entry.room, profile: 'a', assets: mode, camera: 'follow', idle: 'pin', step: entry.step, script: entry.script,
+      ...entry.held ? { held: entry.held } : {}, ...entry.drinkable ? { drinkable: true } : {},
+    }, PHONE, { scale: 2 });
+    try {
+      const entryShot = await command<BeatShot[]>(page, { kind: 'captureNow', label: 'entry', actors: ['player'] });
+      const entryVisible = entryShot[0]?.visibility.find((item) => item.actor === 'player');
+      if (entryShot[0]) await writeFile(join(out, 'shots', `${scope}-0-entry.jpg`), Buffer.from(entryShot[0].full.split(',')[1] ?? '', 'base64'));
+      if (entryVisible && entryVisible.fraction < 0.5) {
+        findings.push({ code: 'E_PLAYER_HIDDEN', message: `${scope} at entry: the kid is ${String(Math.round(entryVisible.fraction * 100))}% visible, hidden by ${JSON.stringify(entryVisible.hiders)}` });
+      }
+      const open: Record<string, string> = {};
+      let inputNumber = 0;
+      for (const input of entry.inputs) {
+        inputNumber += 1;
+        const before = await read(page);
+        if (before.step === null) throw new Error('no engine step');
+        const row: StepRow = {
+          case: entry.id, input: inputNumber, step: before.step, via: input.via, target: input.target ? `${input.target.kind}:${input.target.id}` : null,
+          tap: 'n/a', action: input.expect ? input.expect.map((item) => item.action).join('+') : 'none planned', events: {}, motion: [],
+          nextStep: null, expectedNext: input.nextStep, held: { before: { item: before.heldItemId, owners: before.heldBy }, after: null }, visibility: [],
+          result: 'ok', noActionFact: input.expect === null,
+        };
+        rows.push(row);
+        const failed = (message: string) => { failures.push(`${scope}#${String(inputNumber)}: ${message}`); row.result = `FAILED: ${message}`; };
+        await command(page, { kind: 'takeBeats' });
+        const motionBefore = before.motion.length;
+        // The input, by the real UI.
+        if (input.via === 'pill') {
+          await page.getByTestId('town-held-pill').getByRole('button').click();
+          row.tap = 'held pill';
+        } else if (input.via === 'choice') {
+          const index = before.choices.map(String).indexOf(input.choice ?? '');
+          if (index < 0) { failed(`no choice "${String(input.choice)}" among ${before.choices.join(',')}`); break; }
+          await page.getByTestId('town-house-choices').getByRole('button').nth(index).click();
+          row.tap = 'choice button';
+        } else if (input.target) {
+          const located = await command<{ target: StageTargetRef | null; error: string | null }[]>(page, { kind: 'locate', requests: [input.target] });
+          const target = located[0]?.target;
+          if (!target && input.row) {
+            // A target the feature adds on its own (no authored touch area): only the Room targets list reaches it.
+            row.target = `${input.target.kind}:${input.target.id}`;
+            findings.push({ code: 'I_NO_CANVAS_TARGET', message: `${scope}#${String(inputNumber)}: ${input.target.id} has no authored touch area (${String(located[0]?.error)}); used the Room targets list` });
+            row.tap = 'Room targets list (no canvas target)';
+            await tapRow(page, input.row);
+          } else if (!target) { failed(`target ${input.target.id} is not in the room: ${String(located[0]?.error)}`); break; }
+          else {
+          row.target = `${target.kind}:${target.id}`;
+          const tapped = await tapAtCentre(page, target);
+          if (tapped.clicked) row.tap = 'canvas tap at centre';
+          else {
+            findings.push({ code: 'E_TAP_MISDIRECTED', message: `${scope}#${String(inputNumber)}: ${row.target} ${String(tapped.why)}; used the Room targets list` });
+            row.tap = `Room targets list (tap ${String(tapped.why)})`;
+            if (!input.row) { failed('no Room targets row pattern for this input'); break; }
+            await tapRow(page, input.row);
+          }
+          }
+        }
+        // What came of it.
+        const planned = input.expect ?? [];
+        const deadline = Date.now() + 90_000;
+        let state: Proof = before;
+        const newRequests = () => state.requests.slice(before.requests.length);
+        for (;;) {
+          await page.waitForTimeout(250);
+          state = await read(page);
+          if (state.errors.length) { failed(`stage errors ${state.errors.join('; ')}`); break; }
+          const settled = planned.every((item) => {
+            const request = newRequests().find((candidate) => candidate.action === item.action && candidate.actor === item.actor);
+            if (!request) return false;
+            const types = eventsFor(state, request.actionId).map((event) => event.type);
+            return request.mode === 'sustained' ? types.includes('holding') || types.includes('ended') : types.includes('ended');
+          });
+          if (settled && state.step === input.nextStep && !state.playback) break;
+          if (planned.length === 0 && state.step === input.nextStep && Date.now() > deadline - 85_000) break;
+          if (Date.now() > deadline) {
+            const script = await command<unknown>(page, { kind: 'script' });
+            failed(`timed out at step ${String(state.step)} (wanted ${input.nextStep}); requests ${JSON.stringify(newRequests().map((item) => item.action))}; row.target ${String(row.target)}; house inputs ${JSON.stringify(state.houseInputs.slice(-4))}; held ${String(state.heldItemId)}; playback ${JSON.stringify(state.playback)}; script ${JSON.stringify(script)}`); break;
+          }
+        }
+        await page.waitForTimeout(600);
+        state = await read(page);
+        row.nextStep = state.step;
+        row.held.after = { item: state.heldItemId, owners: state.heldBy };
+        row.motion = state.motion.slice(motionBefore).map((item) => `${item.action}:${item.motion ?? 'none'}`);
+        if (state.step !== input.nextStep) failed(`step is ${String(state.step)}, expected ${input.nextStep}`);
+        if ((state.progress?.quest ?? 0) - (before.progress?.quest ?? 0) > 1) failed('the step advanced more than once');
+        if (planned.length === 0) {
+          const extra = newRequests();
+          if (extra.length) failed(`no action is planned for this step but ${extra.map((item) => item.action).join(', ')} was requested`);
+          findings.push({ code: 'I_NO_ACTION_PLANNED', message: `${scope}#${String(inputNumber)}: the feature plans no stage action for ${before.step} (fact, not a failure)` });
+        }
+        for (const item of planned) {
+          const requests = newRequests().filter((candidate) => candidate.action === item.action && candidate.actor === item.actor);
+          if (requests.length !== 1) { failed(`${item.action} by ${item.actor} requested ${String(requests.length)} times, expected once`); continue; }
+          const request = requests[0];
+          if (!request) continue;
+          if (item.partner && request.partner !== item.partner) failed(`${item.action} partner is ${String(request.partner)}, expected ${item.partner}`);
+          if (item.mode && request.mode !== item.mode) failed(`${item.action} mode is ${request.mode}, expected ${item.mode}`);
+          open[`${request.action}:${request.actor}`] = request.actionId;
+          const events = eventsFor(state, request.actionId);
+          row.events[`${item.action}:${item.actor}`] = compact(state, request.actionId);
+          if (events[0]?.type !== 'accepted') {
+            const reason = events[0]?.type === 'rejected' ? (events[0] as { reason?: unknown }).reason : undefined;
+            failed(`${item.action}: first event is ${String(events[0]?.type)}${reason === undefined ? '' : ` (${String(reason)})`}, not accepted`);
+            if (reason === 'unsupportedAction') findings.push({ code: 'E_ACTION_UNSUPPORTED', message: `${scope}#${String(inputNumber)}: the feature requests ${item.action} but the stage's action catalog does not list it, so the stage rejects it (the story still advances)` });
+          }
+          const contacts = events.filter((event) => event.type === 'contact').map((event) => event.type === 'contact' ? event.contactId : '');
+          const sent = request.contacts.filter((id) => contacts.includes(id));
+          if (JSON.stringify(contacts) !== JSON.stringify(sent)) failed(`${item.action}: contacts ${contacts.join(',')} are not the request's ${request.contacts.join(',')} in order`);
+          if (contacts.length < request.contacts.length) failed(`${item.action}: only ${contacts.join(',') || 'no'} contacts of ${request.contacts.join(',')} arrived`);
+          const ended = events.filter((event) => event.type === 'ended');
+          const holding = events.filter((event) => event.type === 'holding');
+          if (request.mode === 'sustained') {
+            if (holding.length !== 1) failed(`${item.action}: ${String(holding.length)} holding events, expected one`);
+            if (ended.length > 1) failed(`${item.action}: ${String(ended.length)} ended events`);
+          } else {
+            if (ended.length !== 1) failed(`${item.action}: ${String(ended.length)} ended events, expected exactly one`);
+            else if (events[events.length - 1]?.type !== 'ended') failed(`${item.action}: events continue after ended`);
+          }
+        }
+        for (const name of input.releases ?? []) {
+          const ids = Object.entries(open).filter(([key]) => key.startsWith(`${name}:`)).map(([, id]) => id).filter((id) => id !== undefined);
+          for (const id of ids) {
+            const ends = eventsFor(state, id).filter((event) => event.type === 'ended').length;
+            if (ends !== 1 && !planned.some((item) => open[`${item.action}:${item.actor}`] === id)) failed(`the ${name} action ${id} was let go of but ended ${String(ends)} times`);
+          }
+        }
+        if (input.script) {
+          const script = await command<Record<string, unknown> | null>(page, { kind: 'script' });
+          if (script?.[input.script.key] !== input.script.value) failed(`${input.script.key} is ${JSON.stringify(script?.[input.script.key])}, expected ${input.script.value}`);
+          row.events['script'] = [`${input.script.key}=${String(script?.[input.script.key])}`];
+        }
+        const nodes = await command<{ actor: string; root: string; position: number[]; meshes: number }[]>(page, { kind: 'actorNodes', id: '*' });
+        const playerNodes = nodes.filter((node) => node.actor === 'player');
+        row.events['actorNodes'] = nodes.map((node) => `${node.actor}@${node.position.join(',')}x${String(node.meshes)}`);
+        if (playerNodes.length > 1) findings.push({ code: 'E_PLAYER_DUPLICATED', message: `${scope}#${String(inputNumber)}: ${String(playerNodes.length)} player roots in the scene: ${JSON.stringify(playerNodes)}` });
+        row.visibility = await saveBeats(out, `${scope}-${String(inputNumber)}`, await command<BeatShot[]>(page, { kind: 'takeBeats' }));
+        const worst = worstVisibility(row.visibility);
+        if (worst && worst.player < 0.5) {
+          findings.push({ code: 'E_PLAYER_HIDDEN', message: `${scope}#${String(inputNumber)} at ${worst.label}: the kid is ${String(Math.round(worst.player * 100))}% visible, hidden by ${JSON.stringify(worst.hiders)}` });
+        }
+        await page.screenshot({ path: join(out, 'shots', `${scope}-${String(inputNumber)}-after.png`), scale: 'css' });
+        if (row.result !== 'ok') break;
+      }
+      failures.push(...errors.map((error) => `${scope}: ${error}`));
+    } catch (error) {
+      failures.push(`${scope}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+    } finally {
+      await page.close();
+    }
+  }
+  return { scenario: 'S6', findings, failures, evidence: { cases: rows.length }, rows };
+}

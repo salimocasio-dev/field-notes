@@ -7,6 +7,7 @@ import {
   ASSET_MODES, BUDGET_GATED_MODES, CAMERAS, PROFILES, PROOF_VIEWPORTS, ROOM_CASES, TAP_SETS,
   type AssetMode, type ProofCamera, type ProofProfile, type RoomCase,
 } from './proof-cases.ts';
+import { runActions, type ActionsResult } from './proof-actions.ts';
 import { runIntegrity } from './proof-integrity.ts';
 import { runCat, runWaterFlow, type ScenarioResult } from './proof-flows.ts';
 import { framingDifferences, runTaps, tapTable, type TapResult } from './proof-taps.ts';
@@ -19,7 +20,7 @@ export interface ProofOptions {
   readonly houseBuild: boolean;
 }
 
-interface Budget { measured: { triangles: number; draws: number; maxTextureEdge: number; peakGlbs: number; pixelRatio: number;
+interface Budget { measured: { triangles: number; draws: number; maxTextureEdge: number; peakGlbs: number; stagePeakGlbs: number; loaderPeakGlbs: number; pixelRatio: number;
   devicePixelRatio: number; geometries: number; textures: number; fps: number }; violations: string[] }
 interface Coded { findings: { code: string; message: string }[] }
 interface Lighting extends Coded { mean: number; p5: number; p50: number; p95: number; black: number; white: number }
@@ -81,6 +82,10 @@ async function runRoom(browser: Browser, base: string, mode: AssetMode, profile:
               record('E_COMPANION_NOT_DRESSED', label, `${id} is drawn from the starter body with separate hair (${pieces.join(', ')}) instead of the dressed house_mami`);
             }
           }
+        }
+        const people = await command<{ actor: string; fraction: number; hiders: Record<string, number> }[]>(page, { kind: 'visibility', actors: ['player'] });
+        for (const person of people) {
+          if (person.fraction < 0.5) record('E_PLAYER_HIDDEN', label, `the kid is ${String(Math.round(person.fraction * 100))}% visible at entry, hidden by ${JSON.stringify(person.hiders)}`);
         }
         const occlusion = await command<Occlusion>(page, { kind: 'probe', name: 'occlusion' });
         const layout = await command<Layout>(page, { kind: 'probe', name: 'layout' });
@@ -183,7 +188,7 @@ function selection() {
   };
   return {
     narrowed: tokens.size > 0,
-    scenarios: pickFrom(['s1', 's2', 's3', 's4', 's5'] as const),
+    scenarios: pickFrom(['s1', 's2', 's3', 's4', 's5', 's6'] as const),
     modes: pickFrom(ASSET_MODES), profiles: pickFrom(PROFILES),
     rooms: ROOM_CASES.filter((entry) => !tokens.size || ![...tokens].some((token) => ROOM_CASES.some((room) => room.key === token)) || tokens.has(entry.key)),
   };
@@ -201,6 +206,7 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
   const rooms: RoomRun[] = [];
   const scenarios: ScenarioResult[] = [];
   const sheets: string[] = [];
+  const actions: (ActionsResult & { mode: AssetMode })[] = [];
   const taps: (TapResult & { mode: AssetMode; profile: ProofProfile; framingSpread?: unknown })[] = [];
   await mkdir(join(options.out, 'shots'), { recursive: true });
   for (const mode of chosen.modes) {
@@ -232,7 +238,8 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
         try {
           // A narrowed (debug) run taps the CI subset only.
           const result = await runTaps(browser, base, mode, profile, full && !chosen.narrowed ? {} : {
-            viewports: [PROOF_VIEWPORTS[1]], cameras: ['follow'], framing: full });
+            viewports: [PROOF_VIEWPORTS[1]], cameras: ['follow'], framing: full && !chosen.narrowed,
+            sets: TAP_SETS.filter((set) => chosen.rooms.some((room) => room.key === set.room)) });
           taps.push({ mode, profile, ...result, framingSpread: framingDifferences(result.framing) });
           for (const item of result.findings) findings.push({ code: item.code, scope: `S5/${mode}/${profile}/${item.scope}`, message: item.message });
           failures.push(...result.failures.map((failure) => `S5/${mode}/${profile}: ${failure}`));
@@ -242,6 +249,20 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
         } catch (error) {
           failures.push(`S5 ${mode}/${profile}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
         }
+      }
+    }
+    if (chosen.scenarios.includes('s6') && mode !== 'starter') {
+      try {
+        const cases = process.env['COQUI_PROOF_CASES']?.split(',').filter(Boolean);
+        const result = await runActions(browser, base, mode, options.out, cases?.length ? cases : undefined);
+        actions.push({ mode, ...result });
+        scenarios.push(result);
+        for (const item of result.findings) findings.push({ code: item.code, scope: `S6/${mode}`, message: item.message });
+        failures.push(...result.failures.map((failure) => `S6/${mode}: ${failure}`));
+        console.log(`Proof S6 (${mode}): ${result.failures.length ? 'FAILED' : 'ok'}`);
+        for (const row of result.rows) console.log(`  ${row.case}#${String(row.input)} ${row.step} -> ${String(row.nextStep)} | ${row.action} | tap ${row.tap} | ${JSON.stringify(row.events)} | motion ${row.motion.join(',') || '-'} | ${row.result}`);
+      } catch (error) {
+        failures.push(`s6 ${mode}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
       }
     }
     if (chosen.scenarios.includes('s4')) {
@@ -268,7 +289,7 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
       }
     }
   }
-  const report = { modes, narrowed: chosen.narrowed, sheets, rooms, scenarios, taps, findings, failures };
+  const report = { modes, narrowed: chosen.narrowed, sheets, rooms, scenarios, taps, actions, findings, failures };
   await writeFile(join(options.out, 'proof-report.json'), JSON.stringify(report, null, 2) + '\n');
   return report;
 }
@@ -292,6 +313,7 @@ export async function runProofCi(browser: Browser, base: string, out: string) {
   for (const [name, run] of [
     ['S1', () => runWaterFlow(browser, base, 'procedural', out)],
     ['S4', () => runIntegrity(browser, base, 'procedural', { ci: true })],
+    ['S6', () => runActions(browser, base, 'procedural', out, ['glass-up-and-down'])],
   ] as const) {
     try {
       const result = await timed(name, run);
@@ -304,7 +326,7 @@ export async function runProofCi(browser: Browser, base: string, out: string) {
   }
   let taps: TapResult | null = null;
   try {
-    taps = await timed('S5', () => runTaps(browser, base, 'procedural', 'a', { viewports: [PROOF_VIEWPORTS[1]], cameras: ['follow'], framing: false }));
+    taps = await timed('S5', () => runTaps(browser, base, 'procedural', 'a', { viewports: [PROOF_VIEWPORTS[1]], cameras: ['follow'], framing: false, glass: false }));
     failures.push(...taps.failures.map((failure) => `S5: ${failure}`));
     for (const item of taps.findings) findings.push({ code: item.code, scope: `S5/${item.scope}`, message: item.message });
     if (taps.rows.length < TAP_SETS.reduce((total, set) => total + set.targets.length, 0)) {

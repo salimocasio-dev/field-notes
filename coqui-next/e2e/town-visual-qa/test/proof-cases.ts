@@ -114,8 +114,8 @@ export function proofUrl(base: string, params: ProofUrlParams): string {
 export interface TapTarget {
   readonly kind: 'item' | 'doorway' | 'actor';
   readonly id: string;
-  /** The id the picker must resolve to when the target is only a part of something (a portrait). */
-  readonly expect?: string;
+  /** Targets (`kind:id`) whose pick counts as this target; a portrait's parent is the person, so the item or the actor answers. */
+  readonly accept?: readonly string[];
 }
 
 /** One saved state of one room and the targets tapped in it. */
@@ -148,8 +148,8 @@ export const TAP_SETS: readonly TapSet[] = [
     { kind: 'doorway', id: 'door_to_front' }, { kind: 'doorway', id: 'door_to_kitchen' }, { kind: 'doorway', id: 'door_to_bedroom' },
     { kind: 'doorway', id: 'door_to_bathroom' }, { kind: 'doorway', id: 'door_to_patio' },
     { kind: 'item', id: 'ta_fh_living_phone' }, { kind: 'item', id: 'ta_fh_living_paper' },
-    { kind: 'item', id: 'living_portrait_mom', expect: 'ta_fh_living_mom' },
-    { kind: 'item', id: 'living_portrait_dad', expect: 'ta_fh_living_dad' },
+    { kind: 'item', id: 'living_portrait_mom', accept: ['item:ta_fh_living_mom', 'actor:mama'] },
+    { kind: 'item', id: 'living_portrait_dad', accept: ['item:ta_fh_living_dad', 'actor:papa'] },
   ] },
   { id: 'kitchen', room: 'kitchen', ...kept('kitchen'), glass: false, targets: [
     { kind: 'item', id: 'ta_fh_kitchen_salt' }, { kind: 'item', id: 'ta_fh_kitchen_apple' }, { kind: 'item', id: 'ta_fh_kitchen_orange' },

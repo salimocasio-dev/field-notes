@@ -1,0 +1,74 @@
+// Shared input helpers for the proof flows: a real canvas tap, and the accessibility path (the Room
+// targets list, reached with the keyboard only).
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Page } from 'playwright';
+import { command } from './proof-page.ts';
+
+export interface StageTargetRef { kind: 'actor' | 'item' | 'doorway'; id: string }
+
+/** The row of the Room targets list whose label matches, opened and pressed with the keyboard. */
+export async function tapRow(page: Page, pattern: RegExp): Promise<string> {
+  await page.evaluate(() => {
+    const chip = [...document.querySelectorAll<HTMLElement>('button')].find((button) => button.getAttribute('aria-label') === 'Room targets');
+    if (!chip) throw new Error('the Room targets button is missing');
+    chip.focus();
+  });
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.town-targets-list button.town-target-row', { timeout: 15_000 });
+  const rows = await page.$$eval('.town-targets-list button.town-target-row', (nodes) => nodes.map((node) => node.getAttribute('aria-label') ?? ''));
+  const index = rows.findIndex((label) => pattern.test(label));
+  assert(index >= 0, `no row matching ${String(pattern)} among the room targets: ${rows.join(' | ')}`);
+  await page.locator('.town-targets-list button.town-target-row').nth(index).focus();
+  await page.keyboard.press('Enter');
+  return rows[index] ?? '';
+}
+
+interface Pointed { point: { x: number; y: number; visible: boolean } | null; pick: { kind: string; id: string } | null }
+
+/**
+ * A real pointer tap at the target's projected centre. When that tap would not reach the target (off
+ * screen, another target answers, or HUD covers it) it returns what answered instead of clicking.
+ */
+export async function tapAtCentre(page: Page, target: StageTargetRef, accept?: readonly string[]): Promise<{ clicked: boolean; why: string | null }> {
+  const [found] = await command<Pointed[]>(page, { kind: 'project', targets: [target] });
+  if (!found?.point?.visible) return { clicked: false, why: 'not on screen' };
+  const label = found.pick ? `${found.pick.kind}:${found.pick.id}` : 'nothing';
+  if (!(accept ?? [`${target.kind}:${target.id}`]).includes(label)) return { clicked: false, why: `centre picks ${label}` };
+  const covered = await page.evaluate(([px, py]) => {
+    const top = document.elementFromPoint(px ?? 0, py ?? 0);
+    return top?.tagName === 'CANVAS' ? null : `${top?.tagName ?? 'none'}.${top?.className ?? ''}`;
+  }, [found.point.x, found.point.y]);
+  if (covered) return { clicked: false, why: `covered by ${covered}` };
+  await page.mouse.click(found.point.x, found.point.y);
+  return { clicked: true, why: null };
+}
+
+export interface BeatShot {
+  label: string;
+  visibility: { actor: string; fraction: number; samples: number; hiders: Record<string, number> }[];
+  full: string;
+  crop: string | null;
+}
+
+/** Writes the full frame and the enlarged crop of each beat the page captured; returns what was visible at each. */
+export async function saveBeats(out: string, stem: string, beats: readonly BeatShot[]) {
+  const seen: { label: string; player: number; partner: number | null; hiders: Record<string, number> }[] = [];
+  let index = 0;
+  for (const beat of beats) {
+    index += 1;
+    const name = beat.label.replace(/[^a-z0-9]+/gi, '-');
+    await writeFile(join(out, 'shots', `${stem}-beat${String(index)}-${name}.jpg`), Buffer.from(beat.full.split(',')[1] ?? '', 'base64'));
+    if (beat.crop) await writeFile(join(out, 'shots', `${stem}-beat${String(index)}-${name}-crop.jpg`), Buffer.from(beat.crop.split(',')[1] ?? '', 'base64'));
+    const player = beat.visibility.find((entry) => entry.actor === 'player');
+    const partner = beat.visibility.find((entry) => entry.actor !== 'player');
+    if (player) seen.push({ label: beat.label, player: player.fraction, partner: partner?.fraction ?? null, hiders: player.hiders });
+  }
+  return seen;
+}
+
+/** The lowest player visibility among beats, with what hid the kid. */
+export function worstVisibility(seen: readonly { label: string; player: number; hiders: Record<string, number> }[]) {
+  return seen.reduce<{ label: string; player: number; hiders: Record<string, number> } | null>((worst, item) => (!worst || item.player < worst.player ? item : worst), null);
+}

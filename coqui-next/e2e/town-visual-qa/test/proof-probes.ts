@@ -15,6 +15,8 @@ export interface ProbeContext {
   readonly spec: TownSceneDescriptor;
   readonly snapshot: TownStageSnapshot;
   readonly expectedPlacements: Readonly<Record<string, number>> | null;
+  /** The peak of concurrent GLB loads counted by the harness's own loader. */
+  readonly loaderPeak?: number;
 }
 
 export interface Finding { readonly code: string; readonly message: string }
@@ -61,7 +63,7 @@ export function budgets(ctx: ProbeContext) {
     }
   });
   const measured = {
-    triangles: stats.triangles, draws: stats.draws, maxTextureEdge, peakGlbs: stats.peakConcurrentGlbs,
+    triangles: stats.triangles, draws: stats.draws, maxTextureEdge, peakGlbs: Math.max(stats.peakConcurrentGlbs, ctx.loaderPeak ?? 0), stagePeakGlbs: stats.peakConcurrentGlbs, loaderPeakGlbs: ctx.loaderPeak ?? 0,
     pixelRatio: stats.pixelRatio, devicePixelRatio: window.devicePixelRatio, geometries: stats.geometries,
     textures: stats.textures, fps: stats.fps,
   };
@@ -249,8 +251,8 @@ export function readLighting(renderer: THREE.WebGLRenderer) {
 export interface TapRequest {
   readonly kind: 'item' | 'doorway' | 'actor';
   readonly id: string;
-  /** The id the picker must resolve to when it is not the target's own (a portrait's parent). */
-  readonly expect?: string;
+  /** Targets (`kind:id`) whose pick counts as this target. Default: the target itself. A portrait's parent is the person, so the item or the actor both answer. */
+  readonly accept?: readonly string[];
 }
 
 type Named = { readonly kind: 'item' | 'doorway' | 'actor'; readonly id: string };
@@ -313,7 +315,9 @@ export interface TapMeasure {
   /** The projected bounds run past the screen edge (a partly cropped door). */
   readonly cropped: boolean;
   readonly bbox: { x0: number; y0: number; x1: number; y1: number } | null;
-  readonly centre: { x: number; y: number; pick: string | null; reachesCanvas: boolean; hit: boolean } | null;
+  readonly centre: { x: number; y: number; pick: string | null; reachesCanvas: boolean; hit: boolean; answeredBy: string | null } | null;
+  /** Usable pixels by the target that answered them. */
+  readonly answers: Record<string, number>;
   readonly usableArea: number;
   readonly usableBox: { x0: number; y0: number; x1: number; y1: number } | null;
   readonly edges: { left: boolean; right: boolean; top: boolean; bottom: boolean } | null;
@@ -338,9 +342,10 @@ export function measureTap(ctx: ProbeContext, located: Located): TapMeasure {
   const { camera } = sceneAndCamera(ctx);
   const { stage } = ctx;
   const target = located.target;
-  const expected = located.request.expect ?? target?.id ?? located.request.id;
+  const accepted = new Set(located.request.accept ?? (target ? [label(target)] : []));
+  const expected = [...accepted].join(' | ');
   const empty: TapMeasure = { target: target ? label(target) : `${located.request.kind}:${located.request.id}`, expected,
-    onScreen: false, cropped: false, bbox: null, centre: null, usableArea: 0, usableBox: null, edges: null, stealers: {}, floor: 0, covered: 0, step: 1, samples: 0 };
+    onScreen: false, cropped: false, bbox: null, centre: null, answers: {}, usableArea: 0, usableBox: null, edges: null, stealers: {}, floor: 0, covered: 0, step: 1, samples: 0 };
   if (!target || !located.box || located.box.isEmpty()) return empty;
   const world = located.box;
   let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
@@ -356,8 +361,7 @@ export function measureTap(ctx: ProbeContext, located: Located): TapMeasure {
   const visible = { x0: Math.max(0, x0), y0: Math.max(0, y0), x1: Math.min(innerWidth - 1, x1), y1: Math.min(innerHeight - 1, y1) };
   if (visible.x1 <= visible.x0 || visible.y1 <= visible.y0) return { ...empty, bbox };
   const canvas = document.querySelector('.town-room-screen canvas');
-  const matches = (pick: TownStageTarget | null) => pick !== null && pick.kind !== 'point' && pick.id === expected &&
-    (located.request.expect !== undefined || pick.kind === target.kind);
+  const matches = (pick: TownStageTarget | null) => pick !== null && accepted.has(label(pick));
   const reaches = (x: number, y: number) => document.elementFromPoint(x, y) === canvas;
   const edge = (x: number, y: number) => matches(stage.pickTargetAtScreenPos(x, y)) && reaches(x, y);
   const step = visible.x1 - visible.x0 > FINE_LIMIT || visible.y1 - visible.y0 > FINE_LIMIT ? 2 : 1;
@@ -367,6 +371,7 @@ export function measureTap(ctx: ProbeContext, located: Located): TapMeasure {
   const centrePick = stage.pickTargetAtScreenPos(cx, cy);
   const stealers: Record<string, number> = {};
   let area = 0; let covered = 0; let samples = 0; let floor = 0;
+  const answers: Record<string, number> = {};
   let u0 = Infinity; let v0 = Infinity; let u1 = -Infinity; let v1 = -Infinity;
   const gx0 = Math.max(0, Math.floor(visible.x0 - GRID_MARGIN));
   const gx1 = Math.min(innerWidth - 1, Math.ceil(visible.x1 + GRID_MARGIN));
@@ -380,6 +385,7 @@ export function measureTap(ctx: ProbeContext, located: Located): TapMeasure {
       if (matches(pick)) {
         if (reaches(x, y)) {
           area += step * step;
+          answers[label(pick)] = (answers[label(pick)] ?? 0) + step * step;
           u0 = Math.min(u0, x); v0 = Math.min(v0, y); u1 = Math.max(u1, x); v1 = Math.max(v1, y);
         } else covered += step * step;
       } else if (pick.kind === 'point') floor += step * step;
@@ -392,9 +398,84 @@ export function measureTap(ctx: ProbeContext, located: Located): TapMeasure {
     target: label(target), expected, onScreen: true, bbox,
     cropped: x0 < 0 || y0 < 0 || x1 > innerWidth - 1 || y1 > innerHeight - 1,
     centre: { x: cx, y: cy, pick: centrePick ? label(centrePick) : null, reachesCanvas: reaches(cx, cy),
-      hit: matches(centrePick) && reaches(cx, cy) },
+      hit: matches(centrePick) && reaches(cx, cy), answeredBy: matches(centrePick) ? label(centrePick) : null },
+    answers,
     usableArea: area, usableBox: area ? { x0: u0, y0: v0, x1: u1, y1: v1 } : null,
     edges: { left: edge(visible.x0 + 2, midY), right: edge(visible.x1 - 2, midY), top: edge(midX, visible.y0 + 2), bottom: edge(midX, visible.y1 - 2) },
     stealers, floor, covered, step, samples,
   };
+}
+
+export interface Visibility {
+  readonly actor: string;
+  /** Share of the body's sampled points whose first visible surface is the body itself. */
+  readonly fraction: number;
+  readonly samples: number;
+  /** What hides the rest, by sampled points. */
+  readonly hiders: Record<string, number>;
+}
+
+/**
+ * D9 for people: a grid of rays over each actor's own visible meshes. A point counts as hidden when a
+ * different surface is hit first (a wall, a prop, another person).
+ */
+export function visibility(ctx: ProbeContext, actors: readonly string[]): Visibility[] {
+  const { scene, camera } = sceneAndCamera(ctx);
+  const meshes = visibleMeshes(scene, camera);
+  const roots = actorRoots(scene);
+  const label = (object: THREE.Object3D) => {
+    const target = data(object)['stageTarget'] as NamedTarget | undefined;
+    for (let node: THREE.Object3D | null = object; node; node = node.parent) {
+      const found = data(node)['stageTarget'] as NamedTarget | undefined;
+      if (found && data(node)['isHitProxy'] !== true) return `${found.kind}:${found.id}`;
+      if (node.name.startsWith('prop_') || node.name.startsWith('doorway_') || /wall|facade|column|roof/i.test(node.name)) return node.name;
+    }
+    return target ? `${target.kind}:${target.id}` : chain(object);
+  };
+  return actors.flatMap((actor) => {
+    const root = roots.get(actor);
+    if (!root) return [];
+    const own = visibleMeshes(root, camera);
+    const box = bounds(own);
+    if (box.isEmpty()) return [];
+    let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
+    for (let i = 0; i < 8; i += 1) {
+      const point = projected(new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z), camera);
+      x0 = Math.min(x0, point.x); x1 = Math.max(x1, point.x); y0 = Math.min(y0, point.y); y1 = Math.max(y1, point.y);
+    }
+    const hiders: Record<string, number> = {};
+    let body = 0; let seen = 0;
+    const cols = 14; const rows = 20;
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
+        const x = x0 + (x1 - x0) * (c + 0.5) / cols;
+        const y = y0 + (y1 - y0) * (r + 0.5) / rows;
+        if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+        const ray = visualRay(camera, x, y);
+        if (!firstVisible(ray, own)) continue;
+        body += 1;
+        const first = firstVisible(visualRay(camera, x, y), meshes);
+        let mine = false;
+        for (let node: THREE.Object3D | null = first?.object ?? null; node; node = node.parent) if (node === root) mine = true;
+        if (mine) seen += 1;
+        else if (first) { const name = label(first.object); hiders[name] = (hiders[name] ?? 0) + 1; }
+      }
+    }
+    return [{ actor, fraction: body ? Math.round(seen / body * 1000) / 1000 : 0, samples: body, hiders }];
+  });
+}
+
+/** The screen box (CSS px) of an actor's visible meshes, or null when it has none on screen. */
+export function actorBox(ctx: ProbeContext, actor: string): { x0: number; y0: number; x1: number; y1: number } | null {
+  const { scene, camera } = sceneAndCamera(ctx);
+  const root = actorRoots(scene).get(actor);
+  if (!root) return null;
+  const box = bounds(visibleMeshes(root, camera));
+  if (box.isEmpty()) return null;
+  let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
+  for (let i = 0; i < 8; i += 1) {
+    const point = projected(new THREE.Vector3(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z), camera);
+    x0 = Math.min(x0, point.x); x1 = Math.max(x1, point.x); y0 = Math.min(y0, point.y); y1 = Math.max(y1, point.y);
+  }
+  return { x0, y0, x1, y1 };
 }

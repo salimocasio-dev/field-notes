@@ -36,6 +36,8 @@ export interface AssetKit {
   readonly requested: Set<string>;
   readonly assets: (id: string) => string;
   readonly loadGltf: (url: string) => Promise<GLTF>;
+  /** Concurrent `loadGltf` calls counted here, independently of the stage's own counter. */
+  readonly loads: { inflight: number; peak: number };
   readonly rewriteScene: (scene: TownSceneDescriptor) => TownSceneDescriptor;
   readonly expectedModels: (roomId: string, bodyId: string | null, hairId: string | null) => readonly string[];
   readonly isMissingError: (detail: string) => boolean;
@@ -116,7 +118,18 @@ export function createAssetKit(
     throw new Error('no local model');
   }
 
+  const loads = { inflight: 0, peak: 0 };
   async function loadGltf(url: string): Promise<GLTF> {
+    loads.inflight += 1;
+    loads.peak = Math.max(loads.peak, loads.inflight);
+    try {
+      return await decode(url);
+    } finally {
+      loads.inflight -= 1;
+    }
+  }
+
+  async function decode(url: string): Promise<GLTF> {
     const model = /([a-z0-9_]+)\.glb$/.exec(url)?.[1] ?? url;
     const record: DecodeRecord = {
       model, source: url.startsWith('/qa-house/') ? 'enhanced' : 'starter', ok: false, failed: null,
@@ -156,7 +169,7 @@ export function createAssetKit(
   }
 
   const isMissingError = (detail: string) => [...missing].some((id) => detail.includes(`"${id}"`));
-  return { mode, profile, records, missing, requested, assets, loadGltf, rewriteScene, expectedModels, isMissingError };
+  return { mode, profile, records, missing, requested, assets, loadGltf, loads, rewriteScene, expectedModels, isMissingError };
 }
 
 export interface DecodeSummary {
@@ -171,6 +184,7 @@ export interface DecodeSummary {
   readonly maxTextureEdge: number;
   readonly decodedTriangles: number;
   readonly requested: number;
+  readonly loaderPeak: number;
 }
 
 export function summarizeDecodes(kit: AssetKit, expected: readonly string[]): DecodeSummary {
@@ -187,6 +201,6 @@ export function summarizeDecodes(kit: AssetKit, expected: readonly string[]): De
       ? records.filter((record) => record.ok && !record.meshopt).map((record) => record.model).sort() : [],
     maxTextureEdge: Math.max(0, ...records.map((record) => record.maxTextureEdge)),
     decodedTriangles: records.reduce((sum, record) => sum + record.triangles, 0),
-    requested: kit.requested.size,
+    requested: kit.requested.size, loaderPeak: kit.loads.peak,
   };
 }

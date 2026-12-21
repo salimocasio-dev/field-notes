@@ -8,6 +8,7 @@ import type { Viewport } from './browser.ts';
 import { FLOW_STATES, type AssetMode } from './proof-cases.ts';
 import { eventsFor, tapTarget, until, type ScenarioResult } from './proof-flows.ts';
 import { command, openProof, read, type Proof } from './proof-page.ts';
+import { tapRow } from './proof-ui.ts';
 
 const PHONE: Viewport = { width: 390, height: 844 };
 const GLASS = { kind: 'item', id: 'ta_fh_front_drinking_glass' } as const;
@@ -24,24 +25,10 @@ const drinkRequests = (state: Proof) => state.requests.filter((request) => reque
 const hasDrinkEnded = (state: Proof) => state.actions.some(({ event }) => event.type === 'ended' &&
   drinkRequests(state).some((request) => request.actionId === event.actionId));
 
-/** Takes the accessibility path to the glass: the Room targets chip, then its row, with the keyboard only. */
-async function glassByKeyboard(page: Page) {
-  const labels = await page.evaluate(() => {
-    const chip = [...document.querySelectorAll<HTMLElement>('button')].find((button) => button.getAttribute('aria-label') === 'Room targets');
-    if (!chip) throw new Error('the Room targets button is missing');
-    chip.focus();
-    return true;
-  });
-  assert(labels);
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('.town-targets-list button.town-target-row', { timeout: 15_000 });
-  const rows = await page.$$eval('.town-targets-list button.town-target-row', (nodes) => nodes.map((node) => node.getAttribute('aria-label') ?? ''));
-  const index = rows.findIndex((label) => /glass|vaso/i.test(label));
-  assert(index >= 0, `no glass row among the room targets: ${rows.join(' | ')}`);
-  await page.locator('.town-targets-list button.town-target-row').nth(index).focus();
-  await page.keyboard.press('Enter');
-  return rows[index];
-}
+const GLASS_ROW = /vaso|glass/i;
+const giveState = (extra: Partial<Params> = {}): Params => ({ room: 'front', profile: 'a', assets: 'procedural', camera: 'follow', idle: 'pin',
+  step: 'q3GiveAbuela1', held: 'item_water', script: { porchDoor: 'closed', porchShutters: 'closed', abuelaAt: 'porch' }, ...extra });
+const ABUELA = { kind: 'actor', id: 'abuela' } as const;
 
 /** The drink, started from the real held pill, and waited for until its single ended event. */
 async function drinkOnce(page: Page, label: string) {
@@ -63,27 +50,32 @@ export async function runIntegrity(browser: Browser, base: string, mode: AssetMo
   const open = async (id: string, params: Params, viewport = PHONE, motion: 'reduce' | 'no-preference' = 'no-preference') =>
     openProof(browser, base, `S4-${mode}-${id}`, { ...params, assets: mode }, viewport, { reducedMotion: motion, scale: 1 });
 
-  // (a, b) The same accepted input by pointer and by the accessibility path.
-  await check('pointer-vs-accessibility', async () => {
-    const pointer = await open('pointer', glassState());
-    let byPointer: Proof;
-    try {
-      await tapTarget(pointer.page, GLASS);
-      byPointer = await until(pointer.page, 'glass by pointer', (state) => state.step === 'q7PutGlass', 60_000);
-      if (pointer.errors.length) failures.push(...pointer.errors);
-    } finally { await pointer.page.close(); }
-    const access = await open('access', glassState());
-    try {
-      evidence['accessibilityRow'] = await glassByKeyboard(access.page);
-      const byAccess = await until(access.page, 'glass by accessibility', (state) => state.step === 'q7PutGlass', 60_000);
-      evidence['pointerProgress'] = byPointer.progress;
-      evidence['accessProgress'] = byAccess.progress;
-      assert.equal(progressOf(byAccess), progressOf(byPointer), 'the accessibility path left a different engine state than the pointer');
-      assert.equal(byAccess.heldBy['ta_fh_front_drinking_glass'] ?? byAccess.heldBy['porch_chair_empty_glass'] ?? null,
-        byPointer.heldBy['ta_fh_front_drinking_glass'] ?? byPointer.heldBy['porch_chair_empty_glass'] ?? null, 'the stage shows the glass held differently');
-      if (access.errors.length) failures.push(...access.errors);
-    } finally { await access.page.close(); }
-  });
+  // (a, b) The same accepted input by pointer and by the accessibility path: a thing (the glass) and a person (Abuela).
+  for (const kind of [
+    { id: 'glass', params: () => glassState(), target: GLASS as { kind: 'actor' | 'item'; id: string }, row: GLASS_ROW, step: 'q7PutGlass' },
+    { id: 'abuela', params: () => giveState(), target: ABUELA as { kind: 'actor' | 'item'; id: string }, row: /abuela/i, step: 'q3PickWater2' },
+  ]) {
+    await check(`pointer-vs-accessibility-${kind.id}`, async () => {
+      const pointer = await open(`pointer-${kind.id}`, kind.params());
+      let byPointer: Proof;
+      try {
+        await tapTarget(pointer.page, kind.target);
+        byPointer = await until(pointer.page, `${kind.id} by pointer`, (state) => state.step === kind.step, 60_000);
+        if (pointer.errors.length) failures.push(...pointer.errors);
+      } finally { await pointer.page.close(); }
+      const access = await open(`access-${kind.id}`, kind.params());
+      try {
+        evidence[`accessibilityRow.${kind.id}`] = await tapRow(access.page, kind.row);
+        const byAccess = await until(access.page, `${kind.id} by accessibility`, (state) => state.step === kind.step, 60_000);
+        evidence[`pointerProgress.${kind.id}`] = byPointer.progress;
+        evidence[`accessProgress.${kind.id}`] = byAccess.progress;
+        assert.equal(progressOf(byAccess), progressOf(byPointer), `the accessibility path left a different engine state than the pointer (${kind.id})`);
+        const owner = (state: Proof) => Object.values(state.heldBy).find((value) => value !== null) ?? null;
+        assert.equal(owner(byAccess), owner(byPointer), 'the stage shows the held thing differently');
+        if (access.errors.length) failures.push(...access.errors);
+      } finally { await access.page.close(); }
+    });
+  }
 
   // (c) Changing room during the drink cancels it and adds no progress after the accept.
   await check('cancel-by-room-change', async () => {
@@ -189,34 +181,44 @@ export async function runIntegrity(browser: Browser, base: string, mode: AssetMo
     } finally { await page.close(); }
   });
 
-  // (f) Restart with every outside request refused: same state, and the same input is not counted twice.
-  await check('offline-restart', async () => {
-    const { page, errors } = await open('offline', glassState({ persist: true }));
-    try {
-      await tapTarget(page, GLASS);
-      const before = await until(page, 'glass taken', (state) => state.step === 'q7PutGlass', 60_000);
-      await command(page, { kind: 'save' });
-      const blockedBefore = errors.filter((error) => error.startsWith('blocked remote request')).length;
-      await page.reload({ waitUntil: 'load' });
-      await page.waitForFunction(() => window.__HOUSE_PROOF__?.ready === true && window.__HOUSE_PROOF__.frames > 2, undefined, { timeout: 90_000, polling: 150 });
-      const restored = await read(page);
-      const blocked = errors.filter((error) => error.startsWith('blocked remote request')).length;
-      evidence['offlineBlockedRequests'] = blocked;
-      assert.equal(blocked - blockedBefore, 0, 'the restart tried to reach the network');
-      assert.equal(blocked, 0, 'the page tried to reach the network');
-      evidence['restartProgress'] = { before: before.progress, after: restored.progress };
-      assert.equal(progressOf(restored), progressOf(before), 'the restart changed the engine state');
-      assert.equal(restored.heldItemId, 'item_drinking_glass', 'the glass is no longer held after the restart');
-      // The same accepted input again, by the accessibility path (the glass is in hand, so a click at the old
-      // spot would be a different input: it lands on the table).
-      await glassByKeyboard(page);
-      await page.waitForTimeout(1_500);
-      const again = await read(page);
-      assert.equal(progressOf(again), progressOf(restored), 'sending the same input again moved the progress');
-      const realErrors = errors.filter((error) => !error.startsWith('blocked remote request'));
-      if (realErrors.length) failures.push(...realErrors);
-    } finally { await page.close(); }
-  });
+  // (f) Restart with every outside request refused: same state, the same word progress, and the same input
+  // sent again is not counted twice. Two inputs: the glass (no words) and giving Abuela the water (graded words).
+  for (const kind of [
+    { id: 'glass', params: () => glassState({ persist: true }), target: GLASS as { kind: 'actor' | 'item'; id: string }, row: GLASS_ROW, step: 'q7PutGlass' },
+    { id: 'abuela', params: () => giveState({ persist: true }), target: ABUELA as { kind: 'actor' | 'item'; id: string }, row: /abuela/i, step: 'q3PickWater2' },
+  ]) {
+    await check(`offline-restart-${kind.id}`, async () => {
+      const { page, errors } = await open(`offline-${kind.id}`, kind.params());
+      try {
+        await tapTarget(page, kind.target);
+        const before = await until(page, `${kind.id} accepted`, (state) => state.step === kind.step, 60_000);
+        await page.waitForTimeout(800);
+        await command(page, { kind: 'save' });
+        const kvBefore = JSON.stringify(await command(page, { kind: 'kv' }));
+        evidence[`wordStoreKeys.${kind.id}`] = Object.keys(JSON.parse(kvBefore) as object);
+        const blockedBefore = errors.filter((error) => error.startsWith('blocked remote request')).length;
+        await page.reload({ waitUntil: 'load' });
+        await page.waitForFunction(() => window.__HOUSE_PROOF__?.ready === true && window.__HOUSE_PROOF__.frames > 2, undefined, { timeout: 90_000, polling: 150 });
+        const restored = await read(page);
+        const blocked = errors.filter((error) => error.startsWith('blocked remote request')).length;
+        evidence[`offlineBlockedRequests.${kind.id}`] = blocked;
+        assert.equal(blocked - blockedBefore, 0, 'the restart tried to reach the network');
+        assert.equal(blocked, 0, 'the page tried to reach the network');
+        assert.equal(progressOf(restored), progressOf(before), 'the restart changed the engine state');
+        const kvRestored = JSON.stringify(await command(page, { kind: 'kv' }));
+        assert.equal(kvRestored, kvBefore, 'the restart changed the stored word progress');
+        // The same accepted input again, by the accessibility path (a click at the old spot could land on another target).
+        await tapRow(page, kind.row);
+        await page.waitForTimeout(1_500);
+        const again = await read(page);
+        assert.equal(progressOf(again), progressOf(restored), 'sending the same input again moved the progress');
+        assert.equal(JSON.stringify(await command(page, { kind: 'kv' })), kvBefore, 'sending the same input again changed the stored word progress');
+        evidence[`restartProgress.${kind.id}`] = { before: before.progress, after: restored.progress, wordEntries: Object.keys(JSON.parse(kvBefore) as object).length };
+        const realErrors = errors.filter((error) => !error.startsWith('blocked remote request'));
+        if (realErrors.length) failures.push(...realErrors);
+      } finally { await page.close(); }
+    });
+  }
 
   return { scenario: 'S4', findings, failures, evidence };
 }
