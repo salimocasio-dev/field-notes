@@ -145,7 +145,14 @@ export function createAssetKit(
     try {
       await MeshoptDecoder.ready;
       const gltf = await loader.loadAsync(url);
-      Object.assign(record, measure(gltf), { ok: true });
+      const measured = measure(gltf);
+      // Every texture the file carries, drawn or not, counts toward the 512 px limit (not only those on a mesh's material slot).
+      const textures = await gltf.parser.getDependencies('texture') as (THREE.Texture | null)[];
+      for (const texture of textures) {
+        const image = texture?.image as { width?: number; height?: number } | null | undefined;
+        measured.maxTextureEdge = Math.max(measured.maxTextureEdge, image?.width ?? 0, image?.height ?? 0);
+      }
+      Object.assign(record, measured, { ok: true });
       return gltf;
     } catch (error) {
       record.failed = String(error);
@@ -188,6 +195,8 @@ export interface DecodeSummary {
   readonly notDecodedExpected: readonly string[];
   readonly notMeshopt: readonly string[];
   readonly maxTextureEdge: number;
+  /** The largest texture of each decoded model (every texture the file carries). */
+  readonly textureEdges: readonly { readonly model: string; readonly maxTextureEdge: number }[];
   readonly decodedTriangles: number;
   readonly requested: number;
   readonly requestedModels: readonly string[];
@@ -207,6 +216,7 @@ export function summarizeDecodes(kit: AssetKit, expected: readonly string[]): De
     notMeshopt: kit.mode === 'enhanced'
       ? records.filter((record) => record.ok && !record.meshopt).map((record) => record.model).sort() : [],
     maxTextureEdge: Math.max(0, ...records.map((record) => record.maxTextureEdge)),
+    textureEdges: records.filter((record) => record.ok).map((record) => ({ model: record.model, maxTextureEdge: record.maxTextureEdge })),
     decodedTriangles: records.reduce((sum, record) => sum + record.triangles, 0),
     requested: kit.requested.size, requestedModels: [...kit.requestedNames].sort(), loaderPeak: kit.loads.peak,
   };

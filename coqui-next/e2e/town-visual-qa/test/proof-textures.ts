@@ -18,6 +18,24 @@ export interface PbrReading {
   readonly maxEdge: number;
 }
 
+/**
+ * The 512 px texture limit over everything the room decodes, not only what a visible material slot holds: each shipped map
+ * as decoded (a surface may draw its own canvas instead of the map, so the material alone can hide a 1024 px file) and the
+ * largest texture of every decoded model. Each violation starts with `texture edge` so it maps to E_BUDGET_TEXTURE.
+ */
+export function textureEdgeViolations(
+  maps: readonly { readonly file: string; readonly ok: boolean; readonly width: number; readonly height: number }[],
+  models: readonly { readonly model: string; readonly maxTextureEdge: number }[], limit: number,
+): { maps: string[]; models: string[]; maxEdge: number } {
+  const over = (edge: number) => edge > limit;
+  const mapProblems = maps.filter((map) => map.ok && over(Math.max(map.width, map.height)))
+    .map((map) => `texture edge ${String(Math.max(map.width, map.height))} > ${String(limit)} in the shipped map ${map.file} (${String(map.width)}x${String(map.height)})`);
+  const modelProblems = models.filter((model) => over(model.maxTextureEdge))
+    .map((model) => `texture edge ${String(model.maxTextureEdge)} > ${String(limit)} in the model ${model.model}`);
+  const maxEdge = Math.max(0, ...maps.map((map) => Math.max(map.width, map.height)), ...models.map((model) => model.maxTextureEdge));
+  return { maps: mapProblems, models: modelProblems, maxEdge };
+}
+
 /** Every needed map was requested by the stage, answered 200 and decodes; and the settled view really draws with at least one. */
 export function judgePbr(reading: PbrReading, requireVisible: boolean, needed: readonly string[] = pbrFiles()): string[] {
   const problems: string[] = [];

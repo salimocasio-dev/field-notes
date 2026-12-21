@@ -12,8 +12,16 @@ export interface ExpectedAction {
   readonly mode: 'oneShot' | 'sustained';
   /** The contacts this action must request and emit, in order. Written by hand per case. */
   readonly contacts: readonly string[];
+  /**
+   * The held vessel as an item id, written by hand per case (the water glass, never the juice). When set, the request's vessel and
+   * the prop of every one of its contacts must be this item, and the actor must own it from acceptance through each contact.
+   */
+  readonly vessel?: string;
 }
-export interface RequestFact { readonly action: string; readonly actor: string; readonly partner: string | null; readonly target?: string | null; readonly mode: string; readonly contacts: readonly string[] }
+export interface RequestFact {
+  readonly action: string; readonly actor: string; readonly partner: string | null; readonly target?: string | null; readonly mode: string; readonly contacts: readonly string[];
+  readonly vessel?: string | null; readonly contactProps?: readonly (string | null)[];
+}
 export interface EventFact { readonly type: string; readonly contactId?: string; readonly outcome?: string; readonly reason?: string | null; /** Position in the host's shared sequence (events, requests and stage commands). */ readonly seq?: number }
 export interface CommandFact { readonly seq: number; readonly type: string; readonly actorId: string | null }
 
@@ -29,6 +37,13 @@ export function judgeAction(expected: ExpectedAction, request: RequestFact, even
   if (expected.partner !== undefined && request.partner !== expected.partner) problems.push(`partner is ${String(request.partner)}, expected ${expected.partner}`);
   if (request.mode !== expected.mode) problems.push(`mode is ${request.mode}, expected ${expected.mode}`);
   if (!same(request.contacts, expected.contacts)) problems.push(`the request's contacts [${request.contacts.join(',')}] are not the required [${expected.contacts.join(',')}]`);
+  if (expected.vessel !== undefined) {
+    if (request.vessel !== expected.vessel) problems.push(`vessel is ${String(request.vessel ?? null)}, expected ${expected.vessel}`);
+    const props = request.contactProps ?? [];
+    if (props.length !== request.contacts.length || props.some((prop) => prop !== expected.vessel)) {
+      problems.push(`the contacts touch [${props.map(String).join(',')}], expected ${expected.vessel} at every contact`);
+    }
+  }
   const first = events[0];
   if (first?.type !== 'accepted') {
     problems.push(`first event is ${String(first?.type)}${first?.type === 'rejected' && first.reason ? ` (${first.reason})` : ''}, not accepted`);
@@ -141,6 +156,52 @@ export function judgeOwnerAtContact(
   if (!entry) return `no ${contactId} contact of ${actionId} was logged, so the owner at that moment cannot be read`;
   const problem = judgeOwner(entry.heldBy, props, is);
   return problem === null ? null : `at ${contactId}: ${problem}`;
+}
+
+/**
+ * Who holds a drink's vessel through the action, from the owners the host snapshots with every event: the actor at
+ * `accepted` and at every contact (the sip lands on the glass in the kid's hand), and nobody once it has `ended`.
+ */
+export function judgeVesselHeld(
+  entries: readonly { readonly event: { readonly type: string; readonly actionId: string; readonly contactId?: string }; readonly heldBy: Readonly<Record<string, string | null | undefined>> }[],
+  actionId: string, vessel: string, actor: string,
+): string[] {
+  const mine = entries.filter(({ event }) => event.actionId === actionId);
+  if (mine.length === 0) return [`no event of ${actionId} was logged, so the owner of ${vessel} cannot be read`];
+  const problems: string[] = [];
+  for (const { event, heldBy } of mine) {
+    const at = `${event.type}${event.contactId ? `:${event.contactId}` : ''}`;
+    const owner = heldBy[vessel];
+    if (owner === undefined) { problems.push(`${vessel} is not watched, so its owner at ${at} cannot be read`); break; }
+    if (event.type === 'accepted' || event.type === 'contact') {
+      if (owner !== actor) problems.push(`at ${at} ${vessel} is owned by ${String(owner)}, expected ${actor}`);
+    } else if (event.type === 'ended' && owner !== null) problems.push(`after the end ${vessel} is still owned by ${owner}, expected nobody`);
+  }
+  if (!mine.some(({ event }) => event.type === 'contact')) problems.push(`no contact of ${actionId} was logged, so the owner at the sip cannot be read`);
+  return problems;
+}
+
+/**
+ * The same drink under both motion preferences, from each `accepted` event: without the preference it is `animated` and does
+ * not name `reducedMotion`; with it, it is `settled` and names `reducedMotion`. Any other degradation (a missing prop model in
+ * the fallback art) is allowed on both, so only the motion preference decides.
+ */
+export function judgePresentation(
+  normal: { readonly presentation: string; readonly degraded: readonly string[] } | null,
+  reduced: { readonly presentation: string; readonly degraded: readonly string[] } | null,
+): string[] {
+  const problems: string[] = [];
+  if (!normal) problems.push('the animated drink was never accepted');
+  else {
+    if (normal.presentation !== 'animated') problems.push(`without the preference the drink is ${normal.presentation}, expected animated`);
+    if (normal.degraded.includes('reducedMotion')) problems.push('without the preference the drink still names reducedMotion');
+  }
+  if (!reduced) problems.push('the reduced-motion drink was never accepted');
+  else {
+    if (reduced.presentation !== 'settled') problems.push(`with the preference the drink is ${reduced.presentation}, expected settled`);
+    if (!reduced.degraded.includes('reducedMotion')) problems.push(`with the preference the drink does not name reducedMotion (degraded: ${reduced.degraded.join(',') || 'none'})`);
+  }
+  return problems;
 }
 
 /** A drink is requested exactly once, by the player (never by anyone else, never twice). */

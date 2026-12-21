@@ -9,9 +9,10 @@ import { judgeCoverage, type PageAssets } from '../proof-coverage.ts';
 import { cuesFor, mapContacts, pickRequest, targetLabel, type AuthoredContact } from '../proof-contacts.ts';
 import { judgeStream } from '../proof-stream.ts';
 import { judgeWordAdded, judgeWordsKept } from '../proof-words.ts';
-import { judgePbr, pbrFiles, type PbrReading } from '../proof-textures.ts';
+import { judgePbr, pbrFiles, textureEdgeViolations, type PbrReading } from '../proof-textures.ts';
 import { scrubJson, scrubPaths } from '../proof-scrub.ts';
-import { judgeAction, judgeCancel, judgeDrinkRequests, judgeHeld, lateEvents, judgeOwner, judgeAfterDecline, judgeOwnerAtContact, judgeRelease, judgeStillHolding, unlistedRequests, type EventFact, type ExpectedAction, type RequestFact } from '../proof-outcome.ts';
+import { framingDifferences } from '../proof-taps.ts';
+import { judgeAction, judgeCancel, judgeDrinkRequests, judgeHeld, lateEvents, judgeOwner, judgeAfterDecline, judgeOwnerAtContact, judgePresentation, judgeRelease, judgeStillHolding, judgeVesselHeld, unlistedRequests, type EventFact, type ExpectedAction, type RequestFact } from '../proof-outcome.ts';
 
 const sample = (t: number, clip: string, x: number, z = 0): CatSample => ({ t, clip, x, z });
 /** stand at 0, walk out to 0.6, stand at 0.6, walk back to 0, stand at 0 (a correct round trip). */
@@ -534,4 +535,78 @@ void test('drink and held: exactly one drink by the player; the engine holds exa
   assert.match(judgeDrinkRequests([{ action: 'drink', actor: 'abuela' }], 'x').join(' '), /requested by abuela/);
   assert.equal(judgeHeld('item_water', 'item_water', 'x'), null);
   assert.match(judgeHeld(null, 'item_water', 'x') ?? '', /holding null, expected item_water/);
+});
+
+test('a drink that uses the juice glass where the water is expected fails, in the request and in the hand', () => {
+  const water: ExpectedAction = { action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'], vessel: 'ta_fh_front_water' };
+  const ok: RequestFact = { action: 'drink', actor: 'player', partner: null, mode: 'oneShot', contacts: ['sip'], vessel: 'ta_fh_front_water', contactProps: ['ta_fh_front_water'] };
+  const events: EventFact[] = [{ type: 'accepted' }, { type: 'contact', contactId: 'sip' }, { type: 'ended', outcome: 'finished' }];
+  assert.deepEqual(judgeAction(water, ok, events), []);
+  const swapped = judgeAction(water, { ...ok, vessel: 'ta_fh_front_juice', contactProps: ['ta_fh_front_juice'] }, events).join(';');
+  assert.match(swapped, /vessel is ta_fh_front_juice, expected ta_fh_front_water/);
+  assert.match(swapped, /contacts touch \[ta_fh_front_juice\]/);
+  assert.match(judgeAction(water, { ...ok, contactProps: ['ta_fh_front_juice'] }, events).join(';'), /contacts touch/);
+  assert.match(judgeAction(water, { action: 'drink', actor: 'player', partner: null, mode: 'oneShot', contacts: ['sip'], vessel: null }, events).join(';'), /vessel is null/);
+  const owners = (water: string | null, juice: string | null) => ({ ta_fh_front_water: water, ta_fh_front_juice: juice });
+  const log = (at: [string | null, string | null][]) => ['accepted', 'contact', 'ended'].map((type, index) => ({
+    event: { type, actionId: 'd1', ...(type === 'contact' ? { contactId: 'sip' } : {}) }, heldBy: owners(...(at[index] ?? [null, null])) }));
+  assert.deepEqual(judgeVesselHeld(log([['player', null], ['player', null], [null, null]]), 'd1', 'ta_fh_front_water', 'player'), []);
+  // The kid holds the juice through the sip while the request names the water: the hand gives it away.
+  assert.match(judgeVesselHeld(log([[null, 'player'], [null, 'player'], [null, null]]), 'd1', 'ta_fh_front_water', 'player').join(';'), /at contact:sip ta_fh_front_water is owned by null/);
+  assert.match(judgeVesselHeld(log([['player', null], ['player', null], ['player', null]]), 'd1', 'ta_fh_front_water', 'player').join(';'), /still owned by player/);
+  assert.match(judgeVesselHeld(log([['player', null], ['player', null], [null, null]]), 'd1', 'porch_table_glass', 'player').join(';'), /not watched/);
+  assert.match(judgeVesselHeld([], 'd1', 'ta_fh_front_water', 'player').join(';'), /no event/);
+});
+
+test('reduced motion must settle with reducedMotion and the animated drink must not', () => {
+  const animated = { presentation: 'animated', degraded: ['propAssetMissing'] };
+  const settled = { presentation: 'settled', degraded: ['reducedMotion', 'propAssetMissing'] };
+  assert.deepEqual(judgePresentation(animated, settled), []);
+  assert.deepEqual(judgePresentation({ presentation: 'animated', degraded: [] }, { presentation: 'settled', degraded: ['reducedMotion'] }), []);
+  // The preference ignored: both animated.
+  assert.match(judgePresentation(animated, animated).join(';'), /with the preference the drink is animated, expected settled/);
+  assert.match(judgePresentation(animated, { presentation: 'settled', degraded: [] }).join(';'), /does not name reducedMotion/);
+  assert.match(judgePresentation(settled, settled).join(';'), /without the preference the drink is settled/);
+  assert.match(judgePresentation(null, settled).join(';'), /never accepted/);
+});
+
+test('a decoded 1024 px map or model texture breaks the 512 px limit even when no visible material holds it', () => {
+  const maps = [{ file: 'stucco_diff.webp', ok: true, width: 512, height: 512 }, { file: 'cobblestone_diff.webp', ok: true, width: 1024, height: 1024 }];
+  const result = textureEdgeViolations(maps, [{ model: 'house_sofa', maxTextureEdge: 512 }, { model: 'house_bed', maxTextureEdge: 2048 }], 512);
+  assert.match(result.maps.join(';'), /^texture edge 1024 > 512 in the shipped map cobblestone_diff\.webp/);
+  assert.match(result.models.join(';'), /^texture edge 2048 > 512 in the model house_bed/);
+  assert.equal(result.maxEdge, 2048);
+  assert.deepEqual(textureEdgeViolations(maps.slice(0, 1), [], 512), { maps: [], models: [], maxEdge: 512 });
+});
+
+test('framing groups by the measured zoom and says when there is nothing to compare', () => {
+  const frame = (from: string, step: number, x: number, arrivalStep = 2) => ({ from, viewportKey: '390x844', requestedCamera: step === 1 ? 'overview' : 'follow', entered: true,
+    cameraMode: step === 1 ? 'overview' : 'follow', camera: { zoomStep: step, yaw: x }, exits: [],
+    arrival: { cameraMode: arrivalStep === 1 ? 'overview' : 'follow', camera: { zoomStep: arrivalStep, yaw: x + 1 }, exits: [] } });
+  const groups = framingDifferences([frame('kitchen', 1, 0), frame('patio', 1, 0.5), frame('bedroom', 2, 3)]);
+  const overview = groups.find((group) => group.group === '390x844/overview');
+  assert.deepEqual(overview?.origins, ['kitchen', 'patio']);
+  assert.equal(overview?.comparable, true);
+  assert.equal(overview?.spread['camera.yaw'], 0.5);
+  const follow = groups.find((group) => group.group === '390x844/follow');
+  assert.equal(follow?.comparable, false);
+  // The arrivals all measured the follow step, whatever camera was asked for, and are compared together.
+  const arrivals = groups.find((group) => group.group === '390x844/arrival/follow');
+  assert.deepEqual(arrivals?.origins, ['kitchen', 'patio', 'bedroom']);
+  assert.equal(arrivals?.spread['camera.yaw'], 3);
+});
+
+test('stream: an unanswered request, a rejection after acceptance and a second holding fail', () => {
+  const req = (actionId: string) => ({ actionId, action: 'sit', contacts: ['seat'] });
+  assert.match(judgeStream([req('a1'), req('a2')], [{ type: 'accepted', actionId: 'a1' }]).join(';'), /a2: the request was never answered/);
+  assert.match(judgeStream([req('a1')], [{ type: 'accepted', actionId: 'a1' }, { type: 'rejected', actionId: 'a1' }]).join(';'), /rejected arrived after other events/);
+  assert.match(judgeStream([req('a1')], [{ type: 'accepted', actionId: 'a1' }, { type: 'contact', actionId: 'a1', contactId: 'seat' }, { type: 'holding', actionId: 'a1' }, { type: 'holding', actionId: 'a1' }]).join(';'), /more than one holding/);
+  assert.deepEqual(judgeStream([req('a1')], [{ type: 'accepted', actionId: 'a1' }, { type: 'contact', actionId: 'a1', contactId: 'seat' }, { type: 'holding', actionId: 'a1' }, { type: 'ended', actionId: 'a1' }]), []);
+});
+
+test('words: an empty array or an empty object is not a word record', () => {
+  const dump = (palabras: unknown) => ({ 'coqui.palabras.v1': JSON.stringify({ palabras, v: 1 }) });
+  assert.match(judgeWordAdded(dump({}), dump({ toma: [] })).join(';'), /not a word record/);
+  assert.match(judgeWordAdded(dump({}), dump({ toma: {} })).join(';'), /not a word record/);
+  assert.deepEqual(judgeWordAdded(dump({}), dump({ toma: { seen: 1 } })), []);
 });

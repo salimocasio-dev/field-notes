@@ -9,7 +9,7 @@ import { settle, type Viewport } from './browser.ts';
 import { CAT_FLOW, WATER_FLOW, WATER_TRANSFERS, type AssetMode } from './proof-cases.ts';
 import { command, openProof, read, waitProof, type Proof } from './proof-page.ts';
 import { compress, containsInOrder, judgeCatCycle, sampleGaps } from './proof-cat.ts';
-import { judgeAction, judgeAfterDecline, judgeDrinkRequests, judgeOwner, unlistedRequests } from './proof-outcome.ts';
+import { judgeAction, judgeAfterDecline, judgeDrinkRequests, judgeOwner, judgeVesselHeld, unlistedRequests } from './proof-outcome.ts';
 import { floatingFindings, saveBeats, worstVisibility, type BeatShot } from './proof-ui.ts';
 
 export interface ScenarioResult {
@@ -146,7 +146,9 @@ export async function runWaterFlow(browser: Browser, base: string, mode: AssetMo
     const drinkEvents = eventsFor(state, drink.actionId);
     evidence['drinkEvents'] = drinkEvents.map((event) => event.type === 'contact' ? `contact:${event.contactId}` : event.type);
     evidence['drinkHeldBy'] = state.actions.filter(({ event }) => event.actionId === drink.actionId).map(({ heldBy }) => heldBy);
-    for (const problem of judgeAction({ action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'] }, drink, drinkEvents)) failures.push(`drink: ${problem}`);
+    for (const problem of judgeAction({ action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'], vessel: WATER_FLOW.waterVessel }, drink, drinkEvents)) failures.push(`drink: ${problem}`);
+    // The kid holds the water glass from acceptance through the sip, and it goes back to the world when the drink ends.
+    for (const problem of judgeVesselHeld(state.actions, drink.actionId, WATER_FLOW.waterVessel, 'player')) failures.push(`drink: ${problem}`);
     const beats = await saveBeats(out, `${name}-4-drink`, await command<BeatShot[]>(page, { kind: 'takeBeats' }));
     evidence['drinkVisibility'] = beats;
     findings.push(...floatingFindings('S1 drink', beats, () => 'drink'));

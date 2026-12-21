@@ -29,6 +29,7 @@ export function judgeWordAdded(before: Readonly<Record<string, string>>, after: 
   if (Object.keys(b.map).length === 0) problems.push('the word map is empty after the input');
   const entry = b.map[word];
   if (typeof entry !== 'object' || entry === null) problems.push(`no entry for "${word}" after the input (words: ${Object.keys(b.map).join(', ') || 'none'})`);
+  else if (Array.isArray(entry) || Object.keys(entry).length === 0) problems.push(`the entry for "${word}" is not a word record (${JSON.stringify(entry)})`);
   else if (same(a.map[word], entry)) problems.push(`the entry for "${word}" did not change with the input`);
   if (same(a.map, b.map)) problems.push('the word map is unchanged by the input');
   return problems;

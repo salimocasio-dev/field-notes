@@ -7,7 +7,7 @@ import type { Browser, Page } from 'playwright';
 import type { Viewport } from './browser.ts';
 import { FLOW_STATES, WATER_FLOW, type AssetMode } from './proof-cases.ts';
 import { eventsFor, tapTarget, until, UntilTimeout, type ScenarioResult } from './proof-flows.ts';
-import { judgeAction, judgeCancel, judgeDrinkRequests, judgeOwner, judgeOwnerAtContact, lateEvents, unlistedRequests, type ExpectedAction } from './proof-outcome.ts';
+import { judgeAction, judgeCancel, judgeDrinkRequests, judgeOwner, judgeOwnerAtContact, judgePresentation, judgeVesselHeld, lateEvents, unlistedRequests, type ExpectedAction } from './proof-outcome.ts';
 import { checkBeforeReload, command, openProof, read, type Proof } from './proof-page.ts';
 import { judgeWordAdded, judgeWordsKept, readWords } from './proof-words.ts';
 import { tapRow } from './proof-ui.ts';
@@ -23,7 +23,7 @@ const drinkState = (extra: Partial<Params> = {}): Params => ({ room: FLOW_STATES
   idle: 'pin', step: FLOW_STATES.drink.step, held: FLOW_STATES.drink.held, script: FLOW_STATES.drink.script, drinkable: true, ...extra });
 
 /** The kid's drink, written by hand: one sip, a one-shot, ended `finished` (in the animated and the reduced-motion path alike). */
-const DRINK: ExpectedAction = { action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'] };
+const DRINK: ExpectedAction = { action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'], vessel: WATER_FLOW.waterVessel };
 /** The two inputs S4 repeats: lifting the glass, and giving Abuela the water (written by hand). */
 const GLASS_PICK: ExpectedAction = { action: 'pickUp', actor: 'player', mode: 'oneShot', contacts: ['grab'] };
 const GIVE_WATER: ExpectedAction = { action: 'handOff', actor: 'player', partner: 'abuela', mode: 'oneShot', contacts: ['transfer'] };
@@ -174,16 +174,20 @@ export async function runIntegrity(browser: Browser, base: string, mode: AssetMo
           const drinkEvents = eventsFor(ended, request.actionId);
           // Both paths must finish the drink with its sip: a reduced-motion ending of any other kind is a failure to report, not to accept.
           for (const problem of judgeAction(DRINK, request, drinkEvents)) failures.push(`${motion}: ${problem}`);
+          for (const problem of judgeVesselHeld(ended.actions, request.actionId, WATER_FLOW.waterVessel, 'player')) failures.push(`${motion}: ${problem}`);
           for (const problem of judgeDrinkRequests(ended.requests, motion)) failures.push(problem);
           evidence[`drinkEvents.${motion}`] = drinkEvents.map((event) => event.type === 'contact' ? `contact:${event.contactId}` : event.type === 'ended' ? `ended:${event.outcome}` : event.type);
           const accepted = drinkEvents.find((event) => event.type === 'accepted');
           const after = await until(page, `${motion}: next step`, (state) => state.step === 'q6JuiceOffer' && state.choices.length > 0, 90_000);
-          return { progress: after.progress, steps: after.steps, presentation: accepted?.type === 'accepted' ? `${accepted.presentation}:${accepted.degraded.join(',')}` : 'none' };
+          const facts = accepted?.type === 'accepted' ? { presentation: accepted.presentation, degraded: [...accepted.degraded] } : null;
+          return { progress: after.progress, steps: after.steps, facts, presentation: facts ? `${facts.presentation}:${facts.degraded.join(',')}` : 'none' };
         } finally { await page.close(); }
       };
       const normal = await run('no-preference');
       const reduced = await run('reduce');
       evidence['motion'] = { normal: normal.presentation, reduced: reduced.presentation };
+      // The preference must reach the stage: the animated drink plays, the reduced one settles and says why (the contract's rule).
+      for (const problem of judgePresentation(normal.facts, reduced.facts)) failures.push(`reduced motion: ${problem}`);
       assert.equal(JSON.stringify(reduced.progress), JSON.stringify(normal.progress), 'reduced motion ended with different progress');
       assert.deepEqual(reduced.steps, normal.steps, 'reduced motion walked different steps');
     });

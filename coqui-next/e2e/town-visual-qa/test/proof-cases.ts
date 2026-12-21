@@ -66,6 +66,9 @@ export const WATER_FLOW = {
   waterItem: 'item_water',
   waterProps: ['ta_fh_front_water', 'front_water', 'porch_table_water'],
   juiceProps: ['ta_fh_front_juice', 'front_juice', 'porch_table_juice'],
+  /** The glass each drink must use, written by hand: the water from Abuela, then the juice (never swapped). */
+  waterVessel: 'ta_fh_front_water',
+  juiceVessel: 'ta_fh_front_juice',
   steps: ['q6NeedThirst', 'q6AskWater', 'q6DrinkWater', 'q6JuiceOffer', 'q7PickGlass'],
 } as const;
 

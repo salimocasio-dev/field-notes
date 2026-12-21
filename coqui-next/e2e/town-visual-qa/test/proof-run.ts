@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import type { Viewport } from './browser.ts';
 import {
-  ASSET_MODES, BUDGET_GATED_MODES, CAMERAS, PROFILES, PROOF_VIEWPORTS, ROOM_CASES, TAP_SETS,
+  ASSET_MODES, BUDGET_GATED_MODES, CAMERAS, PROFILES, PROOF_BUDGET, PROOF_VIEWPORTS, ROOM_CASES, TAP_SETS,
   type AssetMode, type ProofCamera, type ProofProfile, type RoomCase,
 } from './proof-cases.ts';
 import { ACTION_CASES, FORCED_CONTROL, runActions, type ActionsResult } from './proof-actions.ts';
@@ -16,7 +16,7 @@ import { framingDifferences, runTaps, tapTable, type TapResult } from './proof-t
 import { command, drainAudits, drainCloseFailures, openProof, read, sameSettledView, settleCamera, waitProof, type PageAudit, type Proof } from './proof-page.ts';
 import type { PeakWindow } from './proof-probes.ts';
 import { scrubJson } from './proof-scrub.ts';
-import { judgePbr, type PbrReading } from './proof-textures.ts';
+import { judgePbr, textureEdgeViolations, type PbrReading } from './proof-textures.ts';
 import type { CameraReading } from './proof-settle.ts';
 
 export interface ProofFinding { readonly code: string; readonly scope: string; readonly message: string }
@@ -26,7 +26,7 @@ export interface ProofOptions {
   readonly houseBuild: boolean;
 }
 
-interface Budget { measured: { triangles: number; draws: number; frameTriangles: number; frameDraws: number; window: PeakWindow | null; maxTextureEdge: number; peakGlbs: number; stagePeakGlbs: number; loaderPeakGlbs: number; pixelRatio: number;
+interface Budget { measured: { triangles: number; draws: number; frameTriangles: number; frameDraws: number; window: PeakWindow | null; maxTextureEdge: number; visibleTextureEdge?: number; peakGlbs: number; stagePeakGlbs: number; loaderPeakGlbs: number; pixelRatio: number;
   devicePixelRatio: number; geometries: number; textures: number; fps: number }; violations: string[] }
 interface Coded { findings: { code: string; message: string }[] }
 interface Lighting extends Coded { mean: number; p5: number; p50: number; p95: number; black: number; white: number }
@@ -96,6 +96,10 @@ async function runRoom(browser: Browser, base: string, mode: AssetMode, profile:
         // The shipped architectural maps, in every mode: each must have been requested, answered, and decode, and the whole-room view must draw with one.
         const pbr = await command<PbrReading>(page, { kind: 'pbr' });
         for (const problem of judgePbr(pbr, camera === 'overview')) record('E_TEXTURE_MISSING', label, problem, true);
+        // The 512 px limit over every decoded shipped map (in every mode) and every decoded model's textures (the shipped-art modes gate them).
+        const edges = textureEdgeViolations(pbr.decoded, (await read(page)).assets.textureEdges, PROOF_BUDGET.maxTextureEdge);
+        for (const problem of edges.maps) record('E_BUDGET_TEXTURE', label, problem, camera === 'overview');
+        for (const problem of edges.models) record('E_BUDGET_TEXTURE', label, problem, camera === 'overview' && BUDGET_GATED_MODES.includes(mode));
         const duplicates = await command<Duplicates>(page, { kind: 'probe', name: 'duplicates' });
         if (mode === 'enhanced') {
           // The companion mother where she is not a scene npc resolves to the starter skirt body plus a separate hair piece.
@@ -131,7 +135,9 @@ async function runRoom(browser: Browser, base: string, mode: AssetMode, profile:
         const state = await read(page);
         const lightingStats = Object.fromEntries(Object.entries(lighting).filter(([key]) => key !== 'findings')) as Omit<Lighting, 'findings'>;
         runs.push({
-          mode, profile, room: room.room, viewport, camera, shot, budget: budget.measured, lighting: lightingStats,
+          mode, profile, room: room.room, viewport, camera, shot, lighting: lightingStats,
+          // maxTextureEdge is the largest texture the room decoded (maps and models); visibleTextureEdge only what visible materials hold.
+          budget: { ...budget.measured, visibleTextureEdge: budget.measured.maxTextureEdge, maxTextureEdge: Math.max(budget.measured.maxTextureEdge, edges.maxEdge) },
           coverage, assets: state.assets, assetCoverage: judgeCoverage(state.assets, mode), appearance: state.appearance, hair: duplicates.hair,
           occlusionChecked: occlusion.checked, pbr: { visibleMeshes: pbr.visibleMeshes, maxEdge: pbr.maxEdge },
         });
@@ -278,7 +284,7 @@ export async function runProofPass(browser: Browser, base: string, options: Proo
           failures.push(...result.failures.map((failure) => `S5/${mode}/${profile}: ${failure}`));
           console.log(`Proof S5 (${mode}/${profile}): ${String(result.rows.length)} taps, ${String(result.findings.length)} findings, ${result.failures.length ? 'FAILED' : 'ok'}`);
           for (const line of tapTable(result.rows)) console.log(`  ${line}`);
-          for (const group of framingDifferences(result.framing)) console.log(`  framing ${group.group} from ${group.origins.join(',')}: ${JSON.stringify(group.spread)}`);
+          for (const group of framingDifferences(result.framing)) console.log(`  framing ${group.group} from ${group.origins.join(',')}: ${group.comparable ? JSON.stringify(group.spread) : 'fewer than two origins, nothing to compare'}`);
         } catch (error) {
           failures.push(`S5 ${mode}/${profile}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
         }

@@ -6,7 +6,9 @@ export interface StreamEvent { readonly type: string; readonly actionId: string;
 /**
  * Per logged request, in the order its events arrived: the first event is `accepted` or `rejected` (and `accepted` is never
  * repeated); nothing follows `rejected`; at most one `ended` and nothing after it; each contact at most once and only
- * a contact the request asked for. Every event must belong to a logged request. A known rejection is a valid stream.
+ * a contact the request asked for; `rejected` only as the first event; at most one `holding`. Every event must belong to a
+ * logged request, and every logged request must have been answered (the stage accepts or rejects in the same call). A known
+ * rejection is a valid stream.
  */
 export function judgeStream(requests: readonly StreamRequest[], events: readonly StreamEvent[]): string[] {
   const problems: string[] = [];
@@ -18,6 +20,7 @@ export function judgeStream(requests: readonly StreamRequest[], events: readonly
     list.push(event);
     seen.set(event.actionId, list);
   }
+  for (const request of requests) if (!seen.has(request.actionId)) problems.push(`${request.action} ${request.actionId}: the request was never answered (no accepted or rejected)`);
   for (const [actionId, list] of seen) {
     const request = byId.get(actionId);
     const label = `${request?.action ?? 'action'} ${actionId}`;
@@ -26,10 +29,12 @@ export function judgeStream(requests: readonly StreamRequest[], events: readonly
     const contacts = new Set<string>();
     let closed: string | null = null;
     let ends = 0;
+    let holds = 0;
     list.forEach((event, index) => {
       if (closed !== null) problems.push(`${label}: ${event.type} arrived after ${closed}`);
       if (event.type === 'accepted' && index > 0) problems.push(`${label}: accepted arrived again after other events`);
-      if (event.type === 'rejected') closed ??= 'rejected';
+      if (event.type === 'rejected') { if (index > 0) problems.push(`${label}: rejected arrived after other events`); closed ??= 'rejected'; }
+      if (event.type === 'holding') { holds += 1; if (holds > 1) problems.push(`${label}: more than one holding event`); }
       if (event.type === 'ended') { ends += 1; if (ends > 1) problems.push(`${label}: more than one ended event`); closed ??= 'ended'; }
       if (event.type === 'contact') {
         const id = event.contactId ?? '(none)';

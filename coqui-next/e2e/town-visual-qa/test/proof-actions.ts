@@ -10,7 +10,7 @@ import type { AssetMode } from './proof-cases.ts';
 import { eventsFor, type ScenarioResult } from './proof-flows.ts';
 import { command, openProof, read, type Proof } from './proof-page.ts';
 import type { PoseCheck } from './proof-probes.ts';
-import { judgeAction, judgeDrinkRequests, judgeHeld, judgeOwner, judgeOwnerAtContact, judgeRelease, judgeStillHolding, unlistedRequests, type ExpectedAction } from './proof-outcome.ts';
+import { judgeAction, judgeDrinkRequests, judgeHeld, judgeOwner, judgeOwnerAtContact, judgeRelease, judgeStillHolding, judgeVesselHeld, unlistedRequests, type ExpectedAction } from './proof-outcome.ts';
 import { floatingFindings, missingGrounding, saveBeats, tapAtCentre, tapRow, worstVisibility, type BeatShot, type GroundRow, type StageTargetRef } from './proof-ui.ts';
 import { WATER_FLOW, WATER_TRANSFERS } from './proof-cases.ts';
 
@@ -81,11 +81,11 @@ const BASE_CASES: readonly ActionCase[] = [
       { via: 'tap', target: { kind: 'actor', id: 'abuela' }, row: /abuela/i, expect: [], nextStep: 'q6DrinkWater', held: 'item_water',
         // Today the feature plans a pick-up by the kid; the request asks it to plan Abuela's handOff. Either transfer passes, once, and the kid ends up owning the water.
         oneOf: WATER_TRANSFERS, owner: { props: WATER_FLOW.waterProps, is: 'player' } },
-      { via: 'pill', expect: [{ action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'] }], nextStep: 'q6JuiceOffer', held: null },
+      { via: 'pill', expect: [{ action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'], vessel: WATER_FLOW.waterVessel }], nextStep: 'q6JuiceOffer', held: null },
       // The juice is the player's at the hand-over and afterwards, and in the kid's hand before the drink.
       { via: 'choice', choice: 'yes', expect: [{ action: 'handOff', actor: 'abuela', partner: 'player', mode: 'oneShot', contacts: ['transfer'] }], nextStep: 'q6DrinkJuice', held: 'item_juice',
         ownerAtContact: { props: WATER_FLOW.juiceProps, contact: 'transfer', is: 'player' }, owner: { props: WATER_FLOW.juiceProps, is: 'player' } },
-      { via: 'pill', expect: [{ action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'] }], nextStep: 'q7PickGlass', held: null },
+      { via: 'pill', expect: [{ action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'], vessel: WATER_FLOW.juiceVessel }], nextStep: 'q7PickGlass', held: null },
     ] },
   { id: 'glass-up-and-down', room: 'front', step: 'q7PickGlass', script: { ...PORCH, porchChairEmptyGlass: 'on_chair' },
     inputs: [
@@ -352,6 +352,7 @@ export async function runActions(browser: Browser, base: string, mode: AssetMode
           row.events[`${item.action}:${item.actor}`] = compact(state, request.actionId);
           row.events[`target:${item.action}:${item.actor}`] = [String(request.target ?? null)];
           for (const problem of judgeAction(item, request, events)) failed(`${item.action}: ${problem}`);
+          if (item.vessel !== undefined) for (const problem of judgeVesselHeld(state.actions, request.actionId, item.vessel, item.actor)) failed(`${item.action}: ${problem}`);
           if (events[0]?.type === 'rejected') {
             const raw = (events[0] as { reason?: unknown }).reason;
             if (raw === 'unsupportedAction') findings.push({ code: 'E_ACTION_UNSUPPORTED', message: `${scope}#${String(inputNumber)}: the feature requests ${item.action} but the stage's action catalog does not list it, so the stage rejects it (the story still advances)` });

@@ -211,12 +211,29 @@ async function enterLiving(browser: Browser, base: string, mode: AssetMode, prof
     // Let the follow camera finish its move, in virtual time, then wait until it has stopped and read it.
     await command(page, { kind: 'advance', seconds: 4, stepMs: 100, sample: false });
     await settleCamera(page, scope);
-    const frame = await command<unknown>(page, { kind: 'frame' });
-    return { from: from.from, viewportKey: key(viewport), cameraMode: camera, entered: true, ...(frame as object) };
+    // The stage resets the zoom when a room loads (camera.ts: a new room unpins it to the follow step), so the arrival is
+    // kept as its own reading with the zoom it really had, and the requested camera is then set and verified before the
+    // framing is compared. Each reading is grouped by the zoom step it measured, never by the camera that was asked for.
+    const arrival = await command<FrameReading>(page, { kind: 'frame' });
+    const step = camera === 'overview' ? 1 : 2;
+    await command(page, { kind: 'zoom', step });
+    await settleCamera(page, scope, step);
+    const frame = await command<FrameReading>(page, { kind: 'frame' });
+    const measured = zoomMode(frame.camera.zoomStep);
+    if (measured !== camera) findings.push({ code: 'E_FRAMING_ZOOM', scope, message: `${from.from}: asked for the ${camera} camera after entering, but the stage reports zoom step ${String(frame.camera.zoomStep)}` });
+    return {
+      from: from.from, viewportKey: key(viewport), requestedCamera: camera, entered: true,
+      arrival: { ...arrival, cameraMode: zoomMode(arrival.camera.zoomStep) },
+      cameraMode: measured, ...frame,
+    };
   } finally {
     await page.close();
   }
 }
+
+interface FrameReading { readonly camera: { readonly zoomStep?: number } & Record<string, unknown>; readonly exits: readonly unknown[] }
+/** The camera a zoom step draws: step 1 is the whole-room overview, step 2 the follow camera. */
+export const zoomMode = (step: number | undefined) => (step === 1 ? 'overview' : step === 2 ? 'follow' : `zoom ${String(step)}`);
 
 /** The text table of S5/D7: one line per target, viewport, camera, placement and glass condition. */
 export function tapTable(rows: readonly TapRow[]) {
@@ -237,15 +254,19 @@ function flatten(value: unknown, prefix = '', into: Record<string, number> = {})
 }
 
 /**
- * How the living room is framed when entered from each neighbour: per viewport and camera, the spread
- * (max minus min across the origins) of every numeric camera value and of each exit's screen position.
+ * How the living room is framed when entered from each neighbour: per viewport and measured camera (the zoom step the stage
+ * reported, both for the arrival and for the requested camera), the spread (max minus min across the origins) of every numeric
+ * camera value and of each exit's screen position. A group with fewer than two origins has no spread to compare: it says so
+ * (`comparable: false`) instead of reading as zero difference.
  */
 export function framingDifferences(framing: readonly unknown[]) {
   const groups = new Map<string, Record<string, unknown>[]>();
+  const add = (id: string, item: Record<string, unknown>) => groups.set(id, [...groups.get(id) ?? [], item]);
   for (const item of framing as Record<string, unknown>[]) {
     if (item['entered'] !== true) continue;
-    const id = `${String(item['viewportKey'])}/${String(item['cameraMode'])}`;
-    groups.set(id, [...groups.get(id) ?? [], item]);
+    const arrival = item['arrival'] as Record<string, unknown> | undefined;
+    if (arrival) add(`${String(item['viewportKey'])}/arrival/${String(arrival['cameraMode'])}`, { ...arrival, from: item['from'] });
+    add(`${String(item['viewportKey'])}/${String(item['cameraMode'])}`, item);
   }
   return [...groups].map(([group, items]) => {
     const values: Record<string, number[]> = {};
@@ -261,6 +282,6 @@ export function framingDifferences(framing: readonly unknown[]) {
       const range = Math.round((Math.max(...list) - Math.min(...list)) * 100) / 100;
       if (range > 0) spread[name] = range;
     }
-    return { group, origins: items.map((item) => item['from']), spread };
+    return { group, origins: items.map((item) => item['from']), comparable: items.length >= 2, spread };
   });
 }

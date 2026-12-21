@@ -195,7 +195,7 @@ const actionLog: { t: number; seq: number; at: number; event: TownActionEvent; h
 const motionLog: MotionChoice[] = [];
 const motionParam = new URLSearchParams(location.search).get('motionControl');
 const motionControl: MotionControl = motionParam === 'rebase-hips' || motionParam === 'prefix' ? motionParam : null;
-const requestLog: { actionId: string; action: string; mode: string; actor: string; partner: string | null; target: string | null; contacts: string[]; step: string | null; usedClip: boolean | null }[] = [];
+const requestLog: { actionId: string; action: string; mode: string; actor: string; partner: string | null; target: string | null; vessel: string | null; contacts: string[]; contactProps: (string | null)[]; step: string | null; usedClip: boolean | null }[] = [];
 // The request that caused a resolver call: the host logs each request before it forwards it to the stage, so the earliest
 // logged request of that action and actor that no earlier call claimed, and that is not already rejected or ended, is the one
 // being resolved. The resolver claims it once for every call, whether or not a motion is then selected.
@@ -354,7 +354,8 @@ const services: CoquiServices = {
       const startAction = live.startAction.bind(live);
       live.startAction = (request) => {
         requestLog.push({ actionId: request.actionId, action: request.action, mode: request.mode, actor: request.actor.id,
-          partner: request.partner?.id ?? null, target: targetLabel(request.target), contacts: request.contacts.map(({ id }) => id), step: townEngine.familyHouse?.step ?? null, usedClip: null });
+          partner: request.partner?.id ?? null, target: targetLabel(request.target), vessel: request.vessel?.id ?? null, contacts: request.contacts.map(({ id }) => id),
+      contactProps: request.contacts.map(({ prop }) => prop?.id ?? null), step: townEngine.familyHouse?.step ?? null, usedClip: null });
         startAction(request);
       };
       if (camera === 'overview') live.setZoomStep(1);
