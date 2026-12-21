@@ -14,7 +14,7 @@ One hip height for the learner's shared motions in the Family House test build, 
 
 ## Why
 
-#1739 checks contacts and grounding. The learner floats about 47 cm at the glass pick-up, 48 cm at the juice sip and 9 cm in the 54 cm clips (`E_ACTOR_FLOATING`). The learner also sits 18 cm above the chair seat (`E_SUSTAINED_POSE_OFF`). Lowering only the hips to the rest height removed the floating and put the learner on the chair.
+#1739 checks contacts and grounding. The learner floats about 47 cm at the glass pick-up, 48 cm at the juice sip and 9 cm in the 54 cm clips (`E_ACTOR_FLOATING`). On the living-room chair the learner's hips are 1.03 m high: 18 cm above the top of the chair and 64 cm above its authored seat height of 0.39 m (`E_SUSTAINED_POSE_OFF`). Lowering only the hips to the rest height removed the floating and put the learner on the chair.
 
 ## What I am using meanwhile
 
