@@ -282,6 +282,8 @@ export function framingDifferences(framing: readonly unknown[]) {
       const range = Math.round((Math.max(...list) - Math.min(...list)) * 100) / 100;
       if (range > 0) spread[name] = range;
     }
-    return { group, origins: items.map((item) => item['from']), comparable: items.length >= 2, spread };
+    // Comparable only across distinct neighbours: the same neighbour sampled twice (one arrival per requested camera) is not a second origin.
+    const origins = items.map((item) => item['from']);
+    return { group, origins, comparable: new Set(origins).size >= 2, spread };
   });
 }

@@ -22,7 +22,12 @@ export interface RequestFact {
   readonly action: string; readonly actor: string; readonly partner: string | null; readonly target?: string | null; readonly mode: string; readonly contacts: readonly string[];
   readonly vessel?: string | null; readonly contactProps?: readonly (string | null)[];
 }
-export interface EventFact { readonly type: string; readonly contactId?: string; readonly outcome?: string; readonly reason?: string | null; /** Position in the host's shared sequence (events, requests and stage commands). */ readonly seq?: number }
+export interface EventFact {
+  readonly type: string; readonly contactId?: string; readonly outcome?: string; readonly reason?: string | null;
+  /** On a contact: what it did, to which prop, by whom (the stage fills all three, town-action-runner.ts fireContactAtIndex). */
+  readonly effect?: string; readonly prop?: { readonly id: string } | null; readonly from?: { readonly id: string } | null;
+  /** Position in the host's shared sequence (events, requests and stage commands). */ readonly seq?: number;
+}
 export interface CommandFact { readonly seq: number; readonly type: string; readonly actorId: string | null }
 
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((value, index) => value === b[index]);
@@ -53,6 +58,18 @@ export function judgeAction(expected: ExpectedAction, request: RequestFact, even
     const missing = expected.contacts.filter((id) => !emitted.includes(id));
     const duplicate = emitted.filter((id, index) => emitted.indexOf(id) !== index);
     problems.push(`emitted contacts [${emitted.join(',')}] are not the required [${expected.contacts.join(',')}] in order and once each${missing.length ? `; missing ${missing.join(',')}` : ''}${duplicate.length ? `; repeated ${duplicate.join(',')}` : ''}`);
+  }
+  for (const event of events) {
+    if (event.type !== 'contact') continue;
+    const at = `the emitted ${String(event.contactId)}`;
+    // Every contact the stage emits is made by the request's actor.
+    if (event.from !== undefined && event.from?.id !== expected.actor) problems.push(`${at} is made by ${String(event.from?.id ?? null)}, expected ${expected.actor}`);
+    if (expected.vessel !== undefined) {
+      // A vessel action (a sip) touches the hand-written glass in the actor's own hand, in the event itself, not only in the request.
+      if (event.prop?.id !== expected.vessel) problems.push(`${at} touches ${String(event.prop?.id ?? null)}, expected ${expected.vessel}`);
+      if (event.effect !== 'touch') problems.push(`${at} has effect ${String(event.effect ?? null)}, expected touch`);
+      if (event.from?.id !== expected.actor) problems.push(`${at} does not name ${expected.actor} as the one who made it`);
+    }
   }
   const ended = events.filter((event) => event.type === 'ended');
   const holding = events.filter((event) => event.type === 'holding');

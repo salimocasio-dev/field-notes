@@ -540,8 +540,15 @@ void test('drink and held: exactly one drink by the player; the engine holds exa
 void test('a drink that uses the juice glass where the water is expected fails, in the request and in the hand', () => {
   const water: ExpectedAction = { action: 'drink', actor: 'player', mode: 'oneShot', contacts: ['sip'], vessel: 'ta_fh_front_water' };
   const ok: RequestFact = { action: 'drink', actor: 'player', partner: null, mode: 'oneShot', contacts: ['sip'], vessel: 'ta_fh_front_water', contactProps: ['ta_fh_front_water'] };
-  const events: EventFact[] = [{ type: 'accepted' }, { type: 'contact', contactId: 'sip' }, { type: 'ended', outcome: 'finished' }];
+  const sip = (prop: string, effect = 'touch', from = 'player'): EventFact => ({ type: 'contact', contactId: 'sip', effect, prop: { id: prop }, from: { id: from } });
+  const events: EventFact[] = [{ type: 'accepted' }, sip('ta_fh_front_water'), { type: 'ended', outcome: 'finished' }];
   assert.deepEqual(judgeAction(water, ok, events), []);
+  // The request and the hand are right, but the emitted sip itself names the juice, a grab, or Abuela.
+  const emitted = (event: EventFact) => judgeAction(water, ok, [{ type: 'accepted' }, event, { type: 'ended', outcome: 'finished' }]).join(';');
+  assert.match(emitted(sip('ta_fh_front_juice')), /emitted sip touches ta_fh_front_juice, expected ta_fh_front_water/);
+  assert.match(emitted(sip('ta_fh_front_water', 'grab')), /effect grab, expected touch/);
+  assert.match(emitted(sip('ta_fh_front_water', 'touch', 'abuela')), /made by abuela, expected player/);
+  assert.match(emitted({ type: 'contact', contactId: 'sip' }), /touches null/);
   const swapped = judgeAction(water, { ...ok, vessel: 'ta_fh_front_juice', contactProps: ['ta_fh_front_juice'] }, events).join(';');
   assert.match(swapped, /vessel is ta_fh_front_juice, expected ta_fh_front_water/);
   assert.match(swapped, /contacts touch \[ta_fh_front_juice\]/);
@@ -597,6 +604,11 @@ void test('framing groups by the measured zoom and says when there is nothing to
   assert(arrivals);
   assert.deepEqual(arrivals.origins, ['kitchen', 'patio', 'bedroom']);
   assert.equal(arrivals.spread['camera.yaw'], 3);
+  // One neighbour entered twice (once per requested camera) is still one origin: nothing to compare.
+  const twice = framingDifferences([frame('kitchen', 1, 0), frame('kitchen', 2, 0)]).find((group) => group.group === '390x844/arrival/follow');
+  assert(twice);
+  assert.deepEqual(twice.origins, ['kitchen', 'kitchen']);
+  assert.equal(twice.comparable, false);
 });
 
 void test('stream: an unanswered request, a rejection after acceptance and a second holding fail', () => {
@@ -612,4 +624,9 @@ void test('words: an empty array or an empty object is not a word record', () =>
   assert.match(judgeWordAdded(dump({}), dump({ toma: [] })).join(';'), /not a word record/);
   assert.match(judgeWordAdded(dump({}), dump({ toma: {} })).join(';'), /not a word record/);
   assert.deepEqual(judgeWordAdded(dump({}), dump({ toma: { seen: 1 } })), []);
+});
+
+void test('stream: two requests under one action id fail, even when one of them is answered', () => {
+  const req = { actionId: 'a1', action: 'drink', contacts: ['sip'] };
+  assert.match(judgeStream([req, req], [{ type: 'accepted', actionId: 'a1' }]).join(';'), /a1: 2 requests share this action id/);
 });

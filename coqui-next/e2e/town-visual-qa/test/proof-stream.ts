@@ -13,6 +13,9 @@ export interface StreamEvent { readonly type: string; readonly actionId: string;
 export function judgeStream(requests: readonly StreamRequest[], events: readonly StreamEvent[]): string[] {
   const problems: string[] = [];
   const byId = new Map(requests.map((request) => [request.actionId, request]));
+  // An action id is never reused on one stage (town-actions.ts): two requests under one id would hide an unanswered one.
+  const ids = requests.map((request) => request.actionId);
+  for (const id of new Set(ids.filter((value, index) => ids.indexOf(value) !== index))) problems.push(`${id}: ${String(ids.filter((value) => value === id).length)} requests share this action id`);
   const seen = new Map<string, StreamEvent[]>();
   for (const event of events) {
     if (!byId.has(event.actionId)) { problems.push(`an ${event.type} event arrived for ${event.actionId}, which no logged request started`); continue; }
