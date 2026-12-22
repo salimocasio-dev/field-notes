@@ -77,10 +77,10 @@ class ChooseAgent(unittest.TestCase):
         for item, mode in cases:
             with self.subTest(n=item["number"]):
                 agent, runner = launch.choose_runner(item, mode)
-                self.assertEqual((agent, runner["model"], runner["planner"]), ("claude", "claude-opus-5-5", "Opus"))
+                self.assertEqual((agent, runner["model"], runner["planner"]), ("claude", "claude-opus-5-6", "Opus"))
                 with patch.object(launch, "t3_bin", return_value="t3"):
                     cmd = launch.t3_start_command(agent, item, "/repo", runner=runner)
-                self.assertIn("claude-opus-5-5", cmd)
+                self.assertIn("claude-opus-5-6", cmd)
                 self.assertIn("effort=high", cmd)
         agent, runner = launch.choose_runner(story(12, ["next-ui"]), "codex")
         self.assertEqual(agent, "codex")
@@ -269,7 +269,9 @@ class Prompts(unittest.TestCase):
         codex = launch.render_prompt("codex", issue, "b")
         gemini = launch.render_prompt("gemini", issue, "b")
         self.assertIn("Opus", claude)
-        self.assertIn("Sonnet", claude)
+        self.assertIn("Sonnet 5.6", claude)
+        self.assertIn("model: sonnet", claude)
+        self.assertIn("claude-sonnet-5-6", claude)
         self.assertIn("never `max`", claude)
         self.assertIn("Astra", codex)
         self.assertIn("Sol", codex)
@@ -320,15 +322,27 @@ class Prompts(unittest.TestCase):
                              "coqui/BUILD", "paid spend", "M40–M42"):
                     self.assertIn(lock, review)
 
-    def test_gemini_reviews_prefer_opencode_with_antigravity_fallback(self):
+    def test_gemini_reviews_use_antigravity_and_claude_reviews_use_opus_5_6_low(self):
         issue = story(1630, ["tool"])
         for agent in ("claude", "codex"):
             with self.subTest(agent=agent):
                 review = launch.render_prompt(agent, issue, "lane/tool/1630").split("\n6. ", 1)[1].split("\n7. ", 1)[0]
-                self.assertIn("`google-ai-plan/gemini-4-neon`", review)
-                self.assertIn("`variant=xhigh`", review)
-                self.assertIn("`opencode`", review)
-                self.assertIn("falling back to `gemini-4-neon` with `thought_level=xhigh` on `antigravity`", review)
+                self.assertIn("`gemini-4-neon` with `thought_level=xhigh` on `antigravity`", review)
+                self.assertNotIn("`opencode`", review)
+        for agent in ("codex", "gemini"):
+            with self.subTest(reviewer_for=agent):
+                review = launch.render_prompt(agent, issue, "lane/tool/1630").split("\n6. ", 1)[1].split("\n7. ", 1)[0]
+                self.assertIn("`claude-opus-5-6` with `effort=low` on `claudeAgent`", review)
+                self.assertNotIn("claude-opus-5-5", review)
+
+    def test_security_audits_require_paired_astra_and_neon_xhigh_for_all_builders(self):
+        issue = story(1630, ["tool"])
+        for agent in launch.RUNNERS:
+            with self.subTest(agent=agent):
+                review = launch.render_prompt(agent, issue, "lane/tool/1630").split("\n6. ", 1)[1].split("\n7. ", 1)[0]
+                self.assertIn("security, auth, cryptography, or license-sensitive diffs", review)
+                self.assertIn("`gpt-6.3-astra` (`high`) audit **and** a separate `gemini-4-neon` (`thought_level=xhigh` on `antigravity`) audit on the same `HEAD`", review)
+                self.assertIn("a Claude pass never satisfies the security audit", review)
 
     def test_no_file_an_agent_would_load_as_instructions(self):
         names = {p.name.lower() for p in launch.PROMPTS_DIR.iterdir()}
@@ -344,7 +358,7 @@ class T3Command(unittest.TestCase):
         codex = launch.t3_start_command("codex", issue, "/repo")
         gemini = launch.t3_start_command("gemini", issue, "/repo")
         self.assertEqual(claude[1:5], ["thread", "start", "/repo", "-"])
-        self.assertIn("claude-opus-5-5", claude)
+        self.assertIn("claude-opus-5-6", claude)
         self.assertIn("effort=high", claude)
         self.assertIn("codex", codex)
         self.assertIn("gpt-6.3-astra", codex)
@@ -792,10 +806,10 @@ class OptimalMainDisplay(unittest.TestCase):
         out = buf.getvalue()
         self.assertIn("WAVE for optimal: 3 stories can run at the same time", out)
         self.assertIn("[gemini/gemini-4-neon]", out)
-        self.assertIn("[claude/claude-opus-5-5]", out)
+        self.assertIn("[claude/claude-opus-5-6]", out)
         self.assertIn("[codex/gpt-6.3-astra]", out)
         self.assertIn("#10  ->  new gemini thread [gemini/gemini-4-neon]", out)
-        self.assertIn("#20  ->  new claude thread [claude/claude-opus-5-5]", out)
+        self.assertIn("#20  ->  new claude thread [claude/claude-opus-5-6]", out)
         self.assertIn("#30  ->  new codex thread [codex/gpt-6.3-astra]", out)
 
     @patch.object(launch, "project_dir", return_value="/repo")
@@ -822,10 +836,10 @@ class OptimalMainDisplay(unittest.TestCase):
             (story(3, ["coqui_platform"], agent="any"), "lane/coqui_platform/3"),
             (story(4, ["tool"], agent="any"), "lane/tool/4"),
         ]
-        self.assertEqual(launch.starting_models_summary("claude", wave), "claude-opus-5-5")
+        self.assertEqual(launch.starting_models_summary("claude", wave), "claude-opus-5-6")
         self.assertEqual(
             launch.starting_models_summary("optimal", wave),
-            "2x gemini-4-neon, 1x claude-opus-5-5, 1x gpt-6.3-astra",
+            "2x gemini-4-neon, 1x claude-opus-5-6, 1x gpt-6.3-astra",
         )
 
 
