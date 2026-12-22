@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, readdir, rm, stat } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { ServerResponse } from 'node:http';
 import { build, createServer, type Plugin } from 'vite';
 import type * as QuestRunner from './quest-run.ts';
+import { PBR_FILE, PBR_ROUTE, pbrFiles } from './proof-textures.ts';
 
 const root = resolve(import.meta.dirname, '..');
 const repo = resolve(root, '../../..');
@@ -25,8 +27,70 @@ async function findModels() {
   return models;
 }
 
+// The private #1738 house test build. It is served read-only, only when its env var is set, and only
+// from this loopback server. Nothing from it is copied into the repository or the release builds.
+async function findHouseBuild() {
+  const configured = process.env['COQUI_HOUSE_TEST_BUILD'];
+  if (!configured) return null;
+  const directory = resolve(configured);
+  const names = async (folder: string, extension: string) => (await readdir(resolve(directory, folder)))
+    .filter((name) => /^[a-zA-Z0-9_]+$/.test(name.slice(0, -extension.length)) && name.endsWith(extension))
+    .map((name) => name.slice(0, -extension.length)).sort();
+  await stat(resolve(directory, 'house-profile.json'));
+  return { directory, models: await names('models', '.glb'), motion: await names('motion', '.json') };
+}
+
+// The shipped architectural maps, read-only from the app's own public folder and served from this loopback server in every mode.
+const PBR_DIRECTORY = resolve(repo, 'coqui-next/apps/coqui/public/textures/pbr');
+
+/** Debug only (a negative control): COQUI_NEG_PBR_404=<file> answers that one shipped map with a 404. */
+function brokenPbr() {
+  const name = process.env['COQUI_NEG_PBR_404'];
+  if (name === undefined || name === '') return null;
+  if (!pbrFiles().includes(name)) throw new Error(`COQUI_NEG_PBR_404 names no shipped map (known: ${pbrFiles().join(', ')})`);
+  return name;
+}
+
 export async function startHost() {
   const models = await findModels();
+  const houseBuild = await findHouseBuild();
+  const broken = brokenPbr();
+  function servePbr(file: string, response: ServerResponse) {
+    const filename = resolve(PBR_DIRECTORY, file);
+    if (!pbrFiles().includes(file) || !filename.startsWith(PBR_DIRECTORY + sep)) { response.statusCode = 400; response.end(); return; }
+    if (file === broken) { response.statusCode = 404; response.end(); return; }
+    void readFile(filename).then((bytes) => {
+      response.setHeader('Content-Type', 'image/webp');
+      response.end(bytes);
+    }).catch(() => { response.statusCode = 404; response.end(); });
+  }
+  function serveHouseBuild(path: string, response: ServerResponse) {
+    const reject = (status: number) => {
+      response.statusCode = status;
+      response.setHeader('X-QA-House-Build', 'unavailable');
+      response.end();
+    };
+    if (!houseBuild) {
+      reject(404);
+      return;
+    }
+    if (path === '/qa-house-index') {
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify({ models: houseBuild.models, motion: houseBuild.motion }));
+      return;
+    }
+    const relative = /^\/qa-house\/(house-profile\.json|models\/[a-zA-Z0-9_]+\.glb|motion\/[a-zA-Z0-9_]+\.json)$/.exec(path)?.[1];
+    const filename = relative ? resolve(houseBuild.directory, relative) : null;
+    // The pattern admits no dots or separators beyond the fixed names; check the resolved path anyway.
+    if (!filename || !filename.startsWith(houseBuild.directory + sep)) {
+      reject(400);
+      return;
+    }
+    void readFile(filename).then((bytes) => {
+      response.setHeader('Content-Type', filename.endsWith('.glb') ? 'model/gltf-binary' : 'application/json');
+      response.end(bytes);
+    }).catch(() => { reject(404); });
+  }
   const data: Plugin = {
     name: 'qa-local-town-data',
     configureServer(server) {
@@ -35,6 +99,16 @@ export async function startHost() {
         if (path === '/qa-model-index') {
           response.setHeader('Content-Type', 'application/json');
           response.end(JSON.stringify([...models.keys()]));
+          return;
+        }
+        const pbr = path.startsWith(`${PBR_ROUTE}/`) ? path.slice(PBR_ROUTE.length + 1) : null;
+        if (pbr !== null) {
+          if (!PBR_FILE.test(pbr)) { response.statusCode = 400; response.end(); return; }
+          servePbr(pbr, response);
+          return;
+        }
+        if (path === '/qa-house-index' || path.startsWith('/qa-house/')) {
+          serveHouseBuild(path, response);
           return;
         }
         const content = /^\/qa-content\/(content\/town\/(?:[a-zA-Z0-9_-]+\/)+[a-zA-Z0-9_.-]+\.json)$/.exec(path)?.[1];
@@ -95,7 +169,7 @@ export async function startHost() {
     // The Node quest uses the same workspace TypeScript sources as the browser.
     // Vite resolves their extensionless imports and development-only exports.
     const loadQuestRun = async () => (await server.ssrLoadModule('/test/quest-run.ts')) as typeof QuestRunner;
-    return { url: `http://${host}:${String(address.port)}`, modelCount: models.size, close, loadQuestRun };
+    return { url: `http://${host}:${String(address.port)}`, modelCount: models.size, houseBuild: houseBuild !== null, close, loadQuestRun };
   } catch (error) {
     await close();
     throw error;
@@ -118,7 +192,7 @@ export async function buildRelease(outDir: string) {
     else process.env['NODE_ENV'] = previous;
   }
   const devMarkers = [
-    '__HOUSE_QA__', '__HOUSE_AUDIT__', '__COQUI_QA__', 'coqui-qa-command', 'Expected one kitchen mug hit proxy', '__GAME_QA__',
+    '__HOUSE_QA__', '__HOUSE_AUDIT__', 'qa-pbr', '__HOUSE_PROOF__', '__HOUSE_PROOF_CMD__', 'qa-house', '__COQUI_QA__', 'coqui-qa-command', 'Expected one kitchen mug hit proxy', '__GAME_QA__',
     'auditRaycastHitbox', 'auditSpatialLayout', 'auditBeaconAlignment', 'auditRenderHealth',
     'qa-kitchen-tour', 'qa-focus-objective', 'town-quest-overlay', 'quest-host', 'quest-fixture',
   ];

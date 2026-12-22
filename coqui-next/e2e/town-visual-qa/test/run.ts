@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
+import { promisify } from 'node:util';
 import type { Browser } from 'playwright';
 import { launch, openPage, QUEST_VIEWPORT, send, snapshot, switchRoom, VIEWPORTS, type Viewport } from './browser.ts';
 import { BISTRO_TABLE, CORNERS, FRONT, KITCHEN, MAMA_OBSTACLE, MUG_TARGET, type Fault } from './cases.ts';
@@ -11,17 +13,24 @@ import {
 } from './checks.ts';
 import { buildRelease, startHost } from './vite-host.ts';
 import { houseViewports, runHouse } from './house-run.ts';
+import { PROOF_VIEWPORTS } from './proof-cases.ts';
+import { runProofCi, runProofPass } from './proof-run.ts';
+import { scrubJson, scrubPaths } from './proof-scrub.ts';
 import { capture, reportVisual } from './visual.ts';
 import type { runQuest } from './quest-run.ts';
 
 const houseOnly = process.argv.includes('--house-only');
 const visual = process.argv.includes('--visual');
 const questOnly = process.argv.includes('--quest-only');
+const proofOnly = process.argv.includes('--proof-only');
 const checkpointInput = process.argv.find((value) => value.startsWith('--checkpoints='))?.slice('--checkpoints='.length);
 const faultArg = process.argv.find((value) => value.startsWith('--fault='))?.slice('--fault='.length);
 assert(faultArg === undefined || faultArg === 'overlap' || faultArg === 'drift', 'Unknown fault option');
 const runId = new Date().toISOString().replaceAll(':', '-') + `-${String(process.pid)}`;
-const directory = join(import.meta.dirname, '..', 'test-results', runId);
+// The Family House proof keeps its evidence (PNGs, report.json) outside the repository.
+const directory = proofOnly
+  ? process.env['COQUI_HOUSE_PROOF_OUT'] || join(tmpdir(), 'coqui-house-proof', runId)
+  : join(import.meta.dirname, '..', 'test-results', runId);
 await mkdir(directory, { recursive: true });
 type State = Awaited<ReturnType<typeof snapshot>>;
 interface RoomResult {
@@ -34,11 +43,14 @@ interface RoomResult {
   boot: { frames: number; stats: State['stats'] };
 }
 
+// Tracked changes under coqui-next only (an untracked build folder or a change elsewhere in the repo is not this code).
+const dirtyTree = () => execFileSync('git', ['status', '--porcelain', '--untracked-files=no', '--', ':/coqui-next'], { encoding: 'utf-8' }).trim().length > 0;
 const report = {
-  runId, commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf-8' }).trim(),
+  runId, commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf-8' }).trim(), dirty: dirtyTree(),
   house: null as Awaited<ReturnType<typeof runHouse>> | null,
-  mode: faultArg ?? (houseOnly ? 'house' : questOnly ? 'quest' : visual ? 'visual' : 'test'),
-  viewports: houseOnly ? houseViewports : questOnly ? [QUEST_VIEWPORT] : VIEWPORTS, browser: '', modelCount: 0,
+  proof: null as Awaited<ReturnType<typeof runProofPass>> | null,
+  mode: faultArg ?? (proofOnly ? 'proof' : houseOnly ? 'house' : questOnly ? 'quest' : visual ? 'visual' : 'test'),
+  viewports: proofOnly ? PROOF_VIEWPORTS : houseOnly ? houseViewports : questOnly ? [QUEST_VIEWPORT] : VIEWPORTS, browser: '', modelCount: 0,
   rooms: [] as RoomResult[], authored: [] as object[], lifecycle: [] as object[], faults: [] as object[],
   findings: [] as Finding[], browserErrors: [] as string[], failures: [] as string[],
   visual: null as Awaited<ReturnType<typeof reportVisual>> | null,
@@ -197,7 +209,7 @@ try {
   const running = await launch();
   browser = running.browser;
   report.browser = running.browserChannel;
-  for (const viewport of questOnly || houseOnly ? [] : VIEWPORTS) {
+  for (const viewport of questOnly || houseOnly || proofOnly ? [] : VIEWPORTS) {
     if (faultArg) {
       const result = await runFault(browser, server.url, viewport, faultArg, true);
       report.faults.push(result);
@@ -231,7 +243,7 @@ try {
       }
     }
   }
-  if (!faultArg && !houseOnly) {
+  if (!faultArg && !houseOnly && !proofOnly) {
     try {
       const { runQuest } = await server.loadQuestRun();
       report.quest = await runQuest(browser, server.url, directory, checkpointInput);
@@ -239,7 +251,7 @@ try {
       report.failures.push(`Quest run: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
     }
   }
-  if (!faultArg && !questOnly) {
+  if (!faultArg && !questOnly && !proofOnly) {
     try {
       report.house = await runHouse(browser, server.url, directory);
       report.failures.push(...report.house.failures);
@@ -247,13 +259,41 @@ try {
       report.failures.push(`Production HUD: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
     }
   }
-  if (visual && !questOnly && !houseOnly) {
+  if (proofOnly) {
+    try {
+      report.proof = await runProofPass(browser, server.url, {
+        out: directory, starter: server.modelCount > 0, houseBuild: server.houseBuild,
+      });
+      report.failures.push(...report.proof.failures);
+    } catch (error) {
+      report.failures.push(`House proof: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+    }
+  }
+  if (!visual && !faultArg && !questOnly && !houseOnly && !proofOnly) {
+    // The pure parts of the proof harness (motion track naming, cat legs, camera settling, coverage, selection).
+    try {
+      const { stdout } = await promisify(execFile)(process.execPath, ['--test', '--test-reporter=tap', 'test/unit/proof-pure.test.ts'], { cwd: join(import.meta.dirname, '..') });
+      const passed = Number(/# pass (\d+)/.exec(stdout)?.[1]);
+      if (!(passed > 0)) throw new Error(`the unit test run reported no passing tests: ${stdout.slice(-300)}`);
+      console.log(`Proof unit tests: ${String(passed)} passed`);
+    } catch (error) {
+      report.failures.push(`Proof unit tests: ${error instanceof Error ? (error as { stdout?: string }).stdout ?? error.message : String(error)}`);
+    }
+    // D11: the small proof subset runs with the default test; the full proof is `test:proof`.
+    try {
+      const ci = await runProofCi(browser, server.url, join(directory, 'proof-ci'));
+      report.failures.push(...ci.failures);
+    } catch (error) {
+      report.failures.push(`House proof subset: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+    }
+  }
+  if (visual && !questOnly && !houseOnly && !proofOnly) {
     report.visual = await reportVisual(browser, directory, shots);
     if (shots.length !== report.rooms.length * CORNERS.length) {
       report.failures.push(`Incomplete visual capture: ${String(shots.length)} PNGs for ${String(report.rooms.length)} rooms`);
     }
   }
-  if (!visual && !faultArg && !questOnly && !houseOnly) {
+  if (!visual && !faultArg && !questOnly && !houseOnly && !proofOnly) {
     report.release = await buildRelease(join(directory, 'release'));
   }
 } catch (error) {
@@ -261,14 +301,19 @@ try {
 } finally {
   await browser?.close();
   await server?.close();
-  await writeFile(join(directory, 'report.json'), JSON.stringify(report, null, 2) + '\n');
+  // A report carries no path from this machine.
+  const here = [process.cwd(), homedir(), tmpdir()];
+  await writeFile(join(directory, 'report.json'), scrubJson(report, here) + '\n');
   const failures = [
     ...report.failures, ...report.browserErrors,
     ...report.findings.map(({ code, sceneId, targetId, message }) =>
       `${code} ${sceneId}/${targetId ?? '*'} ${message}`),
-  ];
+  ].map((failure) => scrubPaths(failure, here));
   const houseShots = report.house?.results.filter(({ shot }) => shot).length ?? 0;
-  const intro = `Town QA ${runId} (${report.mode}): ${String(report.rooms.length)} room boots, ${String(shots.length + houseShots)} captures, ${String(report.faults.length)} fault/control runs, ${String(failures.length)} failures`;
+  // The proof's own rooms and pictures count too (one boot per mode, profile and room; one picture per measured view).
+  const proofRooms = report.proof?.rooms ?? [];
+  const proofBoots = new Set(proofRooms.map((run) => `${run.mode}/${run.profile}/${run.room}`)).size;
+  const intro = `Town QA ${runId} (${report.mode}): ${String(report.rooms.length + proofBoots)} room boots, ${String(shots.length + houseShots + proofRooms.length)} captures, ${String(report.faults.length)} fault/control runs, ${String(failures.length)} failures`;
   const visualRows = report.visual?.images.map(({ key, file, metrics, flags }) =>
     `| [${key}](${file}) | ${metrics.meanLuma.toFixed(2)} | ${metrics.p5Luma.toFixed(2)}–${metrics.p95Luma.toFixed(2)} | ${flags.join(', ') || '—'} |`) ?? [];
   const markdown = [
@@ -282,6 +327,9 @@ try {
   ];
   await writeFile(join(directory, 'report.md'), markdown.join('\n'));
   console.log(intro);
+  if (report.proof) {
+    console.log(`Proof modes that ran: ${JSON.stringify(report.proof.modes)}${Object.keys(report.proof.notRun).length ? `; not run: ${JSON.stringify(report.proof.notRun)}` : ''}${report.proof.narrowed ? '; NARROWED (debug run, not evidence)' : ''}; ${String(report.proof.findings.length)} recorded findings`);
+  }
   console.log(join(directory, 'report.json'));
   if (failures.length) {
     for (const failure of failures) console.error(failure);

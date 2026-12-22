@@ -53,7 +53,7 @@ function hud(viewport: TownStageViewport, name: Checkpoint) {
   return { clear, rects, safe };
 }
 
-function named(scene: THREE.Object3D, name: string) {
+export function named(scene: THREE.Object3D, name: string) {
   const matches: THREE.Object3D[] = [];
   scene.traverseVisible((node) => { if (node.name === name) matches.push(node); });
   return matches;
@@ -105,7 +105,7 @@ function box3(b: WorldBox3) {
   return new THREE.Box3(new THREE.Vector3(b.minX, b.minY, b.minZ), new THREE.Vector3(b.maxX, b.maxY, b.maxZ));
 }
 
-function bounds(meshes: THREE.Mesh[]) {
+export function bounds(meshes: THREE.Mesh[]) {
   const box = new THREE.Box3();
   for (const mesh of meshes) {
     // Use posed vertices, excluding the floor shadow and the much taller interaction proxy.
