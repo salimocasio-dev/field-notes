@@ -1,13 +1,20 @@
 // Port of call_contracts_test.dart and call_token_test.dart.
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import {
+  CALL_CLEAR_PICTURE_TOOL,
+  CALL_CONTROLS,
+  CALL_SHOW_PICTURE_TOOL,
   CALL_START_FAILURES,
   CallStartError,
   UNAVAILABLE_CALL_SESSION,
+  supportsCallControls,
+  makeCallBrief,
   makeConversationCallToken,
   makeSignedUrlCallToken,
   type CallBrief,
+  type CallControl,
   type CallEvent,
+  type CallSession,
   type CallStartFailure,
 } from '../src/index';
 
@@ -169,5 +176,96 @@ describe('UNAVAILABLE_CALL_SESSION', () => {
     expect(UNAVAILABLE_CALL_SESSION.inputVolume()).toBe(0);
     expect(UNAVAILABLE_CALL_SESSION.outputVolume()).toBe(0);
     await expect(UNAVAILABLE_CALL_SESSION.end()).resolves.toBeUndefined();
+  });
+});
+
+describe('UNAVAILABLE_CALL_SESSION controls and Town briefs', () => {
+  const townMeta = {
+    callId: 'call_a1_1',
+    stage: 'a1_1',
+    keyWords: ['phrase_hello', 'item_mom', 'adv_well'],
+    words: [
+      'phrase_hello',
+      'item_mom',
+      'adv_well',
+      'item_grandparent',
+      'item_sister',
+      'item_family',
+      'item_house',
+      'adv_here',
+      'phrase_how_are_you',
+      'phrase_see_you_tomorrow',
+    ],
+    catalogVersion: 'es-town-calls-1',
+  };
+
+  test('is unavailable, quiet and frozen', async () => {
+    const legacy = makeCallBrief({ placeId: 'casa', minutes: 3, job: 'Saluda', opening: 'Hola' });
+    const town = makeCallBrief({
+      placeId: 'family_house',
+      minutes: 5,
+      job: 'Tell Juan',
+      opening: 'Hola',
+      town: townMeta,
+    });
+    expect(UNAVAILABLE_CALL_SESSION.available).toBe(false);
+    for (const b of [legacy, town]) {
+      const error: unknown = await UNAVAILABLE_CALL_SESSION.start(b, {}).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(CallStartError);
+      expect((error as CallStartError).kind).toBe('unavailable');
+      expect(String(error)).toBe('NotAvailable: Calls are off on this build.');
+    }
+    const listener = vi.fn();
+    const stop = UNAVAILABLE_CALL_SESSION.events.subscribe(listener);
+    expect(typeof stop).toBe('function');
+    const unsubscribe: () => unknown = stop;
+    expect(unsubscribe()).toBeUndefined();
+    expect(listener).not.toHaveBeenCalled();
+    const send: (text: string) => unknown = UNAVAILABLE_CALL_SESSION.send.bind(UNAVAILABLE_CALL_SESSION);
+    const setVolume: (volume: number) => unknown = UNAVAILABLE_CALL_SESSION.setVolume.bind(UNAVAILABLE_CALL_SESSION);
+    const sendControl: (control: CallControl) => unknown = UNAVAILABLE_CALL_SESSION.sendControl.bind(UNAVAILABLE_CALL_SESSION);
+    expect(send('x')).toBeUndefined();
+    expect(setVolume(0.5)).toBeUndefined();
+    expect(sendControl('help')).toBeUndefined();
+    expect(sendControl('finish')).toBeUndefined();
+    expect(UNAVAILABLE_CALL_SESSION.inputVolume()).toBe(0);
+    expect(UNAVAILABLE_CALL_SESSION.outputVolume()).toBe(0);
+    await expect(UNAVAILABLE_CALL_SESSION.end()).resolves.toBeUndefined();
+    expect(Object.isFrozen(UNAVAILABLE_CALL_SESSION)).toBe(true);
+  });
+
+  test('supportsCallControls tells sessions with sendControl from plain ones', () => {
+    expect(supportsCallControls(UNAVAILABLE_CALL_SESSION)).toBe(true);
+    const plain: CallSession = {
+      available: true,
+      start: () => Promise.resolve(),
+      events: { subscribe: () => () => undefined },
+      send: () => undefined,
+      setVolume: () => undefined,
+      inputVolume: () => 0,
+      outputVolume: () => 0,
+      end: () => Promise.resolve(),
+    };
+    expect(supportsCallControls(plain)).toBe(false);
+  });
+});
+
+describe('call controls and tools', () => {
+  test('constants', () => {
+    expect(CALL_CONTROLS).toEqual(['help', 'finish']);
+    expect(CALL_SHOW_PICTURE_TOOL).toBe('show_picture');
+    expect(CALL_CLEAR_PICTURE_TOOL).toBe('clear_picture');
+  });
+
+  test('CallEvent takes legacy and turn-aware events', () => {
+    const events: CallEvent[] = [
+      { type: 'agentLine', text: 'Hola' },
+      { type: 'heard', text: 'mamá' },
+      { type: 'tool', name: 'show_picture', args: {} },
+      { type: 'agentLine', text: 'Hola', turnId: 1, revision: 0 },
+      { type: 'heard', text: 'mamá', turnId: 1, final: true },
+      { type: 'tool', name: CALL_SHOW_PICTURE_TOOL, args: { picture: 'item_mom' }, turnId: 2, revision: 1 },
+    ];
+    expect(events.map((e) => e.type)).toEqual(['agentLine', 'heard', 'tool', 'agentLine', 'heard', 'tool']);
   });
 });
