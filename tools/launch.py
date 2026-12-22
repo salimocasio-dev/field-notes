@@ -7,8 +7,8 @@
 
 Options:
   --agent claude|codex|gemini|optimal
-                           who works the wave. claude (default): Opus high plans and decides,
-                           a Sonnet executor (low/medium, never max) does the work. codex:
+                           who works the wave. claude (default): Opus 5.6 high plans and decides,
+                           a Sonnet 5.6 executor (low/medium, never max) does the work. codex:
                            GPT-6.3 Astra high plans and decides, a GPT-6.2 Sol executor does
                            the work. gemini: Neon high plans and decides, a Gemini Helium
                            executor (high for scoped coding/tests, low for short
@@ -59,15 +59,15 @@ PROMPTS_DIR = _TOOLS_DIR / "prompts"
 
 # Which T3 provider and model runs each agent's planner thread.
 RUNNERS = {
-    "claude": {"provider": "claudeAgent", "model": "claude-opus-5-5", "options": ["effort=high"], "planner": "Opus"},
+    "claude": {"provider": "claudeAgent", "model": "claude-opus-5-6", "options": ["effort=high"], "planner": "Opus"},
     "codex": {"provider": "codex", "model": "gpt-6.3-astra", "options": ["reasoningEffort=high"], "planner": "Astra"},
     "gemini": {"provider": "antigravity", "model": "gemini-4-neon", "options": ["thought_level=high"], "planner": "Neon"},
 }
 
 # Three-vendor optimal routing (--agent optimal):
-# - Claude (Opus high + Sonnet low/medium): architecture, contracts, platform/security boundaries,
-#   CODEOWNERS/CI, app/docs owners (AGENTS.md), UI/design (Opus default to preserve Fable 5.2's
-#   50% weekly cap), static screenshot visual QA, and multi-file 3D Town stage/feature slices.
+# - Claude (Opus 5.6 high + Sonnet 5.6 low/medium): architecture, contracts, platform/security boundaries,
+#   CODEOWNERS/CI, app/docs owners (AGENTS.md), UI/design (Opus 5.6 default to preserve Fable 5.2's
+#   50% weekly cap for narrative/design/deadlocks), static screenshot visual QA, and multi-file 3D Town stage/feature slices.
 # - Codex (GPT-6.3 Astra + Sol): deterministic engines, data/validators, testing, wiring, tooling,
 #   and Blender/GLB asset pipelines.
 # - Gemini (Neon + Helium): default fallback for scoped feature packages, content, and scenes.
