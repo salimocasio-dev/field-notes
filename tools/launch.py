@@ -65,7 +65,7 @@ RUNNERS = {
 }
 
 # Three-vendor optimal routing (--agent optimal):
-# - Claude (Opus 5.6 high + Sonnet 5.6 low/medium): architecture, contracts, platform/security boundaries,
+# - Claude (Opus 5.6 high + Sonnet 5.6 low/medium): architecture, contracts, platform boundaries,
 #   CODEOWNERS/CI, app/docs owners (AGENTS.md), UI/design (Opus 5.6 default to preserve Fable 5.2's
 #   50% weekly cap for narrative/design/deadlocks), static screenshot visual QA, and multi-file 3D Town stage/feature slices.
 # - Codex (GPT-6.3 Astra + Sol): deterministic engines, data/validators, testing, wiring, tooling,

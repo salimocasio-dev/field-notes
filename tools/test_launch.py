@@ -270,6 +270,7 @@ class Prompts(unittest.TestCase):
         gemini = launch.render_prompt("gemini", issue, "b")
         self.assertIn("Opus", claude)
         self.assertIn("Sonnet 5.6", claude)
+        self.assertIn("model: sonnet", claude)
         self.assertIn("claude-sonnet-5-6", claude)
         self.assertIn("never `max`", claude)
         self.assertIn("Astra", codex)
@@ -333,6 +334,15 @@ class Prompts(unittest.TestCase):
                 review = launch.render_prompt(agent, issue, "lane/tool/1630").split("\n6. ", 1)[1].split("\n7. ", 1)[0]
                 self.assertIn("`claude-opus-5-6` with `effort=low` on `claudeAgent`", review)
                 self.assertNotIn("claude-opus-5-5", review)
+
+    def test_security_audits_require_paired_astra_and_neon_xhigh_for_all_builders(self):
+        issue = story(1630, ["tool"])
+        for agent in launch.RUNNERS:
+            with self.subTest(agent=agent):
+                review = launch.render_prompt(agent, issue, "lane/tool/1630").split("\n6. ", 1)[1].split("\n7. ", 1)[0]
+                self.assertIn("security, auth, cryptography, or license-sensitive diffs", review)
+                self.assertIn("`gpt-6.3-astra` (`high`) audit **and** a separate `gemini-4-neon` (`thought_level=xhigh` on `antigravity`) audit on the same `HEAD`", review)
+                self.assertIn("a Claude pass never satisfies the security audit", review)
 
     def test_no_file_an_agent_would_load_as_instructions(self):
         names = {p.name.lower() for p in launch.PROMPTS_DIR.iterdir()}
